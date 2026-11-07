@@ -30,6 +30,8 @@ echo '6.0/2: ';
 var_dump(6.0 / 2);
 echo '-7/2: ';
 var_dump(-7 / 2);
+echo 'fmod(10,3.5): ';
+var_dump(fmod(10, 3.5));
 echo 'fdiv(1,0): ';
 var_dump(fdiv(1, 0));
 echo 'fdiv(0,0): ';

@@ -56,6 +56,8 @@ intval(42.99): int(42)
 intval("  42"): int(42)
 intval(" 0x1A", 16): int(26)
 intval("z", 36): int(35)
+floatval("1.5e3abc"): float(1500)
+floatval("-.5"): float(-0.5)
 boolval("0.0"): bool(true)
 strval(1e25): string(7) "1.0E+25"
 gettype(1.5): string(6) "double"

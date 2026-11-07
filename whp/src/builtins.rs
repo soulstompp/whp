@@ -66,6 +66,9 @@ pub fn find(name: &[u8]) -> Option<Builtin> {
         b"number_format" => number_format,
         b"sprintf" => sprintf,
         b"printf" => printf,
+        b"floatval" => floatval,
+        b"is_numeric" => is_numeric,
+        b"fmod" => fmod,
         _ => return None,
     })
 }
@@ -689,6 +692,37 @@ fn floor(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<V
 fn ceil(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
     arity(args, 1, 1, "ceil", line)?;
     Ok(Value::Float(float_arg(b, args[0], "ceil", line)?.ceil()))
+}
+
+/// `floatval`: the value as `(float)` makes it, a string's leading number among it.
+fn floatval(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "floatval", line)?;
+    Ok(Value::Float(to_float(b, args[0])))
+}
+
+/// `is_numeric`: an int, a float, or a numeric string.
+fn is_numeric(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "is_numeric", line)?;
+    Ok(Value::Bool(match args[0] {
+        Value::Int(_) | Value::Float(_) => true,
+        Value::Str(s) => matches!(numeric(b.bytes(s)), Numeric::Int(_) | Numeric::Float(_)),
+        _ => false,
+    }))
+}
+
+/// `fmod`: the remainder of two floats, with the sign of the first.
+fn fmod(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 2, 2, "fmod", line)?;
+    let (x, y) = (
+        float_arg(b, args[0], "fmod", line)?,
+        float_arg(b, args[1], "fmod", line)?,
+    );
+    Ok(Value::Float(x % y))
 }
 
 fn sqrt(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
