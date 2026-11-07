@@ -1,0 +1,18 @@
+array(4) {
+  [2]=>
+  string(3) "two"
+  [0]=>
+  string(4) "zero"
+  ["1.5"]=>
+  string(1) "s"
+  [1]=>
+  string(1) "t"
+}
+array(2) {
+  [2]=>
+  string(1) "x"
+  [3]=>
+  string(1) "y"
+}
+bool(true)
+string(3) "two"

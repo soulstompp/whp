@@ -1,0 +1,64 @@
+(int)3.9: int(3)
+(int)-3.9: int(-3)
+(int)"1e3": int(1000)
+(int)"1.9": int(1)
+(int)" 12": int(12)
+(int)"12 ": int(12)
+(int)"42abc": int(42)
+(int)"abc": int(0)
+(int)"9999999999999999999": int(9223372036854775807)
+(int)"-9999999999999999999": int(-9223372036854775808)
+(int)"1e100": int(9223372036854775807)
+(int)null: int(0)
+(int)[]: int(0)
+(int)[0]: int(1)
+(float)"abc": float(0)
+(float)"1e3": float(1000)
+(float)" 1.5 ": float(1.5)
+(float)"1.5abc": float(1.5)
+(float)true: float(1)
+(float)null: float(0)
+(float)PHP_INT_MAX: float(9.223372036854776E+18)
+(float)[1]: float(1)
+(string)1.0: string(1) "1"
+(string)0.1: string(3) "0.1"
+(string)-0.0: string(2) "-0"
+(string)true: string(1) "1"
+(string)null: string(0) ""
+(bool)0.0: bool(false)
+(bool)-0.0: bool(false)
+(bool)"0.0": bool(true)
+(bool)"0": bool(false)
+(bool)"": bool(false)
+(bool)" ": bool(true)
+(bool)[]: bool(false)
+(bool)[0]: bool(true)
+(array)1.5: array(1) {
+  [0]=>
+  float(1.5)
+}
+(array)null: array(0) {
+}
+(array)"a": array(1) {
+  [0]=>
+  string(1) "a"
+}
+(array)[1]: array(1) {
+  [0]=>
+  int(1)
+}
+intval("0x1A", 16): int(26)
+intval("0x1A", 0): int(26)
+intval("42", 8): int(34)
+intval("012", 0): int(10)
+intval("0b11", 0): int(3)
+intval(42.99): int(42)
+intval("  42"): int(42)
+intval(" 0x1A", 16): int(26)
+intval("z", 36): int(35)
+boolval("0.0"): bool(true)
+strval(1e25): string(7) "1.0E+25"
+gettype(1.5): string(6) "double"
+get_debug_type(1.5): string(5) "float"
+is_float(1): bool(false)
+is_int(1.0): bool(false)

@@ -60,6 +60,7 @@ mod builtins;
 mod compile;
 pub mod lex;
 mod parse;
+mod print;
 mod run;
 mod store;
 mod value;

@@ -135,15 +135,15 @@ fn every_page_on(store: &impl Store) {
 }
 
 #[test]
-fn a_float_is_refused_and_never_printed() {
+fn nan_written_as_text_is_refused_and_never_printed() {
     let store = Files::default();
     let page: &'static Page = Box::leak(Box::new(
-        compile_page(b"/t.php", b"<?php echo 'a'; echo 7 / 2;").unwrap(),
+        compile_page(b"/t.php", b"<?php echo 'a'; echo NAN;").unwrap(),
     ));
     let mut got = Vec::new();
     let err = whp::run(&store, page, &mut got).unwrap_err();
     assert_eq!(got, b"a");
-    assert!(err.what.contains("float"), "{err}");
+    assert!(err.what.contains("NAN"), "{err}");
 }
 
 #[test]

@@ -1,0 +1,3 @@
+
+Warning: The float NAN is not representable as an int, cast occurred in /w/floats_conv_5.php on line 2
+int(0)

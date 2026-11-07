@@ -9,7 +9,9 @@ use std::collections::HashMap;
 use crate::Refusal;
 use crate::builtins;
 use crate::lex::lex;
-use crate::parse::{BinOp, Expr, IncludeKind, Part, Stmt, StmtKind, UnOp, parse_page, significant};
+use crate::parse::{
+    BinOp, CastTo, Expr, IncludeKind, Part, Stmt, StmtKind, UnOp, parse_page, significant,
+};
 
 /// The variables PHP itself defines, which whp does not have yet: a page that names one is
 /// refused, since it would read them as unset.
@@ -63,6 +65,8 @@ pub enum Lit {
     Null,
     Bool(bool),
     Int(i64),
+    /// A float, by its bits, so that literals compare and hash exactly.
+    Float(u64),
     Str(Box<[u8]>),
 }
 
@@ -110,6 +114,7 @@ pub enum Op {
         keep: bool,
     },
     Unary(UnOp),
+    Cast(CastTo),
     ToBool,
     Concat(u32),
     Jump(u32),
@@ -638,6 +643,10 @@ impl PageCompiler {
                 let l = self.lit(Lit::Int(*i));
                 e.emit(Op::Lit(l));
             }
+            Expr::Float(x) => {
+                let l = self.lit(Lit::Float(x.to_bits()));
+                e.emit(Op::Lit(l));
+            }
             Expr::Str(s) => {
                 let l = self.lit(Lit::Str(s.as_slice().into()));
                 e.emit(Op::Lit(l));
@@ -685,6 +694,11 @@ impl PageCompiler {
                 self.expr(e, a)?;
                 e.at_line(*line);
                 e.emit(Op::Unary(*op));
+            }
+            Expr::Cast(to, a, line) => {
+                self.expr(e, a)?;
+                e.at_line(*line);
+                e.emit(Op::Cast(*to));
             }
             Expr::Bin(BinOp::And, a, b, _) => {
                 self.expr(e, a)?;
@@ -929,6 +943,7 @@ fn constant(x: &Expr<'_>) -> bool {
         Expr::Null
         | Expr::Bool(_)
         | Expr::Int(_)
+        | Expr::Float(_)
         | Expr::Str(_)
         | Expr::Dir
         | Expr::File

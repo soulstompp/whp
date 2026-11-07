@@ -38,6 +38,7 @@ pub enum Value {
     Null,
     Bool(bool),
     Int(i64),
+    Float(f64),
     Str(Str),
     Array(ArrayRef),
 }
@@ -94,20 +95,47 @@ impl Key {
     }
 }
 
-/// A value as text, as `echo` writes it and a concatenation joins it: a string, or an int, written
-/// where it goes.
+/// A value as text, as `echo` writes it and a concatenation joins it: a string, or the digits of a
+/// number, written where they go.
 #[derive(Clone, Copy, Debug)]
 pub enum Piece {
     Str(Str),
-    Int(i64),
+    Text(Text),
 }
 
-/// An int in decimal, written into `buf`.
-pub fn int_text(i: i64, buf: &mut [u8; 20]) -> &[u8] {
-    let mut w = &mut buf[..];
-    let _ = write!(w, "{i}");
-    let n = 20 - w.len();
-    &buf[..n]
+/// A number's digits as echo writes them: never longer than this.
+#[derive(Clone, Copy, Debug)]
+pub struct Text {
+    buf: [u8; 32],
+    len: u8,
+}
+
+impl Text {
+    pub fn of_int(i: i64) -> Text {
+        let mut t = Text {
+            buf: [0; 32],
+            len: 0,
+        };
+        let mut w = &mut t.buf[..];
+        let _ = write!(w, "{i}");
+        t.len = (32 - w.len()) as u8;
+        t
+    }
+
+    pub fn of_float(x: f64) -> Text {
+        let mut out = Vec::with_capacity(32);
+        crate::print::echo(x, &mut out);
+        let mut t = Text {
+            buf: [0; 32],
+            len: out.len() as u8,
+        };
+        t.buf[..out.len()].copy_from_slice(&out);
+        t
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.buf[..self.len as usize]
+    }
 }
 
 /// Every byte as a string of one byte, which a string offset reads.
@@ -129,17 +157,24 @@ pub fn byte(b: u8) -> Str {
 // ---------------------------------------------------------------------------------------------
 // Conversions
 
-pub fn truthy(b: &Blocks, v: Value) -> bool {
-    match v {
+/// A value as a condition. PHP 8.5 warns on NAN, so whp refuses it.
+pub fn truthy(b: &Blocks, v: Value, line: u32) -> Result<bool, Refusal> {
+    Ok(match v {
         Value::Null => false,
         Value::Bool(x) => x,
         Value::Int(i) => i != 0,
+        Value::Float(x) if x.is_nan() => return Err(nan_as("a bool", line)),
+        Value::Float(x) => x != 0.0,
         Value::Str(s) => {
             let s = b.bytes(s);
             !(s.is_empty() || s == b"0")
         }
         Value::Array(a) => b.len(a) > 0,
-    }
+    })
+}
+
+fn nan_as(what: &str, line: u32) -> Refusal {
+    Refusal::at(format!("NAN as {what}, which PHP warns about"), line)
 }
 
 pub fn type_name(v: Value) -> &'static str {
@@ -147,6 +182,7 @@ pub fn type_name(v: Value) -> &'static str {
         Value::Null => "null",
         Value::Bool(_) => "bool",
         Value::Int(_) => "int",
+        Value::Float(_) => "float",
         Value::Str(_) => "string",
         Value::Array(_) => "array",
     }
@@ -157,18 +193,19 @@ pub fn piece(v: Value, line: u32) -> Result<Piece, Refusal> {
     Ok(match v {
         Value::Null | Value::Bool(false) => Piece::Str(Str::Page(b"")),
         Value::Bool(true) => Piece::Str(Str::Page(b"1")),
-        Value::Int(i) => Piece::Int(i),
+        Value::Int(i) => Piece::Text(Text::of_int(i)),
+        Value::Float(x) if x.is_nan() => return Err(nan_as("text", line)),
+        Value::Float(x) => Piece::Text(Text::of_float(x)),
         Value::Str(s) => Piece::Str(s),
         Value::Array(_) => return Err(Refusal::at("an array written as text", line)),
     })
 }
 
 /// How a string reads as a number.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Numeric {
     Int(i64),
-    /// Numeric, but a float: whp does not hold floats yet.
-    Float,
+    Float(f64),
     /// A number followed by other text.
     Leading,
     No,
@@ -178,9 +215,9 @@ fn is_ws(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
 }
 
-/// A numeric string, as the manual defines one: whitespace, a sign, digits with an optional
-/// fraction and exponent, whitespace.
-pub fn numeric(s: &[u8]) -> Numeric {
+/// The number at the start of `s`, after its whitespace, and where it ends: an int, or a float
+/// where it has a fraction or an exponent or will not fit an int.
+fn leading(s: &[u8]) -> Option<(Num, usize)> {
     let mut i = s.iter().take_while(|&&b| is_ws(b)).count();
     let start = i;
     if matches!(s.get(i), Some(b'+') | Some(b'-')) {
@@ -198,7 +235,7 @@ pub fn numeric(s: &[u8]) -> Numeric {
         }
     }
     if int_digits + frac_digits == 0 {
-        return Numeric::No;
+        return None;
     }
     if matches!(s.get(i), Some(b'e') | Some(b'E')) {
         let mut j = i + 1;
@@ -211,36 +248,136 @@ pub fn numeric(s: &[u8]) -> Numeric {
             i = j + exp;
         }
     }
-    let number_end = i;
-    i += s[i..].iter().take_while(|&&b| is_ws(b)).count();
-    if i < s.len() {
+    let text = std::str::from_utf8(&s[start..i]).ok()?;
+    let n = match (float, text.parse::<i64>()) {
+        (false, Ok(n)) => Num::Int(n),
+        _ => Num::Float(text.parse::<f64>().ok()?),
+    };
+    Some((n, i))
+}
+
+/// A numeric string, as the manual defines one: whitespace, a sign, digits with an optional
+/// fraction and exponent, whitespace.
+pub fn numeric(s: &[u8]) -> Numeric {
+    let Some((n, end)) = leading(s) else {
+        return Numeric::No;
+    };
+    if end + s[end..].iter().take_while(|&&b| is_ws(b)).count() < s.len() {
         return Numeric::Leading;
     }
-    if float {
-        return Numeric::Float;
-    }
-    match std::str::from_utf8(&s[start..number_end])
-        .ok()
-        .and_then(|t| t.parse::<i64>().ok())
-    {
-        Some(n) => Numeric::Int(n),
-        None => Numeric::Float,
+    match n {
+        Num::Int(i) => Numeric::Int(i),
+        Num::Float(x) => Numeric::Float(x),
     }
 }
 
-/// A value as an int operand of arithmetic.
-pub fn to_int_operand(b: &Blocks, v: Value, line: u32) -> Result<i64, Refusal> {
+/// A number, as arithmetic takes it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Num {
+    Int(i64),
+    Float(f64),
+}
+
+impl Num {
+    pub fn float(self) -> f64 {
+        match self {
+            Num::Int(i) => i as f64,
+            Num::Float(x) => x,
+        }
+    }
+
+    pub fn value(self) -> Value {
+        match self {
+            Num::Int(i) => Value::Int(i),
+            Num::Float(x) => Value::Float(x),
+        }
+    }
+}
+
+/// A value as an operand of arithmetic.
+pub fn to_number(b: &Blocks, v: Value, line: u32) -> Result<Num, Refusal> {
     match v {
-        Value::Null => Ok(0),
-        Value::Bool(x) => Ok(x as i64),
-        Value::Int(i) => Ok(i),
+        Value::Null => Ok(Num::Int(0)),
+        Value::Bool(x) => Ok(Num::Int(x as i64)),
+        Value::Int(i) => Ok(Num::Int(i)),
+        Value::Float(x) => Ok(Num::Float(x)),
         Value::Str(s) => match numeric(b.bytes(s)) {
-            Numeric::Int(i) => Ok(i),
-            Numeric::Float => Err(Refusal::at("floats", line)),
+            Numeric::Int(i) => Ok(Num::Int(i)),
+            Numeric::Float(x) => Ok(Num::Float(x)),
             Numeric::Leading => Err(Refusal::at("a string that only starts with a number", line)),
             Numeric::No => Err(Refusal::at("arithmetic on a non-numeric string", line)),
         },
         Value::Array(_) => Err(Refusal::at("arithmetic on an array", line)),
+    }
+}
+
+/// The floats that truncate to an int: from -2^63 up to, not including, 2^63.
+const INT_RANGE: std::ops::Range<f64> = (i64::MIN as f64)..-(i64::MIN as f64);
+
+/// A float as an int, where PHP converts it without a word: a whole number in range.
+pub fn whole(x: f64, line: u32) -> Result<i64, Refusal> {
+    if x.is_finite() && x.fract() == 0.0 && INT_RANGE.contains(&x) {
+        Ok(x as i64)
+    } else if x.is_finite() && INT_RANGE.contains(&x) {
+        Err(Refusal::at(
+            "a float with a fraction where an int is wanted, which PHP deprecates",
+            line,
+        ))
+    } else {
+        Err(Refusal::at(
+            "a float that is no int where an int is wanted, which PHP warns about",
+            line,
+        ))
+    }
+}
+
+/// A value as an int operand: of `%`, of the bitwise operators, of a function's int parameter.
+pub fn to_int_operand(b: &Blocks, v: Value, line: u32) -> Result<i64, Refusal> {
+    match to_number(b, v, line)? {
+        Num::Int(i) => Ok(i),
+        Num::Float(x) => whole(x, line),
+    }
+}
+
+/// `(int)`: a float truncated, a string's leading number, saturating, anything else as PHP casts
+/// it.
+pub fn to_int(b: &Blocks, v: Value, line: u32) -> Result<i64, Refusal> {
+    Ok(match v {
+        Value::Null => 0,
+        Value::Bool(x) => x as i64,
+        Value::Int(i) => i,
+        Value::Float(x) => float_to_int(x, line)?,
+        Value::Str(s) => match leading(b.bytes(s)) {
+            None => 0,
+            Some((Num::Int(i), _)) => i,
+            Some((Num::Float(x), _)) if x.is_nan() => 0,
+            Some((Num::Float(x), _)) => x as i64,
+        },
+        Value::Array(a) => (b.len(a) > 0) as i64,
+    })
+}
+
+/// A float truncated to an int. Out of range, NAN or INF, PHP 8.5 warns, so whp refuses.
+pub fn float_to_int(x: f64, line: u32) -> Result<i64, Refusal> {
+    if x.is_finite() && INT_RANGE.contains(&x) {
+        Ok(x as i64)
+    } else {
+        Err(Refusal::at(
+            "a float that is no int, cast to an int, which PHP warns about",
+            line,
+        ))
+    }
+}
+
+/// `(float)`: a string's leading number, anything else as PHP casts it.
+pub fn to_float(b: &Blocks, v: Value) -> f64 {
+    match v {
+        Value::Null => 0.0,
+        Value::Bool(x) => x as i64 as f64,
+        Value::Int(i) => i as f64,
+        Value::Float(x) => x,
+        Value::Str(s) => leading(b.bytes(s)).map_or(0.0, |(n, _)| n.float()),
+        Value::Array(a) => (b.len(a) > 0) as i64 as f64,
     }
 }
 
@@ -249,6 +386,17 @@ pub fn to_key(b: &Blocks, v: Value, line: u32) -> Result<Key, Refusal> {
     match v {
         Value::Int(i) => Ok(Key::Int(i)),
         Value::Bool(x) => Ok(Key::Int(x as i64)),
+        Value::Float(x) => match whole(x, line) {
+            Ok(i) => Ok(Key::Int(i)),
+            Err(_) if x.is_finite() && x.fract() != 0.0 => Err(Refusal::at(
+                "a float with a fraction as an array key, which PHP deprecates",
+                line,
+            )),
+            Err(_) => Err(Refusal::at(
+                "a float that is no int as an array key, which PHP warns about",
+                line,
+            )),
+        },
         Value::Str(s) => Ok(match int_key(b.bytes(s)) {
             Some(n) => Key::Int(n),
             None => Key::Str(s),
@@ -273,44 +421,78 @@ pub fn int_key(s: &[u8]) -> Option<i64> {
 // ---------------------------------------------------------------------------------------------
 // Comparison, as the manual's comparison table sets it out
 
-/// `a <=> b`, or none where two arrays cannot be compared.
-pub fn compare(b: &Blocks, x: Value, y: Value, line: u32) -> Result<Option<Ordering>, Refusal> {
-    use Value::*;
-    Ok(Some(match (x, y) {
-        (Null, Str(s)) => compare_strings(b"", b.bytes(s), line)?,
-        (Str(s), Null) => compare_strings(b.bytes(s), b"", line)?,
-        (Bool(_) | Null, _) | (_, Bool(_) | Null) => truthy(b, x).cmp(&truthy(b, y)),
-        (Int(i), Int(j)) => i.cmp(&j),
-        (Int(i), Str(s)) => {
-            let s = b.bytes(s);
-            match numeric(s) {
-                Numeric::Int(j) => i.cmp(&j),
-                Numeric::Float => return Err(Refusal::at("comparing with a float", line)),
-                _ => i.to_string().as_bytes().cmp(s),
-            }
-        }
-        (Str(s), Int(j)) => {
-            let s = b.bytes(s);
-            match numeric(s) {
-                Numeric::Int(i) => i.cmp(&j),
-                Numeric::Float => return Err(Refusal::at("comparing with a float", line)),
-                _ => s.cmp(j.to_string().as_bytes()),
-            }
-        }
-        (Str(s), Str(t)) => compare_strings(b.bytes(s), b.bytes(t), line)?,
-        (Array(p), Array(q)) => return compare_arrays(b, p, q, line),
-        (Array(_), _) => Ordering::Greater,
-        (_, Array(_)) => Ordering::Less,
-    }))
+/// Two numbers: two ints as ints, anything else as two floats; none where NAN is either.
+fn number_order(a: Num, b: Num) -> Option<Ordering> {
+    match (a, b) {
+        (Num::Int(x), Num::Int(y)) => Some(x.cmp(&y)),
+        _ => a.float().partial_cmp(&b.float()),
+    }
 }
 
-fn compare_strings(x: &[u8], y: &[u8], line: u32) -> Result<Ordering, Refusal> {
-    match (numeric(x), numeric(y)) {
-        (Numeric::Int(a), Numeric::Int(b)) => Ok(a.cmp(&b)),
-        (Numeric::Int(_) | Numeric::Float, Numeric::Int(_) | Numeric::Float) => {
-            Err(Refusal::at("comparing numeric strings as floats", line))
+/// A number written as text, to compare with a string that is not numeric.
+fn number_text(n: Num, line: u32) -> Result<Text, Refusal> {
+    match n {
+        Num::Int(i) => Ok(Text::of_int(i)),
+        Num::Float(x) if x.is_nan() => Err(nan_as("text", line)),
+        Num::Float(x) => Ok(Text::of_float(x)),
+    }
+}
+
+/// A number against a string: as two numbers where the string is numeric, else as two strings.
+fn number_and_string(n: Num, s: &[u8], line: u32) -> Result<Option<Ordering>, Refusal> {
+    Ok(match numeric(s) {
+        Numeric::Int(i) => number_order(n, Num::Int(i)),
+        Numeric::Float(x) => number_order(n, Num::Float(x)),
+        _ => Some(number_text(n, line)?.bytes().cmp(s)),
+    })
+}
+
+/// `a <=> b`, or none where they have no order: NAN on either side, or two arrays that cannot be
+/// compared.
+pub fn compare(b: &Blocks, x: Value, y: Value, line: u32) -> Result<Option<Ordering>, Refusal> {
+    use Value::*;
+    let number = |v: Value| match v {
+        Int(i) => Some(Num::Int(i)),
+        Float(f) => Some(Num::Float(f)),
+        _ => None,
+    };
+    Ok(match (x, y) {
+        (Null, Str(s)) => compare_strings(b"", b.bytes(s)),
+        (Str(s), Null) => compare_strings(b.bytes(s), b""),
+        (Bool(_) | Null, _) | (_, Bool(_) | Null) => {
+            Some(truthy(b, x, line)?.cmp(&truthy(b, y, line)?))
         }
-        _ => Ok(x.cmp(y)),
+        (Int(_) | Float(_), Int(_) | Float(_)) => {
+            number_order(number(x).expect("a number"), number(y).expect("a number"))
+        }
+        (Int(_) | Float(_), Str(s)) => {
+            number_and_string(number(x).expect("a number"), b.bytes(s), line)?
+        }
+        (Str(s), Int(_) | Float(_)) => {
+            number_and_string(number(y).expect("a number"), b.bytes(s), line)?
+                .map(Ordering::reverse)
+        }
+        (Str(s), Str(t)) => compare_strings(b.bytes(s), b.bytes(t)),
+        (Array(p), Array(q)) => return compare_arrays(b, p, q, line),
+        (Array(_), _) => Some(Ordering::Greater),
+        (_, Array(_)) => Some(Ordering::Less),
+    })
+}
+
+/// Two strings: as two numbers where both are numeric, unless both lie past the float range;
+/// otherwise byte by byte.
+fn compare_strings(x: &[u8], y: &[u8]) -> Option<Ordering> {
+    let as_number = |n: Numeric| match n {
+        Numeric::Int(i) => Some(Num::Int(i)),
+        Numeric::Float(f) => Some(Num::Float(f)),
+        _ => None,
+    };
+    match (as_number(numeric(x)), as_number(numeric(y))) {
+        (Some(Num::Float(a)), Some(Num::Float(c))) if a.is_infinite() && c.is_infinite() => {
+            Some(x.cmp(y))
+        }
+        (Some(a), Some(c)) => number_order(a, c),
+        _ => Some(x.cmp(y)),
     }
 }
 
@@ -341,6 +523,15 @@ pub fn loose_equal(b: &Blocks, x: Value, y: Value, line: u32) -> Result<bool, Re
     Ok(compare(b, x, y, line)? == Some(Ordering::Equal))
 }
 
+/// `a <=> b` as PHP gives it: 1 where they have no order.
+pub fn spaceship(b: &Blocks, x: Value, y: Value, line: u32) -> Result<i64, Refusal> {
+    Ok(match compare(b, x, y, line)? {
+        Some(Ordering::Less) => -1,
+        Some(Ordering::Equal) => 0,
+        _ => 1,
+    })
+}
+
 /// `a === b`: the same type and the same value; arrays hold the same pairs in the same order.
 pub fn identical(b: &Blocks, x: Value, y: Value) -> bool {
     use Value::*;
@@ -348,6 +539,7 @@ pub fn identical(b: &Blocks, x: Value, y: Value) -> bool {
         (Null, Null) => true,
         (Bool(p), Bool(q)) => p == q,
         (Int(p), Int(q)) => p == q,
+        (Float(p), Float(q)) => p == q,
         (Str(p), Str(q)) => b.bytes(p) == b.bytes(q),
         (Array(p), Array(q)) => {
             let (ex, ey) = (b.entries(p), b.entries(q));
@@ -373,7 +565,7 @@ mod tests {
     fn numeric_strings() {
         assert_eq!(numeric(b" 7"), Numeric::Int(7));
         assert_eq!(numeric(b"7 "), Numeric::Int(7));
-        assert_eq!(numeric(b"1e1"), Numeric::Float);
+        assert_eq!(numeric(b"1e1"), Numeric::Float(10.0));
         assert_eq!(numeric(b"9a"), Numeric::Leading);
         assert_eq!(numeric(b"abc"), Numeric::No);
         assert_eq!(numeric(b""), Numeric::No);
@@ -411,7 +603,19 @@ mod tests {
     #[test]
     fn ints_are_written_in_decimal() {
         for i in [0, -1, 42, i64::MIN, i64::MAX] {
-            assert_eq!(int_text(i, &mut [0; 20]), i.to_string().as_bytes());
+            assert_eq!(Text::of_int(i).bytes(), i.to_string().as_bytes());
         }
+    }
+
+    #[test]
+    fn numeric_strings_read_as_doubles() {
+        assert_eq!(numeric(b"1.5"), Numeric::Float(1.5));
+        assert_eq!(numeric(b" .5"), Numeric::Float(0.5));
+        assert_eq!(numeric(b"1e1000"), Numeric::Float(f64::INFINITY));
+        assert_eq!(
+            numeric(b"9223372036854775808"),
+            Numeric::Float(9223372036854775808.0)
+        );
+        assert_eq!(numeric(b"1_000"), Numeric::Leading);
     }
 }

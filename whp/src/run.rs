@@ -20,11 +20,11 @@ use crate::Refusal;
 use crate::block::Blocks;
 use crate::builtins;
 use crate::compile::{Code, Function, Lit, Op, Page};
-use crate::parse::{BinOp, IncludeKind, UnOp};
+use crate::parse::{BinOp, CastTo, IncludeKind, UnOp};
 use crate::store::Store;
 use crate::value::{
-    ArrayRef, Numeric, Piece, Str, Value, byte, compare, identical, int_text, loose_equal, numeric,
-    piece, to_int_operand, to_key, truthy, type_name,
+    ArrayRef, Num, Numeric, Piece, Str, Value, byte, compare, identical, loose_equal, numeric,
+    piece, spaceship, to_float, to_int, to_int_operand, to_key, to_number, truthy, type_name,
 };
 
 /// What a request did, read when it ends.
@@ -184,6 +184,8 @@ struct Machine<'s, S: Store + ?Sized> {
     walks: Vec<Walk>,
     /// The pieces of a concatenation, kept from one to the next.
     pieces: Vec<Piece>,
+    /// What the last built-in wrote to the page.
+    printed: Vec<u8>,
     functions: HashMap<&'static [u8], (&'static Page, &'static Function)>,
     included: HashSet<&'static [u8]>,
     /// Whether the entry page has been declared: its first run does it.
@@ -199,8 +201,54 @@ fn lit(l: &'static Lit) -> Value {
         Lit::Null => Value::Null,
         Lit::Bool(b) => Value::Bool(*b),
         Lit::Int(i) => Value::Int(*i),
+        Lit::Float(bits) => Value::Float(f64::from_bits(*bits)),
         Lit::Str(s) => Value::Str(Str::Page(s)),
     }
+}
+
+/// `+`, `-`, `*`, `/` and `**` as PHP computes them: two ints stay an int while the answer fits,
+/// and become a float where it would not; anything with a float is a float.
+fn arith(op: BinOp, x: Num, y: Num, line: u32) -> Result<Value, Refusal> {
+    let floats = |f: fn(f64, f64) -> f64| Value::Float(f(x.float(), y.float()));
+    Ok(match (op, x, y) {
+        (BinOp::Div, _, _) if y.float() == 0.0 => {
+            return Err(Refusal::at("division by zero", line));
+        }
+        (BinOp::Add, Num::Int(p), Num::Int(q)) => {
+            p.checked_add(q).map_or(floats(|a, b| a + b), Value::Int)
+        }
+        (BinOp::Sub, Num::Int(p), Num::Int(q)) => {
+            p.checked_sub(q).map_or(floats(|a, b| a - b), Value::Int)
+        }
+        (BinOp::Mul, Num::Int(p), Num::Int(q)) => {
+            p.checked_mul(q).map_or(floats(|a, b| a * b), Value::Int)
+        }
+        (BinOp::Div, Num::Int(p), Num::Int(q)) if p.checked_rem(q) == Some(0) => {
+            p.checked_div(q).map_or(floats(|a, b| a / b), Value::Int)
+        }
+        (BinOp::Pow, Num::Int(0), Num::Int(q)) if q < 0 => {
+            return Err(Refusal::at(
+                "0 to a negative power, which PHP deprecates",
+                line,
+            ));
+        }
+        (BinOp::Pow, Num::Int(p), Num::Int(q)) if q >= 0 => u32::try_from(q)
+            .ok()
+            .and_then(|q| p.checked_pow(q))
+            .map_or(floats(f64::powf), Value::Int),
+        (BinOp::Pow, _, _) if x.float() == 0.0 && y.float() < 0.0 => {
+            return Err(Refusal::at(
+                "0 to a negative power, which PHP deprecates",
+                line,
+            ));
+        }
+        (BinOp::Add, _, _) => floats(|a, b| a + b),
+        (BinOp::Sub, _, _) => floats(|a, b| a - b),
+        (BinOp::Mul, _, _) => floats(|a, b| a * b),
+        (BinOp::Div, _, _) => floats(|a, b| a / b),
+        (BinOp::Pow, _, _) => floats(f64::powf),
+        _ => unreachable!("an arithmetic operator"),
+    })
 }
 
 /// Writes a piece of text to the page.
@@ -211,10 +259,9 @@ fn emit(
     p: Piece,
     line: u32,
 ) -> Result<(), Refusal> {
-    let mut text = [0; 20];
-    let bytes = match p {
-        Piece::Str(s) => blocks.bytes(s),
-        Piece::Int(i) => int_text(i, &mut text),
+    let bytes = match &p {
+        Piece::Str(s) => blocks.bytes(*s),
+        Piece::Text(t) => t.bytes(),
     };
     *out_bytes += bytes.len() as u64;
     sink.write_all(bytes)
@@ -233,6 +280,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             frames: Vec::new(),
             walks: Vec::new(),
             pieces: Vec::new(),
+            printed: Vec::new(),
             functions: HashMap::new(),
             included: HashSet::new(),
             started: false,
@@ -368,6 +416,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         line,
                     ));
                 };
+                let step = if inc { 1.0 } else { -1.0 };
                 let new = match old {
                     Value::Null if inc => Value::Int(1),
                     Value::Int(i) => {
@@ -376,10 +425,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         } else {
                             i.checked_sub(1)
                         };
-                        Value::Int(n.ok_or_else(|| {
-                            Refusal::at("an int stepped past its range into a float", line)
-                        })?)
+                        n.map_or(Value::Float(i as f64 + step), Value::Int)
                     }
+                    Value::Float(x) => Value::Float(x + step),
                     _ => return Err(Refusal::at("++ or -- on something other than an int", line)),
                 };
                 self.blocks.set_var(f.scope, name(var), new);
@@ -442,15 +490,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Op::Unary(op) => {
                 let a = self.pop();
                 let r = match op {
-                    UnOp::Not => Value::Bool(!truthy(&self.blocks, a)),
-                    UnOp::Neg => Value::Int(
-                        to_int_operand(&self.blocks, a, line)?
+                    UnOp::Not => Value::Bool(!truthy(&self.blocks, a, line)?),
+                    UnOp::Neg => match to_number(&self.blocks, a, line)? {
+                        Num::Int(i) => i
                             .checked_neg()
-                            .ok_or_else(|| {
-                                Refusal::at("an int negated past its range into a float", line)
-                            })?,
-                    ),
-                    UnOp::Plus => Value::Int(to_int_operand(&self.blocks, a, line)?),
+                            .map_or(Value::Float(-(i as f64)), Value::Int),
+                        Num::Float(x) => Value::Float(-x),
+                    },
+                    UnOp::Plus => to_number(&self.blocks, a, line)?.value(),
                 };
                 self.blocks.release(a);
                 self.stack.push(r);
@@ -458,7 +505,35 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Op::ToBool => {
                 let a = self.pop();
                 self.blocks.release(a);
-                self.stack.push(Value::Bool(truthy(&self.blocks, a)));
+                self.stack.push(Value::Bool(truthy(&self.blocks, a, line)?));
+            }
+            Op::Cast(to) => {
+                let v = self.pop();
+                let r = match to {
+                    CastTo::Int => Value::Int(to_int(&self.blocks, v, line)?),
+                    CastTo::Float => Value::Float(to_float(&self.blocks, v)),
+                    CastTo::Bool => Value::Bool(truthy(&self.blocks, v, line)?),
+                    CastTo::Str => match v {
+                        Value::Str(_) => v,
+                        v => Value::Str(self.blocks.concat(&[piece(v, line)?], false, line)?),
+                    },
+                    CastTo::Array => match v {
+                        Value::Array(_) => v,
+                        Value::Null => Value::Array(self.blocks.new_array()),
+                        v => {
+                            let a = self.blocks.new_array();
+                            self.blocks.push(a, v, line)?;
+                            Value::Array(a)
+                        }
+                    },
+                };
+                if !matches!(
+                    (v, r),
+                    (Value::Array(_), Value::Array(_)) | (Value::Str(_), Value::Str(_))
+                ) {
+                    self.blocks.release(v);
+                }
+                self.stack.push(r);
             }
             Op::Concat(n) => {
                 let at = self.stack.len() - n as usize;
@@ -507,19 +582,19 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Op::JumpIfFalse(t) => {
                 let v = self.pop();
                 self.blocks.release(v);
-                if !truthy(&self.blocks, v) {
+                if !truthy(&self.blocks, v, line)? {
                     self.frame().pc = t as usize;
                 }
             }
             Op::JumpIfTrue(t) => {
                 let v = self.pop();
                 self.blocks.release(v);
-                if truthy(&self.blocks, v) {
+                if truthy(&self.blocks, v, line)? {
                     self.frame().pc = t as usize;
                 }
             }
             Op::JumpIfTruthyKeep(t) => {
-                if truthy(&self.blocks, self.top()) {
+                if truthy(&self.blocks, self.top(), line)? {
                     self.frame().pc = t as usize;
                 } else {
                     let v = self.pop();
@@ -541,6 +616,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Op::Call { name: n, argc } => {
                 if let Some(w) = self.call(name(n), argc as usize, line)? {
                     return Ok(Flow::Wait(w));
+                }
+                if !self.printed.is_empty() {
+                    self.out_bytes += self.printed.len() as u64;
+                    sink.write_all(&self.printed)
+                        .map_err(|e| Refusal::at(format!("writing the page out: {e}"), line))?;
+                    self.printed.clear();
                 }
             }
             Op::Return => return self.ret(),
@@ -610,7 +691,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Op::Include(kind) => {
                 let path: Vec<u8> = match piece(self.top(), line)? {
                     Piece::Str(s) => self.blocks.bytes(s).to_vec(),
-                    Piece::Int(i) => int_text(i, &mut [0; 20]).to_vec(),
+                    Piece::Text(t) => t.bytes().to_vec(),
                 };
                 let Some(page) = self
                     .loaded
@@ -820,43 +901,18 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     }
 
     fn binary(&mut self, op: BinOp, a: Value, b: Value, line: u32) -> Result<Value, Refusal> {
-        let int = |r: Option<i64>| {
-            r.map(Value::Int)
-                .ok_or_else(|| Refusal::at("an int result past its range, a float", line))
-        };
         let bl = &self.blocks;
         Ok(match op {
-            BinOp::Add => {
-                int(to_int_operand(bl, a, line)?.checked_add(to_int_operand(bl, b, line)?))?
-            }
-            BinOp::Sub => {
-                int(to_int_operand(bl, a, line)?.checked_sub(to_int_operand(bl, b, line)?))?
-            }
-            BinOp::Mul => {
-                int(to_int_operand(bl, a, line)?.checked_mul(to_int_operand(bl, b, line)?))?
-            }
-            BinOp::Div => {
-                let (x, y) = (to_int_operand(bl, a, line)?, to_int_operand(bl, b, line)?);
-                if y == 0 {
-                    return Err(Refusal::at("division by zero", line));
-                }
-                if x.checked_rem(y) != Some(0) {
-                    return Err(Refusal::at("a division with a remainder, a float", line));
-                }
-                int(x.checked_div(y))?
+            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Pow => {
+                let (x, y) = (to_number(bl, a, line)?, to_number(bl, b, line)?);
+                arith(op, x, y, line)?
             }
             BinOp::Mod => {
                 let (x, y) = (to_int_operand(bl, a, line)?, to_int_operand(bl, b, line)?);
                 if y == 0 {
                     return Err(Refusal::at("modulo by zero", line));
                 }
-                int(x.checked_rem(y))?
-            }
-            BinOp::Pow => {
-                let (x, y) = (to_int_operand(bl, a, line)?, to_int_operand(bl, b, line)?);
-                let y =
-                    u32::try_from(y).map_err(|_| Refusal::at("a negative power, a float", line))?;
-                int(x.checked_pow(y))?
+                Value::Int(x.wrapping_rem(y))
             }
             BinOp::Concat => {
                 let pieces = [piece(a, line)?, piece(b, line)?];
@@ -878,12 +934,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 compare(bl, b, a, line)?,
                 Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
             )),
-            BinOp::Spaceship => Value::Int(match compare(bl, a, b, line)? {
-                Some(std::cmp::Ordering::Less) => -1,
-                Some(std::cmp::Ordering::Equal) => 0,
-                _ => 1,
-            }),
-            BinOp::Xor => Value::Bool(truthy(bl, a) ^ truthy(bl, b)),
+            BinOp::Spaceship => Value::Int(spaceship(bl, a, b, line)?),
+            BinOp::Xor => Value::Bool(truthy(bl, a, line)? ^ truthy(bl, b, line)?),
             BinOp::And | BinOp::Or => unreachable!("compiled to jumps"),
         })
     }
@@ -969,6 +1021,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if builtins::waits(key) {
             return self.wait(key, argc, line);
         }
+        if builtins::by_reference(key) {
+            return Err(Refusal::at(
+                format!(
+                    "references, which {}() takes its variable by",
+                    String::from_utf8_lossy(key)
+                ),
+                line,
+            ));
+        }
         let Some(builtin) = builtins::find(key) else {
             return Err(Refusal::at(
                 format!(
@@ -980,7 +1041,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         };
         let args: Vec<Value> = self.stack[at..].to_vec();
         self.stack.truncate(at);
-        let r = builtin(&mut self.blocks, &args, line)?;
+        self.printed.clear();
+        let r = builtin(&mut self.blocks, &args, &mut self.printed, line)?;
         for a in args {
             self.blocks.release(a);
         }

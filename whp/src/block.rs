@@ -18,7 +18,7 @@ use std::mem::size_of;
 use hashbrown::{DefaultHashBuilder, HashMap, HashTable};
 
 use crate::Refusal;
-use crate::value::{ARRAY_LIMIT, ArrayRef, Key, Piece, STRING_LIMIT, Span, Str, Value, int_text};
+use crate::value::{ARRAY_LIMIT, ArrayRef, Key, Piece, STRING_LIMIT, Span, Str, Value};
 
 /// The first chunk of a block's strings, and the most a chunk grows to.
 const CHUNK_FIRST: usize = 256;
@@ -384,7 +384,7 @@ impl Blocks {
     fn piece_len(p: Piece) -> usize {
         match p {
             Piece::Str(s) => s.len(),
-            Piece::Int(i) => int_text(i, &mut [0; 20]).len(),
+            Piece::Text(t) => t.bytes().len(),
         }
     }
 
@@ -428,11 +428,7 @@ impl Blocks {
     fn append(&mut self, d: usize, to: Place, piece: Piece) {
         let before = self.list[d].place(to).capacity();
         match piece {
-            Piece::Int(i) => {
-                let mut text = [0; 20];
-                let text = int_text(i, &mut text);
-                self.list[d].place_mut(to).extend_from_slice(text);
-            }
+            Piece::Text(t) => self.list[d].place_mut(to).extend_from_slice(t.bytes()),
             Piece::Str(Str::Page(b)) => self.list[d].place_mut(to).extend_from_slice(b),
             Piece::Str(Str::Made(s)) => {
                 let from = Place::of(s.place);

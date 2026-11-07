@@ -10,7 +10,7 @@ use winnow::error::ContextError;
 use winnow::prelude::*;
 use winnow::token::any;
 
-use crate::lex::{Kind, Kw, Magic, Op, Token};
+use crate::lex::{Cast, Kind, Kw, Magic, Op, Token};
 
 /// A token as the parser sees it: whitespace, comments and open tags are gone.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -115,6 +115,16 @@ pub enum UnOp {
     Plus,
 }
 
+/// What a cast makes of its operand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CastTo {
+    Int,
+    Float,
+    Str,
+    Bool,
+    Array,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IncludeKind {
     Include,
@@ -135,6 +145,7 @@ pub enum Expr<'s> {
     Null,
     Bool(bool),
     Int(i64),
+    Float(f64),
     Str(Vec<u8>),
     Interp(Vec<Part<'s>>, u32),
     Var(&'s [u8], u32),
@@ -146,6 +157,7 @@ pub enum Expr<'s> {
         line: u32,
     },
     Unary(UnOp, Box<Expr<'s>>, u32),
+    Cast(CastTo, Box<Expr<'s>>, u32),
     Bin(BinOp, Box<Expr<'s>>, Box<Expr<'s>>, u32),
     Coalesce(Box<Expr<'s>>, Box<Expr<'s>>),
     Ternary(Box<Expr<'s>>, Option<Box<Expr<'s>>>, Box<Expr<'s>>),
@@ -232,11 +244,11 @@ fn explain(toks: &[Tok<'_>], at: usize) -> ParseError {
         .iter()
         .position(|t| matches!(t.kind, Kind::Char(b';') | Kind::CloseTag))
         .map_or(toks.len(), |p| at + p + 1);
-    for t in &toks[at..end] {
-        if let Some(what) = construct(t) {
+    for (n, t) in toks[at..end].iter().enumerate() {
+        if let Some(what) = construct(t, toks.get(at + n + 1)) {
             return ParseError {
                 line: t.line,
-                what: format!("whp does not run {what} yet"),
+                what: what.to_string(),
             };
         }
     }
@@ -249,9 +261,21 @@ fn explain(toks: &[Tok<'_>], at: usize) -> ParseError {
     }
 }
 
-/// The constructs outside whp's subset, by the token that starts them.
-fn construct(t: &Tok<'_>) -> Option<&'static str> {
+/// The constructs outside whp's subset, by the token that starts them and the one after it.
+fn construct(t: &Tok<'_>, next: Option<&Tok<'_>>) -> Option<&'static str> {
+    let next_kind = next.map(|n| n.kind);
     Some(match t.kind {
+        Kind::Keyword(Kw::Static)
+            if matches!(next_kind, Some(Kind::Keyword(Kw::Fn | Kw::Function))) =>
+        {
+            "closures"
+        }
+        Kind::String
+            if t.text.eq_ignore_ascii_case(b"enum") && matches!(next_kind, Some(Kind::String)) =>
+        {
+            "enums"
+        }
+        Kind::Keyword(Kw::Function) if next_kind == Some(Kind::Char(b'(')) => "closures",
         Kind::Keyword(k) => match k {
             Kw::Class | Kw::Interface | Kw::Trait | Kw::Abstract | Kw::Final | Kw::Readonly => {
                 "classes"
@@ -272,14 +296,13 @@ fn construct(t: &Tok<'_>) -> Option<&'static str> {
             Kw::Const => "constants",
             _ => return None,
         },
-        Kind::DNumber => "floats",
+        Kind::Magic(Magic::Namespace) => "namespaces",
         Kind::Op(Op::Arrow | Op::NullsafeArrow) => "objects",
         Kind::Op(Op::DoubleColon) => "classes",
         Kind::Op(Op::Pipe) => "the pipe operator",
         Kind::Op(Op::Ellipsis) => "variadics and spreads",
         Kind::AmpVar | Kind::AmpNotVar => "references",
         Kind::Attribute => "attributes",
-        Kind::Cast(_) => "casts",
         Kind::NameQualified | Kind::NameRelative => "namespaces",
         Kind::DollarOpenCurlyBraces => "${…} in strings",
         Kind::Char(b'@') => "@",
@@ -580,6 +603,7 @@ enum Prefix {
     IncDec(bool),
     Print,
     Include(IncludeKind),
+    Cast(Cast),
     Refused(&'static str),
 }
 
@@ -605,14 +629,10 @@ fn infix(k: Kind) -> Option<(i64, Assoc, Infix)> {
         Kind::Op(Op::ModEqual) => (power::ASSIGN, Right, Assign(Some(BinOp::Mod))),
         Kind::Op(Op::PowEqual) => (power::ASSIGN, Right, Assign(Some(BinOp::Pow))),
         Kind::Op(Op::ConcatEqual) => (power::ASSIGN, Right, Assign(Some(BinOp::Concat))),
+        Kind::Op(Op::CoalesceEqual) => (power::ASSIGN, Right, Refused("??=")),
         Kind::Op(
-            Op::CoalesceEqual
-            | Op::AndEqual
-            | Op::OrEqual
-            | Op::XorEqual
-            | Op::ShiftLeftEqual
-            | Op::ShiftRightEqual,
-        ) => (power::ASSIGN, Right, Refused("this assignment operator")),
+            Op::AndEqual | Op::OrEqual | Op::XorEqual | Op::ShiftLeftEqual | Op::ShiftRightEqual,
+        ) => (power::ASSIGN, Right, Refused("bitwise operators")),
         Kind::Op(Op::Coalesce) => (power::COALESCE, Right, Coalesce),
         Kind::Op(Op::BooleanOr) => (power::BOOLEAN_OR, Left, Bin(BinOp::Or)),
         Kind::Op(Op::BooleanAnd) => (power::BOOLEAN_AND, Left, Bin(BinOp::And)),
@@ -655,7 +675,7 @@ fn prefix(k: Kind) -> Option<(i64, Prefix)> {
         Kind::Op(Op::Dec) => (power::UNARY, Prefix::IncDec(false)),
         Kind::Char(b'~') => (power::UNARY, Prefix::Refused("bitwise operators")),
         Kind::Char(b'@') => (power::UNARY, Prefix::Refused("@")),
-        Kind::Cast(_) => (power::UNARY, Prefix::Refused("casts")),
+        Kind::Cast(c) => (power::UNARY, Prefix::Cast(c)),
         Kind::Keyword(Kw::Print) => (power::PRINT, Prefix::Print),
         Kind::Keyword(Kw::Include) => (power::PRINT, Prefix::Include(IncludeKind::Include)),
         Kind::Keyword(Kw::IncludeOnce) => (power::PRINT, Prefix::Include(IncludeKind::IncludeOnce)),
@@ -707,6 +727,34 @@ fn fold_prefix<'s>(op: Prefix, a: Expr<'s>, line: u32) -> PResult<Expr<'s>> {
         Prefix::IncDec(inc) => return inc_dec(true, inc, a, line),
         Prefix::Print => Expr::Print(Box::new(a), line),
         Prefix::Include(kind) => Expr::Include(kind, Box::new(a), line),
+        Prefix::Cast(c) => {
+            let to = match c {
+                Cast::Int => CastTo::Int,
+                Cast::Float => CastTo::Float,
+                Cast::String => CastTo::Str,
+                Cast::Bool => CastTo::Bool,
+                Cast::Array => CastTo::Array,
+                Cast::Integer | Cast::Boolean | Cast::Double | Cast::Binary => {
+                    return Ok(Expr::Refused {
+                        what: "a cast by a name PHP 8.5 deprecates",
+                        line,
+                    });
+                }
+                Cast::Object => {
+                    return Ok(Expr::Refused {
+                        what: "objects",
+                        line,
+                    });
+                }
+                Cast::Real | Cast::Unset | Cast::Void => {
+                    return Ok(Expr::Refused {
+                        what: "a cast PHP does not have",
+                        line,
+                    });
+                }
+            };
+            Expr::Cast(to, Box::new(a), line)
+        }
         Prefix::Refused(what) => Expr::Refused { what, line },
     })
 }
@@ -820,10 +868,17 @@ fn operand<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
                 });
             }
             if t.kind == Kind::Char(b'(') && !matches!(base, Expr::Call { .. }) {
-                return Ok(Expr::Refused {
-                    what: "calling a value",
-                    line: t.line,
-                });
+                let line = t.line;
+                let what = if matches!(base, Expr::Var(..)) {
+                    "calling a variable"
+                } else {
+                    "calling a value"
+                };
+                ch(b'(').parse_next(i)?;
+                let _: Vec<Expr<'s>> =
+                    terminated(separated(0.., argument, ch(b',')), opt(ch(b','))).parse_next(i)?;
+                ch(b')').parse_next(i)?;
+                return Ok(Expr::Refused { what, line });
             }
         }
         return Ok(base);
@@ -846,10 +901,7 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         }
         Kind::DNumber => {
             any.parse_next(i)?;
-            Ok(Expr::Refused {
-                what: "floats",
-                line: t.line,
-            })
+            Ok(Expr::Float(float_literal(t.text)))
         }
         Kind::ConstantEncapsedString => {
             any.parse_next(i)?;
@@ -922,6 +974,16 @@ fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             b"PHP_INT_MAX" => Expr::Int(i64::MAX),
             b"PHP_INT_MIN" => Expr::Int(i64::MIN),
             b"PHP_INT_SIZE" => Expr::Int(8),
+            b"INF" => Expr::Float(f64::INFINITY),
+            b"NAN" => Expr::Float(f64::NAN),
+            b"PHP_FLOAT_EPSILON" => Expr::Float(f64::EPSILON),
+            b"PHP_FLOAT_MAX" => Expr::Float(f64::MAX),
+            b"PHP_FLOAT_MIN" => Expr::Float(f64::MIN_POSITIVE),
+            b"PHP_FLOAT_DIG" => Expr::Int(15),
+            b"PHP_ROUND_HALF_UP" => Expr::Int(1),
+            b"PHP_ROUND_HALF_DOWN" => Expr::Int(2),
+            b"PHP_ROUND_HALF_EVEN" => Expr::Int(3),
+            b"PHP_ROUND_HALF_ODD" => Expr::Int(4),
             _ => Expr::Refused {
                 what: "constants",
                 line: t.line,
@@ -939,9 +1001,18 @@ fn argument<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             });
         }
         if a.kind == Kind::Op(Op::Ellipsis) {
+            let line = a.line;
+            any.parse_next(i)?;
+            if i.first().is_some_and(|t| t.kind == Kind::Char(b')')) {
+                return Ok(Expr::Refused {
+                    what: "first-class callables",
+                    line,
+                });
+            }
+            expr(i)?;
             return Ok(Expr::Refused {
                 what: "spreads",
-                line: a.line,
+                line,
             });
         }
     }
@@ -1183,6 +1254,34 @@ fn num_string<'s>(text: &[u8], negative: bool) -> Expr<'s> {
         return Expr::Int(n);
     }
     Expr::Str(s)
+}
+
+/// A float literal: decimal, or an integer in any base too large for an int.
+fn float_literal(text: &[u8]) -> f64 {
+    let clean: String = text
+        .iter()
+        .filter(|&&b| b != b'_')
+        .map(|&b| b as char)
+        .collect::<String>()
+        .to_ascii_lowercase();
+    let radix = if let Some(d) = clean.strip_prefix("0x") {
+        Some((16, d))
+    } else if let Some(d) = clean.strip_prefix("0b") {
+        Some((2, d))
+    } else if let Some(d) = clean.strip_prefix("0o") {
+        Some((8, d))
+    } else if clean.len() > 1 && clean.starts_with('0') && clean.bytes().all(|b| b.is_ascii_digit())
+    {
+        Some((8, &clean[1..]))
+    } else {
+        None
+    };
+    match radix {
+        Some((radix, digits)) => digits.chars().fold(0.0, |acc, c| {
+            acc * radix as f64 + c.to_digit(radix).unwrap_or(0) as f64
+        }),
+        None => clean.parse().expect("the lexer passes only floats"),
+    }
 }
 
 fn int_literal(text: &[u8]) -> i64 {
@@ -1430,7 +1529,7 @@ mod tests {
     #[test]
     fn a_class_is_refused_by_name() {
         let err = try_parse("<?php class A {}").unwrap_err();
-        assert_eq!(err.what, "whp does not run classes yet");
+        assert_eq!(err.what, "classes");
     }
 
     #[test]

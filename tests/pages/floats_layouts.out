@@ -1,0 +1,234 @@
+== 0 print_r
+
+== 0 var_dump
+NULL
+== 0 var_export
+NULL
+== 1 print_r
+1
+== 1 var_dump
+bool(true)
+== 1 var_export
+true
+== 2 print_r
+
+== 2 var_dump
+bool(false)
+== 2 var_export
+false
+== 3 print_r
+0
+== 3 var_dump
+int(0)
+== 3 var_export
+0
+== 4 print_r
+-7
+== 4 var_dump
+int(-7)
+== 4 var_export
+-7
+== 5 print_r
+1.5
+== 5 var_dump
+float(1.5)
+== 5 var_export
+1.5
+== 6 print_r
+-0
+== 6 var_dump
+float(-0)
+== 6 var_export
+-0.0
+== 7 print_r
+3
+== 7 var_dump
+float(3)
+== 7 var_export
+3.0
+== 8 print_r
+0.3
+== 8 var_dump
+float(0.30000000000000004)
+== 8 var_export
+0.30000000000000004
+== 9 print_r
+1.0E+100
+== 9 var_dump
+float(1.0E+100)
+== 9 var_export
+1.0E+100
+== 10 print_r
+INF
+== 10 var_dump
+float(INF)
+== 10 var_export
+INF
+== 11 print_r
+-INF
+== 11 var_dump
+float(-INF)
+== 11 var_export
+-INF
+== 12 print_r
+
+== 12 var_dump
+string(0) ""
+== 12 var_export
+''
+== 13 print_r
+a'b\c"d
+
+== 13 var_dump
+string(8) "a'b\c"d
+"
+== 13 var_export
+'a\'b\\c"d
+'
+== 14 print_r
+Array
+(
+)
+
+== 14 var_dump
+array(0) {
+}
+== 14 var_export
+array (
+)
+== 15 print_r
+Array
+(
+    [0] => 1
+    [1] => 2
+)
+
+== 15 var_dump
+array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+}
+== 15 var_export
+array (
+  0 => 1,
+  1 => 2,
+)
+== 16 print_r
+Array
+(
+    [k] => 1.5
+    [2] => Array
+        (
+            [0] => 1
+            [1] => 
+            [2] => Array
+                (
+                )
+
+        )
+
+    [q'x] => s
+)
+
+== 16 var_dump
+array(3) {
+  ["k"]=>
+  float(1.5)
+  [2]=>
+  array(3) {
+    [0]=>
+    bool(true)
+    [1]=>
+    NULL
+    [2]=>
+    array(0) {
+    }
+  }
+  ["q'x"]=>
+  string(1) "s"
+}
+== 16 var_export
+array (
+  'k' => 1.5,
+  2 => 
+  array (
+    0 => true,
+    1 => NULL,
+    2 => 
+    array (
+    ),
+  ),
+  'q\'x' => 's',
+)
+== 17 print_r
+Array
+(
+    [0] => Array
+        (
+            [0] => Array
+                (
+                )
+
+        )
+
+)
+
+== 17 var_dump
+array(1) {
+  [0]=>
+  array(1) {
+    [0]=>
+    array(0) {
+    }
+  }
+}
+== 17 var_export
+array (
+  0 => 
+  array (
+    0 => 
+    array (
+    ),
+  ),
+)
+== 18 print_r
+Array
+(
+    [-1] => neg
+    [7] => x
+)
+
+== 18 var_dump
+array(2) {
+  [-1]=>
+  string(3) "neg"
+  [7]=>
+  string(1) "x"
+}
+== 18 var_export
+array (
+  -1 => 'neg',
+  7 => 'x',
+)
+== returns
+string(23) "Array
+(
+    [0] => 1
+)
+"
+string(19) "array (
+  0 => 1,
+)"
+string(3) "1.5"
+x
+bool(true)
+'x'
+NULL
+int(1)
+string(3) "two"
+array(1) {
+  [0]=>
+  int(3)
+}
