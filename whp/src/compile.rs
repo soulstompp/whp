@@ -218,8 +218,17 @@ struct Emitter {
     loops: Vec<Loop>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LoopKind {
+    Plain,
+    /// A `foreach`, whose walk a jump out of it pops.
+    Foreach,
+    /// A `switch`, whose subject a jump out of it pops.
+    Switch,
+}
+
 struct Loop {
-    foreach: bool,
+    kind: LoopKind,
     breaks: Vec<usize>,
     continues: Vec<usize>,
 }
@@ -433,7 +442,7 @@ impl PageCompiler {
                 self.expr(e, cond)?;
                 let exit = e.emit(Op::JumpIfFalse(0));
                 e.loops.push(Loop {
-                    foreach: false,
+                    kind: LoopKind::Plain,
                     breaks: vec![exit],
                     continues: Vec::new(),
                 });
@@ -444,7 +453,7 @@ impl PageCompiler {
             StmtKind::DoWhile { body, cond } => {
                 let top = e.here();
                 e.loops.push(Loop {
-                    foreach: false,
+                    kind: LoopKind::Plain,
                     breaks: Vec::new(),
                     continues: Vec::new(),
                 });
@@ -475,7 +484,7 @@ impl PageCompiler {
                     }
                 }
                 e.loops.push(Loop {
-                    foreach: false,
+                    kind: LoopKind::Plain,
                     breaks: exit.into_iter().collect(),
                     continues: Vec::new(),
                 });
@@ -501,7 +510,7 @@ impl PageCompiler {
                 let next = e.here();
                 let iter = e.emit(Op::IterNext { key, value, end: 0 });
                 e.loops.push(Loop {
-                    foreach: true,
+                    kind: LoopKind::Foreach,
                     breaks: vec![iter],
                     continues: Vec::new(),
                 });
@@ -538,6 +547,45 @@ impl PageCompiler {
                 }
             }
             StmtKind::Block(b) => self.body(e, b)?,
+            StmtKind::Switch { subject, cases } => {
+                // The subject stays on the stack while the cases are compared with it in turn.
+                self.expr(e, subject)?;
+                let mut tests = Vec::new();
+                for (cond, _) in cases {
+                    if let Some(c) = cond {
+                        e.emit(Op::Dup);
+                        self.expr(e, c)?;
+                        e.emit(Op::Bin(BinOp::Equal));
+                        tests.push(Some(e.emit(Op::JumpIfTrue(0))));
+                    } else {
+                        tests.push(None);
+                    }
+                }
+                let no_match = e.emit(Op::Jump(0));
+                e.loops.push(Loop {
+                    kind: LoopKind::Switch,
+                    breaks: vec![no_match],
+                    continues: Vec::new(),
+                });
+                for (n, (_, body)) in cases.iter().enumerate() {
+                    let here = e.here();
+                    match tests[n] {
+                        Some(j) => e.patch(j, here),
+                        None => {
+                            let lp = e.loops.last_mut().expect("the switch");
+                            lp.breaks.retain(|&b| b != no_match);
+                            e.patch(no_match, here);
+                        }
+                    }
+                    self.body(e, body)?;
+                }
+                let lp = e.loops.pop().expect("the switch");
+                let end = e.here();
+                e.emit(Op::Pop);
+                for b in lp.breaks {
+                    e.patch(b, end);
+                }
+            }
         }
         Ok(())
     }
@@ -561,9 +609,16 @@ impl PageCompiler {
             return self.refuse(e, "break or continue outside as many loops");
         }
         let target = e.loops.len() - n;
-        let inner_walks = e.loops[target + 1..].iter().filter(|l| l.foreach).count();
-        for _ in 0..inner_walks {
-            e.emit(Op::PopIter);
+        if !is_break && e.loops[target].kind == LoopKind::Switch {
+            return self.refuse(e, "continue targeting a switch, which PHP warns about");
+        }
+        let left: Vec<LoopKind> = e.loops[target + 1..].iter().map(|l| l.kind).collect();
+        for kind in left {
+            match kind {
+                LoopKind::Foreach => e.emit(Op::PopIter),
+                LoopKind::Switch => e.emit(Op::Pop),
+                LoopKind::Plain => continue,
+            };
         }
         let j = e.emit(Op::Jump(0));
         let lp = &mut e.loops[target];

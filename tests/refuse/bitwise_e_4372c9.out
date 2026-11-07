@@ -1,0 +1,3 @@
+
+Deprecated: Implicit conversion from float 1.5 to int loses precision in /w/bitwise_e_4372c9.php on line 2
+int(-2)

@@ -1,0 +1,3 @@
+
+Warning: The float INF is not representable as an int, cast occurred in /w/bitwise_e_eb2aae.php on line 2
+int(0)

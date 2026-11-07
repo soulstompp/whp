@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught TypeError: Cannot perform bitwise not on true in /w/bitwise_e_f37fe4.php:2
+Stack trace:
+#0 {main}
+  thrown in /w/bitwise_e_f37fe4.php on line 2

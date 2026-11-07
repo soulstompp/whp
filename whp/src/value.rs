@@ -325,7 +325,7 @@ pub fn whole(x: f64, line: u32) -> Result<i64, Refusal> {
         ))
     } else {
         Err(Refusal::at(
-            "a float that is no int where an int is wanted, which PHP warns about",
+            "a float that is no int where an int is wanted, which PHP warns about or deprecates",
             line,
         ))
     }

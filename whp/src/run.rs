@@ -206,6 +206,20 @@ fn lit(l: &'static Lit) -> Value {
     }
 }
 
+/// `&`, `|` or `^` of two strings, byte by byte: `|` as long as the longer, the others as the shorter.
+fn bytewise(op: BinOp, x: &[u8], y: &[u8]) -> Vec<u8> {
+    let (long, short) = if x.len() >= y.len() { (x, y) } else { (y, x) };
+    match op {
+        BinOp::BitOr => long
+            .iter()
+            .enumerate()
+            .map(|(n, &c)| c | short.get(n).copied().unwrap_or(0))
+            .collect(),
+        BinOp::BitAnd => short.iter().zip(long).map(|(a, b)| a & b).collect(),
+        _ => short.iter().zip(long).map(|(a, b)| a ^ b).collect(),
+    }
+}
+
 /// `+`, `-`, `*`, `/` and `**` as PHP computes them: two ints stay an int while the answer fits,
 /// and become a float where it would not; anything with a float is a float.
 fn arith(op: BinOp, x: Num, y: Num, line: u32) -> Result<Value, Refusal> {
@@ -498,6 +512,21 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         Num::Float(x) => Value::Float(-x),
                     },
                     UnOp::Plus => to_number(&self.blocks, a, line)?.value(),
+                    UnOp::BitNot => match a {
+                        Value::Str(s) => {
+                            let bytes = self.blocks.bytes(s).iter().map(|b| !b).collect();
+                            Value::Str(self.blocks.adopt(bytes))
+                        }
+                        Value::Int(_) | Value::Float(_) => {
+                            Value::Int(!to_int_operand(&self.blocks, a, line)?)
+                        }
+                        v => {
+                            return Err(Refusal::at(
+                                format!("~ on {}, which PHP throws for", type_name(v)),
+                                line,
+                            ));
+                        }
+                    },
                 };
                 self.blocks.release(a);
                 self.stack.push(r);
@@ -917,6 +946,36 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             BinOp::Concat => {
                 let pieces = [piece(a, line)?, piece(b, line)?];
                 Value::Str(self.blocks.concat(&pieces, false, line)?)
+            }
+            BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor => match (a, b) {
+                (Value::Str(x), Value::Str(y)) => {
+                    let (x, y) = (bl.bytes(x), bl.bytes(y));
+                    let bytes = bytewise(op, x, y);
+                    Value::Str(self.blocks.adopt(bytes))
+                }
+                _ => {
+                    let (x, y) = (to_int_operand(bl, a, line)?, to_int_operand(bl, b, line)?);
+                    Value::Int(match op {
+                        BinOp::BitAnd => x & y,
+                        BinOp::BitOr => x | y,
+                        _ => x ^ y,
+                    })
+                }
+            },
+            BinOp::ShiftLeft | BinOp::ShiftRight => {
+                let (x, y) = (to_int_operand(bl, a, line)?, to_int_operand(bl, b, line)?);
+                if y < 0 {
+                    return Err(Refusal::at(
+                        "a shift by a negative number, which PHP throws for",
+                        line,
+                    ));
+                }
+                Value::Int(match (op, y) {
+                    (BinOp::ShiftLeft, 64..) => 0,
+                    (BinOp::ShiftLeft, _) => x.wrapping_shl(y as u32),
+                    (_, 64..) => x >> 63,
+                    _ => x >> y,
+                })
             }
             BinOp::Equal => Value::Bool(loose_equal(bl, a, b, line)?),
             BinOp::NotEqual => Value::Bool(!loose_equal(bl, a, b, line)?),

@@ -67,6 +67,12 @@ pub enum StmtKind<'s> {
     Function(Function<'s>),
     Unset(Vec<Expr<'s>>),
     Block(Vec<Stmt<'s>>),
+    /// `switch`: its subject, and each case's condition (none for `default`) with its statements.
+    Switch {
+        subject: Expr<'s>,
+        #[allow(clippy::type_complexity)]
+        cases: Vec<(Option<Expr<'s>>, Vec<Stmt<'s>>)>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -106,6 +112,11 @@ pub enum BinOp {
     And,
     Or,
     Xor,
+    BitAnd,
+    BitOr,
+    BitXor,
+    ShiftLeft,
+    ShiftRight,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,6 +124,7 @@ pub enum UnOp {
     Not,
     Neg,
     Plus,
+    BitNot,
 }
 
 /// What a cast makes of its operand.
@@ -284,7 +296,6 @@ fn construct(t: &Tok<'_>, next: Option<&Tok<'_>>) -> Option<&'static str> {
             Kw::Fn => "arrow functions",
             Kw::Static => "static variables",
             Kw::Global => "global",
-            Kw::Switch | Kw::Case => "switch",
             Kw::Try | Kw::Catch | Kw::Finally | Kw::Throw => "exceptions",
             Kw::Yield => "generators",
             Kw::Namespace | Kw::Use => "namespaces",
@@ -353,6 +364,7 @@ fn statement<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
         Kind::Keyword(Kw::Do) => do_statement(i),
         Kind::Keyword(Kw::For) => for_statement(i),
         Kind::Keyword(Kw::Foreach) => foreach_statement(i),
+        Kind::Keyword(Kw::Switch) => switch_statement(i),
         Kind::Keyword(Kw::Break) => jump(i).map(StmtKind::Break),
         Kind::Keyword(Kw::Continue) => jump(i).map(StmtKind::Continue),
         Kind::Keyword(Kw::Return) => delimited(any, opt(expr), end)
@@ -481,6 +493,64 @@ fn foreach_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
         value,
         body,
     })
+}
+
+/// switch_statement: `switch (subject) { case c: … default: … }`, or the same with `:` and
+/// `endswitch;`. What PHP refuses or deprecates in one (two defaults, a case ending in `;`, HTML
+/// before the first case) refuses the statement, which is read whole either way.
+fn switch_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
+    let subject = preceded(kw(Kw::Switch), paren).parse_next(i)?;
+    let alternative = opt(ch(b':')).parse_next(i)?.is_some();
+    if !alternative {
+        ch(b'{').parse_next(i)?;
+    }
+    opt(end).parse_next(i)?;
+    let mut refused: Option<(&'static str, u32)> = None;
+    let mut cases = Vec::new();
+    let mut defaults = 0;
+    loop {
+        let Some(t) = i.first().copied() else {
+            return fail.parse_next(i);
+        };
+        let cond = match t.kind {
+            Kind::Keyword(Kw::Case) => {
+                any.parse_next(i)?;
+                Some(expr(i)?)
+            }
+            Kind::Keyword(Kw::Default) => {
+                any.parse_next(i)?;
+                defaults += 1;
+                if defaults == 2 {
+                    refused.get_or_insert(("two defaults in a switch", t.line));
+                }
+                None
+            }
+            Kind::InlineHtml if cases.is_empty() => {
+                refused.get_or_insert(("HTML before a switch's first case", t.line));
+                any.parse_next(i)?;
+                continue;
+            }
+            _ => break,
+        };
+        let sep = any.parse_next(i)?;
+        match sep.kind {
+            Kind::Char(b':') => {}
+            Kind::Char(b';') => {
+                refused.get_or_insert(("a case ending in ;, which PHP 8.5 deprecates", sep.line));
+            }
+            _ => return fail.parse_next(i),
+        }
+        cases.push((cond, inner(i)?));
+    }
+    if alternative {
+        (kw(Kw::EndSwitch), end).parse_next(i)?;
+    } else {
+        ch(b'}').parse_next(i)?;
+    }
+    if let Some((what, line)) = refused {
+        return Ok(StmtKind::Expr(Expr::Refused { what, line }));
+    }
+    Ok(StmtKind::Switch { subject, cases })
 }
 
 /// `break` or `continue`: how many loops it leaves.
@@ -630,15 +700,17 @@ fn infix(k: Kind) -> Option<(i64, Assoc, Infix)> {
         Kind::Op(Op::PowEqual) => (power::ASSIGN, Right, Assign(Some(BinOp::Pow))),
         Kind::Op(Op::ConcatEqual) => (power::ASSIGN, Right, Assign(Some(BinOp::Concat))),
         Kind::Op(Op::CoalesceEqual) => (power::ASSIGN, Right, Refused("??=")),
-        Kind::Op(
-            Op::AndEqual | Op::OrEqual | Op::XorEqual | Op::ShiftLeftEqual | Op::ShiftRightEqual,
-        ) => (power::ASSIGN, Right, Refused("bitwise operators")),
+        Kind::Op(Op::AndEqual) => (power::ASSIGN, Right, Assign(Some(BinOp::BitAnd))),
+        Kind::Op(Op::OrEqual) => (power::ASSIGN, Right, Assign(Some(BinOp::BitOr))),
+        Kind::Op(Op::XorEqual) => (power::ASSIGN, Right, Assign(Some(BinOp::BitXor))),
+        Kind::Op(Op::ShiftLeftEqual) => (power::ASSIGN, Right, Assign(Some(BinOp::ShiftLeft))),
+        Kind::Op(Op::ShiftRightEqual) => (power::ASSIGN, Right, Assign(Some(BinOp::ShiftRight))),
         Kind::Op(Op::Coalesce) => (power::COALESCE, Right, Coalesce),
         Kind::Op(Op::BooleanOr) => (power::BOOLEAN_OR, Left, Bin(BinOp::Or)),
         Kind::Op(Op::BooleanAnd) => (power::BOOLEAN_AND, Left, Bin(BinOp::And)),
-        Kind::Char(b'|') => (power::BIT_OR, Left, Refused("bitwise operators")),
-        Kind::Char(b'^') => (power::BIT_XOR, Left, Refused("bitwise operators")),
-        Kind::AmpNotVar | Kind::AmpVar => (power::BIT_AND, Left, Refused("bitwise operators")),
+        Kind::Char(b'|') => (power::BIT_OR, Left, Bin(BinOp::BitOr)),
+        Kind::Char(b'^') => (power::BIT_XOR, Left, Bin(BinOp::BitXor)),
+        Kind::AmpNotVar | Kind::AmpVar => (power::BIT_AND, Left, Bin(BinOp::BitAnd)),
         Kind::Op(Op::Equal) => (power::EQUALITY, Neither, Bin(BinOp::Equal)),
         Kind::Op(Op::NotEqual | Op::NotEqualAngle) => {
             (power::EQUALITY, Neither, Bin(BinOp::NotEqual))
@@ -651,9 +723,8 @@ fn infix(k: Kind) -> Option<(i64, Assoc, Infix)> {
         Kind::Char(b'>') => (power::COMPARISON, Neither, Bin(BinOp::Greater)),
         Kind::Op(Op::GreaterOrEqual) => (power::COMPARISON, Neither, Bin(BinOp::GreaterOrEqual)),
         Kind::Char(b'.') => (power::CONCAT, Left, Bin(BinOp::Concat)),
-        Kind::Op(Op::ShiftLeft | Op::ShiftRight) => {
-            (power::SHIFT, Left, Refused("bitwise operators"))
-        }
+        Kind::Op(Op::ShiftLeft) => (power::SHIFT, Left, Bin(BinOp::ShiftLeft)),
+        Kind::Op(Op::ShiftRight) => (power::SHIFT, Left, Bin(BinOp::ShiftRight)),
         Kind::Char(b'+') => (power::ADD, Left, Bin(BinOp::Add)),
         Kind::Char(b'-') => (power::ADD, Left, Bin(BinOp::Sub)),
         Kind::Char(b'*') => (power::MUL, Left, Bin(BinOp::Mul)),
@@ -673,7 +744,7 @@ fn prefix(k: Kind) -> Option<(i64, Prefix)> {
         Kind::Char(b'+') => (power::UNARY, Prefix::Unary(UnOp::Plus)),
         Kind::Op(Op::Inc) => (power::UNARY, Prefix::IncDec(true)),
         Kind::Op(Op::Dec) => (power::UNARY, Prefix::IncDec(false)),
-        Kind::Char(b'~') => (power::UNARY, Prefix::Refused("bitwise operators")),
+        Kind::Char(b'~') => (power::UNARY, Prefix::Unary(UnOp::BitNot)),
         Kind::Char(b'@') => (power::UNARY, Prefix::Refused("@")),
         Kind::Cast(c) => (power::UNARY, Prefix::Cast(c)),
         Kind::Keyword(Kw::Print) => (power::PRINT, Prefix::Print),

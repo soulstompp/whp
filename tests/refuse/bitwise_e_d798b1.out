@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught ArithmeticError: Bit shift by negative number in /w/bitwise_e_d798b1.php:2
+Stack trace:
+#0 {main}
+  thrown in /w/bitwise_e_d798b1.php on line 2
