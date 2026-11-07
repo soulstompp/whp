@@ -15,6 +15,8 @@
 //! `serve` and `run` take `--workers W`, the stack's worker threads, and `--round <file>`, one
 //! JSON line a request saying what the stack and the request did.
 
+#![forbid(unsafe_code)]
+
 mod host;
 mod serve;
 mod store;

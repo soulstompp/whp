@@ -12,6 +12,9 @@ repository.workspace = true
 readme.workspace = true
 exclude = ["tests/"]
 
+[lints]
+workspace = true
+
 [features]
 count = []
 

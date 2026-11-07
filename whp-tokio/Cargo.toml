@@ -16,6 +16,9 @@ name = "whp"
 path = "src/main.rs"
 doc = false
 
+[lints]
+workspace = true
+
 [features]
 round = ["whp/count"]
 
