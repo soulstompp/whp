@@ -5,26 +5,26 @@
 //! dropped whole when the page has gone out, and one for each call, dropped when the call returns.
 //! What a call gives back is copied out of its block first.
 //!
-//! PHP's frames are kept in the request's block, never on Rust's stack: a call pushes a frame and
-//! a return pops one, so a page may call as deep as its memory allows, and the request's state is
-//! all in the machine at every instruction. So a request stops at any instruction that must wait,
-//! hands its host what it waits on, and resumes there.
+//! PHP's frames are kept in the machine, never on Rust's stack: a call pushes a frame and a return
+//! pops one, so a page may call as deep as its memory allows, and the request's state is all in
+//! the machine at every instruction. So a request stops at any instruction that must wait, hands
+//! its host what it waits on, and resumes there. The machine owns everything the request made,
+//! and nothing in it borrows anything of the request's, so a request moves between threads whole.
 
 use std::io::Write;
 use std::time::Duration;
 
-use bumpalo::Bump;
-use bumpalo::collections::Vec as BVec;
-use hashbrown::{DefaultHashBuilder, HashMap, HashSet};
+use hashbrown::{HashMap, HashSet};
 
 use crate::Refusal;
+use crate::block::Blocks;
 use crate::builtins;
 use crate::compile::{Code, Function, Lit, Op, Page};
 use crate::parse::{BinOp, IncludeKind, UnOp};
 use crate::store::Store;
 use crate::value::{
-    Array, Key, STRING_LIMIT, Value, compare, identical, loose_equal, release, share, string_fits,
-    to_bytes, to_int_operand, to_key, truthy,
+    ArrayRef, Numeric, Piece, Str, Value, byte, compare, identical, int_text, loose_equal, numeric,
+    piece, to_int_operand, to_key, truthy, type_name,
 };
 
 /// What a request did, read when it ends.
@@ -32,11 +32,13 @@ use crate::value::{
 pub struct Outcome {
     /// The bytes of its page.
     pub out_bytes: u64,
-    /// The bytes the request's own block took, its large growing strings among them.
+    /// The bytes the request's own block held, its growing strings among them.
     pub block_bytes: usize,
+    /// The most bytes the request's blocks held at once.
+    pub peak_bytes: usize,
     /// The calls of the page's own functions it made.
     pub calls: u64,
-    /// The bytes the largest block of a call took.
+    /// The bytes the largest block of a call held.
     pub call_block_max: usize,
 }
 
@@ -67,26 +69,15 @@ pub enum Step {
 /// One request, which its host drives: [`Request::resume`] runs it until it ends or must wait.
 /// The request owns everything it has made, so it moves whole between threads while it waits.
 pub struct Request<'s, S: Store + ?Sized> {
-    // The machine borrows the block, so it is declared first, and dropped first.
-    machine: Machine<'static, 's, S>,
-    block: Box<Bump>,
+    machine: Machine<'s, S>,
 }
-
-// SAFETY: every reference inside a request points into its own blocks, which move with it, into a
-// page kept for the life of the process, which is never written, or at the store, which is Sync.
-// No reference into a request's blocks is ever handed out of it.
-unsafe impl<S: Store + Sync + ?Sized> Send for Request<'_, S> {}
 
 impl<'s, S: Store + ?Sized> Request<'s, S> {
     /// A request for `entry`, which its host has fetched.
     pub fn new(store: &'s S, entry: &'static Page) -> Self {
-        let block = Box::new(Bump::new());
-        // SAFETY: the block is boxed, so it stays put, and the request drops the machine before
-        // the block; nothing made in it leaves the request.
-        let request: &'static Bump = unsafe { &*(&*block as *const Bump) };
-        let mut machine = Machine::new(request, store);
+        let mut machine = Machine::new(store);
         machine.start(entry);
-        Request { machine, block }
+        Request { machine }
     }
 
     /// Runs the request on from where it stopped, writing its page to `sink`, until it ends or
@@ -96,16 +87,10 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
             Some(wait) => Ok(Step::Wait(wait)),
             None => Ok(Step::Done(Outcome {
                 out_bytes: self.machine.out_bytes,
-                block_bytes: self.block.allocated_bytes()
-                    + self
-                        .machine
-                        .tails
-                        .big
-                        .iter()
-                        .map(|b| b.capacity())
-                        .sum::<usize>(),
+                block_bytes: self.machine.blocks.request_bytes(),
+                peak_bytes: self.machine.blocks.peak_bytes(),
                 calls: self.machine.calls,
-                call_block_max: self.machine.block_bytes_max,
+                call_block_max: self.machine.blocks.call_block_max(),
             })),
         }
     }
@@ -151,63 +136,9 @@ pub fn run<S: Store + ?Sized>(
     }
 }
 
-/// Whether `p` points into memory `block` has handed out.
-fn holds(block: &Bump, p: *const u8) -> bool {
-    let p = p as usize;
-    // SAFETY: nothing is allocated in `block` while its chunks are walked, and they are only
-    // compared with, never read.
-    unsafe { block.iter_allocated_chunks_raw() }
-        .any(|(start, len)| (start as usize..start as usize + len).contains(&p))
-}
-
-type Map<'r, K, V> = HashMap<K, V, DefaultHashBuilder, &'r Bump>;
-
 /// The first number of calls in progress at which PHP 8.5 runs out of its default `memory_limit`,
 /// on the cheapest call that can stop: a call that would make this many is refused.
 const DEEPEST: usize = 915_135;
-
-/// A growing string's buffer: in the block's chunks from `start` to `room_end`, or one of the
-/// block's large buffers (`big`); and whether a value besides the string's variable may hold a
-/// part of it (`lent`). Only bytes past a string's end are written while a buffer is lent, so no
-/// byte any value holds changes; a buffer no other value holds may move as it grows.
-#[derive(Clone, Copy)]
-struct Grow {
-    start: *mut u8,
-    room_end: usize,
-    big: Option<usize>,
-    lent: bool,
-}
-
-/// The strings a block holds that may grow, by the address where each one's bytes end.
-#[derive(Default)]
-struct Tails {
-    map: std::collections::HashMap<usize, Grow>,
-    /// Growing buffers too large for the block's chunks, each an allocation of its own, freed
-    /// with the block.
-    big: Vec<Vec<u8>>,
-}
-
-/// A growing buffer this long or longer is an allocation of its own.
-const BIG: usize = 4096;
-
-/// A returned call's memory: its block's chunks and its own large buffers.
-struct Gone<'a> {
-    block: &'a Bump,
-    big: &'a [Vec<u8>],
-}
-
-impl Gone<'_> {
-    fn holds(&self, p: *const u8) -> bool {
-        holds(self.block, p)
-            || self.big.iter().any(|b| {
-                (b.as_ptr() as usize..b.as_ptr() as usize + b.capacity()).contains(&(p as usize))
-            })
-    }
-}
-
-struct Scope<'r> {
-    vars: std::cell::RefCell<Map<'r, &'r [u8], Value<'r>>>,
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FrameKind {
@@ -217,19 +148,20 @@ enum FrameKind {
 }
 
 #[derive(Clone, Copy)]
-struct Frame<'r> {
+struct Frame {
     page: &'static Page,
     code: &'static Code,
     pc: usize,
-    scope: &'r Scope<'r>,
+    /// The depth of the block whose variables the frame reads: its call's, or the request's.
+    scope: usize,
     base: usize,
     walks: usize,
     kind: FrameKind,
 }
 
 /// A `foreach` walking an array it holds.
-struct Walk<'r> {
-    array: &'r Array<'r>,
+struct Walk {
+    array: ArrayRef,
     pos: usize,
 }
 
@@ -240,32 +172,20 @@ enum Flow {
     Wait(Wait),
 }
 
-struct Machine<'r, 's, S: Store + ?Sized> {
-    request: &'r Bump,
-    /// One block for each call in progress, the innermost last. Each is boxed so it stays put
-    /// while the list grows: what a call makes holds a reference to its block.
-    #[allow(clippy::vec_box)]
-    blocks: Vec<Box<Bump>>,
-    /// Blocks overwritten and kept instead of dropped, so a read of one after its call is seen.
-    #[cfg(feature = "poison")]
-    #[allow(clippy::vec_box)]
-    poisoned: Vec<Box<Bump>>,
-    #[cfg(feature = "poison")]
-    poisoned_big: Vec<Vec<u8>>,
+struct Machine<'s, S: Store + ?Sized> {
+    blocks: Blocks,
     calls: u64,
     /// The calls of the page's own functions in progress.
     live_calls: usize,
-    block_bytes_max: usize,
-    /// The strings that may grow in place, made in the request's block and in each call's.
-    tails: Tails,
-    call_tails: Vec<Tails>,
     store: &'s S,
     out_bytes: u64,
-    stack: BVec<'r, Value<'r>>,
-    frames: BVec<'r, Frame<'r>>,
-    walks: BVec<'r, Walk<'r>>,
-    functions: Map<'r, &'static [u8], (&'static Page, &'static Function)>,
-    included: HashSet<&'static [u8], DefaultHashBuilder, &'r Bump>,
+    stack: Vec<Value>,
+    frames: Vec<Frame>,
+    walks: Vec<Walk>,
+    /// The pieces of a concatenation, kept from one to the next.
+    pieces: Vec<Piece>,
+    functions: HashMap<&'static [u8], (&'static Page, &'static Function)>,
+    included: HashSet<&'static [u8]>,
     /// Whether the entry page has been declared: its first run does it.
     started: bool,
     /// The page the host loaded while the request waited, for the include that waited on it.
@@ -274,106 +194,51 @@ struct Machine<'r, 's, S: Store + ?Sized> {
     waiting_at: Option<(&'static [u8], u32)>,
 }
 
-fn lit<'r>(l: &'static Lit) -> Value<'r> {
+fn lit(l: &'static Lit) -> Value {
     match l {
         Lit::Null => Value::Null,
         Lit::Bool(b) => Value::Bool(*b),
         Lit::Int(i) => Value::Int(*i),
-        Lit::Str(s) => Value::Str(s),
+        Lit::Str(s) => Value::Str(Str::Page(s)),
     }
 }
 
-impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
-    fn new(bump: &'r Bump, store: &'s S) -> Self {
+/// Writes a piece of text to the page.
+fn emit(
+    blocks: &Blocks,
+    out_bytes: &mut u64,
+    sink: &mut dyn Write,
+    p: Piece,
+    line: u32,
+) -> Result<(), Refusal> {
+    let mut text = [0; 20];
+    let bytes = match p {
+        Piece::Str(s) => blocks.bytes(s),
+        Piece::Int(i) => int_text(i, &mut text),
+    };
+    *out_bytes += bytes.len() as u64;
+    sink.write_all(bytes)
+        .map_err(|e| Refusal::at(format!("writing the page out: {e}"), line))
+}
+
+impl<'s, S: Store + ?Sized> Machine<'s, S> {
+    fn new(store: &'s S) -> Self {
         Machine {
-            request: bump,
-            blocks: Vec::new(),
-            #[cfg(feature = "poison")]
-            poisoned: Vec::new(),
-            #[cfg(feature = "poison")]
-            poisoned_big: Vec::new(),
+            blocks: Blocks::new(),
             calls: 0,
             live_calls: 0,
-            block_bytes_max: 0,
-            tails: Tails::default(),
-            call_tails: Vec::new(),
             store,
             out_bytes: 0,
-            stack: BVec::new_in(bump),
-            frames: BVec::new_in(bump),
-            walks: BVec::new_in(bump),
-            functions: HashMap::with_hasher_in(DefaultHashBuilder::default(), bump),
-            included: HashSet::with_hasher_in(DefaultHashBuilder::default(), bump),
+            stack: Vec::new(),
+            frames: Vec::new(),
+            walks: Vec::new(),
+            pieces: Vec::new(),
+            functions: HashMap::new(),
+            included: HashSet::new(),
             started: false,
             loaded: None,
             waiting_at: None,
         }
-    }
-
-    /// The block what is made now goes into: the innermost call's, or the request's.
-    fn cur(&self) -> &'r Bump {
-        match self.blocks.last() {
-            // SAFETY: a call's block is dropped only when its call returns, after the call's
-            // frame, stack, walks and scope are gone and its return value is copied out of it
-            // (`evacuate`); nothing else made in a call outlives it, so nothing read later points
-            // into a dropped block.
-            Some(b) => unsafe { &*(&**b as *const Bump) },
-            None => self.request,
-        }
-    }
-
-    /// `v`, with whatever of it lies in `from` copied into the current block. A caller's array
-    /// the call wrote while it alone held it is rewritten in place.
-    fn evacuate(&self, v: Value<'r>, from: &Gone<'_>) -> Value<'r> {
-        match v {
-            Value::Str(s) if from.holds(s.as_ptr()) => Value::Str(self.cur().alloc_slice_copy(s)),
-            Value::Array(a) if from.holds(a as *const Array<'r> as *const u8) => {
-                Value::Array(a.moved(self.cur(), |k, e| {
-                    (self.evacuate_key(k, from), self.evacuate(e, from))
-                }))
-            }
-            Value::Array(a) => {
-                a.rewrite(|k, e| (self.evacuate_key(k, from), self.evacuate(e, from)));
-                v
-            }
-            v => v,
-        }
-    }
-
-    fn evacuate_key(&self, k: Key<'r>, from: &Gone<'_>) -> Key<'r> {
-        match k {
-            Key::Str(s) if from.holds(s.as_ptr()) => Key::Str(self.cur().alloc_slice_copy(s)),
-            k => k,
-        }
-    }
-
-    /// Lets a returned call's block go.
-    fn drop_block(&mut self, block: Box<Bump>, big: Vec<Vec<u8>>) {
-        #[cfg(feature = "poison")]
-        {
-            let mut big = big;
-            for b in &mut big {
-                b.fill(0xA5);
-            }
-            self.poisoned_big.extend(big);
-            // SAFETY: the chunks are the block's own memory, which nothing reads any more; they
-            // are overwritten through the block's raw pointers and kept until the request ends.
-            for (p, len) in unsafe { block.iter_allocated_chunks_raw() } {
-                unsafe { std::ptr::write_bytes(p, 0xA5, len) };
-            }
-            self.poisoned.push(block);
-        }
-        #[cfg(not(feature = "poison"))]
-        drop((block, big));
-    }
-
-    fn new_scope(&self) -> &'r Scope<'r> {
-        self.cur().alloc(Scope {
-            vars: std::cell::RefCell::new(HashMap::with_hasher_in(
-                DefaultHashBuilder::default(),
-                self.cur(),
-            )),
-        })
     }
 
     /// Makes a page's functions callable, as PHP declares them when the page is reached.
@@ -390,33 +255,26 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
         Ok(())
     }
 
-    fn pop(&mut self) -> Value<'r> {
+    fn pop(&mut self) -> Value {
         self.stack.pop().expect("an operand")
     }
 
-    fn top(&self) -> Value<'r> {
+    fn top(&self) -> Value {
         *self.stack.last().expect("an operand")
     }
 
-    fn frame(&mut self) -> &mut Frame<'r> {
+    fn frame(&mut self) -> &mut Frame {
         self.frames.last_mut().expect("a frame")
-    }
-
-    fn write(&mut self, sink: &mut dyn Write, bytes: &[u8], line: u32) -> Result<(), Refusal> {
-        self.out_bytes += bytes.len() as u64;
-        sink.write_all(bytes)
-            .map_err(|e| Refusal::at(format!("writing the page out: {e}"), line))
     }
 
     /// Sets the entry page up to run. Its declaration waits for its first instruction, so that a
     /// page declaring a function twice is refused when it runs, as PHP does.
     fn start(&mut self, entry: &'static Page) {
-        let scope = self.new_scope();
         self.frames.push(Frame {
             page: entry,
             code: &entry.main,
             pc: 0,
-            scope,
+            scope: 0,
             base: 0,
             walks: 0,
             kind: FrameKind::Main,
@@ -448,19 +306,12 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
     }
 
     /// One instruction.
-    fn step(
-        &mut self,
-        op: Op,
-        f: Frame<'r>,
-        line: u32,
-        sink: &mut dyn Write,
-    ) -> Result<Flow, Refusal> {
+    fn step(&mut self, op: Op, f: Frame, line: u32, sink: &mut dyn Write) -> Result<Flow, Refusal> {
         let name = |i: u32| -> &'static [u8] { &f.page.names[i as usize] };
         match op {
             Op::Lit(i) => self.stack.push(lit(&f.page.lits[i as usize])),
             Op::Load(n) => {
-                let v = f.scope.vars.borrow().get(name(n)).copied();
-                let Some(v) = v else {
+                let Some(v) = self.blocks.var(f.scope, name(n)) else {
                     return Err(Refusal::at(
                         format!(
                             "reading ${}, which is not set",
@@ -469,56 +320,46 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
                         line,
                     ));
                 };
-                share(v);
-                self.lend(v);
+                self.blocks.share(v);
                 self.stack.push(v);
             }
             Op::LoadQuiet(n) => {
-                let v = f
-                    .scope
-                    .vars
-                    .borrow()
-                    .get(name(n))
-                    .copied()
-                    .unwrap_or(Value::Null);
-                share(v);
-                self.lend(v);
+                let v = self.blocks.var(f.scope, name(n)).unwrap_or(Value::Null);
+                self.blocks.share(v);
                 self.stack.push(v);
             }
             Op::Store(n) => {
                 let v = self.top();
-                share(v);
-                let old = f.scope.vars.borrow_mut().insert(name(n), v);
-                if let Some(old) = old {
-                    release(old);
+                self.blocks.share(v);
+                if let Some(old) = self.blocks.set_var(f.scope, name(n), v) {
+                    self.blocks.release(old);
                 }
             }
             Op::Dim | Op::DimQuiet => {
                 let key = self.pop();
                 let container = self.pop();
                 let v = self.element(container, key, op == Op::DimQuiet, line)?;
-                share(v);
-                release(container);
-                release(key);
+                self.blocks.share(v);
+                self.blocks.release(container);
+                self.blocks.release(key);
                 self.stack.push(v);
             }
             Op::StoreDim { var, depth, append } => {
                 let v = self.top();
                 let n_keys = if append { depth - 1 } else { depth } as usize;
                 let at = self.stack.len() - 1 - n_keys;
-                let keys: Vec<Value<'r>> = self.stack[at..self.stack.len() - 1].to_vec();
+                let keys: Vec<Value> = self.stack[at..self.stack.len() - 1].to_vec();
                 self.stack.remove(at + n_keys);
                 self.stack.truncate(at);
-                share(v);
+                self.blocks.share(v);
                 self.store_dim(f.scope, name(var), &keys, (!append).then_some(()), v, line)?;
                 for k in keys {
-                    release(k);
+                    self.blocks.release(k);
                 }
                 self.stack.push(v);
             }
             Op::IncDec { var, pre, inc } => {
-                let old = f.scope.vars.borrow().get(name(var)).copied();
-                let Some(old) = old else {
+                let Some(old) = self.blocks.var(f.scope, name(var)) else {
                     return Err(Refusal::at(
                         format!(
                             "++ or -- on ${}, which is not set",
@@ -541,94 +382,103 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
                     }
                     _ => return Err(Refusal::at("++ or -- on something other than an int", line)),
                 };
-                f.scope.vars.borrow_mut().insert(name(var), new);
+                self.blocks.set_var(f.scope, name(var), new);
                 self.stack.push(if pre { new } else { old });
             }
             Op::NotNull => {
                 let v = self.pop();
-                release(v);
+                self.blocks.release(v);
                 self.stack.push(Value::Bool(!matches!(v, Value::Null)));
             }
             Op::Unset { var, depth } => {
                 let at = self.stack.len() - depth as usize;
-                let keys: Vec<Value<'r>> = self.stack[at..].to_vec();
+                let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
                 self.unset(f.scope, name(var), &keys, line)?;
                 for k in keys {
-                    release(k);
+                    self.blocks.release(k);
                 }
             }
             Op::Echo => {
                 let v = self.pop();
-                let bytes = to_bytes(self.cur(), v, line)?;
-                self.write(sink, bytes, line)?;
-                release(v);
+                emit(
+                    &self.blocks,
+                    &mut self.out_bytes,
+                    sink,
+                    piece(v, line)?,
+                    line,
+                )?;
+                self.blocks.release(v);
             }
             Op::Print => {
                 let v = self.pop();
-                let bytes = to_bytes(self.cur(), v, line)?;
-                self.write(sink, bytes, line)?;
-                release(v);
+                emit(
+                    &self.blocks,
+                    &mut self.out_bytes,
+                    sink,
+                    piece(v, line)?,
+                    line,
+                )?;
+                self.blocks.release(v);
                 self.stack.push(Value::Int(1));
             }
             Op::Pop => {
                 let v = self.pop();
-                release(v);
+                self.blocks.release(v);
             }
             Op::Dup => {
                 let v = self.top();
-                share(v);
+                self.blocks.share(v);
                 self.stack.push(v);
             }
             Op::Bin(op) => {
                 let b = self.pop();
                 let a = self.pop();
                 let r = self.binary(op, a, b, line)?;
-                release(a);
-                release(b);
+                self.blocks.release(a);
+                self.blocks.release(b);
                 self.stack.push(r);
             }
             Op::Unary(op) => {
                 let a = self.pop();
                 let r = match op {
-                    UnOp::Not => Value::Bool(!truthy(a)),
-                    UnOp::Neg => {
-                        Value::Int(to_int_operand(a, line)?.checked_neg().ok_or_else(|| {
-                            Refusal::at("an int negated past its range into a float", line)
-                        })?)
-                    }
-                    UnOp::Plus => Value::Int(to_int_operand(a, line)?),
+                    UnOp::Not => Value::Bool(!truthy(&self.blocks, a)),
+                    UnOp::Neg => Value::Int(
+                        to_int_operand(&self.blocks, a, line)?
+                            .checked_neg()
+                            .ok_or_else(|| {
+                                Refusal::at("an int negated past its range into a float", line)
+                            })?,
+                    ),
+                    UnOp::Plus => Value::Int(to_int_operand(&self.blocks, a, line)?),
                 };
-                release(a);
+                self.blocks.release(a);
                 self.stack.push(r);
             }
             Op::ToBool => {
                 let a = self.pop();
-                release(a);
-                self.stack.push(Value::Bool(truthy(a)));
+                self.blocks.release(a);
+                self.stack.push(Value::Bool(truthy(&self.blocks, a)));
             }
             Op::Concat(n) => {
                 let at = self.stack.len() - n as usize;
-                let first: &'r [u8] = match self.stack.get(at) {
-                    Some(&v) => to_bytes(self.cur(), v, line)?,
-                    None => b"",
-                };
-                let mut rest = Vec::new();
-                for k in at + 1..self.stack.len() {
-                    rest.extend_from_slice(to_bytes(self.cur(), self.stack[k], line)?);
-                    string_fits(rest.len(), line)?;
-                }
-                let joined = self.concat(first, &rest, line, false, false)?;
+                let mut pieces = std::mem::take(&mut self.pieces);
+                pieces.clear();
                 for k in at..self.stack.len() {
-                    release(self.stack[k]);
+                    pieces.push(piece(self.stack[k], line)?);
+                }
+                let joined = self.blocks.concat(&pieces, false, line);
+                self.pieces = pieces;
+                let joined = joined?;
+                for k in at..self.stack.len() {
+                    self.blocks.release(self.stack[k]);
                 }
                 self.stack.truncate(at);
                 self.stack.push(Value::Str(joined));
             }
             Op::Compound { var, op, keep } => {
                 let b = self.pop();
-                let held = f.scope.vars.borrow().get(name(var)).copied();
-                let Some(a) = held else {
+                let Some(a) = self.blocks.var(f.scope, name(var)) else {
                     return Err(Refusal::at(
                         format!(
                             "reading ${}, which is not set",
@@ -639,46 +489,41 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
                 };
                 let r = match op {
                     BinOp::Concat => {
-                        let (x, y) = (
-                            to_bytes(self.cur(), a, line)?,
-                            to_bytes(self.cur(), b, line)?,
-                        );
-                        // The variable is read here, not loaded: it alone holds what it held.
-                        Value::Str(self.concat(x, y, line, true, true)?)
+                        let pieces = [piece(a, line)?, piece(b, line)?];
+                        Value::Str(self.blocks.concat(&pieces, true, line)?)
                     }
                     op => self.binary(op, a, b, line)?,
                 };
-                release(b);
-                if let Some(old) = f.scope.vars.borrow_mut().insert(name(var), r) {
-                    release(old);
+                self.blocks.release(b);
+                if let Some(old) = self.blocks.set_var(f.scope, name(var), r) {
+                    self.blocks.release(old);
                 }
                 if keep {
-                    share(r);
-                    self.lend(r);
+                    self.blocks.share(r);
                     self.stack.push(r);
                 }
             }
             Op::Jump(t) => self.frame().pc = t as usize,
             Op::JumpIfFalse(t) => {
                 let v = self.pop();
-                release(v);
-                if !truthy(v) {
+                self.blocks.release(v);
+                if !truthy(&self.blocks, v) {
                     self.frame().pc = t as usize;
                 }
             }
             Op::JumpIfTrue(t) => {
                 let v = self.pop();
-                release(v);
-                if truthy(v) {
+                self.blocks.release(v);
+                if truthy(&self.blocks, v) {
                     self.frame().pc = t as usize;
                 }
             }
             Op::JumpIfTruthyKeep(t) => {
-                if truthy(self.top()) {
+                if truthy(&self.blocks, self.top()) {
                     self.frame().pc = t as usize;
                 } else {
                     let v = self.pop();
-                    release(v);
+                    self.blocks.release(v);
                 }
             }
             Op::JumpIfNotNullKeep(t) => {
@@ -689,7 +534,7 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
                 }
             }
             Op::JumpIfBound(p, t) => {
-                if f.scope.vars.borrow().contains_key(name(p)) {
+                if self.blocks.has_var(f.scope, name(p)) {
                     self.frame().pc = t as usize;
                 }
             }
@@ -699,23 +544,26 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
                 }
             }
             Op::Return => return self.ret(),
-            Op::NewArray => self.stack.push(Value::Array(Array::new(self.cur()))),
+            Op::NewArray => {
+                let a = self.blocks.new_array();
+                self.stack.push(Value::Array(a));
+            }
             Op::ArrayPush => {
                 let v = self.pop();
                 let Value::Array(a) = self.top() else {
                     unreachable!("an array literal")
                 };
-                a.push(v, line)?;
+                self.blocks.push(a, v, line)?;
             }
             Op::ArraySet => {
                 let v = self.pop();
                 let k = self.pop();
-                let key = to_key(k, line)?;
+                let key = to_key(&self.blocks, k, line)?;
                 let Value::Array(a) = self.top() else {
                     unreachable!("an array literal")
                 };
-                if let Some(old) = a.set(key, v, line)? {
-                    release(old);
+                if let Some(old) = self.blocks.set(a, key, v, line)? {
+                    self.blocks.release(old);
                 }
             }
             Op::IterInit => {
@@ -731,7 +579,7 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
             Op::IterNext { key, value, end } => {
                 let walk = self.walks.last_mut().expect("a walk");
                 let next = loop {
-                    let (entry, n) = walk.array.at(walk.pos);
+                    let (entry, n) = self.blocks.at(walk.array, walk.pos);
                     if walk.pos >= n {
                         break None;
                     }
@@ -743,40 +591,42 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
                 match next {
                     None => self.frame().pc = end as usize,
                     Some((k, v)) => {
-                        share(v);
-                        let mut vars = f.scope.vars.borrow_mut();
-                        if let Some(old) = vars.insert(name(value), v) {
-                            release(old);
+                        self.blocks.share(v);
+                        if let Some(old) = self.blocks.set_var(f.scope, name(value), v) {
+                            self.blocks.release(old);
                         }
                         if let Some(key) = key
-                            && let Some(old) = vars.insert(name(key), k.value())
+                            && let Some(old) = self.blocks.set_var(f.scope, name(key), k.value())
                         {
-                            release(old);
+                            self.blocks.release(old);
                         }
                     }
                 }
             }
             Op::PopIter => {
                 let walk = self.walks.pop().expect("a walk");
-                release(Value::Array(walk.array));
+                self.blocks.release(Value::Array(walk.array));
             }
             Op::Include(kind) => {
-                let path = to_bytes(self.cur(), self.top(), line)?;
+                let path: Vec<u8> = match piece(self.top(), line)? {
+                    Piece::Str(s) => self.blocks.bytes(s).to_vec(),
+                    Piece::Int(i) => int_text(i, &mut [0; 20]).to_vec(),
+                };
                 let Some(page) = self
                     .loaded
                     .take()
-                    .or_else(|| self.store.kept(path, &f.page.dir))
+                    .or_else(|| self.store.kept(&path, &f.page.dir))
                 else {
                     // The page is loaded while the request waits; then this include runs again.
                     self.frame().pc -= 1;
                     self.waiting_at = Some((&f.page.path, line));
                     return Ok(Flow::Wait(Wait::Page {
-                        path: path.to_vec(),
+                        path,
                         from_dir: f.page.dir.to_vec(),
                     }));
                 };
                 let p = self.pop();
-                release(p);
+                self.blocks.release(p);
                 let once = matches!(kind, IncludeKind::IncludeOnce | IncludeKind::RequireOnce);
                 if once && self.included.contains(&*page.path) {
                     self.stack.push(Value::Bool(true));
@@ -803,15 +653,15 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
     /// Reads `container[key]`. Quietly, a missing element reads null.
     fn element(
         &self,
-        container: Value<'r>,
-        key: Value<'r>,
+        container: Value,
+        key: Value,
         quiet: bool,
         line: u32,
-    ) -> Result<Value<'r>, Refusal> {
+    ) -> Result<Value, Refusal> {
         match container {
             Value::Array(a) => {
-                let k = to_key(key, line)?;
-                match a.get(k) {
+                let k = to_key(&self.blocks, key, line)?;
+                match self.blocks.get(a, k) {
                     Some(v) => Ok(v),
                     None if quiet => Ok(Value::Null),
                     None => Err(Refusal::at("reading an array key that is not set", line)),
@@ -820,16 +670,18 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
             Value::Str(s) => {
                 let offset = match key {
                     Value::Int(i) => Some(i),
-                    Value::Str(k) => match crate::value::numeric(k) {
-                        crate::value::Numeric::Int(i)
-                            if !k.iter().any(|b| b.is_ascii_whitespace()) =>
-                        {
-                            Some(i)
+                    Value::Str(k) => {
+                        let k = self.blocks.bytes(k);
+                        match numeric(k) {
+                            Numeric::Int(i) if !k.iter().any(|b| b.is_ascii_whitespace()) => {
+                                Some(i)
+                            }
+                            _ => None,
                         }
-                        _ => None,
-                    },
+                    }
                     _ => None,
                 };
+                let s = self.blocks.bytes(s);
                 let at = offset.and_then(|i| {
                     if i < 0 {
                         (s.len() as i64).checked_add(i)
@@ -838,9 +690,7 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
                     }
                 });
                 match at.filter(|&i| i >= 0 && (i as usize) < s.len()) {
-                    Some(i) => Ok(Value::Str(
-                        self.cur().alloc_slice_copy(&s[i as usize..i as usize + 1]),
-                    )),
+                    Some(i) => Ok(Value::Str(byte(s[i as usize]))),
                     None if quiet => Ok(Value::Null),
                     None => Err(Refusal::at("a string offset that is not there", line)),
                 }
@@ -855,13 +705,13 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
 
     /// The array a holder may write: its own, copied first if another holder shares it, or a new
     /// one where it held null.
-    fn writable(&self, v: Option<Value<'r>>, line: u32) -> Result<(&'r Array<'r>, bool), Refusal> {
+    fn writable(&mut self, v: Option<Value>, line: u32) -> Result<(ArrayRef, bool), Refusal> {
         match v {
-            None | Some(Value::Null) => Ok((Array::new(self.cur()), true)),
-            Some(Value::Array(a)) if a.refs() <= 1 => Ok((a, false)),
+            None | Some(Value::Null) => Ok((self.blocks.new_array(), true)),
+            Some(Value::Array(a)) if self.blocks.refs(a) <= 1 => Ok((a, false)),
             Some(Value::Array(a)) => {
-                let copy = a.copy(self.cur());
-                release(Value::Array(a));
+                let copy = self.blocks.copy(a);
+                self.blocks.release(Value::Array(a));
                 Ok((copy, true))
             }
             Some(Value::Str(_)) => Err(Refusal::at("writing to a string offset", line)),
@@ -875,64 +725,61 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
     /// `$var[k1]…[kn] = v`, or `$var[k1]…[] = v` when `last` is none.
     fn store_dim(
         &mut self,
-        scope: &'r Scope<'r>,
+        scope: usize,
         var: &'static [u8],
-        keys: &[Value<'r>],
+        keys: &[Value],
         last: Option<()>,
-        v: Value<'r>,
+        v: Value,
         line: u32,
     ) -> Result<(), Refusal> {
-        let held = scope.vars.borrow().get(var).copied();
+        let held = self.blocks.var(scope, var);
         let (mut arr, fresh) = self.writable(held, line)?;
         if fresh {
-            scope.vars.borrow_mut().insert(var, Value::Array(arr));
+            self.blocks.set_var(scope, var, Value::Array(arr));
         }
         let (walk, final_key) = match last {
             Some(()) => (&keys[..keys.len() - 1], Some(keys[keys.len() - 1])),
             None => (keys, None),
         };
         for k in walk {
-            let key = to_key(*k, line)?;
-            let (child, fresh) = self.writable(arr.get(key), line)?;
+            let key = to_key(&self.blocks, *k, line)?;
+            let child = self.blocks.get(arr, key);
+            let (child, fresh) = self.writable(child, line)?;
             if fresh {
-                arr.set(key, Value::Array(child), line)?;
+                self.blocks.set(arr, key, Value::Array(child), line)?;
             }
             arr = child;
         }
         match final_key {
             Some(k) => {
-                let key = to_key(k, line)?;
-                if let Some(old) = arr.set(key, v, line)? {
-                    release(old);
+                let key = to_key(&self.blocks, k, line)?;
+                if let Some(old) = self.blocks.set(arr, key, v, line)? {
+                    self.blocks.release(old);
                 }
             }
-            None => arr.push(v, line)?,
+            None => self.blocks.push(arr, v, line)?,
         }
         Ok(())
     }
 
     fn unset(
         &mut self,
-        scope: &'r Scope<'r>,
+        scope: usize,
         var: &'static [u8],
-        keys: &[Value<'r>],
+        keys: &[Value],
         line: u32,
     ) -> Result<(), Refusal> {
         if keys.is_empty() {
-            if let Some(old) = scope.vars.borrow_mut().remove(var) {
-                release(old);
+            if let Some(old) = self.blocks.remove_var(scope, var) {
+                self.blocks.release(old);
             }
             return Ok(());
         }
         // PHP is silent where the variable or an element on the way holds null or is missing,
         // warns where the variable is not set, and throws or deprecates for anything else.
-        let not_an_array = |v: Value<'r>| {
-            Refusal::at(
-                format!("unset on an offset of {}", crate::value::type_name(v)),
-                line,
-            )
-        };
-        let held = scope.vars.borrow().get(var).copied();
+        let not_an_array =
+            |v: Value| Refusal::at(format!("unset on an offset of {}", type_name(v)), line);
+        let held = self.blocks.var(scope, var);
         match held {
             None => {
                 return Err(Refusal::at(
@@ -949,11 +796,11 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
         }
         let (mut arr, fresh) = self.writable(held, line)?;
         if fresh {
-            scope.vars.borrow_mut().insert(var, Value::Array(arr));
+            self.blocks.set_var(scope, var, Value::Array(arr));
         }
         for k in &keys[..keys.len() - 1] {
-            let key = to_key(*k, line)?;
-            let child = arr.get(key);
+            let key = to_key(&self.blocks, *k, line)?;
+            let child = self.blocks.get(arr, key);
             match child {
                 None | Some(Value::Null) => return Ok(()),
                 Some(Value::Array(_)) => {}
@@ -961,170 +808,35 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
             }
             let (child, fresh) = self.writable(child, line)?;
             if fresh {
-                arr.set(key, Value::Array(child), line)?;
+                self.blocks.set(arr, key, Value::Array(child), line)?;
             }
             arr = child;
         }
-        let key = to_key(keys[keys.len() - 1], line)?;
-        if let Some(old) = arr.remove(key) {
-            release(old);
+        let key = to_key(&self.blocks, keys[keys.len() - 1], line)?;
+        if let Some(old) = self.blocks.remove(arr, key) {
+            self.blocks.release(old);
         }
         Ok(())
     }
 
-    /// The growing strings of the block what is made now goes into.
-    fn tails(&mut self) -> &mut Tails {
-        match self.call_tails.last_mut() {
-            Some(t) => t,
-            None => &mut self.tails,
-        }
-    }
-
-    /// A value now held besides its variable: the buffer of a growing string it holds may no
-    /// longer move.
-    fn lend(&mut self, v: Value<'r>) {
-        if let Value::Str(s) = v
-            && !s.is_empty()
-            && let Some(g) = self.tails().map.get_mut(&(s.as_ptr() as usize + s.len()))
-        {
-            g.lent = true;
-        }
-    }
-
-    /// `left` and then `right`, as one string. Where `left` ends where a growing buffer's bytes
-    /// end, `right` is written after it: in place if the buffer has room; moving the buffer as it
-    /// grows where `left` is read from the variable that alone holds it (`owned`); and otherwise
-    /// in a new buffer twice the length. `.=` (`grow`) starts such a buffer. Any other
-    /// concatenation makes a string of its own length.
-    fn concat(
-        &mut self,
-        left: &'r [u8],
-        right: &[u8],
-        line: u32,
-        grow: bool,
-        owned: bool,
-    ) -> Result<&'r [u8], Refusal> {
-        let len = left.len() + right.len();
-        string_fits(len, line)?;
-        let bump = self.cur();
-        let tails = self.tails();
-        let end = left.as_ptr() as usize + left.len();
-        let growing = if left.is_empty() {
-            None
-        } else {
-            tails.map.remove(&end)
-        };
-        if let Some(g) = growing {
-            let from = left.as_ptr() as usize - g.start as usize;
-            match g.big {
-                Some(i) => {
-                    let room = tails.big[i].capacity() - tails.big[i].len();
-                    if room >= right.len() || (owned && !g.lent) {
-                        #[cfg(feature = "poison")]
-                        if room < right.len() {
-                            // Under `poison` a buffer that moves is overwritten and kept, so a
-                            // value still holding it reads a wrong page.
-                            let mut moved =
-                                Vec::with_capacity((2 * len).max(tails.big[i].capacity()));
-                            moved.extend_from_slice(&tails.big[i]);
-                            let mut old = std::mem::replace(&mut tails.big[i], moved);
-                            old.fill(0xA5);
-                            tails.big.push(old);
-                        }
-                        let buf = &mut tails.big[i];
-                        buf.extend_from_slice(right);
-                        let start = buf.as_mut_ptr();
-                        tails.map.insert(
-                            start as usize + buf.len(),
-                            Grow {
-                                start,
-                                room_end: 0,
-                                big: Some(i),
-                                lent: g.lent,
-                            },
-                        );
-                        // SAFETY: `left` lay `from` bytes into the buffer, which now holds it
-                        // and `right` after it; a buffer that moved was held by no other value.
-                        return Ok(unsafe { std::slice::from_raw_parts(start.add(from), len) });
-                    }
-                }
-                None if g.room_end - end >= right.len() => {
-                    // SAFETY: `start` is the buffer's own pointer, `left` lies in the buffer, and
-                    // the bytes from `end` to `room_end` are its room, which no value holds.
-                    unsafe {
-                        std::ptr::copy_nonoverlapping(
-                            right.as_ptr(),
-                            g.start.add(from + left.len()),
-                            right.len(),
-                        );
-                    }
-                    tails.map.insert(end + right.len(), g);
-                    return Ok(unsafe { std::slice::from_raw_parts(g.start.add(from), len) });
-                }
-                None => {}
-            }
-        }
-        let grows = growing.is_some() || grow;
-        let room = if grows {
-            (2 * len).clamp(32, STRING_LIMIT).max(len)
-        } else {
-            len
-        };
-        if grows && room >= BIG {
-            let mut buf = Vec::with_capacity(room);
-            buf.extend_from_slice(left);
-            buf.extend_from_slice(right);
-            let start = buf.as_mut_ptr();
-            tails.big.push(buf);
-            let big = Some(tails.big.len() - 1);
-            tails.map.insert(
-                start as usize + len,
-                Grow {
-                    start,
-                    room_end: 0,
-                    big,
-                    lent: false,
-                },
-            );
-            // SAFETY: the buffer is the block's, and holds the string's `len` bytes.
-            return Ok(unsafe { std::slice::from_raw_parts(start, len) });
-        }
-        let buf = bump.alloc_slice_fill_copy(room, 0u8);
-        buf[..left.len()].copy_from_slice(left);
-        buf[left.len()..len].copy_from_slice(right);
-        let start = buf.as_mut_ptr();
-        if grows {
-            tails.map.insert(
-                start as usize + len,
-                Grow {
-                    start,
-                    room_end: start as usize + room,
-                    big: None,
-                    lent: false,
-                },
-            );
-        }
-        // SAFETY: the first `len` bytes of the buffer were just written.
-        Ok(unsafe { std::slice::from_raw_parts(start, len) })
-    }
-
-    fn binary(
-        &mut self,
-        op: BinOp,
-        a: Value<'r>,
-        b: Value<'r>,
-        line: u32,
-    ) -> Result<Value<'r>, Refusal> {
+    fn binary(&mut self, op: BinOp, a: Value, b: Value, line: u32) -> Result<Value, Refusal> {
         let int = |r: Option<i64>| {
             r.map(Value::Int)
                 .ok_or_else(|| Refusal::at("an int result past its range, a float", line))
         };
+        let bl = &self.blocks;
         Ok(match op {
-            BinOp::Add => int(to_int_operand(a, line)?.checked_add(to_int_operand(b, line)?))?,
-            BinOp::Sub => int(to_int_operand(a, line)?.checked_sub(to_int_operand(b, line)?))?,
-            BinOp::Mul => int(to_int_operand(a, line)?.checked_mul(to_int_operand(b, line)?))?,
+            BinOp::Add => {
+                int(to_int_operand(bl, a, line)?.checked_add(to_int_operand(bl, b, line)?))?
+            }
+            BinOp::Sub => {
+                int(to_int_operand(bl, a, line)?.checked_sub(to_int_operand(bl, b, line)?))?
+            }
+            BinOp::Mul => {
+                int(to_int_operand(bl, a, line)?.checked_mul(to_int_operand(bl, b, line)?))?
+            }
             BinOp::Div => {
-                let (x, y) = (to_int_operand(a, line)?, to_int_operand(b, line)?);
+                let (x, y) = (to_int_operand(bl, a, line)?, to_int_operand(bl, b, line)?);
                 if y == 0 {
                     return Err(Refusal::at("division by zero", line));
                 }
@@ -1134,45 +846,44 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
                 int(x.checked_div(y))?
             }
             BinOp::Mod => {
-                let (x, y) = (to_int_operand(a, line)?, to_int_operand(b, line)?);
+                let (x, y) = (to_int_operand(bl, a, line)?, to_int_operand(bl, b, line)?);
                 if y == 0 {
                     return Err(Refusal::at("modulo by zero", line));
                 }
                 int(x.checked_rem(y))?
             }
             BinOp::Pow => {
-                let (x, y) = (to_int_operand(a, line)?, to_int_operand(b, line)?);
+                let (x, y) = (to_int_operand(bl, a, line)?, to_int_operand(bl, b, line)?);
                 let y =
                     u32::try_from(y).map_err(|_| Refusal::at("a negative power, a float", line))?;
                 int(x.checked_pow(y))?
             }
             BinOp::Concat => {
-                let (x, y) = (
-                    to_bytes(self.cur(), a, line)?,
-                    to_bytes(self.cur(), b, line)?,
-                );
-                Value::Str(self.concat(x, y, line, false, false)?)
+                let pieces = [piece(a, line)?, piece(b, line)?];
+                Value::Str(self.blocks.concat(&pieces, false, line)?)
             }
-            BinOp::Equal => Value::Bool(loose_equal(a, b, line)?),
-            BinOp::NotEqual => Value::Bool(!loose_equal(a, b, line)?),
-            BinOp::Identical => Value::Bool(identical(a, b)),
-            BinOp::NotIdentical => Value::Bool(!identical(a, b)),
-            BinOp::Less => Value::Bool(compare(a, b, line)? == Some(std::cmp::Ordering::Less)),
+            BinOp::Equal => Value::Bool(loose_equal(bl, a, b, line)?),
+            BinOp::NotEqual => Value::Bool(!loose_equal(bl, a, b, line)?),
+            BinOp::Identical => Value::Bool(identical(bl, a, b)),
+            BinOp::NotIdentical => Value::Bool(!identical(bl, a, b)),
+            BinOp::Less => Value::Bool(compare(bl, a, b, line)? == Some(std::cmp::Ordering::Less)),
             BinOp::LessOrEqual => Value::Bool(matches!(
-                compare(a, b, line)?,
+                compare(bl, a, b, line)?,
                 Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
             )),
-            BinOp::Greater => Value::Bool(compare(b, a, line)? == Some(std::cmp::Ordering::Less)),
+            BinOp::Greater => {
+                Value::Bool(compare(bl, b, a, line)? == Some(std::cmp::Ordering::Less))
+            }
             BinOp::GreaterOrEqual => Value::Bool(matches!(
-                compare(b, a, line)?,
+                compare(bl, b, a, line)?,
                 Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
             )),
-            BinOp::Spaceship => Value::Int(match compare(a, b, line)? {
+            BinOp::Spaceship => Value::Int(match compare(bl, a, b, line)? {
                 Some(std::cmp::Ordering::Less) => -1,
                 Some(std::cmp::Ordering::Equal) => 0,
                 _ => 1,
             }),
-            BinOp::Xor => Value::Bool(truthy(a) ^ truthy(b)),
+            BinOp::Xor => Value::Bool(truthy(bl, a) ^ truthy(bl, b)),
             BinOp::And | BinOp::Or => unreachable!("compiled to jumps"),
         })
     }
@@ -1187,7 +898,7 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
             return Err(Refusal::at(format!("{name}() with {argc} arguments"), line));
         }
         let v = self.pop();
-        release(v);
+        self.blocks.release(v);
         let Value::Int(n) = v else {
             return Err(Refusal::at(
                 format!("{name}() given something other than an int"),
@@ -1229,20 +940,17 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
                     line,
                 ));
             }
-            self.blocks.push(Box::new(Bump::new()));
-            self.call_tails.push(Tails::default());
             self.calls += 1;
             self.live_calls += 1;
-            let scope = self.new_scope();
-            {
-                let mut vars = scope.vars.borrow_mut();
-                for (n, arg) in self.stack[at..].iter().enumerate() {
-                    match func.params.get(n) {
-                        Some(&p) => {
-                            vars.insert(&page.names[p as usize], *arg);
-                        }
-                        None => release(*arg),
+            self.blocks.push_call(self.calls);
+            let scope = self.blocks.depth();
+            for n in 0..argc {
+                let arg = self.stack[at + n];
+                match func.params.get(n) {
+                    Some(&p) => {
+                        self.blocks.set_var(scope, &page.names[p as usize], arg);
                     }
+                    None => self.blocks.release(arg),
                 }
             }
             self.stack.truncate(at);
@@ -1270,11 +978,11 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
                 line,
             ));
         };
-        let args: Vec<Value<'r>> = self.stack[at..].to_vec();
+        let args: Vec<Value> = self.stack[at..].to_vec();
         self.stack.truncate(at);
-        let r = builtin(self.cur(), &args, line)?;
+        let r = builtin(&mut self.blocks, &args, line)?;
         for a in args {
-            release(a);
+            self.blocks.release(a);
         }
         self.stack.push(r);
         Ok(None)
@@ -1287,35 +995,21 @@ impl<'r, 's, S: Store + ?Sized> Machine<'r, 's, S> {
         let f = self.frames.pop().expect("a frame");
         while self.stack.len() > f.base {
             let left = self.pop();
-            release(left);
+            self.blocks.release(left);
         }
         while self.walks.len() > f.walks {
             let w = self.walks.pop().expect("a walk");
-            release(Value::Array(w.array));
+            self.blocks.release(Value::Array(w.array));
         }
         let v = if f.kind == FrameKind::Function {
-            for (_, held) in f.scope.vars.borrow_mut().drain() {
-                release(held);
-            }
+            self.blocks.release_vars(f.scope);
             self.live_calls -= 1;
-            let tails = self.call_tails.pop().expect("the call's strings");
-            let block = self.blocks.pop().expect("the call's block");
-            let v = self.evacuate(
-                v,
-                &Gone {
-                    block: &block,
-                    big: &tails.big,
-                },
-            );
-            let big: usize = tails.big.iter().map(|b| b.capacity()).sum();
-            self.block_bytes_max = self.block_bytes_max.max(block.allocated_bytes() + big);
-            self.drop_block(block, tails.big);
-            v
+            self.blocks.pop_call(v)
         } else {
             v
         };
         if f.kind == FrameKind::Main || self.frames.is_empty() {
-            release(v);
+            self.blocks.release(v);
             return Ok(Flow::Done);
         }
         self.stack.push(v);

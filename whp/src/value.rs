@@ -1,22 +1,20 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Values, as a request holds them: everything a request makes lives in its blocks.
+//! Values, as a request holds them. A string or an array names where it lies: in the page, for a
+//! literal, or in one of the request's blocks ([`Blocks`]). A value holds no reference into a
+//! block, so it is read through the blocks.
 //!
 //! An array is shared between its holders and copied before a holder writes to it, so each holder
-//! sees an array of its own, as PHP's arrays behave. `refs` counts the holders: a variable, an
+//! sees an array of its own, as PHP's arrays behave. Its count of holders covers a variable, an
 //! element of another array, a slot of the operand stack, or a loop walking it. A count too high
 //! costs a copy and never an answer; a count too low would let one holder's write reach another.
 
-use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
-use std::fmt::Write as _;
-
-use bumpalo::Bump;
-use bumpalo::collections::Vec as BVec;
-use hashbrown::{DefaultHashBuilder, HashMap};
+use std::io::Write as _;
 
 use crate::Refusal;
+use crate::block::Blocks;
 
 /// PHP's default `memory_limit`, 128M, in bytes: PHP holds no string this long or longer under it.
 pub const STRING_LIMIT: usize = 134_217_728;
@@ -36,22 +34,59 @@ pub fn string_fits(len: usize, line: u32) -> Result<(), Refusal> {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub enum Value<'r> {
+pub enum Value {
     Null,
     Bool(bool),
     Int(i64),
-    Str(&'r [u8]),
-    Array(&'r Array<'r>),
+    Str(Str),
+    Array(ArrayRef),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Key<'r> {
+/// Where a string's bytes lie.
+#[derive(Clone, Copy, Debug)]
+pub enum Str {
+    /// In a page, kept as long as the process.
+    Page(&'static [u8]),
+    /// In a block.
+    Made(Span),
+}
+
+/// A string in a block: the block's depth, the call that made the block, the place in it, and
+/// the bytes from `at`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Span {
+    pub block: u32,
+    pub call: u32,
+    pub place: u32,
+    pub at: u32,
+    pub len: u32,
+}
+
+impl Str {
+    pub fn len(self) -> usize {
+        match self {
+            Str::Page(b) => b.len(),
+            Str::Made(s) => s.len as usize,
+        }
+    }
+}
+
+/// An array in a block: the block's depth, the call that made the block, and its slot there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArrayRef {
+    pub block: u32,
+    pub call: u32,
+    pub slot: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Key {
     Int(i64),
-    Str(&'r [u8]),
+    Str(Str),
 }
 
-impl<'r> Key<'r> {
-    pub fn value(self) -> Value<'r> {
+impl Key {
+    pub fn value(self) -> Value {
         match self {
             Key::Int(i) => Value::Int(i),
             Key::Str(s) => Value::Str(s),
@@ -59,226 +94,55 @@ impl<'r> Key<'r> {
     }
 }
 
-pub struct Array<'r> {
-    refs: Cell<u32>,
-    map: RefCell<Map<'r>>,
+/// A value as text, as `echo` writes it and a concatenation joins it: a string, or an int, written
+/// where it goes.
+#[derive(Clone, Copy, Debug)]
+pub enum Piece {
+    Str(Str),
+    Int(i64),
 }
 
-impl std::fmt::Debug for Array<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Array(len {}, refs {})", self.len(), self.refs.get())
-    }
+/// An int in decimal, written into `buf`.
+pub fn int_text(i: i64, buf: &mut [u8; 20]) -> &[u8] {
+    let mut w = &mut buf[..];
+    let _ = write!(w, "{i}");
+    let n = 20 - w.len();
+    &buf[..n]
 }
 
-struct Map<'r> {
-    entries: BVec<'r, Option<(Key<'r>, Value<'r>)>>,
-    index: HashMap<Key<'r>, usize, DefaultHashBuilder, &'r Bump>,
-    len: usize,
-    /// The key the next appended element takes; none until an int key has been used.
-    next: Option<i64>,
-}
-
-impl<'r> Map<'r> {
-    fn new(bump: &'r Bump) -> Self {
-        Map {
-            entries: BVec::new_in(bump),
-            index: HashMap::with_hasher_in(DefaultHashBuilder::default(), bump),
-            len: 0,
-            next: None,
-        }
+/// Every byte as a string of one byte, which a string offset reads.
+static BYTES: [u8; 256] = {
+    let mut b = [0u8; 256];
+    let mut i = 0;
+    while i < 256 {
+        b[i] = i as u8;
+        i += 1;
     }
-}
+    b
+};
 
-impl<'r> Array<'r> {
-    /// A new, empty array with one holder: whoever made it.
-    pub fn new(bump: &'r Bump) -> &'r Array<'r> {
-        bump.alloc(Array {
-            refs: Cell::new(1),
-            map: RefCell::new(Map::new(bump)),
-        })
-    }
-
-    pub fn len(&self) -> usize {
-        self.map.borrow().len
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    pub fn refs(&self) -> u32 {
-        self.refs.get()
-    }
-
-    pub fn get(&self, key: Key<'r>) -> Option<Value<'r>> {
-        let m = self.map.borrow();
-        m.index
-            .get(&key)
-            .and_then(|&i| m.entries[i].map(|(_, v)| v))
-    }
-
-    /// The entry at a position of the walk, live or not, and how many positions there are.
-    pub fn at(&self, pos: usize) -> (Option<(Key<'r>, Value<'r>)>, usize) {
-        let m = self.map.borrow();
-        (m.entries.get(pos).copied().flatten(), m.entries.len())
-    }
-
-    /// Every live entry, in order.
-    pub fn entries(&self) -> Vec<(Key<'r>, Value<'r>)> {
-        self.map
-            .borrow()
-            .entries
-            .iter()
-            .flatten()
-            .copied()
-            .collect()
-    }
-
-    /// Sets `key` to `value`, which the array now holds; an old value is given back to release.
-    /// A new key past the elements PHP holds in one array is refused.
-    pub fn set(
-        &self,
-        key: Key<'r>,
-        value: Value<'r>,
-        line: u32,
-    ) -> Result<Option<Value<'r>>, Refusal> {
-        let mut m = self.map.borrow_mut();
-        let found = m.index.get(&key).copied();
-        if found.is_none() && m.len >= ARRAY_LIMIT {
-            return Err(Refusal::at(
-                "an array with more elements than PHP's memory_limit holds",
-                line,
-            ));
-        }
-        if let Key::Int(i) = key {
-            m.next = Some(match m.next {
-                Some(n) => n.max(i.saturating_add(1)),
-                None => i.saturating_add(1),
-            });
-        }
-        if let Some(pos) = found {
-            let old = m.entries[pos].map(|(_, v)| v);
-            m.entries[pos] = Some((key, value));
-            return Ok(old);
-        }
-        let pos = m.entries.len();
-        m.entries.push(Some((key, value)));
-        m.index.insert(key, pos);
-        m.len += 1;
-        Ok(None)
-    }
-
-    /// Appends `value` under the next int key.
-    pub fn push(&self, value: Value<'r>, line: u32) -> Result<(), Refusal> {
-        let key = self.map.borrow().next.unwrap_or(0);
-        if key == i64::MAX && self.get(Key::Int(key)).is_some() {
-            return Err(Refusal::at("an array that has run out of int keys", line));
-        }
-        self.set(Key::Int(key), value, line)?;
-        Ok(())
-    }
-
-    /// Removes `key`; its value is given back to release.
-    pub fn remove(&self, key: Key<'r>) -> Option<Value<'r>> {
-        let mut m = self.map.borrow_mut();
-        let pos = m.index.remove(&key)?;
-        let old = m.entries[pos].take().map(|(_, v)| v);
-        m.len -= 1;
-        old
-    }
-
-    /// A copy of the array, which shares every element value with this one.
-    pub fn copy(&self, bump: &'r Bump) -> &'r Array<'r> {
-        let new = Array::new(bump);
-        {
-            let src = self.map.borrow();
-            let mut dst = new.map.borrow_mut();
-            for (k, v) in src.entries.iter().flatten().copied() {
-                share(v);
-                let pos = dst.entries.len();
-                dst.entries.push(Some((k, v)));
-                dst.index.insert(k, pos);
-            }
-            dst.len = src.len;
-            dst.next = src.next;
-        }
-        new
-    }
-
-    /// A copy of the array in `bump`, each entry passed through `f`. The copy takes over the
-    /// array's holds on its elements.
-    pub fn moved(
-        &self,
-        bump: &'r Bump,
-        mut f: impl FnMut(Key<'r>, Value<'r>) -> (Key<'r>, Value<'r>),
-    ) -> &'r Array<'r> {
-        let new = Array::new(bump);
-        {
-            let src = self.map.borrow();
-            let mut dst = new.map.borrow_mut();
-            for (k, v) in src.entries.iter().flatten().copied() {
-                let (k, v) = f(k, v);
-                let pos = dst.entries.len();
-                dst.entries.push(Some((k, v)));
-                dst.index.insert(k, pos);
-            }
-            dst.len = src.len;
-            dst.next = src.next;
-        }
-        new
-    }
-
-    /// Rewrites every entry in place through `f`, and the index with it.
-    pub fn rewrite(&self, mut f: impl FnMut(Key<'r>, Value<'r>) -> (Key<'r>, Value<'r>)) {
-        let mut m = self.map.borrow_mut();
-        for e in m.entries.iter_mut().flatten() {
-            *e = f(e.0, e.1);
-        }
-        let Map { entries, index, .. } = &mut *m;
-        index.clear();
-        for (pos, e) in entries.iter().enumerate() {
-            if let Some((k, _)) = e {
-                index.insert(*k, pos);
-            }
-        }
-    }
-}
-
-/// One more holder of a value.
-pub fn share(v: Value<'_>) {
-    if let Value::Array(a) = v {
-        a.refs.set(a.refs.get() + 1);
-    }
-}
-
-/// One holder fewer. An array nobody holds lets go of its elements.
-pub fn release(v: Value<'_>) {
-    if let Value::Array(a) = v {
-        let n = a.refs.get();
-        debug_assert!(n > 0, "an array released more often than shared");
-        a.refs.set(n.saturating_sub(1));
-        if n == 1 {
-            for (_, e) in a.map.borrow().entries.iter().flatten() {
-                release(*e);
-            }
-        }
-    }
+/// The string of one byte.
+pub fn byte(b: u8) -> Str {
+    Str::Page(&BYTES[b as usize..b as usize + 1])
 }
 
 // ---------------------------------------------------------------------------------------------
 // Conversions
 
-pub fn truthy(v: Value<'_>) -> bool {
+pub fn truthy(b: &Blocks, v: Value) -> bool {
     match v {
         Value::Null => false,
-        Value::Bool(b) => b,
+        Value::Bool(x) => x,
         Value::Int(i) => i != 0,
-        Value::Str(s) => !(s.is_empty() || s == b"0"),
-        Value::Array(a) => !a.is_empty(),
+        Value::Str(s) => {
+            let s = b.bytes(s);
+            !(s.is_empty() || s == b"0")
+        }
+        Value::Array(a) => b.len(a) > 0,
     }
 }
 
-pub fn type_name(v: Value<'_>) -> &'static str {
+pub fn type_name(v: Value) -> &'static str {
     match v {
         Value::Null => "null",
         Value::Bool(_) => "bool",
@@ -288,21 +152,15 @@ pub fn type_name(v: Value<'_>) -> &'static str {
     }
 }
 
-/// A value written as text: what `echo` prints.
-pub fn to_bytes<'r>(bump: &'r Bump, v: Value<'r>, line: u32) -> Result<&'r [u8], Refusal> {
+/// A value as text: what `echo` prints.
+pub fn piece(v: Value, line: u32) -> Result<Piece, Refusal> {
     Ok(match v {
-        Value::Null | Value::Bool(false) => b"",
-        Value::Bool(true) => b"1",
-        Value::Int(i) => int_bytes(bump, i),
-        Value::Str(s) => s,
+        Value::Null | Value::Bool(false) => Piece::Str(Str::Page(b"")),
+        Value::Bool(true) => Piece::Str(Str::Page(b"1")),
+        Value::Int(i) => Piece::Int(i),
+        Value::Str(s) => Piece::Str(s),
         Value::Array(_) => return Err(Refusal::at("an array written as text", line)),
     })
-}
-
-pub fn int_bytes(bump: &Bump, i: i64) -> &[u8] {
-    let mut s = String::new();
-    let _ = write!(s, "{i}");
-    bump.alloc_slice_copy(s.as_bytes())
 }
 
 /// How a string reads as a number.
@@ -371,12 +229,12 @@ pub fn numeric(s: &[u8]) -> Numeric {
 }
 
 /// A value as an int operand of arithmetic.
-pub fn to_int_operand(v: Value<'_>, line: u32) -> Result<i64, Refusal> {
+pub fn to_int_operand(b: &Blocks, v: Value, line: u32) -> Result<i64, Refusal> {
     match v {
         Value::Null => Ok(0),
-        Value::Bool(b) => Ok(b as i64),
+        Value::Bool(x) => Ok(x as i64),
         Value::Int(i) => Ok(i),
-        Value::Str(s) => match numeric(s) {
+        Value::Str(s) => match numeric(b.bytes(s)) {
             Numeric::Int(i) => Ok(i),
             Numeric::Float => Err(Refusal::at("floats", line)),
             Numeric::Leading => Err(Refusal::at("a string that only starts with a number", line)),
@@ -387,55 +245,60 @@ pub fn to_int_operand(v: Value<'_>, line: u32) -> Result<i64, Refusal> {
 }
 
 /// A value used as an array key.
-pub fn to_key<'r>(v: Value<'r>, line: u32) -> Result<Key<'r>, Refusal> {
+pub fn to_key(b: &Blocks, v: Value, line: u32) -> Result<Key, Refusal> {
     match v {
         Value::Int(i) => Ok(Key::Int(i)),
-        Value::Bool(b) => Ok(Key::Int(b as i64)),
-        Value::Str(s) => Ok(string_key(s)),
+        Value::Bool(x) => Ok(Key::Int(x as i64)),
+        Value::Str(s) => Ok(match int_key(b.bytes(s)) {
+            Some(n) => Key::Int(n),
+            None => Key::Str(s),
+        }),
         Value::Null => Err(Refusal::at("null as an array key", line)),
         Value::Array(_) => Err(Refusal::at("an array as an array key", line)),
     }
 }
 
-/// A string key that is a whole decimal int, written the one way PHP writes it, becomes the int.
-pub fn string_key(s: &[u8]) -> Key<'_> {
+/// The int a string key becomes: a whole decimal int, written the one way PHP writes it.
+pub fn int_key(s: &[u8]) -> Option<i64> {
     let digits = s.strip_prefix(b"-").unwrap_or(s);
     let canonical = !digits.is_empty()
         && digits.iter().all(u8::is_ascii_digit)
         && (digits == b"0" && s.len() == 1 || digits[0] != b'0');
-    if canonical
-        && let Some(n) = std::str::from_utf8(s)
-            .ok()
-            .and_then(|t| t.parse::<i64>().ok())
-    {
-        return Key::Int(n);
+    if !canonical {
+        return None;
     }
-    Key::Str(s)
+    std::str::from_utf8(s).ok()?.parse::<i64>().ok()
 }
 
 // ---------------------------------------------------------------------------------------------
 // Comparison, as the manual's comparison table sets it out
 
 /// `a <=> b`, or none where two arrays cannot be compared.
-pub fn compare<'r>(a: Value<'r>, b: Value<'r>, line: u32) -> Result<Option<Ordering>, Refusal> {
+pub fn compare(b: &Blocks, x: Value, y: Value, line: u32) -> Result<Option<Ordering>, Refusal> {
     use Value::*;
-    Ok(Some(match (a, b) {
-        (Null, Str(s)) => compare_strings(b"", s, line)?,
-        (Str(s), Null) => compare_strings(s, b"", line)?,
-        (Bool(_) | Null, _) | (_, Bool(_) | Null) => truthy(a).cmp(&truthy(b)),
-        (Int(x), Int(y)) => x.cmp(&y),
-        (Int(x), Str(s)) => match numeric(s) {
-            Numeric::Int(y) => x.cmp(&y),
-            Numeric::Float => return Err(Refusal::at("comparing with a float", line)),
-            _ => x.to_string().as_bytes().cmp(s),
-        },
-        (Str(s), Int(y)) => match numeric(s) {
-            Numeric::Int(x) => x.cmp(&y),
-            Numeric::Float => return Err(Refusal::at("comparing with a float", line)),
-            _ => s.cmp(y.to_string().as_bytes()),
-        },
-        (Str(x), Str(y)) => compare_strings(x, y, line)?,
-        (Array(x), Array(y)) => return compare_arrays(x, y, line),
+    Ok(Some(match (x, y) {
+        (Null, Str(s)) => compare_strings(b"", b.bytes(s), line)?,
+        (Str(s), Null) => compare_strings(b.bytes(s), b"", line)?,
+        (Bool(_) | Null, _) | (_, Bool(_) | Null) => truthy(b, x).cmp(&truthy(b, y)),
+        (Int(i), Int(j)) => i.cmp(&j),
+        (Int(i), Str(s)) => {
+            let s = b.bytes(s);
+            match numeric(s) {
+                Numeric::Int(j) => i.cmp(&j),
+                Numeric::Float => return Err(Refusal::at("comparing with a float", line)),
+                _ => i.to_string().as_bytes().cmp(s),
+            }
+        }
+        (Str(s), Int(j)) => {
+            let s = b.bytes(s);
+            match numeric(s) {
+                Numeric::Int(i) => i.cmp(&j),
+                Numeric::Float => return Err(Refusal::at("comparing with a float", line)),
+                _ => s.cmp(j.to_string().as_bytes()),
+            }
+        }
+        (Str(s), Str(t)) => compare_strings(b.bytes(s), b.bytes(t), line)?,
+        (Array(p), Array(q)) => return compare_arrays(b, p, q, line),
         (Array(_), _) => Ordering::Greater,
         (_, Array(_)) => Ordering::Less,
     }))
@@ -451,18 +314,21 @@ fn compare_strings(x: &[u8], y: &[u8], line: u32) -> Result<Ordering, Refusal> {
     }
 }
 
-fn compare_arrays<'r>(
-    x: &Array<'r>,
-    y: &Array<'r>,
+fn compare_arrays(
+    b: &Blocks,
+    x: ArrayRef,
+    y: ArrayRef,
     line: u32,
 ) -> Result<Option<Ordering>, Refusal> {
-    match x.len().cmp(&y.len()) {
+    match b.len(x).cmp(&b.len(y)) {
         Ordering::Equal => {}
         o => return Ok(Some(o)),
     }
-    for (k, v) in x.entries() {
-        let Some(w) = y.get(k) else { return Ok(None) };
-        match compare(v, w, line)? {
+    for (k, v) in b.entries(x) {
+        let Some(w) = b.get(y, k) else {
+            return Ok(None);
+        };
+        match compare(b, v, w, line)? {
             Some(Ordering::Equal) => {}
             other => return Ok(other),
         }
@@ -471,25 +337,29 @@ fn compare_arrays<'r>(
 }
 
 /// `a == b`.
-pub fn loose_equal<'r>(a: Value<'r>, b: Value<'r>, line: u32) -> Result<bool, Refusal> {
-    Ok(compare(a, b, line)? == Some(Ordering::Equal))
+pub fn loose_equal(b: &Blocks, x: Value, y: Value, line: u32) -> Result<bool, Refusal> {
+    Ok(compare(b, x, y, line)? == Some(Ordering::Equal))
 }
 
 /// `a === b`: the same type and the same value; arrays hold the same pairs in the same order.
-pub fn identical<'r>(a: Value<'r>, b: Value<'r>) -> bool {
+pub fn identical(b: &Blocks, x: Value, y: Value) -> bool {
     use Value::*;
-    match (a, b) {
+    match (x, y) {
         (Null, Null) => true,
-        (Bool(x), Bool(y)) => x == y,
-        (Int(x), Int(y)) => x == y,
-        (Str(x), Str(y)) => x == y,
-        (Array(x), Array(y)) => {
-            let (ex, ey) = (x.entries(), y.entries());
+        (Bool(p), Bool(q)) => p == q,
+        (Int(p), Int(q)) => p == q,
+        (Str(p), Str(q)) => b.bytes(p) == b.bytes(q),
+        (Array(p), Array(q)) => {
+            let (ex, ey) = (b.entries(p), b.entries(q));
             ex.len() == ey.len()
-                && ex
-                    .iter()
-                    .zip(&ey)
-                    .all(|((kx, vx), (ky, vy))| kx == ky && identical(*vx, *vy))
+                && ex.iter().zip(&ey).all(|((kx, vx), (ky, vy))| {
+                    let same_key = match (kx, ky) {
+                        (Key::Int(i), Key::Int(j)) => i == j,
+                        (Key::Str(s), Key::Str(t)) => b.bytes(*s) == b.bytes(*t),
+                        _ => false,
+                    };
+                    same_key && identical(b, *vx, *vy)
+                })
         }
         _ => false,
     }
@@ -511,30 +381,37 @@ mod tests {
 
     #[test]
     fn only_canonical_int_strings_become_int_keys() {
-        assert_eq!(string_key(b"8"), Key::Int(8));
-        assert_eq!(string_key(b"-5"), Key::Int(-5));
-        assert_eq!(string_key(b"0"), Key::Int(0));
-        assert_eq!(string_key(b"08"), Key::Str(b"08"));
-        assert_eq!(string_key(b"-0"), Key::Str(b"-0"));
-        assert_eq!(string_key(b""), Key::Str(b""));
+        assert_eq!(int_key(b"8"), Some(8));
+        assert_eq!(int_key(b"-5"), Some(-5));
+        assert_eq!(int_key(b"0"), Some(0));
+        assert_eq!(int_key(b"08"), None);
+        assert_eq!(int_key(b"-0"), None);
+        assert_eq!(int_key(b""), None);
     }
 
     #[test]
     fn a_copy_is_written_apart() {
-        let bump = Bump::new();
-        let a = Array::new(&bump);
-        a.push(Value::Int(1), 0).unwrap();
-        let b = a.copy(&bump);
-        b.push(Value::Int(2), 0).unwrap();
-        assert_eq!((a.len(), b.len()), (1, 2));
+        let mut b = Blocks::new();
+        let a = b.new_array();
+        b.push(a, Value::Int(1), 0).unwrap();
+        let c = b.copy(a);
+        b.push(c, Value::Int(2), 0).unwrap();
+        assert_eq!((b.len(a), b.len(c)), (1, 2));
     }
 
     #[test]
     fn the_next_key_follows_the_largest_int_key() {
-        let bump = Bump::new();
-        let a = Array::new(&bump);
-        a.set(Key::Int(-5), Value::Null, 0).unwrap();
-        a.push(Value::Null, 0).unwrap();
-        assert!(a.get(Key::Int(-4)).is_some());
+        let mut b = Blocks::new();
+        let a = b.new_array();
+        b.set(a, Key::Int(-5), Value::Null, 0).unwrap();
+        b.push(a, Value::Null, 0).unwrap();
+        assert!(b.get(a, Key::Int(-4)).is_some());
+    }
+
+    #[test]
+    fn ints_are_written_in_decimal() {
+        for i in [0, -1, 42, i64::MIN, i64::MAX] {
+            assert_eq!(int_text(i, &mut [0; 20]), i.to_string().as_bytes());
+        }
     }
 }

@@ -54,6 +54,7 @@
 
 #![warn(missing_docs)]
 
+mod block;
 mod builtins;
 mod compile;
 pub mod lex;
@@ -65,6 +66,9 @@ mod value;
 pub use compile::{Page, compile_page};
 pub use run::{Outcome, Request, Step, Wait, run};
 pub use store::Store;
+
+#[cfg(feature = "count")]
+pub use block::live_block_bytes;
 
 use std::fmt;
 
