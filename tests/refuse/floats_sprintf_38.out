@@ -1,0 +1,3 @@
+[
+Notice: sprintf(): Requested precision of 60 digits was truncated to PHP maximum of 53 digits in /w/floats_sprintf_38.php on line 2
+1.00000000000000000000000000000000000000000000000000000]

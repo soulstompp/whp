@@ -10,9 +10,10 @@ use std::sync::LazyLock;
 
 use crate::Refusal;
 use crate::block::Blocks;
+use crate::number::Mode;
 use crate::value::{
-    ArrayRef, Key, Numeric, Piece, Str, Text, Value, identical, loose_equal, numeric, piece,
-    string_fits, to_int, truthy, type_name, whole,
+    ArrayRef, Key, Num, Numeric, Piece, Str, Text, Value, float_to_int, identical, loose_equal,
+    numeric, piece, spaceship, string_fits, to_float, to_int, truthy, type_name, whole,
 };
 
 /// The functions PHP has, by lowercased name, as PHP 8.5.11 lists them (`functions.txt`).
@@ -54,6 +55,17 @@ pub fn find(name: &[u8]) -> Option<Builtin> {
         b"is_float" => is_float,
         b"gettype" => gettype,
         b"get_debug_type" => get_debug_type,
+        b"abs" => abs,
+        b"floor" => floor,
+        b"ceil" => ceil,
+        b"round" => round,
+        b"sqrt" => sqrt,
+        b"fdiv" => fdiv,
+        b"max" => max,
+        b"min" => min,
+        b"number_format" => number_format,
+        b"sprintf" => sprintf,
+        b"printf" => printf,
         _ => return None,
     })
 }
@@ -628,6 +640,372 @@ fn get_debug_type(
 ) -> Result<Value, Refusal> {
     arity(args, 1, 1, "get_debug_type", line)?;
     Ok(Value::Str(Str::Page(type_name(args[0]).as_bytes())))
+}
+
+// ---------------------------------------------------------------------------------------------
+// The number functions
+
+/// An `int|float` parameter: a bool as an int, a numeric string as its number. Null, an array or
+/// a string that is not numeric is refused, as PHP deprecates or throws for each.
+fn number_arg(b: &Blocks, v: Value, name: &str, line: u32) -> Result<Num, Refusal> {
+    match v {
+        Value::Int(i) => Ok(Num::Int(i)),
+        Value::Float(x) => Ok(Num::Float(x)),
+        Value::Bool(x) => Ok(Num::Int(x as i64)),
+        Value::Str(s) => match numeric(b.bytes(s)) {
+            Numeric::Int(i) => Ok(Num::Int(i)),
+            Numeric::Float(x) => Ok(Num::Float(x)),
+            _ => Err(Refusal::at(
+                format!("{name}() given a string that is not a number"),
+                line,
+            )),
+        },
+        _ => Err(Refusal::at(
+            format!("{name}() given {}", type_name(v)),
+            line,
+        )),
+    }
+}
+
+fn float_arg(b: &Blocks, v: Value, name: &str, line: u32) -> Result<f64, Refusal> {
+    Ok(number_arg(b, v, name, line)?.float())
+}
+
+fn abs(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "abs", line)?;
+    Ok(match number_arg(b, args[0], "abs", line)? {
+        Num::Int(i) => i
+            .checked_abs()
+            .map_or(Value::Float((i as f64).abs()), Value::Int),
+        Num::Float(x) => Value::Float(x.abs()),
+    })
+}
+
+fn floor(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "floor", line)?;
+    Ok(Value::Float(float_arg(b, args[0], "floor", line)?.floor()))
+}
+
+fn ceil(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "ceil", line)?;
+    Ok(Value::Float(float_arg(b, args[0], "ceil", line)?.ceil()))
+}
+
+fn sqrt(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "sqrt", line)?;
+    Ok(Value::Float(float_arg(b, args[0], "sqrt", line)?.sqrt()))
+}
+
+fn fdiv(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 2, 2, "fdiv", line)?;
+    let (x, y) = (
+        float_arg(b, args[0], "fdiv", line)?,
+        float_arg(b, args[1], "fdiv", line)?,
+    );
+    Ok(Value::Float(x / y))
+}
+
+/// Where `round`'s rule has not been read off PHP: the number shifted to its place reaches 2^51.
+const PAST_THE_RULE: &str =
+    "rounding a number whose digits at that place reach 2^51, which whp has not read off PHP";
+
+fn round(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 1, 3, "round", line)?;
+    let x = float_arg(b, args[0], "round", line)?;
+    let places = match args.get(1) {
+        None => 0,
+        Some(v) => int_arg(b, *v, line)?,
+    };
+    let mode = match args.get(2) {
+        None => Mode::Up,
+        Some(Value::Int(n)) => {
+            Mode::of(*n).ok_or_else(|| Refusal::at("round() with a mode PHP refuses", line))?
+        }
+        Some(_) => {
+            return Err(Refusal::at(
+                "round() with a mode that is not one of PHP_ROUND_HALF_*",
+                line,
+            ));
+        }
+    };
+    crate::number::round(x, places, mode)
+        .map(Value::Float)
+        .ok_or_else(|| Refusal::at(PAST_THE_RULE, line))
+}
+
+/// `max` and `min`: of their arguments, or of one array's values, by `<=>`, the first of equal
+/// values kept.
+fn extreme(
+    b: &mut Blocks,
+    args: &[Value],
+    name: &str,
+    keep: i64,
+    line: u32,
+) -> Result<Value, Refusal> {
+    let values: Vec<Value> = match args {
+        [] => return Err(Refusal::at(format!("{name}() with 0 arguments"), line)),
+        [Value::Array(a)] => b.entries(*a).into_iter().map(|(_, v)| v).collect(),
+        [v] => {
+            return Err(Refusal::at(
+                format!("{name}() given one {}", type_name(*v)),
+                line,
+            ));
+        }
+        _ => args.to_vec(),
+    };
+    let Some(&first) = values.first() else {
+        return Err(Refusal::at(format!("{name}() of an empty array"), line));
+    };
+    if values
+        .iter()
+        .any(|v| matches!(v, Value::Float(x) if x.is_nan()))
+    {
+        return Err(Refusal::at(
+            format!(
+                "{name}() of NAN, which PHP answers one way on its command line and another on its server"
+            ),
+            line,
+        ));
+    }
+    let mut best = first;
+    for &v in &values[1..] {
+        if spaceship(b, v, best, line)? == keep {
+            best = v;
+        }
+    }
+    Ok(best)
+}
+
+fn max(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    extreme(b, args, "max", 1, line)
+}
+
+fn min(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    extreme(b, args, "min", -1, line)
+}
+
+fn number_format(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 1, 4, "number_format", line)?;
+    let x = float_arg(b, args[0], "number_format", line)?;
+    let decimals = match args.get(1) {
+        None => 0,
+        Some(v) => int_arg(b, *v, line)?,
+    };
+    let point = match args.get(2) {
+        None => b".".to_vec(),
+        Some(v) => string_arg(b, *v, line)?.into_owned(),
+    };
+    let thousands = match args.get(3) {
+        None => b",".to_vec(),
+        Some(v) => string_arg(b, *v, line)?.into_owned(),
+    };
+    let mut out = Vec::new();
+    crate::number::number_format(x, decimals, &point, &thousands, &mut out)
+        .ok_or_else(|| Refusal::at(PAST_THE_RULE, line))?;
+    Ok(Value::Str(b.adopt(out)))
+}
+
+/// What `sprintf` and `printf` write: the format with each conversion replaced by its argument.
+fn formatted(b: &Blocks, args: &[Value], name: &str, line: u32) -> Result<Vec<u8>, Refusal> {
+    let refuse = |what: &str| Refusal::at(format!("{name}() {what}"), line);
+    let Some(&format) = args.first() else {
+        return Err(refuse("with 0 arguments"));
+    };
+    let fmt = string_arg(b, format, line)?.into_owned();
+    let mut out = Vec::new();
+    let mut next = 1;
+    let mut i = 0;
+    while i < fmt.len() {
+        if fmt[i] != b'%' {
+            out.push(fmt[i]);
+            i += 1;
+            continue;
+        }
+        i += 1;
+        if fmt.get(i) == Some(&b'%') {
+            out.push(b'%');
+            i += 1;
+            continue;
+        }
+        let digits = |i: &mut usize| {
+            let mut n: usize = 0;
+            let start = *i;
+            while *i < fmt.len() && fmt[*i].is_ascii_digit() {
+                n = n
+                    .saturating_mul(10)
+                    .saturating_add((fmt[*i] - b'0') as usize);
+                *i += 1;
+            }
+            (*i > start).then_some(n)
+        };
+        let mut j = i;
+        let position = match digits(&mut j) {
+            Some(n) if fmt.get(j) == Some(&b'$') => {
+                if n == 0 {
+                    return Err(refuse("with an argument number of 0"));
+                }
+                i = j + 1;
+                Some(n)
+            }
+            _ => None,
+        };
+        let (mut left, mut plus, mut pad) = (false, false, b' ');
+        loop {
+            match fmt.get(i) {
+                Some(b'-') => left = true,
+                Some(b'+') => plus = true,
+                Some(b'0') => pad = b'0',
+                Some(b' ') => pad = b' ',
+                Some(b'\'') => {
+                    pad = *fmt
+                        .get(i + 1)
+                        .ok_or_else(|| refuse("with a format that ends after '"))?;
+                    i += 1;
+                }
+                _ => break,
+            }
+            i += 1;
+        }
+        let width = digits(&mut i).unwrap_or(0);
+        let precision = if fmt.get(i) == Some(&b'.') {
+            i += 1;
+            Some(digits(&mut i).unwrap_or(0))
+        } else {
+            None
+        };
+        let Some(&spec) = fmt.get(i) else {
+            return Err(refuse("with a format that ends in a conversion"));
+        };
+        i += 1;
+        let arg = match position {
+            Some(n) => args.get(n),
+            None => {
+                next += 1;
+                args.get(next - 1)
+            }
+        };
+        let Some(&arg) = arg else {
+            return Err(refuse("with too few arguments"));
+        };
+        let int_of = |v: Value| -> Result<i64, Refusal> {
+            match v {
+                Value::Float(x) => float_to_int(x, line),
+                Value::Array(_) => Err(refuse("given an array for a number")),
+                v => to_int(b, v, line),
+            }
+        };
+        let float_of = |v: Value| -> Result<f64, Refusal> {
+            let x = match v {
+                Value::Array(_) => return Err(refuse("given an array for a number")),
+                v => to_float(b, v),
+            };
+            if !x.is_finite() {
+                return Err(refuse("given INF or NAN for a number"));
+            }
+            if precision.is_some_and(|p| p > 53) {
+                return Err(refuse(
+                    "with a precision past 53, which PHP gives a notice for",
+                ));
+            }
+            Ok(x)
+        };
+        // The text of the conversion, and whether it is a number that a sign or zeros may lead.
+        let (negative, body, number): (bool, Vec<u8>, bool) = match spec {
+            b'd' => {
+                let n = int_of(arg)?;
+                (n < 0, n.unsigned_abs().to_string().into_bytes(), true)
+            }
+            b'u' => (false, (int_of(arg)? as u64).to_string().into_bytes(), true),
+            b'f' | b'F' => {
+                let x = float_of(arg)?;
+                (
+                    x < 0.0,
+                    format!("{:.*}", precision.unwrap_or(6), x.abs()).into_bytes(),
+                    true,
+                )
+            }
+            b'e' | b'E' => {
+                let x = float_of(arg)?;
+                let body = crate::number::exponent_form(x, precision.unwrap_or(6), spec == b'E');
+                (x < 0.0, body.into_bytes(), true)
+            }
+            b'g' | b'G' => {
+                let x = float_of(arg)?;
+                let body = crate::number::general_form(x, precision.unwrap_or(6), spec == b'G');
+                (x < 0.0, body.into_bytes(), true)
+            }
+            b's' => {
+                let mut s = text(b, piece(arg, line)?).into_owned();
+                if let Some(p) = precision {
+                    s.truncate(p);
+                }
+                (false, s, false)
+            }
+            b'x' => (
+                false,
+                format!("{:x}", int_of(arg)? as u64).into_bytes(),
+                false,
+            ),
+            b'X' => (
+                false,
+                format!("{:X}", int_of(arg)? as u64).into_bytes(),
+                false,
+            ),
+            b'o' => (
+                false,
+                format!("{:o}", int_of(arg)? as u64).into_bytes(),
+                false,
+            ),
+            b'b' => (
+                false,
+                format!("{:b}", int_of(arg)? as u64).into_bytes(),
+                false,
+            ),
+            b'c' => (false, vec![int_of(arg)? as u8], false),
+            _ => return Err(refuse("with a conversion whp does not have")),
+        };
+        let sign: &[u8] = match (number, negative, plus) {
+            (true, true, _) => b"-",
+            (true, false, true) if spec != b'u' => b"+",
+            _ => b"",
+        };
+        let len = sign.len() + body.len();
+        let fill = width.saturating_sub(len);
+        if left {
+            out.extend_from_slice(sign);
+            out.extend_from_slice(&body);
+            out.extend(std::iter::repeat_n(
+                if pad == b'0' { b' ' } else { pad },
+                fill,
+            ));
+        } else if pad == b'0' && number {
+            out.extend_from_slice(sign);
+            out.extend(std::iter::repeat_n(b'0', fill));
+            out.extend_from_slice(&body);
+        } else {
+            out.extend(std::iter::repeat_n(pad, fill));
+            out.extend_from_slice(sign);
+            out.extend_from_slice(&body);
+        }
+        string_fits(out.len(), line)?;
+    }
+    Ok(out)
+}
+
+fn sprintf(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    let text = formatted(b, args, "sprintf", line)?;
+    Ok(Value::Str(b.adopt(text)))
+}
+
+fn printf(b: &mut Blocks, args: &[Value], out: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    let text = formatted(b, args, "printf", line)?;
+    out.extend_from_slice(&text);
+    Ok(Value::Int(text.len() as i64))
 }
 
 #[cfg(test)]

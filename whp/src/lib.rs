@@ -59,6 +59,7 @@ mod block;
 mod builtins;
 mod compile;
 pub mod lex;
+mod number;
 mod parse;
 mod print;
 mod run;
