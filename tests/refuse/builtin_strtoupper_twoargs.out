@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: strtoupper() expects exactly 1 argument, 2 given in /w/builtin_strtoupper_twoargs.php:1
+Stack trace:
+#0 /w/builtin_strtoupper_twoargs.php(1): strtoupper('a', 'b')
+#1 {main}
+  thrown in /w/builtin_strtoupper_twoargs.php on line 1

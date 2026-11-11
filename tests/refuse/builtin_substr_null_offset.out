@@ -1,0 +1,5 @@
+a
+
+Deprecated: substr(): Passing null to parameter #2 ($offset) of type int is deprecated in /w/builtin_substr_null_offset.php on line 1
+string(3) "abc"
+b

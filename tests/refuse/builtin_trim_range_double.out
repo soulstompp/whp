@@ -1,0 +1,5 @@
+a
+
+Warning: trim(): Invalid '..'-range in /w/builtin_trim_range_double.php on line 1
+string(1) "c"
+b

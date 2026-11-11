@@ -1,0 +1,5 @@
+a
+
+Deprecated: str_starts_with(): Passing null to parameter #2 ($needle) of type string is deprecated in /w/builtin_str_starts_with_null_needle.php on line 1
+bool(true)
+b

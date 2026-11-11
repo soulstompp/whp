@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use crate::Refusal;
-use crate::block::{Blocks, Move};
+use crate::block::{At, Blocks, Move};
 use crate::number::Mode;
 use crate::value::{
     ArrayRef, CellRef, Key, Num, Numeric, Piece, Slot, Str, Text, Value, compare, float_to_int,
@@ -80,6 +80,30 @@ pub fn find(name: &[u8]) -> Option<Builtin> {
         b"current" => current,
         b"pos" => pos,
         b"key" => key,
+        b"str_pad" => str_pad,
+        b"array_sum" => array_sum,
+        b"trim" => trim,
+        b"ltrim" => ltrim,
+        b"rtrim" => rtrim,
+        b"strtoupper" => strtoupper,
+        b"strtolower" => strtolower,
+        b"ucfirst" => ucfirst,
+        b"lcfirst" => lcfirst,
+        b"array_fill" => array_fill,
+        b"str_contains" => str_contains,
+        b"str_starts_with" => str_starts_with,
+        b"str_ends_with" => str_ends_with,
+        b"strpos" => strpos,
+        b"pi" => pi,
+        b"is_array" => is_array,
+        b"explode" => explode,
+        b"chr" => chr,
+        b"ord" => ord,
+        b"array_slice" => array_slice,
+        b"array_reverse" => array_reverse,
+        b"json_encode" => json_encode,
+        b"json_last_error" => json_last_error,
+        b"json_last_error_msg" => json_last_error_msg,
         _ => return None,
     })
 }
@@ -540,12 +564,17 @@ fn array_key_exists(
     Ok(Value::Bool(b.get(a, k).is_some()))
 }
 
-/// `strcmp($a, $b)`: the two strings compared byte by byte, as -1, 0 or 1.
+/// `strcmp($a, $b)`: the two strings compared byte by byte. At the first byte that differs it
+/// gives the first string's byte less the second's; where one string runs out first it gives -1
+/// or 1, whatever the lengths, and 0 where they are the same.
 fn strcmp(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
     arity(args, 2, 2, "strcmp", line)?;
     let x = string_arg(b, args[0], line)?.into_owned();
     let y = string_arg(b, args[1], line)?;
-    Ok(Value::Int(match x.as_slice().cmp(&y) {
+    if let Some((p, q)) = x.iter().zip(y.iter()).find(|(p, q)| p != q) {
+        return Ok(Value::Int(*p as i64 - *q as i64));
+    }
+    Ok(Value::Int(match x.len().cmp(&y.len()) {
         Ordering::Less => -1,
         Ordering::Equal => 0,
         Ordering::Greater => 1,
@@ -712,24 +741,22 @@ fn dump(
     Ok(())
 }
 
-/// A string in single quotes, as `var_export` writes it. One holding a NUL byte, which PHP writes
-/// as a concatenation, is refused.
-fn quoted(s: &[u8], out: &mut Vec<u8>, line: u32) -> Result<(), Refusal> {
-    if s.contains(&0) {
-        return Err(Refusal::at(
-            "var_export() of a string holding a NUL byte",
-            line,
-        ));
-    }
-    out.push(b'\'');
-    for &c in s {
-        if c == b'\'' || c == b'\\' {
-            out.push(b'\\');
+/// A string in single quotes, as `var_export` writes it. A NUL byte is written as `"\0"` between
+/// the quoted pieces around it, joined by ` . `.
+fn quoted(s: &[u8], out: &mut Vec<u8>) {
+    for (n, piece) in s.split(|&c| c == 0).enumerate() {
+        if n > 0 {
+            out.extend_from_slice(b" . \"\\0\" . ");
         }
-        out.push(c);
+        out.push(b'\'');
+        for &c in piece {
+            if c == b'\'' || c == b'\\' {
+                out.push(b'\\');
+            }
+            out.push(c);
+        }
+        out.push(b'\'');
     }
-    out.push(b'\'');
-    Ok(())
 }
 
 /// A value as `var_export` writes it, its later lines indented by `pad`.
@@ -749,7 +776,7 @@ fn export(
         Value::Int(i64::MIN) => out.extend_from_slice(b"-9223372036854775807-1"),
         Value::Int(i) => out.extend_from_slice(Text::of_int(i).bytes()),
         Value::Float(x) => crate::print::export(x, out),
-        Value::Str(s) => quoted(b.bytes(s), out, line)?,
+        Value::Str(s) => quoted(b.bytes(s), out),
         Value::Array(a) => {
             enter(a, path, "printed", line)?;
             out.extend_from_slice(b"array (\n");
@@ -757,7 +784,7 @@ fn export(
                 spaces(out, pad + 2);
                 match k {
                     Key::Int(i) => out.extend_from_slice(Text::of_int(i).bytes()),
-                    Key::Str(s) => quoted(b.bytes(s), out, line)?,
+                    Key::Str(s) => quoted(b.bytes(s), out),
                 }
                 out.extend_from_slice(b" => ");
                 if matches!(e, Value::Array(_)) {
@@ -1723,6 +1750,865 @@ fn taken(b: &mut Blocks, s: Option<Slot>) -> Value {
             v
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The string functions
+
+/// A bool parameter: anything but null or an array, read as `(bool)` reads it.
+fn bool_arg(b: &Blocks, v: Value, name: &str, line: u32) -> Result<bool, Refusal> {
+    match v {
+        Value::Null => Err(Refusal::at(
+            format!("{name}() given null for a bool, which PHP deprecates"),
+            line,
+        )),
+        Value::Array(_) => Err(Refusal::at(
+            format!("{name}() given an array for a bool, which PHP throws for"),
+            line,
+        )),
+        v => truthy(b, v, line),
+    }
+}
+
+/// A new string of the request's innermost block.
+fn made(b: &mut Blocks, out: Vec<u8>) -> Value {
+    Value::Str(b.adopt(b.depth(), out))
+}
+
+/// `str_pad($s, $length, $pad, $type)`: the string filled out to the length with the pad string,
+/// repeated and cut at the byte: on the right, on the left (0), or on both sides (2), the left
+/// taking the smaller half. A length no longer than the string gives it unchanged.
+fn str_pad(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 2, 4, "str_pad", line)?;
+    let s = string_arg(b, args[0], line)?.into_owned();
+    let length = int_arg(b, args[1], line)?;
+    let pad = match args.get(2) {
+        None => b" ".to_vec(),
+        Some(&v) => string_arg(b, v, line)?.into_owned(),
+    };
+    let kind = match args.get(3) {
+        None => 1,
+        Some(&v) => int_arg(b, v, line)?,
+    };
+    if pad.is_empty() {
+        return Err(Refusal::at(
+            "str_pad() with an empty pad string, which PHP throws for",
+            line,
+        ));
+    }
+    if !(0..=2).contains(&kind) {
+        return Err(Refusal::at(
+            "str_pad() with a pad type other than STR_PAD_LEFT, STR_PAD_RIGHT or STR_PAD_BOTH, which PHP throws for",
+            line,
+        ));
+    }
+    let Ok(length) = usize::try_from(length) else {
+        return Ok(made(b, s));
+    };
+    if length <= s.len() {
+        return Ok(made(b, s));
+    }
+    string_fits(length, line)?;
+    let fill = length - s.len();
+    let left = match kind {
+        0 => fill,
+        1 => 0,
+        _ => fill / 2,
+    };
+    let mut out = Vec::with_capacity(length);
+    out.extend(pad.iter().cycle().take(left));
+    out.extend_from_slice(&s);
+    out.extend(pad.iter().cycle().take(fill - left));
+    Ok(made(b, out))
+}
+
+/// The characters `trim` and its kin strip where they are given none: space, `\n`, `\r`, `\t`,
+/// `\v` and NUL.
+const TRIMMED: &[u8] = b" \n\r\t\x0b\0";
+
+/// The bytes a character list names: each byte, and each `a..z` as the bytes from the one to the
+/// other. A `..` that is no such range, which PHP warns about, is refused.
+fn trim_set(list: &[u8], name: &str, line: u32) -> Result<[bool; 256], Refusal> {
+    let mut set = [false; 256];
+    let mut i = 0;
+    while i < list.len() {
+        let c = list[i];
+        if i + 3 < list.len() && &list[i + 1..i + 3] == b".." && list[i + 3] >= c {
+            for x in c..=list[i + 3] {
+                set[x as usize] = true;
+            }
+            i += 4;
+            continue;
+        }
+        if list[i..].starts_with(b"..") {
+            return Err(Refusal::at(
+                format!("{name}() with a '..' that is no range, which PHP warns about"),
+                line,
+            ));
+        }
+        set[c as usize] = true;
+        i += 1;
+    }
+    Ok(set)
+}
+
+/// `trim`, `ltrim` and `rtrim`: the string with the characters of the list stripped from its
+/// start, its end, or both.
+fn trimmed(
+    b: &mut Blocks,
+    args: &[Value],
+    name: &str,
+    (start, end): (bool, bool),
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 1, 2, name, line)?;
+    let s = string_arg(b, args[0], line)?.into_owned();
+    let set = match args.get(1) {
+        None => trim_set(TRIMMED, name, line)?,
+        Some(&v) => trim_set(&string_arg(b, v, line)?, name, line)?,
+    };
+    let mut from = 0;
+    let mut to = s.len();
+    if start {
+        while from < to && set[s[from] as usize] {
+            from += 1;
+        }
+    }
+    if end {
+        while to > from && set[s[to - 1] as usize] {
+            to -= 1;
+        }
+    }
+    Ok(made(b, s[from..to].to_vec()))
+}
+
+fn trim(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    trimmed(b, args, "trim", (true, true), line)
+}
+
+fn ltrim(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    trimmed(b, args, "ltrim", (true, false), line)
+}
+
+fn rtrim(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    trimmed(b, args, "rtrim", (false, true), line)
+}
+
+/// A string function of one string that changes its ASCII letters, whatever the locale.
+fn one_string(
+    b: &mut Blocks,
+    args: &[Value],
+    name: &str,
+    change: fn(&mut [u8]),
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 1, 1, name, line)?;
+    let mut s = string_arg(b, args[0], line)?.into_owned();
+    change(&mut s);
+    Ok(made(b, s))
+}
+
+fn strtoupper(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    one_string(b, args, "strtoupper", |s| s.make_ascii_uppercase(), line)
+}
+
+fn strtolower(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    one_string(b, args, "strtolower", |s| s.make_ascii_lowercase(), line)
+}
+
+fn ucfirst(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    one_string(
+        b,
+        args,
+        "ucfirst",
+        |s| {
+            if let Some(c) = s.first_mut() {
+                c.make_ascii_uppercase();
+            }
+        },
+        line,
+    )
+}
+
+fn lcfirst(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    one_string(
+        b,
+        args,
+        "lcfirst",
+        |s| {
+            if let Some(c) = s.first_mut() {
+                c.make_ascii_lowercase();
+            }
+        },
+        line,
+    )
+}
+
+/// A function of a haystack and a needle that gives a bool: the bytes compared as they are.
+fn haystack(
+    b: &mut Blocks,
+    args: &[Value],
+    name: &str,
+    found: fn(&[u8], &[u8]) -> bool,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 2, 2, name, line)?;
+    let h = string_arg(b, args[0], line)?.into_owned();
+    let n = string_arg(b, args[1], line)?;
+    Ok(Value::Bool(found(&h, &n)))
+}
+
+fn str_contains(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    haystack(
+        b,
+        args,
+        "str_contains",
+        |h, n| n.is_empty() || h.windows(n.len()).any(|w| w == n),
+        line,
+    )
+}
+
+fn str_starts_with(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    haystack(b, args, "str_starts_with", |h, n| h.starts_with(n), line)
+}
+
+fn str_ends_with(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    haystack(b, args, "str_ends_with", |h, n| h.ends_with(n), line)
+}
+
+/// `explode($separator, $s, $limit)`: the pieces of the string between the separators, taken
+/// from the left. A positive limit keeps that many, the last holding the rest; 0 counts as 1; a
+/// negative one drops that many from the end, and gives none where the separator is not found.
+fn explode(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 2, 3, "explode", line)?;
+    let sep = string_arg(b, args[0], line)?.into_owned();
+    let s = string_arg(b, args[1], line)?.into_owned();
+    let limit = match args.get(2) {
+        None => i64::MAX,
+        Some(&v) => int_arg(b, v, line)?,
+    };
+    if sep.is_empty() {
+        return Err(Refusal::at(
+            "explode() with an empty separator, which PHP throws for",
+            line,
+        ));
+    }
+    let mut cuts = Vec::new();
+    let mut at = 0;
+    while at + sep.len() <= s.len() {
+        if s[at..].starts_with(&sep) {
+            cuts.push(at);
+            at += sep.len();
+        } else {
+            at += 1;
+        }
+    }
+    let mut pieces = Vec::with_capacity(cuts.len() + 1);
+    let mut from = 0;
+    for &c in &cuts {
+        pieces.push(&s[from..c]);
+        from = c + sep.len();
+    }
+    pieces.push(&s[from..]);
+    let keep = if limit > 0 {
+        if pieces.len() as u64 > limit as u64 {
+            let rest = match limit as usize {
+                1 => 0,
+                l => cuts[l - 2] + sep.len(),
+            };
+            pieces.truncate(limit as usize - 1);
+            pieces.push(&s[rest..]);
+        }
+        pieces.len()
+    } else if limit == 0 {
+        if pieces.len() > 1 {
+            pieces = vec![&s[..]];
+        }
+        1
+    } else if cuts.is_empty() {
+        0
+    } else {
+        pieces
+            .len()
+            .saturating_sub(usize::try_from(limit.unsigned_abs()).unwrap_or(usize::MAX))
+    };
+    let list = b.new_array(b.depth());
+    for p in &pieces[..keep] {
+        let v = made(b, p.to_vec());
+        b.push(list, v, line)?;
+    }
+    Ok(Value::Array(list))
+}
+
+/// `strpos($haystack, $needle, $offset)`: where the needle first starts at or after the offset,
+/// counted from the end where it is negative, or false. An offset outside the haystack, which PHP
+/// throws for, is refused.
+fn strpos(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 2, 3, "strpos", line)?;
+    let h = string_arg(b, args[0], line)?.into_owned();
+    let n = string_arg(b, args[1], line)?.into_owned();
+    let offset = match args.get(2) {
+        None => 0,
+        Some(&v) => int_arg(b, v, line)?,
+    };
+    let len = h.len() as i64;
+    let from = if offset < 0 { len + offset } else { offset };
+    if !(0..=len).contains(&from) {
+        return Err(Refusal::at(
+            "strpos() with an offset outside the haystack, which PHP throws for",
+            line,
+        ));
+    }
+    let found = (from as usize..=h.len()).find(|&i| h[i..].starts_with(&n));
+    Ok(found.map_or(Value::Bool(false), |i| Value::Int(i as i64)))
+}
+
+/// `chr($n)`: the byte `$n`. One outside 0 to 255, which PHP 8.5 deprecates, is refused.
+fn chr(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "chr", line)?;
+    let n = int_arg(b, args[0], line)?;
+    let Ok(c) = u8::try_from(n) else {
+        return Err(Refusal::at(
+            "chr() of a value outside 0 to 255, which PHP 8.5 deprecates",
+            line,
+        ));
+    };
+    Ok(Value::Str(crate::value::byte(c)))
+}
+
+/// `ord($s)`: the byte of a one-byte string. Any other string, which PHP 8.5 deprecates, is
+/// refused.
+fn ord(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "ord", line)?;
+    match string_arg(b, args[0], line)?[..] {
+        [c] => Ok(Value::Int(c as i64)),
+        _ => Err(Refusal::at(
+            "ord() of a string that is not one byte long, which PHP 8.5 deprecates",
+            line,
+        )),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The number and array functions
+
+fn pi(_: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 0, 0, "pi", line)?;
+    Ok(Value::Float(std::f64::consts::PI))
+}
+
+fn is_array(_: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "is_array", line)?;
+    Ok(Value::Bool(matches!(args[0], Value::Array(_))))
+}
+
+/// `array_sum($a)`: the values added as `+` adds them, from int 0: bools and null as 0 or 1,
+/// numeric strings as their numbers, an int sum past the int range as a float. A string that is
+/// no number or an array, which PHP warns about, is refused.
+fn array_sum(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "array_sum", line)?;
+    let a = array_arg(args[0], "array_sum", line)?;
+    let mut sum = Num::Int(0);
+    for (_, v) in b.entries(a) {
+        let n = match v {
+            Value::Null => Num::Int(0),
+            Value::Bool(x) => Num::Int(x as i64),
+            Value::Int(i) => Num::Int(i),
+            Value::Float(x) => Num::Float(x),
+            Value::Str(s) => match numeric(b.bytes(s)) {
+                Numeric::Int(i) => Num::Int(i),
+                Numeric::Float(x) => Num::Float(x),
+                _ => {
+                    return Err(Refusal::at(
+                        "array_sum() of a string that is not a number, which PHP warns about",
+                        line,
+                    ));
+                }
+            },
+            Value::Array(_) => {
+                return Err(Refusal::at(
+                    "array_sum() of an array inside, which PHP warns about",
+                    line,
+                ));
+            }
+        };
+        sum = match (sum, n) {
+            (Num::Int(x), Num::Int(y)) => x
+                .checked_add(y)
+                .map_or(Num::Float(x as f64 + y as f64), Num::Int),
+            (x, y) => Num::Float(x.float() + y.float()),
+        };
+    }
+    Ok(sum.value())
+}
+
+/// `array_fill($start, $count, $value)`: the value under `$count` int keys counted up from
+/// `$start`.
+fn array_fill(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 3, 3, "array_fill", line)?;
+    let start = int_arg(b, args[0], line)?;
+    let count = int_arg(b, args[1], line)?;
+    if count < 0 {
+        return Err(Refusal::at(
+            "array_fill() with a negative count, which PHP throws for",
+            line,
+        ));
+    }
+    if count as u64 > crate::value::ARRAY_LIMIT as u64 {
+        return Err(Refusal::at(
+            "array_fill() with a count past what PHP holds in one array",
+            line,
+        ));
+    }
+    if count > 0 && start.checked_add(count - 1).is_none() {
+        return Err(Refusal::at(
+            "array_fill() past the last int key, which PHP throws for",
+            line,
+        ));
+    }
+    let a = b.new_array(b.depth());
+    for i in 0..count {
+        b.share(args[2]);
+        b.set(a, Key::Int(start + i), args[2], line)?;
+    }
+    Ok(Value::Array(a))
+}
+
+/// A new array of the elements of `a` at these positions, in this order: string keys kept, int
+/// keys kept where `keep_ints` and otherwise numbered from 0. An element held by reference
+/// elsewhere stays that reference, as a copy keeps it.
+fn picked(
+    b: &mut Blocks,
+    a: ArrayRef,
+    positions: impl Iterator<Item = usize>,
+    keep_ints: bool,
+    line: u32,
+) -> Result<ArrayRef, Refusal> {
+    let slots = b.slots(a);
+    let new = b.new_array(b.depth());
+    let mut ints = 0;
+    for i in positions {
+        let (k, s) = slots[i];
+        let k = match k {
+            Key::Int(_) if !keep_ints => {
+                ints += 1;
+                Key::Int(ints - 1)
+            }
+            k => k,
+        };
+        match s {
+            Slot::Ref(c) if b.holders(c) > 1 => {
+                b.share_cell(c);
+                b.bind(At::Elem(new, k), c, line)?;
+            }
+            s => {
+                let v = b.deref(s);
+                b.share(v);
+                b.set(new, k, v, line)?;
+            }
+        }
+    }
+    Ok(new)
+}
+
+/// `array_slice($a, $offset, $length, $preserve_keys)`: the elements from the offset, counted
+/// from the end where it is negative, for the length, or to the end where it is missing or null,
+/// or up to that many before the end where it is negative. String keys are kept; int keys are
+/// numbered from 0 unless `$preserve_keys`.
+fn array_slice(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 2, 4, "array_slice", line)?;
+    let a = array_arg(args[0], "array_slice", line)?;
+    let offset = int_arg(b, args[1], line)?;
+    let length = match args.get(2) {
+        None | Some(Value::Null) => None,
+        Some(&v) => Some(int_arg(b, v, line)?),
+    };
+    let keep = match args.get(3) {
+        None => false,
+        Some(&v) => bool_arg(b, v, "array_slice", line)?,
+    };
+    let n = b.len(a) as i64;
+    let from = if offset < 0 {
+        n.saturating_add(offset).max(0)
+    } else {
+        offset.min(n)
+    };
+    let to = match length {
+        None => n,
+        Some(l) if l < 0 => n.saturating_add(l).max(from),
+        Some(l) => from.saturating_add(l).min(n),
+    };
+    let new = picked(b, a, from as usize..to as usize, keep, line)?;
+    Ok(Value::Array(new))
+}
+
+/// `array_reverse($a, $preserve_keys)`: the elements last first. String keys are kept; int keys
+/// are numbered from 0 unless `$preserve_keys`.
+fn array_reverse(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 1, 2, "array_reverse", line)?;
+    let a = array_arg(args[0], "array_reverse", line)?;
+    let keep = match args.get(1) {
+        None => false,
+        Some(&v) => bool_arg(b, v, "array_reverse", line)?,
+    };
+    let new = picked(b, a, (0..b.len(a)).rev(), keep, line)?;
+    Ok(Value::Array(new))
+}
+
+// ---------------------------------------------------------------------------------------------
+// json_encode
+
+const JSON_HEX_TAG: i64 = 1;
+const JSON_HEX_AMP: i64 = 2;
+const JSON_HEX_APOS: i64 = 4;
+const JSON_HEX_QUOT: i64 = 8;
+const JSON_FORCE_OBJECT: i64 = 16;
+const JSON_NUMERIC_CHECK: i64 = 32;
+const JSON_UNESCAPED_SLASHES: i64 = 64;
+const JSON_PRETTY_PRINT: i64 = 128;
+const JSON_UNESCAPED_UNICODE: i64 = 256;
+const JSON_PARTIAL_OUTPUT_ON_ERROR: i64 = 512;
+const JSON_PRESERVE_ZERO_FRACTION: i64 = 1024;
+const JSON_UNESCAPED_LINE_TERMINATORS: i64 = 2048;
+const JSON_INVALID_UTF8_IGNORE: i64 = 1048576;
+const JSON_INVALID_UTF8_SUBSTITUTE: i64 = 2097152;
+
+/// The flags whp encodes by: all of the above.
+const JSON_FLAGS: i64 = JSON_HEX_TAG
+    | JSON_HEX_AMP
+    | JSON_HEX_APOS
+    | JSON_HEX_QUOT
+    | JSON_FORCE_OBJECT
+    | JSON_NUMERIC_CHECK
+    | JSON_UNESCAPED_SLASHES
+    | JSON_PRETTY_PRINT
+    | JSON_UNESCAPED_UNICODE
+    | JSON_PARTIAL_OUTPUT_ON_ERROR
+    | JSON_PRESERVE_ZERO_FRACTION
+    | JSON_UNESCAPED_LINE_TERMINATORS
+    | JSON_INVALID_UTF8_IGNORE
+    | JSON_INVALID_UTF8_SUBSTITUTE;
+
+/// The errors `json_encode` leaves, as `json_last_error` numbers them.
+const JSON_ERROR_DEPTH: i64 = 1;
+const JSON_ERROR_UTF8: i64 = 5;
+const JSON_ERROR_INF_OR_NAN: i64 = 7;
+
+/// One `json_encode`: its flags, the deepest array it may enter, the error it met, and the text.
+struct Json {
+    flags: i64,
+    depth: i64,
+    error: Option<i64>,
+    out: Vec<u8>,
+}
+
+impl Json {
+    fn has(&self, flag: i64) -> bool {
+        self.flags & flag != 0
+    }
+
+    /// An error met. A second error of another kind, whose number PHP picks by a rule whp has not
+    /// read off it, is refused.
+    fn met(&mut self, e: i64, line: u32) -> Result<(), Refusal> {
+        match self.error {
+            Some(k) if k != e => Err(Refusal::at(
+                "json_encode() of a value with errors of two kinds",
+                line,
+            )),
+            _ => {
+                self.error = Some(e);
+                Ok(())
+            }
+        }
+    }
+
+    fn indent(&mut self, level: usize) {
+        if self.has(JSON_PRETTY_PRINT) {
+            self.out.push(b'\n');
+            spaces(&mut self.out, level * 4);
+        }
+    }
+
+    fn float(&mut self, x: f64, line: u32) -> Result<(), Refusal> {
+        if !x.is_finite() {
+            self.met(JSON_ERROR_INF_OR_NAN, line)?;
+            self.out.push(b'0');
+            return Ok(());
+        }
+        let start = self.out.len();
+        if self.has(JSON_PRESERVE_ZERO_FRACTION) {
+            crate::print::export(x, &mut self.out);
+        } else {
+            crate::print::shortest(x, &mut self.out);
+        }
+        for c in &mut self.out[start..] {
+            if *c == b'E' {
+                *c = b'e';
+            }
+        }
+        Ok(())
+    }
+
+    /// A string in double quotes, escaped as the flags ask. One that is not UTF-8 gives false
+    /// where the flags neither drop nor replace what is not a character.
+    fn string(&mut self, s: &[u8]) -> bool {
+        let start = self.out.len();
+        self.out.push(b'"');
+        let mut at = 0;
+        while at < s.len() {
+            let (n, character) = utf8_at(&s[at..]);
+            let bytes = &s[at..at + n];
+            at += n;
+            if !character {
+                if self.has(JSON_INVALID_UTF8_IGNORE) {
+                    continue;
+                }
+                if !self.has(JSON_INVALID_UTF8_SUBSTITUTE) {
+                    self.out.truncate(start);
+                    return false;
+                }
+                if self.has(JSON_UNESCAPED_UNICODE) {
+                    self.out.extend_from_slice("\u{FFFD}".as_bytes());
+                } else {
+                    self.out.extend_from_slice(b"\\ufffd");
+                }
+                continue;
+            }
+            if n > 1 {
+                let c = std::str::from_utf8(bytes)
+                    .ok()
+                    .and_then(|t| t.chars().next())
+                    .map_or(0xfffd, |c| c as u32);
+                let line_end = c == 0x2028 || c == 0x2029;
+                if self.has(JSON_UNESCAPED_UNICODE)
+                    && (!line_end || self.has(JSON_UNESCAPED_LINE_TERMINATORS))
+                {
+                    self.out.extend_from_slice(bytes);
+                } else {
+                    let mut units = [0u16; 2];
+                    let ch = char::from_u32(c).unwrap_or('\u{FFFD}');
+                    for u in ch.encode_utf16(&mut units) {
+                        self.out
+                            .extend_from_slice(format!("\\u{:04x}", u).as_bytes());
+                    }
+                }
+                continue;
+            }
+            let c = bytes[0];
+            let flags = self.flags;
+            let hex = |flag: i64| flags & flag != 0;
+            match c {
+                b'"' if hex(JSON_HEX_QUOT) => self.out.extend_from_slice(b"\\u0022"),
+                b'"' => self.out.extend_from_slice(b"\\\""),
+                b'\\' => self.out.extend_from_slice(b"\\\\"),
+                b'/' if !hex(JSON_UNESCAPED_SLASHES) => self.out.extend_from_slice(b"\\/"),
+                0x08 => self.out.extend_from_slice(b"\\b"),
+                0x0c => self.out.extend_from_slice(b"\\f"),
+                b'\n' => self.out.extend_from_slice(b"\\n"),
+                b'\r' => self.out.extend_from_slice(b"\\r"),
+                b'\t' => self.out.extend_from_slice(b"\\t"),
+                0..0x20 => self
+                    .out
+                    .extend_from_slice(format!("\\u{:04x}", c).as_bytes()),
+                b'<' if hex(JSON_HEX_TAG) => self.out.extend_from_slice(b"\\u003C"),
+                b'>' if hex(JSON_HEX_TAG) => self.out.extend_from_slice(b"\\u003E"),
+                b'&' if hex(JSON_HEX_AMP) => self.out.extend_from_slice(b"\\u0026"),
+                b'\'' if hex(JSON_HEX_APOS) => self.out.extend_from_slice(b"\\u0027"),
+                c => self.out.push(c),
+            }
+        }
+        self.out.push(b'"');
+        true
+    }
+
+    fn value(
+        &mut self,
+        b: &Blocks,
+        v: Value,
+        level: usize,
+        path: &mut Vec<ArrayRef>,
+        line: u32,
+    ) -> Result<(), Refusal> {
+        match v {
+            Value::Null => self.out.extend_from_slice(b"null"),
+            Value::Bool(x) => self
+                .out
+                .extend_from_slice(if x { b"true" } else { b"false" }),
+            Value::Int(i) => self.out.extend_from_slice(Text::of_int(i).bytes()),
+            Value::Float(x) => self.float(x, line)?,
+            Value::Str(s) => {
+                let s = b.bytes(s);
+                if self.has(JSON_NUMERIC_CHECK) {
+                    match numeric(s) {
+                        Numeric::Int(i) => {
+                            self.out.extend_from_slice(Text::of_int(i).bytes());
+                            return Ok(());
+                        }
+                        Numeric::Float(x) if x.is_finite() => return self.float(x, line),
+                        _ => {}
+                    }
+                }
+                if !self.string(s) {
+                    self.met(JSON_ERROR_UTF8, line)?;
+                    self.out.extend_from_slice(b"null");
+                }
+            }
+            Value::Array(a) => {
+                enter(a, path, "encoded by json_encode()", line)?;
+                if level as i64 + 1 > self.depth {
+                    self.met(JSON_ERROR_DEPTH, line)?;
+                }
+                let entries = b.entries(a);
+                let list = !self.has(JSON_FORCE_OBJECT)
+                    && entries
+                        .iter()
+                        .enumerate()
+                        .all(|(i, (k, _))| matches!(*k, Key::Int(j) if j == i as i64));
+                let (open, close) = if list { (b'[', b']') } else { (b'{', b'}') };
+                self.out.push(open);
+                for (n, (k, e)) in entries.iter().enumerate() {
+                    if n > 0 {
+                        self.out.push(b',');
+                    }
+                    self.indent(level + 1);
+                    if !list {
+                        let written = match *k {
+                            Key::Int(i) => {
+                                self.out.push(b'"');
+                                self.out.extend_from_slice(Text::of_int(i).bytes());
+                                self.out.push(b'"');
+                                true
+                            }
+                            Key::Str(s) => self.string(b.bytes(s)),
+                        };
+                        if !written {
+                            return Err(Refusal::at(
+                                "json_encode() of a key that is not UTF-8",
+                                line,
+                            ));
+                        }
+                        self.out.push(b':');
+                        if self.has(JSON_PRETTY_PRINT) {
+                            self.out.push(b' ');
+                        }
+                    }
+                    self.value(b, *e, level + 1, path, line)?;
+                }
+                if !entries.is_empty() {
+                    self.indent(level);
+                }
+                self.out.push(close);
+                path.pop();
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `json_encode($v, $flags, $depth)`: the value as JSON text, or false where it meets an error
+/// and `JSON_PARTIAL_OUTPUT_ON_ERROR` is not given; `json_last_error` then gives the error, and 0
+/// after a call that met none. The depth is read as a 32-bit number. `JSON_THROW_ON_ERROR` and
+/// any flag whp does not encode by are refused.
+fn json_encode(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 1, 3, "json_encode", line)?;
+    let flags = match args.get(1) {
+        None => 0,
+        Some(&v) => int_arg(b, v, line)?,
+    };
+    let depth = match args.get(2) {
+        None => 512,
+        Some(&v) => int_arg(b, v, line)? as i32 as i64,
+    };
+    if flags & !JSON_FLAGS != 0 {
+        return Err(Refusal::at(
+            "json_encode() with JSON_THROW_ON_ERROR or a flag whp does not encode by",
+            line,
+        ));
+    }
+    let mut j = Json {
+        flags,
+        depth,
+        error: None,
+        out: Vec::new(),
+    };
+    j.value(b, args[0], 0, &mut Vec::new(), line)?;
+    string_fits(j.out.len(), line)?;
+    b.set_json_error(j.error.unwrap_or(0));
+    if j.error.is_some() && flags & JSON_PARTIAL_OUTPUT_ON_ERROR == 0 {
+        return Ok(Value::Bool(false));
+    }
+    Ok(made(b, j.out))
+}
+
+fn json_last_error(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 0, 0, "json_last_error", line)?;
+    Ok(Value::Int(b.json_error()))
+}
+
+fn json_last_error_msg(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 0, 0, "json_last_error_msg", line)?;
+    let msg: &'static [u8] = match b.json_error() {
+        JSON_ERROR_DEPTH => b"Maximum stack depth exceeded",
+        JSON_ERROR_UTF8 => b"Malformed UTF-8 characters, possibly incorrectly encoded",
+        JSON_ERROR_INF_OR_NAN => b"Inf and NaN cannot be JSON encoded",
+        _ => b"No error",
+    };
+    Ok(Value::Str(Str::Page(msg)))
 }
 
 #[cfg(test)]

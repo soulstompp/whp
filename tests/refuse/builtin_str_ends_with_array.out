@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: str_ends_with(): Argument #1 ($haystack) must be of type string, array given in /w/builtin_str_ends_with_array.php:1
+Stack trace:
+#0 /w/builtin_str_ends_with_array.php(1): str_ends_with(Array, 'a')
+#1 {main}
+  thrown in /w/builtin_str_ends_with_array.php on line 1

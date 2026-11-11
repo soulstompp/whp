@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ValueError: array_fill(): Argument #2 ($count) is too large in /w/builtin_array_fill_huge_count.php:1
+Stack trace:
+#0 /w/builtin_array_fill_huge_count.php(1): array_fill(0, 9223372036854775807, 1)
+#1 {main}
+  thrown in /w/builtin_array_fill_huge_count.php on line 1

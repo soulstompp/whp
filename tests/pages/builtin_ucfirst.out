@@ -1,0 +1,2 @@
+1: 'Abc' 'Abc' '' '1abc' ' abc' 'A'
+2: 'été' 'HELLO wORLD' '' . "\0" . 'a' '1' '1.5'

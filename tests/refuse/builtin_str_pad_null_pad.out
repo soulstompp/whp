@@ -1,0 +1,9 @@
+a
+
+Deprecated: str_pad(): Passing null to parameter #3 ($pad_string) of type string is deprecated in /w/builtin_str_pad_null_pad.php on line 1
+
+Fatal error: Uncaught ValueError: str_pad(): Argument #3 ($pad_string) must not be empty in /w/builtin_str_pad_null_pad.php:1
+Stack trace:
+#0 /w/builtin_str_pad_null_pad.php(1): str_pad('a', 3, '')
+#1 {main}
+  thrown in /w/builtin_str_pad_null_pad.php on line 1

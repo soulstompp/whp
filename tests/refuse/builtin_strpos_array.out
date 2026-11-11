@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: strpos(): Argument #1 ($haystack) must be of type string, array given in /w/builtin_strpos_array.php:1
+Stack trace:
+#0 /w/builtin_strpos_array.php(1): strpos(Array, 'a')
+#1 {main}
+  thrown in /w/builtin_strpos_array.php on line 1

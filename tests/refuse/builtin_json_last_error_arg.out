@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: json_last_error() expects exactly 0 arguments, 1 given in /w/builtin_json_last_error_arg.php:1
+Stack trace:
+#0 /w/builtin_json_last_error_arg.php(1): json_last_error(1)
+#1 {main}
+  thrown in /w/builtin_json_last_error_arg.php on line 1

@@ -34,6 +34,7 @@ echo "31: "; $a = [3, 1, 2]; end($a); asort($a); echo v(current($a)), " ", v(key
 echo "32: "; $a = [3, 1, 2]; end($a); arsort($a); echo v(current($a)), "\n";
 echo "38: "; $a = [1, 2, 3]; end($a); sort($a); echo v(current($a)), "\n";
 echo "39: "; $a = [1]; end($a); next($a); sort($a); echo v(current($a)), "\n";
+echo "43: "; $a = [1, 2, 3]; end($a); $b = array_reverse($a); echo v(current($b)), " ", v(current($a)), "\n";
 echo "45: "; $a = [1, 2, 3]; end($a); $a = $a + [5 => 9]; echo v(current($a)), "\n";
 echo "46: "; $a = [1, 2, 3]; end($a); $b = $a + []; echo v(current($b)), "\n";
 echo "47: "; $a = [1, 2, 3]; end($a); $a = array_values($a); echo v(current($a)), "\n";

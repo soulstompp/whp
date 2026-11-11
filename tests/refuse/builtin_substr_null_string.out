@@ -1,0 +1,5 @@
+a
+
+Deprecated: substr(): Passing null to parameter #1 ($string) of type string is deprecated in /w/builtin_substr_null_string.php on line 1
+string(0) ""
+b

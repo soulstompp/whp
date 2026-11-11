@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: substr(): Argument #3 ($length) must be of type ?int, string given in /w/builtin_substr_length_string.php:1
+Stack trace:
+#0 /w/builtin_substr_length_string.php(1): substr('abcdef', 1, 'two')
+#1 {main}
+  thrown in /w/builtin_substr_length_string.php on line 1

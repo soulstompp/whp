@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: array_sum(): Argument #1 ($array) must be of type array, string given in /w/builtin_array_sum_string.php:1
+Stack trace:
+#0 /w/builtin_array_sum_string.php(1): array_sum('12')
+#1 {main}
+  thrown in /w/builtin_array_sum_string.php on line 1

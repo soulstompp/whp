@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: trim() expects at least 1 argument, 0 given in /w/builtin_trim_noargs.php:1
+Stack trace:
+#0 /w/builtin_trim_noargs.php(1): trim()
+#1 {main}
+  thrown in /w/builtin_trim_noargs.php on line 1

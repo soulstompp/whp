@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ValueError: strpos(): Argument #3 ($offset) must be contained in argument #1 ($haystack) in /w/builtin_strpos_offset_before.php:1
+Stack trace:
+#0 /w/builtin_strpos_offset_before.php(1): strpos('abc', 'a', -4)
+#1 {main}
+  thrown in /w/builtin_strpos_offset_before.php on line 1

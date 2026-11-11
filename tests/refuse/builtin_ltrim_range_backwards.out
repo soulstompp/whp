@@ -1,0 +1,5 @@
+a
+
+Warning: ltrim(): Invalid '..'-range, '..'-range needs to be incrementing in /w/builtin_ltrim_range_backwards.php on line 1
+string(2) "bc"
+b

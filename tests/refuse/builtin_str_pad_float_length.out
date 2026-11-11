@@ -1,0 +1,5 @@
+a
+
+Deprecated: Implicit conversion from float 2.5 to int loses precision in /w/builtin_str_pad_float_length.php on line 1
+string(2) "a "
+b

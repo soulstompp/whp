@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: array_slice(): Argument #4 ($preserve_keys) must be of type bool, array given in /w/builtin_array_slice_preserve_array.php:1
+Stack trace:
+#0 /w/builtin_array_slice_preserve_array.php(1): array_slice(Array, 0, 1, Array)
+#1 {main}
+  thrown in /w/builtin_array_slice_preserve_array.php on line 1

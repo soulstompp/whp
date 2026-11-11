@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: explode(): Argument #2 ($string) must be of type string, array given in /w/builtin_explode_array.php:1
+Stack trace:
+#0 /w/builtin_explode_array.php(1): explode(',', Array)
+#1 {main}
+  thrown in /w/builtin_explode_array.php on line 1

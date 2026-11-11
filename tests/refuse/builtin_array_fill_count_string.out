@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: array_fill(): Argument #2 ($count) must be of type int, string given in /w/builtin_array_fill_count_string.php:1
+Stack trace:
+#0 /w/builtin_array_fill_count_string.php(1): array_fill(0, 'x', 1)
+#1 {main}
+  thrown in /w/builtin_array_fill_count_string.php on line 1

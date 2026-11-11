@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: array_slice(): Argument #1 ($array) must be of type array, string given in /w/builtin_array_slice_string.php:1
+Stack trace:
+#0 /w/builtin_array_slice_string.php(1): array_slice('abc', 1)
+#1 {main}
+  thrown in /w/builtin_array_slice_string.php on line 1

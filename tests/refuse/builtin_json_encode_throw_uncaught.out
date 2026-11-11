@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught JsonException: Inf and NaN cannot be JSON encoded in /w/builtin_json_encode_throw_uncaught.php:1
+Stack trace:
+#0 /w/builtin_json_encode_throw_uncaught.php(1): json_encode(NAN, 4194304)
+#1 {main}
+  thrown in /w/builtin_json_encode_throw_uncaught.php on line 1

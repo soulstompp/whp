@@ -27,6 +27,7 @@ echo "24: "; $a = [1, 2, 3]; echo v(next($a)), v(prev($a)), v(next($a)), v(next(
 echo "25: "; $a = [1]; echo v(end($a)), " ", v(next($a)), " ", v(end($a)), " ", v(prev($a)), " ", v(reset($a)), "\n";
 echo "26: "; $a = [1, 2]; echo v(count($a)), " ", v(in_array(2, $a)), " ", v(current($a)), "\n";
 echo "27: "; $a = [1, 2]; next($a); implode(",", $a); array_keys($a); count($a); echo v(current($a)), "\n";
+echo "28: "; $a = [1, 2]; next($a); var_export($a, true); print_r($a, true); json_encode($a); echo v(current($a)), "\n";
 echo "29: "; $a = [1, 2]; next($a); $s = ""; foreach ($a as $x) { $s .= $x; } echo $s, " ", v(current($a)), "\n";
 echo "30: "; $a = [1, 2, 3]; end($a); [$x, $y] = $a; echo $x, $y, " ", v(current($a)), "\n";
 echo "31: "; $a = [1, 2, 3]; next($a); echo v(current([1, 2, 3])), " ", v(key(['q' => 1])), "\n";

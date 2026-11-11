@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: ucfirst() expects exactly 1 argument, 2 given in /w/builtin_ucfirst_twoargs.php:1
+Stack trace:
+#0 /w/builtin_ucfirst_twoargs.php(1): ucfirst('a', 'b')
+#1 {main}
+  thrown in /w/builtin_ucfirst_twoargs.php on line 1

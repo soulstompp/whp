@@ -1,0 +1,5 @@
+a
+
+Deprecated: ucfirst(): Passing null to parameter #1 ($string) of type string is deprecated in /w/builtin_ucfirst_null.php on line 1
+string(0) ""
+b

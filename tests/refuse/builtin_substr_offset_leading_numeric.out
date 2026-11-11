@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: substr(): Argument #2 ($offset) must be of type int, string given in /w/builtin_substr_offset_leading_numeric.php:1
+Stack trace:
+#0 /w/builtin_substr_offset_leading_numeric.php(1): substr('abcdef', '1x')
+#1 {main}
+  thrown in /w/builtin_substr_offset_leading_numeric.php on line 1

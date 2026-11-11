@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: chr(): Argument #1 ($codepoint) must be of type int, string given in /w/builtin_chr_string_nonnumeric.php:1
+Stack trace:
+#0 /w/builtin_chr_string_nonnumeric.php(1): chr('A')
+#1 {main}
+  thrown in /w/builtin_chr_string_nonnumeric.php on line 1

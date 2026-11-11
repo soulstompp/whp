@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: substr() expects at least 2 arguments, 1 given in /w/builtin_substr_onearg.php:1
+Stack trace:
+#0 /w/builtin_substr_onearg.php(1): substr('abc')
+#1 {main}
+  thrown in /w/builtin_substr_onearg.php on line 1

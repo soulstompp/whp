@@ -451,6 +451,8 @@ pub struct Blocks {
     /// The functions' statics, which the request's table of statics holds until it ends.
     #[cfg(feature = "count")]
     statics: Vec<CellRef>,
+    /// The error the last `json_encode` left, as `json_last_error` gives it.
+    json_error: i64,
 }
 
 impl Blocks {
@@ -470,7 +472,17 @@ impl Blocks {
             swept_held: 0,
             #[cfg(feature = "count")]
             statics: Vec::new(),
+            json_error: 0,
         }
+    }
+
+    /// The error the last `json_encode` left: 0 where it had none.
+    pub fn json_error(&self) -> i64 {
+        self.json_error
+    }
+
+    pub fn set_json_error(&mut self, e: i64) {
+        self.json_error = e;
     }
 
     /// The block what is made now goes into: the innermost call's, or the request's (0).

@@ -11,6 +11,7 @@ echo "8: "; $rows = [[1, 'a'], [2, 'b']]; foreach ($rows as [, $name]) echo $nam
 echo "9: "; $rows = [[1, 'a'], [2, 'b']]; foreach ($rows as [$id, $name]) {} echo $id, $name, "\n";
 echo "10: "; $rows = [[], []]; foreach ($rows as [0 => &$a, 'k' => &$b]) {} echo j($rows), "\n";
 echo "11: "; $rows = [[1, 2]]; foreach ($rows as [$a, $a]) echo $a; echo "\n";
+echo "12: "; $rows = [[1, 'a'], [2, 'b']]; foreach ($rows as $k => [&$id, &$name]) { $name = strtoupper($name); } echo j($rows), "\n";
 echo "13: "; $rows = [[1], [2]]; foreach ($rows as [&$v]) {} $v = 'z'; echo j($rows), "\n";
 echo "14: "; $rows = [[1], [2]]; foreach ($rows as [$v]) { $rows[] = [9]; } echo count($rows), $v, "\n";
 echo "15: "; $rows = [[1], [2]]; foreach ($rows as [&$v]) { if (count($rows) < 4) $rows[] = [9]; } echo j($rows), "\n";

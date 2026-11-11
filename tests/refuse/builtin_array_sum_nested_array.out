@@ -1,0 +1,5 @@
+a
+
+Warning: array_sum(): Addition is not supported on type array in /w/builtin_array_sum_nested_array.php on line 1
+int(4)
+b
