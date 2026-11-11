@@ -189,7 +189,11 @@ enum Callee {
     /// `sleep()` or `usleep()`.
     Waits,
     Builtin(builtins::Builtin),
+    /// One of PHP's that takes its first argument by reference.
+    ByRef(builtins::ByRef),
 }
+
+const REORDERING_A_WALK: &str = "reordering an array a foreach walks by reference";
 
 /// A call whose arguments are running: its function, and the cells of the arguments it takes
 /// by reference, by position, each with one holder.
@@ -1661,13 +1665,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             pos += 1;
         }
         self.walks[w].pos = pos;
-        let home = self.blocks.cell_home(c);
-        if self.blocks.refs(now) > 1 || now.block as usize != home {
-            let copy = self.blocks.copy(home, now);
-            self.follow(c, now, copy);
-            let old = self.blocks.hold_cell(c, Value::Array(copy));
-            self.blocks.release(old);
-        }
+        self.writable_in(c, now);
         let (array, pos) = (self.walks[w].array, self.walks[w].pos);
         self.walks[w].pos += 1;
         let (Some((k, _)), _) = self.blocks.at(array, pos) else {
@@ -1692,6 +1690,21 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.walks[w].pos = pos;
             }
         }
+    }
+
+    /// Array `a`, which cell `c` holds, made writable in the cell's home: copied there where
+    /// another holder shares it or it lies in another block, every walk on the cell following
+    /// the copy. Gives back the array to write.
+    fn writable_in(&mut self, c: CellRef, a: ArrayRef) -> ArrayRef {
+        let home = self.blocks.cell_home(c);
+        if self.blocks.refs(a) <= 1 && a.block as usize == home {
+            return a;
+        }
+        let copy = self.blocks.copy(home, a);
+        self.follow(c, a, copy);
+        let old = self.blocks.hold_cell(c, Value::Array(copy));
+        self.blocks.release(old);
+        copy
     }
 
     /// The static numbered `id` on `page`, where it is set: a function's, the request's; a
@@ -1879,13 +1892,17 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     }
 
     /// The function `key` names, found before its call's arguments run: the page's own, or one of
-    /// PHP's whp has. The built-ins that take a variable by reference are refused here.
+    /// PHP's whp has. The built-ins that take a variable by reference that whp does not run are
+    /// refused here.
     fn find(&self, key: &'static [u8], line: u32) -> Result<Callee, Refusal> {
         if let Some(&(page, func)) = self.functions.get(key) {
             return Ok(Callee::Own(page, func));
         }
         if builtins::waits(key) {
             return Ok(Callee::Waits);
+        }
+        if let Some(b) = builtins::find_by_ref(key) {
+            return Ok(Callee::ByRef(b));
         }
         if builtins::by_reference(key) {
             return Err(Refusal::at(
@@ -1912,6 +1929,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     fn takes_ref(&self, n: u32) -> bool {
         match self.pending.last().expect("a found call").callee {
             Callee::Own(_, func) => func.by_ref.get(n as usize).copied().unwrap_or(false),
+            Callee::ByRef(_) => n == 0,
             _ => false,
         }
     }
@@ -2019,6 +2037,36 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.truncate(at);
                 self.printed.clear();
                 let r = builtin(&mut self.blocks, &args, &mut self.printed, line)?;
+                for a in args {
+                    self.blocks.release(a);
+                }
+                self.stack.push(r);
+                Ok(None)
+            }
+            Callee::ByRef(builtin) => {
+                let args: Vec<Value> = self.stack[at..].to_vec();
+                self.stack.truncate(at);
+                let name = String::from_utf8_lossy(key);
+                let Some(&(_, c)) = cells.first() else {
+                    return Err(Refusal::at(format!("{name}() with 0 arguments"), line));
+                };
+                let r = match builtin {
+                    builtins::ByRef::Cell(run) => run(&mut self.blocks, c, &args, line)?,
+                    builtins::ByRef::Array { run, reorders } => {
+                        let Value::Array(a) = self.blocks.cell_value(c) else {
+                            return Err(Refusal::at(
+                                format!("{name}() given something other than an array"),
+                                line,
+                            ));
+                        };
+                        if reorders && self.walks.iter().any(|w| w.cell == Some(c)) {
+                            return Err(Refusal::at(REORDERING_A_WALK, line));
+                        }
+                        let a = self.writable_in(c, a);
+                        run(&mut self.blocks, a, &args, line)?
+                    }
+                };
+                self.blocks.release_cell(c);
                 for a in args {
                     self.blocks.release(a);
                 }

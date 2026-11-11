@@ -12,9 +12,9 @@ use crate::Refusal;
 use crate::block::Blocks;
 use crate::number::Mode;
 use crate::value::{
-    ArrayRef, Key, Num, Numeric, Piece, Slot, Str, Text, Value, float_to_int, holds_itself,
-    identical, loose_equal, numeric, piece, spaceship, string_fits, to_float, to_int, truthy,
-    type_name, whole,
+    ArrayRef, CellRef, Key, Num, Numeric, Piece, Slot, Str, Text, Value, float_to_int,
+    holds_itself, identical, loose_equal, numeric, piece, spaceship, string_fits, to_float, to_int,
+    truthy, type_name, whole,
 };
 
 /// The functions PHP has, by lowercased name, as PHP 8.5.11 lists them (`functions.txt`).
@@ -74,13 +74,51 @@ pub fn find(name: &[u8]) -> Option<Builtin> {
     })
 }
 
-/// Whether PHP has a function by this lowercased name that takes a variable by reference, which
-/// whp refuses until it has references.
+/// A built-in that takes its first argument by reference. Each is handed its arguments, the first
+/// a null standing in for that variable.
+#[derive(Clone, Copy)]
+pub enum ByRef {
+    /// It is handed the variable's cell, and writes through it.
+    Cell(fn(&mut Blocks, CellRef, &[Value], u32) -> Result<Value, Refusal>),
+    /// It is handed the array the variable holds, made writable in the cell's home first. One
+    /// that `reorders` numbers its elements again.
+    Array {
+        run: fn(&mut Blocks, ArrayRef, &[Value], u32) -> Result<Value, Refusal>,
+        reorders: bool,
+    },
+}
+
+/// The function PHP calls by this lowercased name that takes a variable by reference, if whp
+/// runs it.
+pub fn find_by_ref(name: &[u8]) -> Option<ByRef> {
+    Some(match name {
+        b"settype" => ByRef::Cell(settype),
+        b"array_push" => ByRef::Array {
+            run: array_push,
+            reorders: false,
+        },
+        b"array_pop" => ByRef::Array {
+            run: array_pop,
+            reorders: false,
+        },
+        b"array_shift" => ByRef::Array {
+            run: array_shift,
+            reorders: true,
+        },
+        b"array_unshift" => ByRef::Array {
+            run: array_unshift,
+            reorders: true,
+        },
+        _ => return None,
+    })
+}
+
+/// Whether PHP has a function by this lowercased name that takes a variable by reference which
+/// whp does not run yet.
 pub fn by_reference(name: &[u8]) -> bool {
     matches!(
         name,
-        b"settype"
-            | b"sort"
+        b"sort"
             | b"rsort"
             | b"usort"
             | b"uasort"
@@ -93,10 +131,6 @@ pub fn by_reference(name: &[u8]) -> bool {
             | b"natcasesort"
             | b"shuffle"
             | b"array_multisort"
-            | b"array_push"
-            | b"array_pop"
-            | b"array_shift"
-            | b"array_unshift"
             | b"array_splice"
             | b"array_walk"
             | b"preg_match"
@@ -1114,6 +1148,96 @@ fn printf(b: &mut Blocks, args: &[Value], out: &mut Vec<u8>, line: u32) -> Resul
     let text = formatted(b, args, "printf", line)?;
     out.extend_from_slice(&text);
     Ok(Value::Int(text.len() as i64))
+}
+
+/// `settype($v, $type)`: the variable converted as the cast to that type converts it, in place,
+/// giving true. The type is named in any case.
+fn settype(b: &mut Blocks, c: CellRef, args: &[Value], line: u32) -> Result<Value, Refusal> {
+    arity(args, 2, 2, "settype", line)?;
+    let ty = string_arg(b, args[1], line)?.to_ascii_lowercase();
+    let home = b.cell_home(c);
+    let v = b.cell_value(c);
+    let new = match &ty[..] {
+        b"bool" | b"boolean" => Value::Bool(truthy(b, v, line)?),
+        b"int" | b"integer" => Value::Int(to_int(b, v, line)?),
+        b"float" | b"double" => Value::Float(to_float(b, v)),
+        b"null" => Value::Null,
+        b"string" => match v {
+            Value::Str(_) => return Ok(Value::Bool(true)),
+            v => Value::Str(b.concat(home, &[piece(v, line)?], false, line)?),
+        },
+        b"array" => match v {
+            Value::Array(_) => return Ok(Value::Bool(true)),
+            Value::Null => Value::Array(b.new_array(home)),
+            v => {
+                let a = b.new_array(home);
+                b.push(a, v, line)?;
+                Value::Array(a)
+            }
+        },
+        b"object" => return Err(Refusal::at("objects", line)),
+        b"resource" => {
+            return Err(Refusal::at(
+                "settype() to a resource, which PHP throws for",
+                line,
+            ));
+        }
+        _ => {
+            return Err(Refusal::at(
+                "settype() to a type PHP does not have, which PHP throws for",
+                line,
+            ));
+        }
+    };
+    let old = b.hold_cell(c, new);
+    b.release(old);
+    Ok(Value::Bool(true))
+}
+
+/// `array_push($a, ...$values)`: the values appended, giving the new count.
+fn array_push(b: &mut Blocks, a: ArrayRef, args: &[Value], line: u32) -> Result<Value, Refusal> {
+    for &v in &args[1..] {
+        b.share(v);
+        b.push(a, v, line)?;
+    }
+    Ok(Value::Int(b.len(a) as i64))
+}
+
+/// `array_pop($a)`: the last element taken off and given back; null where there is none.
+fn array_pop(b: &mut Blocks, a: ArrayRef, args: &[Value], line: u32) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "array_pop", line)?;
+    let s = b.pop(a);
+    Ok(taken(b, s))
+}
+
+/// `array_shift($a)`: the first element taken off and given back, the int keys numbered again
+/// from 0; null where there is none.
+fn array_shift(b: &mut Blocks, a: ArrayRef, args: &[Value], line: u32) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "array_shift", line)?;
+    let s = b.shift(a);
+    Ok(taken(b, s))
+}
+
+/// `array_unshift($a, ...$values)`: the values put first, the int keys numbered again from 0,
+/// giving the new count.
+fn array_unshift(b: &mut Blocks, a: ArrayRef, args: &[Value], line: u32) -> Result<Value, Refusal> {
+    b.unshift(a, &args[1..], line)?;
+    Ok(Value::Int(b.len(a) as i64))
+}
+
+/// The value of a slot taken out of an array, with one holder: the caller's. A reference it held
+/// is let go.
+fn taken(b: &mut Blocks, s: Option<Slot>) -> Value {
+    match s {
+        None => Value::Null,
+        Some(Slot::Val(v)) => v,
+        Some(Slot::Ref(c)) => {
+            let v = b.cell_value(c);
+            b.share(v);
+            b.release_cell(c);
+            v
+        }
+    }
 }
 
 #[cfg(test)]

@@ -264,3 +264,133 @@ fn plus_equals_of_arrays_grows_in_place() {
         );
     }
 }
+
+/// `settype` and the four that push and pop an array, on the edges the oracle showed: the next key
+/// after each, references kept, a shared array copied, and walks by reference going on.
+#[test]
+fn the_built_ins_by_reference_give_phps_bytes() {
+    let src = r#"<?php
+function show($a) { foreach ($a as $k => $v) { echo $k, "=", var_export($v, true), " "; } echo "\n"; }
+echo "p1a: "; $a = [5 => 1, 2 => 2]; array_pop($a); $a[] = 'n'; show($a);
+echo "p1b: "; $a = [0 => 1, 5 => 2, 3 => 3]; array_pop($a); $a[] = 'n'; show($a);
+echo "p1c: "; $a = ['x' => 1]; array_pop($a); $a[] = 'n'; show($a);
+echo "p1d: "; $a = [1, 2, 3]; unset($a[2]); var_dump(array_pop($a)); $a[] = 'n'; show($a);
+echo "p1e: "; $a = [1, 2, 'k' => 3]; array_pop($a); $a[] = 'n'; show($a);
+echo "p1f: "; $a = [-5 => 1, -3 => 2]; array_pop($a); $a[] = 'n'; show($a);
+echo "p1g: "; $a = [1, 2, 3]; unset($a[1]); array_pop($a); $a[] = 'n'; show($a);
+echo "p1h: "; $a = ['a' => 1, 'b' => 2]; array_shift($a); $a[] = 'n'; show($a);
+echo "p1i: "; $a = [5 => 'a', 'k' => 'b', 9 => 'c']; array_shift($a); $a[] = 'n'; show($a);
+echo "p1j: "; $a = ['k' => 1, 3 => 2]; array_unshift($a, 'z'); $a[] = 'n'; show($a);
+echo "p1k: "; $a = []; var_dump(array_shift($a)); $a[] = 'n'; show($a);
+echo "p1l: "; $a = [7 => 1]; array_pop($a); $a[] = 'n'; show($a);
+echo "p1m: "; $a = [7 => 1]; array_shift($a); $a[] = 'n'; show($a);
+echo "p1n: "; $x = 1; $a = [2, &$x]; array_shift($a); $a[0] = 9; echo $x, "\n";
+echo "p1o: "; $x = 1; $a = [&$x]; array_unshift($a, 0); $a[1] = 9; echo $x, "\n";
+echo "p1p: "; $x = 1; $a = [2, &$x]; $y = array_pop($a); $y = 5; echo $x, "\n";
+echo "p1q: "; settype($u, "int"); var_dump($u);
+echo "p1r: "; $s = "1e3"; settype($s, "int"); var_dump($s);
+echo "p1s: "; $s = 1.0; settype($s, "string"); var_dump($s);
+echo "p1t: "; $s = [1, 2]; settype($s, "array"); var_dump($s);
+echo "p1u: "; $s = "abc"; settype($s, "float"); var_dump($s);
+echo "p1v: "; $a = [1]; $b = $a; array_push($b, 2); show($a); show($b);
+echo "p1w: "; $a = [1, 2]; $b = &$a; array_pop($b); show($a);
+echo "p1x: "; $a = [3 => 1]; array_unshift($a); show($a); $a[] = 'n'; show($a);
+echo "p1y: "; $a = [3 => 1]; echo array_unshift($a), "\n";
+echo "p1z: "; $s = null; settype($s, "string"); var_dump($s);
+echo "p2a: "; $a = [5 => 1, 'k' => 2]; array_shift($a); $a[] = 'n'; show($a);
+echo "p2b: "; $a = [1]; unset($a[0]); var_dump(array_shift($a)); $a[] = 'n'; show($a);
+echo "p2c: "; $a = [1]; unset($a[0]); var_dump(array_pop($a)); $a[] = 'n'; show($a);
+echo "p2d: "; $a = [1]; unset($a[0]); echo array_unshift($a), " "; $a[] = 'n'; show($a);
+echo "p2e: "; $a = [3 => 1]; echo array_push($a), " "; $a[] = 'n'; show($a);
+echo "p2W1: "; $a = [1, 2, 3]; $n = 0; foreach ($a as $k => &$v) { echo "$k$v "; if (++$n > 8) break; if ($n == 3) { array_pop($a); $a[] = 9; } } unset($v); echo "\n";
+echo "p2W2: "; $a = [1, 2, 3]; $n = 0; foreach ($a as $k => &$v) { echo "$k$v "; if (++$n > 8) break; if ($n == 1) { array_pop($a); $a[] = 9; } } unset($v); echo "\n";
+echo "p2W3: "; $a = [1, 2, 3]; $n = 0; foreach ($a as $k => &$v) { echo "$k$v "; if (++$n > 8) break; if ($n == 2) { array_pop($a); array_pop($a); } } unset($v); echo "\n";
+echo "p2W4: "; $a = [1, 2, 3]; $n = 0; foreach ($a as $k => &$v) { echo "$k$v "; if (++$n > 8) break; if ($n == 1) { $b = $a; array_push($a, 4); } } unset($v); echo "\n";
+echo "p2W5: "; $a = [1, 2, 3]; $n = 0; foreach ($a as $k => &$v) { echo "$k$v "; if (++$n > 8) break; if ($n == 1) { $b = $a; array_pop($a); } } unset($v); echo "\n";
+echo "p2W6: "; $a = [1, 2, 3]; $n = 0; foreach ($a as $k => &$v) { echo "$k$v "; if (++$n > 8) break; if ($n == 3) { array_pop($a); array_push($a, 8, 9); } } unset($v); echo "\n";
+echo "p2W7: "; $a = [1, 2, 3]; $n = 0; foreach ($a as $k => &$v) { echo "$k$v "; if (++$n > 8) break; if ($n == 2) { array_pop($a); array_push($a, 9); } } unset($v); echo "\n";
+echo "p2W8: "; $a = [1, 2, 3]; $n = 0; foreach ($a as $k => &$v) { echo "$k$v "; if (++$n > 8) break; if ($n == 1) { unset($a[2]); array_pop($a); array_push($a, 9); } } unset($v); echo "\n";
+echo "p2W9: "; $a = [1, 2, 3]; $n = 0; foreach ($a as $k => &$v) { echo "$k$v "; if (++$n > 8) break; if ($n == 1) { unset($a[1]); array_pop($a); array_push($a, 9); } } unset($v); echo "\n";
+echo "p3a: "; $a = ['a' => 1, 'b' => 2]; array_shift($a); $a[-5] = 1; $a[] = 2; show($a);
+echo "p3b: "; $a = ['a' => 1]; array_unshift($a); $a[-5] = 1; $a[] = 2; show($a);
+echo "p3c: "; $a = []; array_unshift($a); $a[-5] = 1; $a[] = 2; show($a);
+echo "p3d: "; $a = [-3 => 1, -1 => 2]; array_shift($a); show($a); $a[] = 'n'; show($a);
+echo "p3e: "; $a = [1, 2]; echo array_push($a, [3], 'x'), " "; show($a);
+echo "p4a: "; $a = ['a' => 1]; array_shift($a); $a[-5] = 1; $a[] = 2; show($a);
+echo "p4b: "; $a = [7 => 1]; array_shift($a); $a[-5] = 1; $a[] = 2; show($a);
+echo "p4c: "; $a = ['a' => 1, 'b' => 2]; array_unshift($a, 'z'); $a[-5] = 1; $a[] = 2; show($a);
+echo "p4d: "; $a = [7 => 1]; array_pop($a); $a[-5] = 1; $a[] = 2; show($a);
+echo "p4e: "; $a = [0 => 1]; array_pop($a); $a[-5] = 1; $a[] = 2; show($a);
+echo "p4f: "; $a = [-5 => 1, 'k' => 2]; array_shift($a); $a[-5] = 1; $a[] = 2; show($a);"#;
+    let want = r#"p1a: 5=1 6='n' 
+p1b: 0=1 5=2 6='n' 
+p1c: 0='n' 
+p1d: int(2)
+0=1 3='n' 
+p1e: 0=1 1=2 2='n' 
+p1f: -5=1 -3='n' 
+p1g: 0=1 2='n' 
+p1h: b=2 0='n' 
+p1i: k='b' 0='c' 1='n' 
+p1j: 0='z' k=1 1=2 2='n' 
+p1k: NULL
+0='n' 
+p1l: 7='n' 
+p1m: 0='n' 
+p1n: 9
+p1o: 9
+p1p: 1
+p1q: int(0)
+p1r: int(1000)
+p1s: string(1) "1"
+p1t: array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+}
+p1u: float(0)
+p1v: 0=1 
+0=1 1=2 
+p1w: 0=1 
+p1x: 0=1 
+0=1 1='n' 
+p1y: 1
+p1z: string(0) ""
+p2a: k=2 0='n' 
+p2b: NULL
+1='n' 
+p2c: NULL
+1='n' 
+p2d: 0 0='n' 
+p2e: 1 3=1 4='n' 
+p2W1: 01 12 23 29 
+p2W2: 01 12 29 
+p2W3: 01 12 
+p2W4: 01 12 23 34 
+p2W5: 01 12 
+p2W6: 01 12 23 28 39 
+p2W7: 01 12 29 
+p2W8: 01 39 
+p2W9: 01 29 
+p3a: b=2 -5=1 0=2 
+p3b: a=1 -5=1 -4=2 
+p3c: -5=1 -4=2 
+p3d: 0=2 
+0=2 1='n' 
+p3e: 4 0=1 1=2 2=array (
+  0 => 3,
+) 3='x' 
+p4a: -5=1 0=2 
+p4b: -5=1 0=2 
+p4c: 0='z' a=1 b=2 -5=1 1=2 
+p4d: -5=1 7=2 
+p4e: -5=1 0=2 
+p4f: k=2 -5=1 0=2 
+"#;
+    let store = Files::default();
+    let page: &'static Page = Box::leak(Box::new(compile_page(b"/t.php", src.as_bytes()).unwrap()));
+    let mut got = Vec::new();
+    whp::run(&store, page, &mut got).unwrap();
+    assert_eq!(String::from_utf8_lossy(&got), want);
+}

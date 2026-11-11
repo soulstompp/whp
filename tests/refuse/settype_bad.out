@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ValueError: settype(): Argument #2 ($type) must be a valid type in /w/settype_bad.php:4
+Stack trace:
+#0 /w/settype_bad.php(4): settype(1, 'nope')
+#1 {main}
+  thrown in /w/settype_bad.php on line 4

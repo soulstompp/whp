@@ -1156,6 +1156,80 @@ impl Blocks {
         old
     }
 
+    /// Removes the last element, as `array_pop` does, giving back its slot to release. Where its
+    /// key is the int just below the next one, the next append takes that key again.
+    pub fn pop(&mut self, r: ArrayRef) -> Option<Slot> {
+        let (key, _) = *self.array(r).entries.iter().rev().flatten().next()?;
+        let old = self.remove(r, key);
+        let a = self.array_mut(r);
+        if let Key::Int(i) = key
+            && i.checked_add(1) == a.next
+        {
+            a.next = Some(i);
+        }
+        old
+    }
+
+    /// Removes the first element, as `array_shift` does, giving back its slot to release; the
+    /// int keys after it are numbered again from 0. An empty array is left as it is.
+    pub fn shift(&mut self, r: ArrayRef) -> Option<Slot> {
+        let (key, _) = *self.array(r).entries.iter().flatten().next()?;
+        let old = self.remove(r, key);
+        let ints = self.renumber(r, Vec::new());
+        self.array_mut(r).next = Some(ints);
+        old
+    }
+
+    /// Puts `values` before the elements of `r`, as `array_unshift` does, each settled into the
+    /// array's block; the int keys are numbered again from 0, and string keys kept. It takes no
+    /// holder of `values`. More elements than PHP holds in one array are refused.
+    pub fn unshift(&mut self, r: ArrayRef, values: &[Value], line: u32) -> Result<(), Refusal> {
+        if self.len(r) + values.len() > ARRAY_LIMIT {
+            return Err(Refusal::at(
+                "an array with more elements than PHP's memory_limit holds",
+                line,
+            ));
+        }
+        let mut front = Vec::with_capacity(values.len());
+        for &v in values {
+            self.share(v);
+            front.push(Slot::Val(self.settle(v, r.block as usize)));
+        }
+        let ints = self.renumber(r, front);
+        self.array_mut(r).next = (ints > 0).then_some(ints);
+        Ok(())
+    }
+
+    /// Makes array `r` again in place: `front` first, under int keys, then its live elements,
+    /// every int key numbered from 0 in order and every string key kept. Its holders stay. Gives
+    /// back how many int keys it has.
+    fn renumber(&mut self, r: ArrayRef, front: Vec<Slot>) -> i64 {
+        let items: Vec<(Key, Slot)> = front
+            .into_iter()
+            .map(|s| (Key::Int(0), s))
+            .chain(self.array(r).entries.iter().flatten().copied())
+            .collect();
+        let mut new = Array::new(items.len());
+        let mut ints = 0;
+        for (k, s) in items {
+            let k = match k {
+                Key::Int(_) => {
+                    ints += 1;
+                    Key::Int(ints - 1)
+                }
+                k => k,
+            };
+            new.append(self.hash_key(k), k, s);
+        }
+        let a = self.array_mut(r);
+        new.refs = a.refs;
+        let before = a.bytes();
+        let after = new.bytes();
+        *a = new;
+        self.resized(r.block as usize, before, after);
+        ints
+    }
+
     /// A copy of the array in block `d`, for a holder to write: it shares every element value
     /// with it, and every reference held elsewhere too. An element whose cell has no other holder
     /// is copied as its value.

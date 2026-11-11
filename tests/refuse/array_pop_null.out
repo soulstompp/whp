@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: array_pop(): Argument #1 ($array) must be of type array, null given in /w/array_pop_null.php:4
+Stack trace:
+#0 /w/array_pop_null.php(4): array_pop(NULL)
+#1 {main}
+  thrown in /w/array_pop_null.php on line 4
