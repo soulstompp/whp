@@ -23,8 +23,9 @@ use crate::compile::{Code, Function, Lit, Op, Page, Path};
 use crate::parse::{BinOp, CastTo, IncludeKind, UnOp};
 use crate::store::Store;
 use crate::value::{
-    ArrayRef, Num, Numeric, Piece, Str, Value, byte, compare, identical, loose_equal, numeric,
-    piece, spaceship, to_float, to_int, to_int_operand, to_key, to_number, truthy, type_name,
+    ArrayRef, CellRef, Num, Numeric, Piece, Slot, Str, Value, byte, compare, identical,
+    loose_equal, numeric, piece, spaceship, to_float, to_int, to_int_operand, to_key, to_number,
+    truthy, type_name,
 };
 
 /// What a request did, read when it ends.
@@ -159,11 +160,16 @@ struct Frame {
     kind: FrameKind,
 }
 
-/// A `foreach` walking an array it holds.
+/// A `foreach` walking an array: by value, the array it holds; by reference, the cell it holds,
+/// and the array that cell held when the walk last stepped.
 struct Walk {
     array: ArrayRef,
     pos: usize,
+    /// The cell a walk by reference holds; it holds no array of its own then.
+    cell: Option<CellRef>,
 }
+
+const NOT_AN_ARRAY_BY_REF: &str = "foreach by reference over something other than an array";
 
 /// What one instruction leaves the machine to do.
 enum Flow {
@@ -828,7 +834,48 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         line,
                     ));
                 };
-                self.walks.push(Walk { array, pos: 0 });
+                self.walks.push(Walk {
+                    array,
+                    pos: 0,
+                    cell: None,
+                });
+            }
+            Op::IterInitRef(place) => {
+                let c = match place {
+                    Some(place) => {
+                        let at = self.stack.len() - place.keys();
+                        let keys: Vec<Value> = self.stack[at..].to_vec();
+                        self.stack.truncate(at);
+                        let c = self.walked_cell(f.scope, name(place.var), &keys, line);
+                        for k in keys {
+                            self.blocks.release(k);
+                        }
+                        c?
+                    }
+                    None => {
+                        let v = self.pop();
+                        if !matches!(v, Value::Array(_)) {
+                            self.blocks.release(v);
+                            return Err(Refusal::at(NOT_AN_ARRAY_BY_REF, line));
+                        }
+                        self.blocks.new_ref(v, self.blocks.depth())
+                    }
+                };
+                let Value::Array(array) = self.blocks.cell_value(c) else {
+                    unreachable!("a walked array")
+                };
+                self.walks.push(Walk {
+                    array,
+                    pos: 0,
+                    cell: Some(c),
+                });
+            }
+            Op::IterNext { key, value, end }
+                if self.walks.last().is_some_and(|w| w.cell.is_some()) =>
+            {
+                if !self.step_ref(f.scope, key.map(name), name(value), line)? {
+                    self.frame().pc = end as usize;
+                }
             }
             Op::IterNext { key, value, end } => {
                 let walk = self.walks.last_mut().expect("a walk");
@@ -855,7 +902,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Op::PopIter => {
                 let walk = self.walks.pop().expect("a walk");
-                self.blocks.release(Value::Array(walk.array));
+                self.end_walk(walk);
             }
             Op::Include(kind) => {
                 let path: Vec<u8> = match piece(self.top(), line)? {
@@ -969,6 +1016,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Some(Value::Array(a)) if self.blocks.refs(a) <= 1 && a.block as usize == home => Ok(a),
             Some(Value::Array(a)) => {
                 let copy = self.blocks.copy(home, a);
+                if let Some(Slot::Ref(c)) = self.blocks.slot(at) {
+                    self.follow(c, a, copy);
+                }
                 if let Some(old) = self.blocks.hold(at, Value::Array(copy), line)? {
                     self.blocks.release(old);
                 }
@@ -1088,6 +1138,98 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let v = self.blocks.cell_value(c);
         self.blocks.share(v);
         Ok(v)
+    }
+
+    /// The cell a walk by reference over `$var[k1]…[kn]` holds: the place's path made for a
+    /// write, the array it holds made writable in its home, and its slot made a cell if it holds
+    /// a value. A place that holds no array is refused, as PHP warns.
+    fn walked_cell(
+        &mut self,
+        scope: usize,
+        var: &'static [u8],
+        keys: &[Value],
+        line: u32,
+    ) -> Result<CellRef, Refusal> {
+        let at = self.place_at(scope, var, keys, false, Writing::Ref, line)?;
+        let held = self.blocks.slot(at).map(|s| self.blocks.deref(s));
+        if !matches!(held, Some(Value::Array(_))) {
+            return Err(Refusal::at(NOT_AN_ARRAY_BY_REF, line));
+        }
+        self.container(at, Writing::Ref, line)?;
+        self.blocks.cell_at(at, line)
+    }
+
+    /// One step of the innermost walk, by reference: its cell's array read, the walk restarted
+    /// where that is another array than the one it was on, and the next element, made a cell in
+    /// the array made writable, bound to `value`. Gives back whether there was one.
+    fn step_ref(
+        &mut self,
+        scope: usize,
+        key: Option<&'static [u8]>,
+        value: &'static [u8],
+        line: u32,
+    ) -> Result<bool, Refusal> {
+        let w = self.walks.len() - 1;
+        let c = self.walks[w].cell.expect("a walk by reference");
+        let Value::Array(now) = self.blocks.cell_value(c) else {
+            return Err(Refusal::at(NOT_AN_ARRAY_BY_REF, line));
+        };
+        if now != self.walks[w].array {
+            self.walks[w].array = now;
+            self.walks[w].pos = 0;
+        }
+        let mut pos = self.walks[w].pos;
+        loop {
+            let (entry, n) = self.blocks.at(now, pos);
+            if pos >= n {
+                self.walks[w].pos = pos;
+                return Ok(false);
+            }
+            if entry.is_some() {
+                break;
+            }
+            pos += 1;
+        }
+        self.walks[w].pos = pos;
+        let home = self.blocks.cell_home(c);
+        if self.blocks.refs(now) > 1 || now.block as usize != home {
+            let copy = self.blocks.copy(home, now);
+            self.follow(c, now, copy);
+            let old = self.blocks.hold_cell(c, Value::Array(copy));
+            self.blocks.release(old);
+        }
+        let (array, pos) = (self.walks[w].array, self.walks[w].pos);
+        self.walks[w].pos += 1;
+        let (Some((k, _)), _) = self.blocks.at(array, pos) else {
+            unreachable!("a live entry")
+        };
+        let element = self.blocks.cell_at(At::Elem(array, k), line)?;
+        self.blocks.bind(At::Var(scope, value), element, line)?;
+        if let Some(key) = key {
+            self.blocks.set_var(scope, key, k.value());
+        }
+        Ok(true)
+    }
+
+    /// A copy for a write through cell `c` put `new` where `old` was: every walk by reference
+    /// on that cell and array goes on in the copy, at the same element.
+    fn follow(&mut self, c: CellRef, old: ArrayRef, new: ArrayRef) {
+        for w in 0..self.walks.len() {
+            let walk = &self.walks[w];
+            if walk.cell == Some(c) && walk.array == old {
+                let pos = self.blocks.live_before(old, walk.pos);
+                self.walks[w].array = new;
+                self.walks[w].pos = pos;
+            }
+        }
+    }
+
+    /// Lets a walk go: its array, or its holder of its cell.
+    fn end_walk(&mut self, w: Walk) {
+        match w.cell {
+            Some(c) => self.blocks.release_cell(c),
+            None => self.blocks.release(Value::Array(w.array)),
+        }
     }
 
     fn unset(
@@ -1335,7 +1477,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
         while self.walks.len() > f.walks {
             let w = self.walks.pop().expect("a walk");
-            self.blocks.release(Value::Array(w.array));
+            self.end_walk(w);
         }
         let v = if f.kind == FrameKind::Function {
             self.blocks.release_vars(f.scope);

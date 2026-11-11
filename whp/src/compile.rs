@@ -172,6 +172,9 @@ pub enum Op {
     /// reference to the source: `[key => &source]`.
     ArraySetRef(Path),
     IterInit,
+    /// Starts a walk by reference: over the place `path` names, its keys on the stack, or over
+    /// the value on the stack where there is none. `foreach (subject as &$v)`.
+    IterInitRef(Option<Path>),
     IterNext {
         key: Option<u32>,
         value: u32,
@@ -562,12 +565,28 @@ impl PageCompiler {
                 by_ref,
                 body,
             } => {
-                self.expr(e, subject)?;
-                if let Some(line) = by_ref {
-                    e.at_line(*line);
-                    return self.refuse(e, REFERENCES);
+                match by_ref {
+                    // A variable or an element is walked in its slot; anything else is a
+                    // temporary the walk holds alone.
+                    Some(_) if is_place(subject) => {
+                        let (var, depth) = self.path(e, subject, false)?;
+                        e.at_line(s.line);
+                        e.emit(Op::IterInitRef(Some(Path {
+                            var,
+                            depth,
+                            append: false,
+                        })));
+                    }
+                    Some(_) => {
+                        self.expr(e, subject)?;
+                        e.at_line(s.line);
+                        e.emit(Op::IterInitRef(None));
+                    }
+                    None => {
+                        self.expr(e, subject)?;
+                        e.emit(Op::IterInit);
+                    }
                 }
-                e.emit(Op::IterInit);
                 let key = key.map(|k| self.var(e, k)).transpose()?;
                 let value = self.var(e, value)?;
                 let next = e.here();
@@ -1182,6 +1201,15 @@ fn constant(x: &Expr<'_>) -> bool {
     }
 }
 
+/// Whether an expression names a slot: a variable, or an element of one.
+fn is_place(x: &Expr<'_>) -> bool {
+    match x {
+        Expr::Var(..) => true,
+        Expr::Dim(base, _, _) => is_place(base),
+        _ => false,
+    }
+}
+
 /// The first reference, `static` or `global` a page writes, in the order it writes them, which
 /// whp does not run yet: what it is and its line.
 fn first_unrun(stmts: &[Stmt<'_>]) -> Option<(&'static str, u32)> {
@@ -1210,14 +1238,9 @@ fn unrun_stmt(s: &Stmt<'_>) -> Option<(&'static str, u32)> {
             .or_else(|| exprs(cond))
             .or_else(|| exprs(step))
             .or_else(|| first_unrun(body)),
-        StmtKind::Foreach {
-            subject,
-            by_ref,
-            body,
-            ..
-        } => unrun_expr(subject)
-            .or_else(|| by_ref.map(|line| (REFERENCES, line)))
-            .or_else(|| first_unrun(body)),
+        StmtKind::Foreach { subject, body, .. } => {
+            unrun_expr(subject).or_else(|| first_unrun(body))
+        }
         StmtKind::Function(f) => f
             .by_ref
             .map(|line| (REFERENCES, line))

@@ -542,8 +542,26 @@ impl Blocks {
         self.release(v);
     }
 
+    /// A new cell holding `v`, settled into block `home`, with one holder: the caller's. It takes
+    /// one holder of `v`.
+    pub fn new_ref(&mut self, v: Value, home: usize) -> CellRef {
+        let v = self.settle(v, home);
+        self.new_cell(v, home)
+    }
+
+    /// The depth of the block a cell lives as long as.
+    pub fn cell_home(&self, c: CellRef) -> usize {
+        self.cell(c).home as usize
+    }
+
+    /// Puts `v`, which lies in the cell's home already, in cell `c`, giving back the value it
+    /// held, for its holder to release.
+    pub fn hold_cell(&mut self, c: CellRef, v: Value) -> Value {
+        std::mem::replace(&mut self.cell_mut(c).value, v)
+    }
+
     /// One holder fewer of a cell; one nobody holds is freed.
-    fn release_cell(&mut self, c: CellRef) {
+    pub fn release_cell(&mut self, c: CellRef) {
         let cell = self.cell_mut(c);
         debug_assert!(cell.holders > 0, "a cell released more often than held");
         cell.holders = cell.holders.saturating_sub(1);
@@ -956,6 +974,16 @@ impl Blocks {
         let a = self.array(r);
         let e = a.entries.get(pos).copied().flatten();
         (e.map(|(k, s)| (k, self.deref(s))), a.entries.len())
+    }
+
+    /// How many live entries lie before position `pos` of a walk: the position the entry at `pos`
+    /// takes in a copy, which leaves out the removed ones.
+    pub fn live_before(&self, r: ArrayRef, pos: usize) -> usize {
+        let a = self.array(r);
+        a.entries[..pos.min(a.entries.len())]
+            .iter()
+            .filter(|e| e.is_some())
+            .count()
     }
 
     /// Every live entry, in order.
