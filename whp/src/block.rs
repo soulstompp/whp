@@ -560,6 +560,11 @@ impl Blocks {
         std::mem::replace(&mut self.cell_mut(c).value, v)
     }
 
+    /// One more holder of a cell.
+    pub fn share_cell(&mut self, c: CellRef) {
+        self.cell_mut(c).holders += 1;
+    }
+
     /// One holder fewer of a cell; one nobody holds is freed.
     pub fn release_cell(&mut self, c: CellRef) {
         let cell = self.cell_mut(c);

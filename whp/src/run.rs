@@ -232,6 +232,13 @@ struct Machine<'s, S: Store + ?Sized> {
     /// The cell the call just returned by reference, with one holder, for the instruction after
     /// a call that takes one.
     returned: Option<CellRef>,
+    /// The statics of the page's functions, one cell each for the request, by the page's place
+    /// and the static's number on it; the table holds one holder of each.
+    statics: HashMap<(usize, u32), CellRef>,
+    /// The top-level statics of each run of a page in progress, the entry page's first and each
+    /// include's after it, the innermost last; each holds one holder of its cells, let go when
+    /// its run ends.
+    page_statics: Vec<Vec<(u32, CellRef)>>,
 }
 
 fn lit(l: &'static Lit) -> Value {
@@ -242,6 +249,11 @@ fn lit(l: &'static Lit) -> Value {
         Lit::Float(bits) => Value::Float(f64::from_bits(*bits)),
         Lit::Str(s) => Value::Str(Str::Page(s)),
     }
+}
+
+/// A page as the statics' table knows it: by its place, which stays the same for the request.
+fn page_key(page: &'static Page) -> usize {
+    std::ptr::from_ref(page) as usize
 }
 
 /// `&`, `|` or `^` of two strings, byte by byte: `|` as long as the longer, the others as the shorter.
@@ -398,6 +410,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             waiting_at: None,
             pending: Vec::new(),
             returned: None,
+            statics: HashMap::new(),
+            page_statics: Vec::new(),
         }
     }
 
@@ -440,6 +454,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             kind: FrameKind::Main,
             want_ref: false,
         });
+        self.page_statics.push(Vec::new());
     }
 
     /// Runs on until the request ends (none) or must wait.
@@ -945,6 +960,37 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.push(v);
             }
             Op::Refuse(what) => return Err(Refusal::at(what, line)),
+            Op::StaticBind { var, id, top, end } => {
+                if let Some(c) = self.static_cell(f.page, id, top) {
+                    self.blocks.share_cell(c);
+                    self.blocks.bind(At::Var(f.scope, name(var)), c, line)?;
+                    self.frame().pc = end as usize;
+                }
+            }
+            Op::StaticInit { var, id, top } => {
+                let v = self.pop();
+                let c = match self.static_cell(f.page, id, top) {
+                    // A call made while the initializer ran set it first, and is kept.
+                    Some(c) => {
+                        self.blocks.release(v);
+                        c
+                    }
+                    None => {
+                        // A function's static lives as long as the request; a page's top-level
+                        // one as long as the scope its run reads.
+                        let c = self.blocks.new_ref(v, if top { f.scope } else { 0 });
+                        if top {
+                            let run = self.page_statics.last_mut().expect("a page's run");
+                            run.push((id, c));
+                        } else {
+                            self.statics.insert((page_key(f.page), id), c);
+                        }
+                        c
+                    }
+                };
+                self.blocks.share_cell(c);
+                self.blocks.bind(At::Var(f.scope, name(var)), c, line)?;
+            }
             Op::Call {
                 name: n,
                 argc,
@@ -1141,6 +1187,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         kind: FrameKind::Include,
                         want_ref: false,
                     });
+                    self.page_statics.push(Vec::new());
                 }
             }
             Op::Unmatched => return Err(Refusal::at("a match with no arm for its value", line)),
@@ -1589,6 +1636,17 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
     }
 
+    /// The static numbered `id` on `page`, where it is set: a function's, the request's; a
+    /// top-level one (`top`), the innermost run's of a page.
+    fn static_cell(&self, page: &'static Page, id: u32, top: bool) -> Option<CellRef> {
+        if top {
+            let run = self.page_statics.last().expect("a page's run");
+            run.iter().find(|&&(n, _)| n == id).map(|&(_, c)| c)
+        } else {
+            self.statics.get(&(page_key(page), id)).copied()
+        }
+    }
+
     /// Lets a walk go: its array, or its holder of its cell.
     fn end_walk(&mut self, w: Walk) {
         match w.cell {
@@ -1947,6 +2005,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             self.live_calls -= 1;
             self.blocks.pop_call(v)
         } else {
+            // A run of a page ends: its top-level statics go with it.
+            for (_, c) in self.page_statics.pop().expect("a page's run") {
+                self.blocks.release_cell(c);
+            }
             v
         };
         if f.kind == FrameKind::Main || self.frames.is_empty() {

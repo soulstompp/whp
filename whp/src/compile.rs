@@ -14,7 +14,6 @@ use crate::parse::{
 };
 
 const REFERENCES: &str = "references";
-const STATIC: &str = "static variables";
 const GLOBAL: &str = "global";
 pub(crate) const NON_VARIABLE_RETURNED: &str = "a non-variable returned by reference";
 
@@ -190,6 +189,23 @@ pub enum Op {
     BindReturned(Path),
     /// Refuses the page when it is reached, as PHP stops or speaks only there.
     Refuse(&'static str),
+    /// `static $var = …;`, the static numbered `id` on its page: where it is set, the variable is
+    /// bound to it and the initializer jumped over, to `end`. A function's statics are the
+    /// request's; a page's top-level ones (`top`) belong to that run of the page.
+    StaticBind {
+        var: u32,
+        id: u32,
+        top: bool,
+        end: u32,
+    },
+    /// Pops the initializer's value: the static is made of it where it is still not set, else
+    /// the value is let go, so the first initializer to finish is kept. The variable is bound
+    /// to the static.
+    StaticInit {
+        var: u32,
+        id: u32,
+        top: bool,
+    },
     NewArray,
     ArrayPush,
     ArraySet,
@@ -266,6 +282,7 @@ pub fn compile_page(path: &[u8], source: &[u8]) -> Result<Page, Refusal> {
         lits: Vec::new(),
         lit_index: HashMap::new(),
         functions: Vec::new(),
+        statics: 0,
     };
     let result = (|| {
         let mut main = Emitter::default();
@@ -306,6 +323,8 @@ struct PageCompiler {
     lits: Vec<Lit>,
     lit_index: HashMap<Lit, u32>,
     functions: Vec<Function>,
+    /// The statics numbered so far, across the page's functions and its top level.
+    statics: u32,
 }
 
 /// One body's instructions as they are written, and the loops open around the next one.
@@ -316,6 +335,10 @@ struct Emitter {
     loops: Vec<Loop>,
     /// Whether the body is a function's that returns by reference.
     returns_ref: bool,
+    /// Whether the body is a function's, rather than the page's top level.
+    in_function: bool,
+    /// The variables the body declares static.
+    statics: Vec<u32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -359,6 +382,12 @@ impl Emitter {
                 end: target,
             },
             Op::CoalesceDim { place, .. } => Op::CoalesceDim { place, end: target },
+            Op::StaticBind { var, id, top, .. } => Op::StaticBind {
+                var,
+                id,
+                top,
+                end: target,
+            },
             op => unreachable!("patching {op:?}"),
         };
     }
@@ -416,6 +445,7 @@ impl PageCompiler {
         let mut e = Emitter {
             line: f.line,
             returns_ref: f.by_ref.is_some(),
+            in_function: true,
             ..Default::default()
         };
         if let Some((what, line)) = f.refused {
@@ -691,7 +721,37 @@ impl PageCompiler {
                 }
             }
             StmtKind::Block(b) => self.body(e, b)?,
-            StmtKind::Static(_) => return self.refuse(e, STATIC),
+            StmtKind::Static(decls) => {
+                for (name, init) in decls {
+                    e.at_line(s.line);
+                    let var = self.var(e, name)?;
+                    // PHP refuses the page before it runs.
+                    if e.statics.contains(&var) {
+                        return self.refuse(e, "a static variable declared twice");
+                    }
+                    e.statics.push(var);
+                    let id = self.statics;
+                    self.statics += 1;
+                    let top = !e.in_function;
+                    let bind = e.emit(Op::StaticBind {
+                        var,
+                        id,
+                        top,
+                        end: 0,
+                    });
+                    match init {
+                        Some(x) => self.expr(e, x)?,
+                        None => {
+                            let null = self.lit(Lit::Null);
+                            e.emit(Op::Lit(null));
+                        }
+                    }
+                    e.at_line(s.line);
+                    e.emit(Op::StaticInit { var, id, top });
+                    let here = e.here();
+                    e.patch(bind, here);
+                }
+            }
             StmtKind::Global(_) => return self.refuse(e, GLOBAL),
             StmtKind::Switch { subject, cases } => {
                 // The subject stays on the stack while the cases are compared with it in turn.
@@ -1312,8 +1372,8 @@ fn is_place(x: &Expr<'_>) -> bool {
     }
 }
 
-/// The first `static`, `global` or reference to a call in an array literal a page writes, in the
-/// order it writes them, which whp does not run yet: what it is and its line.
+/// The first `global` or reference to a call in an array literal a page writes, in the order it
+/// writes them, which whp does not run yet: what it is and its line.
 fn first_unrun(stmts: &[Stmt<'_>]) -> Option<(&'static str, u32)> {
     stmts.iter().find_map(unrun_stmt)
 }
@@ -1354,7 +1414,9 @@ fn unrun_stmt(s: &Stmt<'_>) -> Option<(&'static str, u32)> {
                 .iter()
                 .find_map(|(c, b)| c.as_ref().and_then(unrun_expr).or_else(|| first_unrun(b)))
         }),
-        StmtKind::Static(_) => Some((STATIC, s.line)),
+        StmtKind::Static(decls) => decls
+            .iter()
+            .find_map(|(_, x)| x.as_ref().and_then(unrun_expr)),
         StmtKind::Global(_) => Some((GLOBAL, s.line)),
     }
 }
