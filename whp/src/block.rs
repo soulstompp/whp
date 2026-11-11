@@ -298,28 +298,172 @@ struct Object {
     destructed: bool,
 }
 
-/// A release put off because a destructor runs first: one holder of what a slot holds, let go;
-/// or the place of an object whose properties have gone, freed.
+/// A release put off because a destructor runs first: one holder of what a slot holds, let go,
+/// with where the release stood when it was put off; or the place of an object whose properties
+/// have gone, freed.
 #[derive(Clone, Copy, Debug)]
 enum Work {
-    Release(Slot),
+    Release(Slot, Reach),
     Free(ObjRef),
 }
 
-/// The releases put off behind a destructor that is due, in the order they are owed. Each
-/// `Release` holds one holder of what its slot holds.
+/// What freeing a value nested deeper than PHP frees meets: PHP's own release runs out of stack.
+pub const FREEING_TOO_DEEP: &str = "freeing values nested deeper than PHP can";
+
+/// What a destructor that falls due deeper inside a release than PHP can call one meets: PHP
+/// throws its error for running out of stack there.
+pub const DESTRUCTOR_TOO_DEEP: &str =
+    "a destructor called inside a release nested deeper than PHP can, an error PHP throws";
+
+/// The deepest release of each shape PHP ran in every run, read off the oracle (PHP 8.5.11, its
+/// default 8 MiB stack): arrays nested in arrays, objects held by an object's property, objects
+/// each holding an array that holds the next, and objects each holding the next through a
+/// reference. And the deepest such chain of objects whose class has a destructor.
+const PHP_FREES_ARRAYS: u64 = 261_350;
+const PHP_FREES_OBJECTS: u64 = 104_550;
+const PHP_FREES_OBJECTS_THROUGH_ARRAYS: u64 = 74_650;
+const PHP_FREES_OBJECTS_THROUGH_REFERENCES: u64 = 87_125;
+const PHP_DESTRUCTS_OBJECTS: u64 = 103_900;
+/// The objects PHP frees beyond `PHP_FREES_OBJECTS` when its request ends.
+const PHP_FREES_MORE_AT_THE_END: u64 = 50;
+
+/// The stack a release may use, in the units the weights below are counted in, so that each
+/// shape above fits exactly and one more of it does not.
+const FREE_BUDGET: u64 =
+    PHP_FREES_ARRAYS * PHP_FREES_OBJECTS * (2 * PHP_FREES_OBJECTS_THROUGH_ARRAYS - 1);
+/// An array let go by an array or by a variable.
+const FREE_ARRAY: u64 = FREE_BUDGET / PHP_FREES_ARRAYS;
+/// An object let go by an object's property or by a variable.
+const FREE_OBJECT: u64 = FREE_BUDGET / PHP_FREES_OBJECTS;
+/// An array let go by an object's property, or an object let go by an array.
+const FREE_ACROSS: u64 = (FREE_BUDGET - FREE_OBJECT) / (2 * PHP_FREES_OBJECTS_THROUGH_ARRAYS - 1);
+/// What a reference the release frees on the way adds.
+const FREE_CELL: u64 =
+    (FREE_BUDGET - FREE_OBJECT) / (PHP_FREES_OBJECTS_THROUGH_REFERENCES - 1) - FREE_OBJECT;
+/// What a destructor's call needs beyond the release it is called from.
+const DESTRUCTOR_CALL: u64 = FREE_BUDGET - PHP_DESTRUCTS_OBJECTS * FREE_OBJECT;
+/// The stack a release may use as the request ends.
+const FREE_BUDGET_AT_THE_END: u64 = FREE_BUDGET + PHP_FREES_MORE_AT_THE_END * FREE_OBJECT;
+
+/// What holds a value a release lets go of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Holder {
+    /// A variable, the operand stack, or anything else that is not an array or an object.
+    Root,
+    Array,
+    Object,
+}
+
+/// Where a release stands: the stack PHP's release has used on the way to the holder, what the
+/// holder is, and whether a reference freed on the way lies between them.
+#[derive(Clone, Copy, Debug)]
+struct Reach {
+    used: u64,
+    holder: Holder,
+    through_cell: bool,
+}
+
+impl Reach {
+    const ROOT: Reach = Reach {
+        used: 0,
+        holder: Holder::Root,
+        through_cell: false,
+    };
+
+    /// The stack used once the release enters an array (`array`) or an object held here.
+    fn entered(self, array: bool) -> u64 {
+        let own = match (array, self.holder) {
+            (true, Holder::Root | Holder::Array) => FREE_ARRAY,
+            (false, Holder::Root | Holder::Object) => FREE_OBJECT,
+            _ => FREE_ACROSS,
+        };
+        let cell = if self.through_cell { FREE_CELL } else { 0 };
+        self.used.saturating_add(own).saturating_add(cell)
+    }
+}
+
+impl Default for Reach {
+    fn default() -> Self {
+        Reach::ROOT
+    }
+}
+
+impl Reach {
+    /// Where a release of what an array or an object holds stands, the holder entered at `used`.
+    fn inside(used: u64, holder: Holder) -> Reach {
+        Reach {
+            used,
+            holder,
+            through_cell: false,
+        }
+    }
+}
+
+/// An array or an object a release is letting go of what it holds, one slot after another.
+enum Freeing {
+    /// An array nobody holds: the next position to let go, and the stack used once inside it.
+    Array { r: ArrayRef, next: usize, used: u64 },
+    /// An object nobody holds: its declared properties, taken from it, the next to let go, the
+    /// array of those made on it, and the stack used once inside it.
+    Object {
+        o: ObjRef,
+        props: Vec<Option<Slot>>,
+        next: usize,
+        dynamic: Option<ArrayRef>,
+        used: u64,
+    },
+}
+
+/// The releases put off behind a destructor that is due, in the order they are owed, and where
+/// the release stood that made it due. Each `Release` holds one holder of what its slot holds.
 #[derive(Default)]
-pub struct Owed(VecDeque<Work>);
+pub struct Owed(VecDeque<Work>, Reach);
 
 impl Owed {
     /// The slots the releases still hold, for the audit.
     #[cfg(feature = "count")]
     pub fn slots(&self) -> impl Iterator<Item = Slot> + '_ {
         self.0.iter().filter_map(|w| match w {
-            Work::Release(s) => Some(*s),
+            Work::Release(s, _) => Some(*s),
             Work::Free(_) => None,
         })
     }
+}
+
+/// What a settling walk starts on: a value, with whether another holder keeps it as well; an
+/// object; or a cell.
+#[derive(Clone, Copy)]
+enum Settle {
+    Value(Value, bool),
+    Object(ObjRef),
+    Cell(CellRef),
+}
+
+/// What a settling walk is inside, waiting on what it holds to be settled.
+enum Settling {
+    /// An array being copied into the block: its entries, the next to take, the copy so far, the
+    /// key it appends after its last, whether another holder keeps it, and the entry whose value
+    /// or cell is being settled.
+    Array {
+        r: ArrayRef,
+        items: Vec<(u64, Key, Slot)>,
+        next: usize,
+        new: Box<Array>,
+        src_next: Option<i64>,
+        shared: bool,
+        waiting: Option<(u64, Key, Slot)>,
+    },
+    /// An object moved home to the block: the next of its declared properties to settle, how
+    /// many it has (that many stands for the array of those made on it), and the property being
+    /// settled, with whether it holds a value rather than a cell.
+    Object {
+        o: ObjRef,
+        next: usize,
+        len: usize,
+        waiting: Option<(usize, bool)>,
+    },
+    /// A cell moved home to the block, its value settled once started.
+    Cell { c: CellRef, started: bool },
 }
 
 struct Block {
@@ -547,6 +691,16 @@ pub struct Blocks {
     due: Option<ObjRef>,
     /// The releases owed after the due destructor, in order.
     owed: Owed,
+    /// Where the release stood that made the due object's destructor fall due.
+    due_at: Reach,
+    /// For each destructor running, the stack used by the release it was called from, the
+    /// innermost last: a release made inside it starts there.
+    destructor_bases: Vec<u64>,
+    /// The stack a release may use: less at a statement than as the request ends.
+    free_budget: u64,
+    /// What a walk met that PHP cannot do, past its stack: the request stops at the instruction
+    /// that met it.
+    too_deep: Option<&'static str>,
 }
 
 impl Blocks {
@@ -576,6 +730,10 @@ impl Blocks {
             json_error: 0,
             due: None,
             owed: Owed::default(),
+            due_at: Reach::ROOT,
+            destructor_bases: Vec::new(),
+            free_budget: FREE_BUDGET,
+            too_deep: None,
         }
     }
 
@@ -657,7 +815,7 @@ impl Blocks {
                 if obj.class.dtor.is_some() && !obj.destructed {
                     self.cycle_object = true;
                 }
-                self.settle_object_in(o, 0, &mut HashSet::new());
+                self.settle_walk(Settle::Object(o), 0);
             }
         }
         self.sweeping = true;
@@ -679,7 +837,7 @@ impl Blocks {
         // An array of the block still held after that is held only from a cycle the block
         // goes with: what it holds goes with it, and an object among that PHP keeps until its
         // cycle collection runs.
-        let mut met = Vec::new();
+        let mut met = HashSet::new();
         for slot in 0..self.list[d].arrays.len() {
             if self.list[d].arrays[slot].refs > 0 {
                 let r = ArrayRef {
@@ -726,12 +884,11 @@ impl Blocks {
         match v {
             Value::Str(s) => Value::Str(self.settle_str(s, h)),
             Value::Array(r) if r.block as usize > h => {
-                let mut seen = HashSet::new();
                 let shared = self.holds_elsewhere(v, 1);
-                self.settle_in(v, h, &mut seen, shared)
+                self.settle_walk(Settle::Value(v, shared), h)
             }
             Value::Object(o) if self.object(o).home as usize > h => {
-                self.settle_object_in(o, h, &mut HashSet::new());
+                self.settle_walk(Settle::Object(o), h);
                 v
             }
             v => v,
@@ -741,56 +898,7 @@ impl Blocks {
     /// Moves cell `c` home to `h` where it lives deeper, its value settled there.
     pub fn settle_cell(&mut self, c: CellRef, h: usize) {
         if self.cell(c).home as usize > h {
-            let mut seen = HashSet::new();
-            self.settle_cell_in(c, h, &mut seen);
-        }
-    }
-
-    /// `settle`, with the cells already met: each is visited once, so an array that holds itself
-    /// is copied once over. Where another holder keeps `v` as well (`shared`), PHP shares one
-    /// array between them, and both copies say so.
-    fn settle_in(&mut self, v: Value, h: usize, seen: &mut HashSet<u32>, shared: bool) -> Value {
-        match v {
-            Value::Str(s) => Value::Str(self.settle_str(s, h)),
-            Value::Array(r) if r.block as usize > h => {
-                let src = self.array(r);
-                let (next, len) = (src.next, src.len);
-                let items = src.items();
-                let mut new = Array::new(len);
-                for (hash, k, s) in items {
-                    let k = match k {
-                        Key::Str(s) => Key::Str(self.settle_str(s, h)),
-                        k => k,
-                    };
-                    let s = match s {
-                        Slot::Val(e) => {
-                            self.share(e);
-                            let kept = shared || self.holds_elsewhere(e, 2);
-                            Slot::Val(self.settle_in(e, h, seen, kept))
-                        }
-                        Slot::Ref(c) => {
-                            self.settle_cell_in(c, h, seen);
-                            self.cell_mut(c).holders += 1;
-                            Slot::Ref(c)
-                        }
-                    };
-                    new.append(hash, k, s);
-                }
-                new.next = next;
-                self.array(r).carry_to(&mut new, false);
-                if shared {
-                    new.twin = true;
-                    self.array_mut(r).twin = true;
-                }
-                let a = self.adopt_array(h, new);
-                self.release(v);
-                Value::Array(a)
-            }
-            Value::Object(o) => {
-                self.settle_object_in(o, h, seen);
-                v
-            }
-            v => v,
+            self.settle_walk(Settle::Cell(c), h);
         }
     }
 
@@ -800,42 +908,205 @@ impl Blocks {
         matches!(v, Value::Array(r) if self.array(r).refs > moved)
     }
 
-    fn settle_cell_in(&mut self, c: CellRef, h: usize, seen: &mut HashSet<u32>) {
-        if !seen.insert(c.index) || self.cell(c).home as usize <= h {
-            return;
+    /// Settles what `first` names into block `h`, and everything it holds in turn, in the order
+    /// met: each array's elements in order, each object's declared properties then the ones made
+    /// on it, a cell's value. Each cell is visited once, so an array that holds itself is copied
+    /// once over, and each object once, by its home. Where another holder keeps an array as well,
+    /// PHP shares one array between them, and both copies say so. The walk keeps what it is
+    /// inside on a list of its own, never on the thread's stack. Gives back what `first` settles
+    /// to: the new value, the object, or null for a cell.
+    fn settle_walk(&mut self, first: Settle, h: usize) -> Value {
+        let mut seen = HashSet::new();
+        let mut walk: Vec<Settling> = Vec::new();
+        let mut done = self.settle_enter(first, h, &mut seen, &mut walk);
+        loop {
+            let Some(top) = walk.last_mut() else {
+                return done.unwrap_or(Value::Null);
+            };
+            let child = match top {
+                Settling::Array {
+                    items,
+                    next,
+                    new,
+                    shared,
+                    waiting,
+                    ..
+                } => {
+                    if let Some((hash, k, s)) = waiting.take() {
+                        let s = match s {
+                            Slot::Val(_) => Slot::Val(done.take().expect("a settled value")),
+                            Slot::Ref(c) => {
+                                self.cell_mut(c).holders += 1;
+                                Slot::Ref(c)
+                            }
+                        };
+                        new.append(hash, k, s);
+                    }
+                    match items.get(*next).copied() {
+                        Some((hash, k, s)) => {
+                            *next += 1;
+                            let k = match k {
+                                Key::Str(t) => Key::Str(self.settle_str(t, h)),
+                                k => k,
+                            };
+                            *waiting = Some((hash, k, s));
+                            Some(match s {
+                                Slot::Val(e) => {
+                                    self.share(e);
+                                    let kept = *shared || self.holds_elsewhere(e, 2);
+                                    Settle::Value(e, kept)
+                                }
+                                Slot::Ref(c) => Settle::Cell(c),
+                            })
+                        }
+                        None => None,
+                    }
+                }
+                Settling::Object {
+                    o,
+                    next,
+                    len,
+                    waiting,
+                } => {
+                    let o = *o;
+                    match waiting.take() {
+                        Some((i, true)) if i == *len => {
+                            let Some(Value::Array(d)) = done.take() else {
+                                unreachable!("an array")
+                            };
+                            self.object_mut(o).dynamic = Some(d);
+                        }
+                        Some((i, true)) => {
+                            let v = done.take().expect("a settled value");
+                            self.object_mut(o).props[i] = Some(Slot::Val(v));
+                        }
+                        _ => {}
+                    }
+                    let mut child = None;
+                    while *next < *len {
+                        let i = *next;
+                        *next += 1;
+                        match self.object(o).props[i] {
+                            Some(Slot::Val(v)) => {
+                                let shared = self.holds_elsewhere(v, 1);
+                                *waiting = Some((i, true));
+                                child = Some(Settle::Value(v, shared));
+                                break;
+                            }
+                            Some(Slot::Ref(c)) => {
+                                *waiting = Some((i, false));
+                                child = Some(Settle::Cell(c));
+                                break;
+                            }
+                            None => {}
+                        }
+                    }
+                    if child.is_none() && *next == *len {
+                        *next += 1;
+                        if let Some(d) = self.object(o).dynamic {
+                            *waiting = Some((*len, true));
+                            child = Some(Settle::Value(Value::Array(d), false));
+                        }
+                    }
+                    child
+                }
+                Settling::Cell { c, started } => {
+                    if *started {
+                        let v = done.take().expect("a settled value");
+                        self.cell_mut(*c).value = v;
+                        None
+                    } else {
+                        *started = true;
+                        let v = self.cell(*c).value;
+                        let shared = self.holds_elsewhere(v, 1);
+                        Some(Settle::Value(v, shared))
+                    }
+                }
+            };
+            done = match child {
+                Some(start) => self.settle_enter(start, h, &mut seen, &mut walk),
+                None => {
+                    let finished = walk.pop().expect("a walk");
+                    Some(self.settle_finish(finished, h))
+                }
+            };
         }
-        self.cell_mut(c).home = h as u32;
-        self.list_home(h, c);
-        let v = self.cell(c).value;
-        let shared = self.holds_elsewhere(v, 1);
-        let v = self.settle_in(v, h, seen, shared);
-        self.cell_mut(c).value = v;
     }
 
-    /// Moves object `o` home to `h` where it lives deeper, every property settled there and what
-    /// they hold moved, each object and cell once.
-    fn settle_object_in(&mut self, o: ObjRef, h: usize, seen: &mut HashSet<u32>) {
-        if self.object(o).home as usize <= h {
-            return;
-        }
-        self.object_mut(o).home = h as u32;
-        self.list_object(h, o);
-        for i in 0..self.object(o).props.len() {
-            match self.object(o).props[i] {
-                Some(Slot::Val(v)) => {
-                    let shared = self.holds_elsewhere(v, 1);
-                    let v = self.settle_in(v, h, seen, shared);
-                    self.object_mut(o).props[i] = Some(Slot::Val(v));
+    /// Starts settling what `start` names: what needs nothing inside it settled is settled at
+    /// once and given back; anything else goes on `walk`.
+    fn settle_enter(
+        &mut self,
+        start: Settle,
+        h: usize,
+        seen: &mut HashSet<u32>,
+        walk: &mut Vec<Settling>,
+    ) -> Option<Value> {
+        match start {
+            Settle::Value(Value::Str(s), _) => Some(Value::Str(self.settle_str(s, h))),
+            Settle::Value(Value::Array(r), shared) if r.block as usize > h => {
+                let src = self.array(r);
+                let (next, len) = (src.next, src.len);
+                walk.push(Settling::Array {
+                    r,
+                    items: src.items(),
+                    next: 0,
+                    new: Box::new(Array::new(len)),
+                    src_next: next,
+                    shared,
+                    waiting: None,
+                });
+                None
+            }
+            Settle::Value(Value::Object(o), _) | Settle::Object(o) => {
+                if self.object(o).home as usize <= h {
+                    return Some(Value::Object(o));
                 }
-                Some(Slot::Ref(c)) => self.settle_cell_in(c, h, seen),
-                None => {}
+                self.object_mut(o).home = h as u32;
+                self.list_object(h, o);
+                walk.push(Settling::Object {
+                    o,
+                    next: 0,
+                    len: self.object(o).props.len(),
+                    waiting: None,
+                });
+                None
+            }
+            Settle::Value(v, _) => Some(v),
+            Settle::Cell(c) => {
+                if !seen.insert(c.index) || self.cell(c).home as usize <= h {
+                    return Some(Value::Null);
+                }
+                self.cell_mut(c).home = h as u32;
+                self.list_home(h, c);
+                walk.push(Settling::Cell { c, started: false });
+                None
             }
         }
-        if let Some(d) = self.object(o).dynamic {
-            let Value::Array(d) = self.settle_in(Value::Array(d), h, seen, false) else {
-                unreachable!("an array")
-            };
-            self.object_mut(o).dynamic = Some(d);
+    }
+
+    /// The end of settling what a step of the walk was inside, once all it holds is settled.
+    fn settle_finish(&mut self, finished: Settling, h: usize) -> Value {
+        match finished {
+            Settling::Array {
+                r,
+                mut new,
+                src_next,
+                shared,
+                ..
+            } => {
+                new.next = src_next;
+                self.array(r).carry_to(&mut new, false);
+                if shared {
+                    new.twin = true;
+                    self.array_mut(r).twin = true;
+                }
+                let a = self.adopt_array(h, *new);
+                self.release(Value::Array(r));
+                Value::Array(a)
+            }
+            Settling::Object { o, .. } => Value::Object(o),
+            Settling::Cell { .. } => Value::Null,
         }
     }
 
@@ -943,23 +1214,11 @@ impl Blocks {
         }
     }
 
-    /// Frees an object nobody holds: its declared properties are released in their order, then
-    /// the ones made on it, then its place is freed, its generation up by one so an old name of
-    /// it never reads it again. Where a destructor fell due on the way, the place is freed once
-    /// the releases owed before it are done.
-    fn free_object(&mut self, o: ObjRef) {
-        if self.sweeping {
-            self.cycle_object = true;
-        }
-        let obj = self.object_mut(o);
-        let props = std::mem::take(&mut obj.props);
-        let dynamic = obj.dynamic.take();
-        for s in props.iter().flatten() {
-            self.release_slot(*s);
-        }
-        if let Some(d) = dynamic {
-            self.release(Value::Array(d));
-        }
+    /// The end of freeing an object nobody holds, once its declared properties have been
+    /// released in their order, then the ones made on it: its place is freed, its generation up by
+    /// one so an old name of it never reads it again. Where a destructor fell due on the way, the
+    /// place is freed once the releases owed before it are done.
+    fn object_emptied(&mut self, o: ObjRef, props: Vec<Option<Slot>>) {
         let before = self.table_bytes();
         self.prop_bytes -= props.capacity() * size_of::<Option<Slot>>();
         drop(props);
@@ -1182,18 +1441,22 @@ impl Blocks {
     }
 
     /// Whether `v` is an object, or an array that holds one, through its elements and the cells
-    /// they hold; `met` keeps the arrays already looked in.
-    fn holds_object(&self, v: Value, met: &mut Vec<ArrayRef>) -> bool {
-        match v {
-            Value::Object(_) => true,
-            Value::Array(r) if !met.contains(&r) => {
-                met.push(r);
-                self.slots(r)
-                    .into_iter()
-                    .any(|(_, s)| self.holds_object(self.deref(s), met))
+    /// they hold; `met` keeps the arrays already looked in. The arrays still to look in are kept
+    /// on a list of the walk's own, never on the thread's stack.
+    fn holds_object(&self, v: Value, met: &mut HashSet<ArrayRef>) -> bool {
+        let mut todo = vec![v];
+        while let Some(v) = todo.pop() {
+            match v {
+                Value::Object(_) => return true,
+                Value::Array(r) if met.insert(r) => {
+                    let at = todo.len();
+                    todo.extend(self.slots(r).into_iter().map(|(_, s)| self.deref(s)));
+                    todo[at..].reverse();
+                }
+                _ => {}
             }
-            _ => false,
         }
+        false
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1289,6 +1552,12 @@ impl Blocks {
     /// Frees a cell: its value is released, and its generation goes up so an old name of it
     /// never reads it again.
     fn free_cell(&mut self, c: CellRef) {
+        let v = self.free_cell_place(c);
+        self.release(v);
+    }
+
+    /// Frees a cell's place, giving back the value it held, for the caller to release.
+    fn free_cell_place(&mut self, c: CellRef) -> Value {
         let cell = self.cell_mut(c);
         let v = std::mem::replace(&mut cell.value, Value::Null);
         cell.holders = 0;
@@ -1299,7 +1568,7 @@ impl Blocks {
         self.resized(0, before, after);
         #[cfg(feature = "count")]
         LIVE_CELLS.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
-        self.release(v);
+        v
     }
 
     /// A new cell holding `v`, settled into block `home`, with one holder: the caller's. It takes
@@ -1335,16 +1604,7 @@ impl Blocks {
     /// One holder fewer of a cell; one nobody holds is freed. While a destructor is due, the
     /// release is owed.
     pub fn release_cell(&mut self, c: CellRef) {
-        if self.due.is_some() {
-            self.owed.0.push_back(Work::Release(Slot::Ref(c)));
-            return;
-        }
-        let cell = self.cell_mut(c);
-        debug_assert!(cell.holders > 0, "a cell released more often than held");
-        cell.holders = cell.holders.saturating_sub(1);
-        if cell.holders == 0 {
-            self.free_cell(c);
-        }
+        self.release_from(Slot::Ref(c), self.root());
     }
 
     /// The value a cell holds.
@@ -1575,7 +1835,7 @@ impl Blocks {
         self.list[d]
             .vars
             .values()
-            .any(|&s| self.holds_object(self.deref(s), &mut Vec::new()))
+            .any(|&s| self.holds_object(self.deref(s), &mut HashSet::new()))
     }
 
     /// Releases every variable of a returning call.
@@ -2266,8 +2526,112 @@ impl Blocks {
     /// is freed, or, where its class has a destructor that has not run, falls due: the queue
     /// keeps its holder, and every release after it is owed until its destructor has run.
     pub fn release(&mut self, v: Value) {
+        self.release_from(Slot::Val(v), self.root());
+    }
+
+    /// Releases what a slot held: its value, or its holder of a cell.
+    pub fn release_slot(&mut self, s: Slot) {
+        self.release_from(s, self.root());
+    }
+
+    /// Where a release made now starts: at a statement, or inside the destructor running.
+    fn root(&self) -> Reach {
+        Reach {
+            used: self.destructor_bases.last().copied().unwrap_or(0),
+            ..Reach::ROOT
+        }
+    }
+
+    /// What the walks met that PHP cannot do, past its stack, if anything.
+    pub fn too_deep(&self) -> Option<&'static str> {
+        self.too_deep
+    }
+
+    /// Marks that a walk met what PHP cannot do, past its stack.
+    fn met_too_deep(&mut self, what: &'static str) {
+        self.too_deep.get_or_insert(what);
+    }
+
+    /// Releases `s`, standing at `at`, and everything it lets go of in turn, in the order the
+    /// release meets them: each array's elements in order and each object's declared properties
+    /// then the ones made on it, all of one before the next. The walk keeps the arrays and
+    /// objects it is inside on a list of its own, never on the thread's stack.
+    fn release_from(&mut self, s: Slot, at: Reach) {
+        let mut inside = Vec::new();
+        self.let_go(s, at, &mut inside);
+        loop {
+            let next = match inside.last_mut() {
+                None => return,
+                Some(Freeing::Array { r, next, used }) => {
+                    let (r, used) = (*r, *used);
+                    let at = *next;
+                    if at < self.array(r).entries.len() {
+                        *next += 1;
+                        self.array(r).entries[at]
+                            .map(|(_, s)| (s, Reach::inside(used, Holder::Array)))
+                    } else {
+                        inside.pop();
+                        continue;
+                    }
+                }
+                Some(Freeing::Object {
+                    props,
+                    next,
+                    dynamic,
+                    used,
+                    ..
+                }) => {
+                    let at = Reach::inside(*used, Holder::Object);
+                    if *next < props.len() {
+                        *next += 1;
+                        props[*next - 1].map(|s| (s, at))
+                    } else if let Some(d) = dynamic.take() {
+                        Some((Slot::Val(Value::Array(d)), at))
+                    } else {
+                        let Some(Freeing::Object { o, props, .. }) = inside.pop() else {
+                            unreachable!("an object")
+                        };
+                        self.object_emptied(o, props);
+                        continue;
+                    }
+                }
+            };
+            if let Some((s, at)) = next {
+                self.let_go(s, at, &mut inside);
+            }
+        }
+    }
+
+    /// One holder fewer of what `s` holds, standing at `at`. An array or an object nobody holds
+    /// any more is put on `inside`, to let go of what it holds; a cell nobody holds is freed, and
+    /// its value let go.
+    fn let_go(&mut self, s: Slot, at: Reach, inside: &mut Vec<Freeing>) {
+        let v = match s {
+            Slot::Ref(c) => {
+                if self.due.is_some() {
+                    self.owed.0.push_back(Work::Release(s, at));
+                    return;
+                }
+                let cell = self.cell_mut(c);
+                debug_assert!(cell.holders > 0, "a cell released more often than held");
+                cell.holders = cell.holders.saturating_sub(1);
+                if cell.holders > 0 {
+                    return;
+                }
+                let v = self.free_cell_place(c);
+                return self.let_go(
+                    Slot::Val(v),
+                    Reach {
+                        through_cell: true,
+                        ..at
+                    },
+                    inside,
+                );
+            }
+            Slot::Val(v) => v,
+        };
         if self.due.is_some() && matches!(v, Value::Array(_) | Value::Object(_)) {
-            self.owed.0.push_back(Work::Release(Slot::Val(v)));
+            self.owed.0.push_back(Work::Release(s, at));
             return;
         }
         match v {
@@ -2276,15 +2640,18 @@ impl Blocks {
                 let n = a.refs;
                 debug_assert!(n > 0, "an array released more often than shared");
                 a.refs = n.saturating_sub(1);
-                if n == 1 {
-                    for pos in 0..a.entries.len() {
-                        if let Some((_, s)) = self.array(r).entries[pos] {
-                            self.release_slot(s);
-                        }
-                    }
-                } else {
+                if n != 1 {
                     self.kept_releases += 1;
+                    return;
                 }
+                if a.entries.is_empty() {
+                    return;
+                }
+                let used = at.entered(true);
+                if used > self.free_budget {
+                    self.met_too_deep(FREEING_TOO_DEEP);
+                }
+                inside.push(Freeing::Array { r, next: 0, used });
             }
             Value::Object(o) => {
                 let sweeping = self.sweeping;
@@ -2294,25 +2661,49 @@ impl Blocks {
                 if n == 1 && obj.class.dtor.is_some() && !obj.destructed && !sweeping {
                     obj.destructed = true;
                     self.due = Some(o);
+                    self.due_at = at;
+                    if at.entered(false).saturating_add(DESTRUCTOR_CALL) > self.free_budget {
+                        self.met_too_deep(DESTRUCTOR_TOO_DEEP);
+                    }
                     return;
                 }
                 obj.holders = n.saturating_sub(1);
-                if n == 1 {
-                    self.free_object(o);
-                } else {
+                if n != 1 {
                     self.kept_releases += 1;
+                    return;
                 }
+                if self.sweeping {
+                    self.cycle_object = true;
+                }
+                let obj = self.object_mut(o);
+                let props = std::mem::take(&mut obj.props);
+                let dynamic = obj.dynamic.take();
+                let used = at.entered(false);
+                if used > self.free_budget {
+                    self.met_too_deep(FREEING_TOO_DEEP);
+                }
+                inside.push(Freeing::Object {
+                    o,
+                    props,
+                    next: 0,
+                    dynamic,
+                    used,
+                });
             }
             _ => {}
         }
     }
 
-    /// Releases what a slot held: its value, or its holder of a cell.
-    pub fn release_slot(&mut self, s: Slot) {
-        match s {
-            Slot::Val(v) => self.release(v),
-            Slot::Ref(c) => self.release_cell(c),
-        }
+    /// Lets go of every variable of the request's scope as the request ends, against the stack
+    /// PHP's release has then. Nothing falls due: no live object has a destructor left to run.
+    /// The releases are not PHP's moment for its cycle collection, which is past.
+    pub fn release_at_the_end(&mut self) {
+        let (kept, cycle) = (self.kept_releases, self.cycle_object);
+        self.free_budget = FREE_BUDGET_AT_THE_END;
+        self.release_vars(0);
+        self.free_budget = FREE_BUDGET;
+        self.kept_releases = kept;
+        self.cycle_object = cycle;
     }
 
     // -----------------------------------------------------------------------------------------
@@ -2322,16 +2713,27 @@ impl Blocks {
     /// after it, which wait while the destructor runs.
     pub fn take_due(&mut self) -> Option<(ObjRef, Owed)> {
         let o = self.due.take()?;
-        Some((o, std::mem::take(&mut self.owed)))
+        let at = self.due_at;
+        self.destructor_bases.push(at.entered(false));
+        Some((o, Owed(std::mem::take(&mut self.owed.0), at)))
     }
 
     /// Once the destructor of `o` has run and its call has gone: the queue lets go of `o`, which
     /// is freed where nothing else holds it, and then the releases `owed` behind it are done in
     /// order, up to the next destructor that falls due.
     pub fn after_destructor(&mut self, o: ObjRef, owed: Owed) {
-        self.release(Value::Object(o));
-        self.owed.0.extend(owed.0);
+        self.destructor_bases.pop();
+        self.release_from(Slot::Val(Value::Object(o)), owed.1);
+        self.owed_before(owed.0);
         self.run_owed();
+    }
+
+    /// Puts the releases owed now before `rest`, the ones owed already.
+    fn owed_before(&mut self, mut rest: VecDeque<Work>) {
+        for w in std::mem::take(&mut self.owed.0).into_iter().rev() {
+            rest.push_front(w);
+        }
+        self.owed.0 = rest;
     }
 
     /// Does the owed releases in order while no destructor is due. Those a release owes in turn
@@ -2343,10 +2745,10 @@ impl Blocks {
             };
             let rest = std::mem::take(&mut self.owed.0);
             match w {
-                Work::Release(s) => self.release_slot(s),
+                Work::Release(s, at) => self.release_from(s, at),
                 Work::Free(o) => self.free_place(o),
             }
-            self.owed.0.extend(rest);
+            self.owed_before(rest);
         }
     }
 
@@ -2535,6 +2937,120 @@ impl Blocks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A class of one declared property, with a destructor where `dtor`; its methods are never
+    /// read here.
+    fn node(dtor: bool) -> &'static Class {
+        Box::leak(Box::new(Class {
+            name: b"Node".as_slice().into(),
+            key: b"node".as_slice().into(),
+            props: vec![b"next".as_slice().into()],
+            defaults: Vec::new(),
+            dynamic: false,
+            methods: Vec::new(),
+            ctor: None,
+            dtor: dtor.then_some(0),
+            hoisted: true,
+        }))
+    }
+
+    /// How each object of a chain holds the next.
+    #[derive(Clone, Copy)]
+    enum Link {
+        Property,
+        Array,
+        Reference,
+    }
+
+    /// A chain of `len` objects of `class`, each holding the next as `link` says, the last
+    /// holding null; gives back the first, with one holder.
+    fn chain(b: &mut Blocks, class: &'static Class, len: usize, link: Link) -> ObjRef {
+        let mut next = Value::Null;
+        for _ in 0..len {
+            let slot = match link {
+                Link::Property => Slot::Val(next),
+                Link::Array => {
+                    let a = b.new_array(0);
+                    b.push(a, next, 0).unwrap();
+                    Slot::Val(Value::Array(a))
+                }
+                Link::Reference => Slot::Ref(b.new_cell(next, 0)),
+            };
+            next = Value::Object(b.new_object(class, vec![Some(slot)], 0));
+        }
+        let Value::Object(first) = next else {
+            panic!("a chain")
+        };
+        first
+    }
+
+    /// Runs `f` on a thread with a small stack, so a walk left recursive overflows it.
+    fn small_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(f)
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    /// What freeing a chain of `len` objects linked by `link` meets, at a statement.
+    fn free_chain(len: usize, link: Link) -> Option<&'static str> {
+        small_stack(move || {
+            let mut b = Blocks::new();
+            let first = chain(&mut b, node(false), len, link);
+            b.release(Value::Object(first));
+            assert_eq!(b.free_objects.len(), len);
+            b.too_deep()
+        })
+    }
+
+    #[test]
+    fn freeing_a_chain_of_objects_runs_to_phps_depth_and_no_further() {
+        for (link, deepest) in [
+            (Link::Property, 104_550),
+            (Link::Array, 74_650),
+            (Link::Reference, 87_125),
+        ] {
+            assert_eq!(free_chain(deepest, link), None);
+            assert_eq!(free_chain(deepest + 1, link), Some(FREEING_TOO_DEEP));
+        }
+    }
+
+    #[test]
+    fn freeing_a_chain_of_objects_as_the_request_ends_runs_to_phps_depth_and_no_further() {
+        let at_the_end = |len: usize| {
+            small_stack(move || {
+                let mut b = Blocks::new();
+                let first = chain(&mut b, node(false), len, Link::Property);
+                b.set_var(0, b"h", Value::Object(first));
+                b.release_at_the_end();
+                b.too_deep()
+            })
+        };
+        assert_eq!(at_the_end(104_600), None);
+        assert_eq!(at_the_end(104_601), Some(FREEING_TOO_DEEP));
+    }
+
+    #[test]
+    fn destructors_down_a_chain_run_to_phps_depth_and_no_further() {
+        let destroyed = |len: usize| {
+            small_stack(move || {
+                let mut b = Blocks::new();
+                let first = chain(&mut b, node(true), len, Link::Property);
+                b.release(Value::Object(first));
+                let mut ran = 0;
+                while let Some((o, owed)) = b.take_due() {
+                    ran += 1;
+                    b.after_destructor(o, owed);
+                }
+                assert_eq!((ran, b.free_objects.len()), (len, len));
+                b.too_deep()
+            })
+        };
+        assert_eq!(destroyed(103_900), None);
+        assert_eq!(destroyed(103_901), Some(DESTRUCTOR_TOO_DEEP));
+    }
 
     #[test]
     fn a_copy_for_a_write_shares_a_cell_held_twice_and_copies_one_held_once() {

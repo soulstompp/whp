@@ -671,6 +671,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 (self.step(op, f, line, sink), line)
             };
             let flow = match flow {
+                // A walk that went deeper than PHP's stack lets PHP go stops the page there.
+                Ok(_) if self.blocks.too_deep().is_some() => Err(Refusal::at(
+                    self.blocks.too_deep().expect("a walk too deep"),
+                    line,
+                )),
                 // whp does not run PHP's cycle collection yet: a page that reaches its moment
                 // stops there.
                 Ok(_) if self.blocks.collection_due() => Err(Refusal::at(CYCLE_COLLECTION, line)),
@@ -3122,6 +3127,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 if self.blocks.destructor_owed() {
                     return Err(Refusal::at(END_WITH_DESTRUCTORS, line));
                 }
+                self.blocks.release_at_the_end();
                 return Ok(Flow::Done);
             }
             self.stack.push(v);

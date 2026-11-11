@@ -14,6 +14,7 @@
 //! objects, and a write through any of them is seen by all.
 
 use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 
 use crate::Refusal;
@@ -77,7 +78,7 @@ impl Str {
 }
 
 /// An array in a block: the block's depth, the call that made the block, and its slot there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ArrayRef {
     pub block: u32,
     pub call: u32,
@@ -94,7 +95,7 @@ pub struct CellRef {
 
 /// An object, named by its place in the request's table of objects and the generation it was
 /// made in, as a cell is named. Its id is its place plus one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ObjRef {
     pub index: u32,
     pub generation: u32,
@@ -500,42 +501,163 @@ pub fn holds_itself(what: &str, line: u32) -> Refusal {
     Refusal::at(format!("an array that holds itself, {what}"), line)
 }
 
-/// What a comparison has entered: the arrays on its path, and the objects on its left side.
+/// What a comparison nested deeper than PHP compares meets: PHP throws its error for running out
+/// of stack there.
+pub const COMPARING_TOO_DEEP: &str = "a comparison nested deeper than PHP can, an error PHP throws";
+
+/// The deepest comparisons PHP made in every run, read off the oracle (PHP 8.5.11, its default
+/// 8 MiB stack): `==` of two arrays of arrays, 34,640 deep around an empty one; `==` of two
+/// chains of 37,100 objects each holding the next; `===` of two arrays of arrays, 64,950 deep
+/// around an empty one.
+const PHP_COMPARES_ARRAYS: u64 = 34_640 + 1;
+const PHP_COMPARES_OBJECTS: u64 = 37_100;
+const PHP_IDENTICAL_ARRAYS: u64 = 64_950 + 1;
+
+/// The stack a comparison may use, in the units the weights below are counted in, so that each
+/// shape above fits exactly and one more of it does not: a pair of arrays, and a pair of objects.
+const COMPARE_BUDGET: u64 = PHP_COMPARES_ARRAYS * PHP_COMPARES_OBJECTS;
+const COMPARE_ARRAYS: u64 = COMPARE_BUDGET / PHP_COMPARES_ARRAYS;
+const COMPARE_OBJECTS: u64 = COMPARE_BUDGET / PHP_COMPARES_OBJECTS;
+
+/// What a comparison has entered: the arrays on its path, each with how often it is there, the
+/// objects on its left side, and the stack PHP's comparison would have used.
 #[derive(Default)]
 struct Path {
-    arrays: Vec<ArrayRef>,
-    left: Vec<ObjRef>,
+    arrays: HashMap<ArrayRef, u32>,
+    left: HashSet<ObjRef>,
+    used: u64,
+}
+
+impl Path {
+    fn has(&self, a: ArrayRef) -> bool {
+        self.arrays.get(&a).is_some_and(|&n| n > 0)
+    }
+
+    fn enter(&mut self, a: ArrayRef) {
+        *self.arrays.entry(a).or_insert(0) += 1;
+    }
+
+    fn leave(&mut self, a: ArrayRef) {
+        if let Some(n) = self.arrays.get_mut(&a) {
+            *n -= 1;
+        }
+    }
+}
+
+/// Two arrays or two objects a comparison is inside, compared pair by pair: the left one's
+/// entries, the next to compare, and for objects the right one's properties by their names.
+enum Comparing {
+    Arrays {
+        x: ArrayRef,
+        y: ArrayRef,
+        entries: Vec<(Key, Value)>,
+        next: usize,
+    },
+    Objects {
+        p: ObjRef,
+        xs: Vec<(Key, Slot)>,
+        right: HashMap<Vec<u8>, Slot>,
+        next: usize,
+    },
 }
 
 /// `a <=> b`, or none where they have no order: NAN on either side, two arrays that cannot be
-/// compared, or two objects of different classes or with different properties.
+/// compared, or two objects of different classes or with different properties. An array met
+/// again on the way holds itself, and so does an object met again on the left side. The pairs
+/// still being compared are kept on a list of the comparison's own, never on the thread's stack.
 pub fn compare(b: &Blocks, x: Value, y: Value, line: u32) -> Result<Option<Ordering>, Refusal> {
-    compare_on(b, x, y, line, &mut Path::default())
+    let mut path = Path::default();
+    let mut inside: Vec<Comparing> = Vec::new();
+    let mut found = compare_on(b, x, y, line, &mut path, &mut inside)?;
+    loop {
+        let Some(top) = inside.last_mut() else {
+            return Ok(found.expect("a comparison's answer"));
+        };
+        let answer = match found.take() {
+            Some(Some(Ordering::Equal)) | None => match top {
+                Comparing::Arrays {
+                    y, entries, next, ..
+                } => match entries.get(*next).copied() {
+                    Some((k, v)) => {
+                        *next += 1;
+                        match b.get(*y, k) {
+                            Some(w) => {
+                                found = compare_on(b, v, w, line, &mut path, &mut inside)?;
+                                continue;
+                            }
+                            None => None,
+                        }
+                    }
+                    None => Some(Ordering::Equal),
+                },
+                Comparing::Objects {
+                    xs, right, next, ..
+                } => match xs.get(*next).copied() {
+                    Some((k, s)) => {
+                        *next += 1;
+                        let name = match k {
+                            Key::Str(s) => b.bytes(s).to_vec(),
+                            Key::Int(i) => Text::of_int(i).bytes().to_vec(),
+                        };
+                        match right.get(&name).copied() {
+                            Some(t) => {
+                                found = compare_on(
+                                    b,
+                                    b.deref(s),
+                                    b.deref(t),
+                                    line,
+                                    &mut path,
+                                    &mut inside,
+                                )?;
+                                continue;
+                            }
+                            None => None,
+                        }
+                    }
+                    None => Some(Ordering::Equal),
+                },
+            },
+            Some(other) => other,
+        };
+        match inside.pop().expect("a pair being compared") {
+            Comparing::Arrays { x, y, .. } => {
+                path.leave(x);
+                path.leave(y);
+                path.used -= COMPARE_ARRAYS;
+            }
+            Comparing::Objects { p, .. } => {
+                path.left.remove(&p);
+                path.used -= COMPARE_OBJECTS;
+            }
+        }
+        found = Some(answer);
+    }
 }
 
-/// `compare`, with what it has entered on the way to `x` and `y`: an array met again holds
-/// itself, and so does an object met again on the left side.
+/// One step of `compare`: the answer for `x` and `y` where it needs no pair inside them, or none
+/// where they are two arrays or two objects now entered, on `inside`.
 fn compare_on(
     b: &Blocks,
     x: Value,
     y: Value,
     line: u32,
     path: &mut Path,
-) -> Result<Option<Ordering>, Refusal> {
+    inside: &mut Vec<Comparing>,
+) -> Result<Option<Option<Ordering>>, Refusal> {
     use Value::*;
     let number = |v: Value| match v {
         Int(i) => Some(Num::Int(i)),
         Float(f) => Some(Num::Float(f)),
         _ => None,
     };
-    Ok(match (x, y) {
+    Ok(Some(match (x, y) {
         (Object(_), Int(_) | Float(_)) | (Int(_) | Float(_), Object(_)) => {
             return Err(Refusal::at(
                 "an object compared with a number, a notice PHP prints",
                 line,
             ));
         }
-        (Object(p), Object(q)) => return compare_objects(b, p, q, line, path),
+        (Object(p), Object(q)) => return compare_objects(b, p, q, line, path, inside),
         (Null, Str(s)) => compare_strings(b"", b.bytes(s)),
         (Str(s), Null) => compare_strings(b.bytes(s), b""),
         (Bool(_) | Null, _) | (_, Bool(_) | Null) => {
@@ -556,10 +678,10 @@ fn compare_on(
                 .map(Ordering::reverse)
         }
         (Str(s), Str(t)) => compare_strings(b.bytes(s), b.bytes(t)),
-        (Array(p), Array(q)) => return compare_arrays(b, p, q, line, path),
+        (Array(p), Array(q)) => return compare_arrays(b, p, q, line, path, inside),
         (Array(_), _) => Some(Ordering::Greater),
         (_, Array(_)) => Some(Ordering::Less),
-    })
+    }))
 }
 
 /// Two objects: the same one is equal to itself; objects of different classes have no order.
@@ -574,12 +696,13 @@ fn compare_objects(
     q: ObjRef,
     line: u32,
     path: &mut Path,
-) -> Result<Option<Ordering>, Refusal> {
+    inside: &mut Vec<Comparing>,
+) -> Result<Option<Option<Ordering>>, Refusal> {
     if p == q {
-        return Ok(Some(Ordering::Equal));
+        return Ok(Some(Some(Ordering::Equal)));
     }
     if b.class_of(p).key != b.class_of(q).key {
-        return Ok(None);
+        return Ok(Some(None));
     }
     if path.left.contains(&p) {
         return Err(Refusal::at(
@@ -596,31 +719,25 @@ fn compare_objects(
     let (xs, ys) = (b.object_props(p), b.object_props(q));
     match xs.len().cmp(&ys.len()) {
         Ordering::Equal => {}
-        o => return Ok(Some(o)),
+        o => return Ok(Some(Some(o))),
     }
     let name = |k: Key| match k {
         Key::Str(s) => b.bytes(s).to_vec(),
         Key::Int(i) => Text::of_int(i).bytes().to_vec(),
     };
-    let right: std::collections::HashMap<Vec<u8>, Slot> =
-        ys.into_iter().map(|(k, s)| (name(k), s)).collect();
-    path.left.push(p);
-    let mut found = Some(Ordering::Equal);
-    for (k, s) in xs {
-        let Some(&t) = right.get(&name(k)) else {
-            found = None;
-            break;
-        };
-        match compare_on(b, b.deref(s), b.deref(t), line, path)? {
-            Some(Ordering::Equal) => {}
-            other => {
-                found = other;
-                break;
-            }
-        }
+    let right: HashMap<Vec<u8>, Slot> = ys.into_iter().map(|(k, s)| (name(k), s)).collect();
+    path.used += COMPARE_OBJECTS;
+    if path.used > COMPARE_BUDGET {
+        return Err(Refusal::at(COMPARING_TOO_DEEP, line));
     }
-    path.left.pop();
-    Ok(found)
+    path.left.insert(p);
+    inside.push(Comparing::Objects {
+        p,
+        xs,
+        right,
+        next: 0,
+    });
+    Ok(None)
 }
 
 /// Whether a numeric string that reads as a float is one PHP marks as written past the int
@@ -670,31 +787,28 @@ fn compare_arrays(
     y: ArrayRef,
     line: u32,
     path: &mut Path,
-) -> Result<Option<Ordering>, Refusal> {
+    inside: &mut Vec<Comparing>,
+) -> Result<Option<Option<Ordering>>, Refusal> {
     match b.len(x).cmp(&b.len(y)) {
         Ordering::Equal => {}
-        o => return Ok(Some(o)),
+        o => return Ok(Some(Some(o))),
     }
-    if path.arrays.contains(&x) || path.arrays.contains(&y) {
+    if path.has(x) || path.has(y) {
         return Err(holds_itself("compared", line));
     }
-    let depth = path.arrays.len();
-    path.arrays.extend([x, y]);
-    for (k, v) in b.entries(x) {
-        let Some(w) = b.get(y, k) else {
-            path.arrays.truncate(depth);
-            return Ok(None);
-        };
-        match compare_on(b, v, w, line, path)? {
-            Some(Ordering::Equal) => {}
-            other => {
-                path.arrays.truncate(depth);
-                return Ok(other);
-            }
-        }
+    path.used += COMPARE_ARRAYS;
+    if path.used > COMPARE_BUDGET {
+        return Err(Refusal::at(COMPARING_TOO_DEEP, line));
     }
-    path.arrays.truncate(depth);
-    Ok(Some(Ordering::Equal))
+    path.enter(x);
+    path.enter(y);
+    inside.push(Comparing::Arrays {
+        x,
+        y,
+        entries: b.entries(x),
+        next: 0,
+    });
+    Ok(None)
 }
 
 /// `a == b`.
@@ -711,21 +825,65 @@ pub fn spaceship(b: &Blocks, x: Value, y: Value, line: u32) -> Result<i64, Refus
     })
 }
 
-/// `a === b`: the same type and the same value; arrays hold the same pairs in the same order, and
-/// two objects are the same object.
-pub fn identical(b: &Blocks, x: Value, y: Value, line: u32) -> Result<bool, Refusal> {
-    identical_on(b, x, y, line, &mut Vec::new())
+/// Two arrays `===` is inside, compared entry by entry in order.
+struct Identical {
+    p: ArrayRef,
+    q: ArrayRef,
+    ex: Vec<(Key, Value)>,
+    ey: Vec<(Key, Value)>,
+    next: usize,
 }
 
+/// `a === b`: the same type and the same value; arrays hold the same pairs in the same order, and
+/// two objects are the same object. The arrays still being compared are kept on a list of the
+/// comparison's own, never on the thread's stack.
+pub fn identical(b: &Blocks, x: Value, y: Value, line: u32) -> Result<bool, Refusal> {
+    let mut path = Path::default();
+    let mut inside: Vec<Identical> = Vec::new();
+    let mut found = identical_on(b, x, y, line, &mut path, &mut inside)?;
+    loop {
+        let Some(top) = inside.last_mut() else {
+            return Ok(found.expect("a comparison's answer"));
+        };
+        let same = match found.take() {
+            Some(false) => false,
+            _ => match (top.ex.get(top.next).copied(), top.ey.get(top.next).copied()) {
+                (Some((kx, vx)), Some((ky, vy))) => {
+                    top.next += 1;
+                    let same_key = match (kx, ky) {
+                        (Key::Int(i), Key::Int(j)) => i == j,
+                        (Key::Str(s), Key::Str(t)) => b.bytes(s) == b.bytes(t),
+                        _ => false,
+                    };
+                    if same_key {
+                        found = identical_on(b, vx, vy, line, &mut path, &mut inside)?;
+                        continue;
+                    }
+                    false
+                }
+                _ => true,
+            },
+        };
+        let done = inside.pop().expect("a pair being compared");
+        path.leave(done.p);
+        path.leave(done.q);
+        path.used -= 1;
+        found = Some(same);
+    }
+}
+
+/// One step of `identical`: the answer for `x` and `y` where it needs no pair inside them, or
+/// none where they are two arrays now entered, on `inside`.
 fn identical_on(
     b: &Blocks,
     x: Value,
     y: Value,
     line: u32,
-    path: &mut Vec<ArrayRef>,
-) -> Result<bool, Refusal> {
+    path: &mut Path,
+    inside: &mut Vec<Identical>,
+) -> Result<Option<bool>, Refusal> {
     use Value::*;
-    Ok(match (x, y) {
+    Ok(Some(match (x, y) {
         (Object(p), Object(q)) => p == q,
         (Null, Null) => true,
         (Bool(p), Bool(q)) => p == q,
@@ -735,30 +893,28 @@ fn identical_on(
         (Array(p), Array(q)) => {
             let (ex, ey) = (b.entries(p), b.entries(q));
             if ex.len() != ey.len() {
-                return Ok(false);
+                return Ok(Some(false));
             }
-            if path.contains(&p) || path.contains(&q) {
+            if path.has(p) || path.has(q) {
                 return Err(holds_itself("compared", line));
             }
-            let depth = path.len();
-            path.extend([p, q]);
-            let mut same = true;
-            for ((kx, vx), (ky, vy)) in ex.iter().zip(&ey) {
-                let same_key = match (kx, ky) {
-                    (Key::Int(i), Key::Int(j)) => i == j,
-                    (Key::Str(s), Key::Str(t)) => b.bytes(*s) == b.bytes(*t),
-                    _ => false,
-                };
-                if !same_key || !identical_on(b, *vx, *vy, line, path)? {
-                    same = false;
-                    break;
-                }
+            path.used += 1;
+            if path.used > PHP_IDENTICAL_ARRAYS {
+                return Err(Refusal::at(COMPARING_TOO_DEEP, line));
             }
-            path.truncate(depth);
-            same
+            path.enter(p);
+            path.enter(q);
+            inside.push(Identical {
+                p,
+                q,
+                ex,
+                ey,
+                next: 0,
+            });
+            return Ok(None);
         }
         _ => false,
-    })
+    }))
 }
 
 #[cfg(test)]

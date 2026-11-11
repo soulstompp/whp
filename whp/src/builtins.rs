@@ -14,9 +14,9 @@ use crate::block::{At, Blocks, Move};
 use crate::compile::Class;
 use crate::number::Mode;
 use crate::value::{
-    ArrayRef, CellRef, Key, Num, Numeric, ObjRef, Piece, Slot, Str, Text, Value, compare,
-    float_to_int, holds_itself, identical, loose_equal, numeric, past_int, piece, string_fits,
-    to_float, to_int, to_key, truthy, type_name, whole,
+    ArrayRef, CellRef, Key, Num, Numeric, ObjRef, Piece, STRING_LIMIT, Slot, Str, Text, Value,
+    compare, float_to_int, holds_itself, identical, loose_equal, numeric, past_int, piece,
+    string_fits, to_float, to_int, to_key, truthy, type_name, whole,
 };
 
 /// The functions PHP has, by lowercased name, as PHP 8.5.11 lists them (`functions.txt`).
@@ -313,25 +313,44 @@ fn count(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<V
     if !recursive {
         return Ok(Value::Int(b.len(a) as i64));
     }
-    Ok(Value::Int(count_within(b, a, &mut Vec::new(), line)? as i64))
+    Ok(Value::Int(count_within(b, a, line)? as i64))
 }
 
+/// What `count($a, COUNT_RECURSIVE)` of arrays nested deeper than PHP counts meets: PHP throws
+/// its error for running out of stack there.
+const COUNT_TOO_DEEP: &str = "count() of arrays nested deeper than PHP can, an error PHP throws";
+
+/// The most arrays inside one another `count($a, COUNT_RECURSIVE)` counted in every run, read off
+/// the oracle (PHP 8.5.11, its default 8 MiB stack): 129,900 around an empty one.
+const PHP_COUNTS_ARRAYS: usize = 129_900 + 1;
+
 /// The elements of `a` and of every array inside it, the arrays on the path kept to find one
-/// that holds itself.
-fn count_within(
-    b: &Blocks,
-    a: ArrayRef,
-    path: &mut Vec<ArrayRef>,
-    line: u32,
-) -> Result<usize, Refusal> {
-    enter(a, path, "counted", line)?;
+/// that holds itself. The arrays being counted are kept on a list of the walk's own, never on the
+/// thread's stack.
+fn count_within(b: &Blocks, a: ArrayRef, line: u32) -> Result<usize, Refusal> {
+    let mut path = HashSet::new();
+    enter(a, &mut path, "counted", line)?;
     let mut n = b.len(a);
-    for (_, v) in b.entries(a) {
-        if let Value::Array(inner) = v {
-            n += count_within(b, inner, path, line)?;
+    let mut walk = vec![(a, b.entries(a), 0)];
+    while let Some((at, entries, next)) = walk.last_mut() {
+        match entries.get(*next).copied() {
+            Some((_, v)) => {
+                *next += 1;
+                if let Value::Array(inner) = v {
+                    enter(inner, &mut path, "counted", line)?;
+                    if walk.len() + 1 > PHP_COUNTS_ARRAYS {
+                        return Err(Refusal::at(COUNT_TOO_DEEP, line));
+                    }
+                    n += b.len(inner);
+                    walk.push((inner, b.entries(inner), 0));
+                }
+            }
+            None => {
+                path.remove(at);
+                walk.pop();
+            }
         }
     }
-    path.pop();
     Ok(n)
 }
 
@@ -703,11 +722,10 @@ fn key_text(b: &Blocks, k: Key, out: &mut Vec<u8>) {
 
 /// The array `a`, entered by a walk that keeps the arrays on its path: one already on it holds
 /// itself, which the walk refuses as `what`.
-fn enter(a: ArrayRef, path: &mut Vec<ArrayRef>, what: &str, line: u32) -> Result<(), Refusal> {
-    if path.contains(&a) {
+fn enter(a: ArrayRef, path: &mut HashSet<ArrayRef>, what: &str, line: u32) -> Result<(), Refusal> {
+    if !path.insert(a) {
         return Err(holds_itself(what, line));
     }
-    path.push(a);
     Ok(())
 }
 
@@ -715,18 +733,166 @@ fn enter(a: ArrayRef, path: &mut Vec<ArrayRef>, what: &str, line: u32) -> Result
 /// refused; an object met again is written as `*RECURSION*`.
 #[derive(Default)]
 struct Inside {
-    arrays: Vec<ArrayRef>,
-    objects: Vec<ObjRef>,
+    arrays: HashSet<ArrayRef>,
+    objects: HashSet<ObjRef>,
 }
 
-/// A value as `var_dump` writes it, its later lines indented by `pad`. An element or a property
-/// held by reference from more than one place is marked `&`.
-fn dump(
+impl Inside {
+    /// Leaves what a printer's walk was inside.
+    fn leave(&mut self, of: Of) {
+        match of {
+            Of::Array(a) => self.arrays.remove(&a),
+            Of::Object(o) => self.objects.remove(&o),
+        };
+    }
+}
+
+/// An array or an object a printer's walk is inside.
+#[derive(Clone, Copy)]
+enum Of {
+    Array(ArrayRef),
+    Object(ObjRef),
+}
+
+/// An array or an object a printer is writing, entry by entry: its entries, the next to write,
+/// and the indentation of its lines.
+struct Writing<E> {
+    of: Of,
+    entries: Vec<(Key, E)>,
+    next: usize,
+    pad: usize,
+}
+
+impl<E: Copy> Writing<E> {
+    /// The next entry to write, if any is left.
+    fn take(&mut self) -> Option<(Key, E)> {
+        let e = self.entries.get(self.next).copied();
+        self.next += 1;
+        e
+    }
+}
+
+/// What `var_dump` of a value nested deeper than PHP prints meets: past that depth PHP writes a
+/// message in place of what lies inside, at a depth that moves from run to run.
+const DUMP_TOO_DEEP: &str = "var_dump() of values nested deeper than PHP prints whole";
+
+/// The most arrays and objects inside one another `var_dump` writes whole in every run, read off
+/// the oracle (PHP 8.5.11, its default 8 MiB stack): a chain of 51,950 objects each holding the
+/// next.
+const PHP_DUMPS: usize = 51_950;
+
+/// What `print_r` and `var_export` of a value whose text grows past what PHP can hold meet: PHP
+/// stops with its fatal error for running past `memory_limit`.
+const PRINT_R_TOO_LONG: &str = "print_r() of a value whose text runs past PHP's memory_limit";
+const EXPORT_TOO_LONG: &str = "var_export() of a value whose text runs past PHP's memory_limit";
+
+/// The longest text `print_r` or `var_export` builds before it is refused: a quarter of PHP's
+/// `memory_limit`. PHP builds the whole text in its memory, and where it fails depends on what
+/// else the page holds as well as on the text's length; this is below every failure read off
+/// the oracle.
+const TEXT_LIMIT: usize = STRING_LIMIT / 4;
+
+/// Whether writing `v` as `var_dump` writes it enters more than `limit` arrays and objects inside
+/// one another. An object met again inside itself is not entered, and an array met again inside
+/// itself is not entered again.
+fn nested_past(b: &Blocks, v: Value, limit: usize) -> bool {
+    let mut inside = Inside::default();
+    let mut walk: Vec<Writing<Value>> = Vec::new();
+    let mut next = Some(v);
+    loop {
+        if let Some(v) = next.take() {
+            let entered = match v {
+                Value::Array(a) if inside.arrays.insert(a) => Some(Writing {
+                    of: Of::Array(a),
+                    entries: b.entries(a),
+                    next: 0,
+                    pad: 0,
+                }),
+                Value::Object(o) if inside.objects.insert(o) => Some(Writing {
+                    of: Of::Object(o),
+                    entries: b
+                        .object_props(o)
+                        .into_iter()
+                        .map(|(k, s)| (k, b.deref(s)))
+                        .collect(),
+                    next: 0,
+                    pad: 0,
+                }),
+                _ => None,
+            };
+            if let Some(w) = entered {
+                walk.push(w);
+                if walk.len() > limit {
+                    return true;
+                }
+            }
+        }
+        let Some(top) = walk.last_mut() else {
+            return false;
+        };
+        match top.take() {
+            Some((_, e)) => next = Some(e),
+            None => {
+                let done = walk.pop().expect("a walk");
+                inside.leave(done.of);
+            }
+        }
+    }
+}
+
+/// A value as `var_dump` writes it. An element or a property held by reference from more than
+/// one place is marked `&`. The arrays and objects being written are kept on a list of the
+/// walk's own, never on the thread's stack.
+fn dump(b: &Blocks, v: Value, out: &mut Vec<u8>, line: u32) -> Result<(), Refusal> {
+    if nested_past(b, v, PHP_DUMPS) {
+        return Err(Refusal::at(DUMP_TOO_DEEP, line));
+    }
+    let mut inside = Inside::default();
+    let mut walk: Vec<Writing<Slot>> = Vec::new();
+    dump_one(b, v, 0, out, &mut inside, &mut walk, line)?;
+    while let Some(top) = walk.last_mut() {
+        match top.take() {
+            Some((k, s)) => {
+                let pad = top.pad;
+                spaces(out, pad + 2);
+                out.push(b'[');
+                if matches!(k, Key::Str(_)) {
+                    out.push(b'"');
+                    key_text(b, k, out);
+                    out.push(b'"');
+                } else {
+                    key_text(b, k, out);
+                }
+                out.extend_from_slice(b"]=>\n");
+                spaces(out, pad + 2);
+                if let Slot::Ref(c) = s
+                    && b.holders(c) > 1
+                {
+                    out.push(b'&');
+                }
+                dump_one(b, b.deref(s), pad + 2, out, &mut inside, &mut walk, line)?;
+            }
+            None => {
+                let done = walk.pop().expect("a walk");
+                spaces(out, done.pad);
+                out.extend_from_slice(b"}\n");
+                inside.leave(done.of);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Writes `v` as `var_dump` writes it, its later lines indented by `pad`: all of it, or, for an
+/// array or an object, its first line, with the array or object put on `walk` to write what it
+/// holds and its closing brace.
+fn dump_one(
     b: &Blocks,
     v: Value,
     pad: usize,
     out: &mut Vec<u8>,
     inside: &mut Inside,
+    walk: &mut Vec<Writing<Slot>>,
     line: u32,
 ) -> Result<(), Refusal> {
     match v {
@@ -755,15 +921,19 @@ fn dump(
             out.extend_from_slice(b"array(");
             out.extend_from_slice(Text::of_int(b.len(a) as i64).bytes());
             out.extend_from_slice(b") {\n");
-            dump_entries(b, b.slots(a), pad, out, inside, line)?;
-            inside.arrays.pop();
+            walk.push(Writing {
+                of: Of::Array(a),
+                entries: b.slots(a),
+                next: 0,
+                pad,
+            });
         }
         Value::Object(o) => {
             if inside.objects.contains(&o) {
                 out.extend_from_slice(b"*RECURSION*\n");
                 return Ok(());
             }
-            inside.objects.push(o);
+            inside.objects.insert(o);
             out.extend_from_slice(b"object(");
             out.extend_from_slice(&b.class_of(o).name);
             out.extend_from_slice(b")#");
@@ -771,44 +941,14 @@ fn dump(
             out.extend_from_slice(b" (");
             out.extend_from_slice(Text::of_int(b.object_len(o) as i64).bytes());
             out.extend_from_slice(b") {\n");
-            dump_entries(b, b.object_props(o), pad, out, inside, line)?;
-            inside.objects.pop();
+            walk.push(Writing {
+                of: Of::Object(o),
+                entries: b.object_props(o),
+                next: 0,
+                pad,
+            });
         }
     }
-    Ok(())
-}
-
-/// The entries of an array, or the properties of an object, as `var_dump` writes them inside its
-/// braces, and the closing brace. A property is always named in quotes.
-fn dump_entries(
-    b: &Blocks,
-    entries: Vec<(Key, Slot)>,
-    pad: usize,
-    out: &mut Vec<u8>,
-    inside: &mut Inside,
-    line: u32,
-) -> Result<(), Refusal> {
-    for (k, s) in entries {
-        spaces(out, pad + 2);
-        out.push(b'[');
-        if matches!(k, Key::Str(_)) {
-            out.push(b'"');
-            key_text(b, k, out);
-            out.push(b'"');
-        } else {
-            key_text(b, k, out);
-        }
-        out.extend_from_slice(b"]=>\n");
-        spaces(out, pad + 2);
-        if let Slot::Ref(c) = s
-            && b.holders(c) > 1
-        {
-            out.push(b'&');
-        }
-        dump(b, b.deref(s), pad + 2, out, inside, line)?;
-    }
-    spaces(out, pad);
-    out.extend_from_slice(b"}\n");
     Ok(())
 }
 
@@ -830,24 +970,82 @@ fn quoted(s: &[u8], out: &mut Vec<u8>) {
     }
 }
 
-/// A value as `var_export` writes it, its later lines indented by `pad`. An object is written as
-/// a call of its class's `__set_state` with an array of its properties, a `stdClass` as that
-/// array cast to an object. An object met again inside itself is refused, as PHP warns there.
-fn export(
+/// A value as `var_export` writes it. An object is written as a call of its class's
+/// `__set_state` with an array of its properties, a `stdClass` as that array cast to an object.
+/// An object met again inside itself is refused, as PHP warns there. A text that grows past
+/// [`TEXT_LIMIT`] is refused. The arrays and objects being written are kept on a list of the
+/// walk's own, never on the thread's stack.
+fn export(b: &Blocks, v: Value, out: &mut Vec<u8>, line: u32) -> Result<(), Refusal> {
+    let mut inside = Inside::default();
+    let mut walk: Vec<Writing<Value>> = Vec::new();
+    export_one(b, v, 0, out, &mut inside, &mut walk, line)?;
+    while let Some(top) = walk.last_mut() {
+        if out.len() > TEXT_LIMIT {
+            return Err(Refusal::at(EXPORT_TOO_LONG, line));
+        }
+        match top.take() {
+            Some((k, e)) => {
+                let pad = top.pad;
+                match top.of {
+                    Of::Object(_) => {
+                        spaces(out, pad + 3);
+                        let mut name = Vec::new();
+                        key_text(b, k, &mut name);
+                        quoted(&name, out);
+                    }
+                    Of::Array(_) => {
+                        spaces(out, pad + 2);
+                        match k {
+                            Key::Int(i) => out.extend_from_slice(Text::of_int(i).bytes()),
+                            Key::Str(s) => quoted(b.bytes(s), out),
+                        }
+                    }
+                }
+                out.extend_from_slice(b" => ");
+                // An array or an object written as an element or a property starts on a line
+                // of its own.
+                if matches!(e, Value::Array(_) | Value::Object(_)) {
+                    out.push(b'\n');
+                    spaces(out, pad + 2);
+                }
+                if !export_one(b, e, pad + 2, out, &mut inside, &mut walk, line)? {
+                    out.extend_from_slice(b",\n");
+                }
+            }
+            None => {
+                let done = walk.pop().expect("a walk");
+                spaces(out, done.pad);
+                match done.of {
+                    Of::Object(o) if *b.class_of(o).key != *b"stdclass" => {
+                        out.extend_from_slice(b"))")
+                    }
+                    _ => out.push(b')'),
+                }
+                inside.leave(done.of);
+                if !walk.is_empty() {
+                    out.extend_from_slice(b",\n");
+                }
+            }
+        }
+    }
+    if out.len() > TEXT_LIMIT {
+        return Err(Refusal::at(EXPORT_TOO_LONG, line));
+    }
+    Ok(())
+}
+
+/// Writes `v` as `var_export` writes it, its later lines indented by `pad`: all of it, or, for
+/// an array or an object, its first line, with the array or object put on `walk` to write what
+/// it holds and its closing parenthesis. Gives back whether it put one there.
+fn export_one(
     b: &Blocks,
     v: Value,
     pad: usize,
     out: &mut Vec<u8>,
     inside: &mut Inside,
+    walk: &mut Vec<Writing<Value>>,
     line: u32,
-) -> Result<(), Refusal> {
-    // An array or an object written as an element or a property starts on a line of its own.
-    let nested = |e: Value, out: &mut Vec<u8>| {
-        if matches!(e, Value::Array(_) | Value::Object(_)) {
-            out.push(b'\n');
-            spaces(out, pad + 2);
-        }
-    };
+) -> Result<bool, Refusal> {
     match v {
         Value::Null => out.extend_from_slice(b"NULL"),
         Value::Bool(x) => out.extend_from_slice(if x { b"true" } else { b"false" }),
@@ -864,104 +1062,127 @@ fn export(
                     line,
                 ));
             }
-            inside.objects.push(o);
+            inside.objects.insert(o);
             let class = b.class_of(o);
-            let std = *class.key == *b"stdclass";
-            if std {
+            if *class.key == *b"stdclass" {
                 out.extend_from_slice(b"(object) array(\n");
             } else {
                 out.push(b'\\');
                 out.extend_from_slice(&class.name);
                 out.extend_from_slice(b"::__set_state(array(\n");
             }
-            for (k, s) in b.object_props(o) {
-                spaces(out, pad + 3);
-                let mut name = Vec::new();
-                key_text(b, k, &mut name);
-                quoted(&name, out);
-                out.extend_from_slice(b" => ");
-                let e = b.deref(s);
-                nested(e, out);
-                export(b, e, pad + 2, out, inside, line)?;
-                out.extend_from_slice(b",\n");
-            }
-            spaces(out, pad);
-            out.extend_from_slice(if std { b")" } else { b"))" });
-            inside.objects.pop();
+            walk.push(Writing {
+                of: Of::Object(o),
+                entries: b
+                    .object_props(o)
+                    .into_iter()
+                    .map(|(k, s)| (k, b.deref(s)))
+                    .collect(),
+                next: 0,
+                pad,
+            });
+            return Ok(true);
         }
         Value::Array(a) => {
             enter(a, &mut inside.arrays, "printed", line)?;
             out.extend_from_slice(b"array (\n");
-            for (k, e) in b.entries(a) {
-                spaces(out, pad + 2);
-                match k {
-                    Key::Int(i) => out.extend_from_slice(Text::of_int(i).bytes()),
-                    Key::Str(s) => quoted(b.bytes(s), out),
-                }
-                out.extend_from_slice(b" => ");
-                nested(e, out);
-                export(b, e, pad + 2, out, inside, line)?;
-                out.extend_from_slice(b",\n");
-            }
-            spaces(out, pad);
-            out.push(b')');
-            inside.arrays.pop();
+            walk.push(Writing {
+                of: Of::Array(a),
+                entries: b.entries(a),
+                next: 0,
+                pad,
+            });
+            return Ok(true);
         }
+    }
+    Ok(false)
+}
+
+/// A value as `print_r` writes it. A text that grows past [`TEXT_LIMIT`] is refused. The arrays
+/// and objects being written are kept on a list of the walk's own, never on the thread's stack.
+fn print_r_text(b: &Blocks, v: Value, out: &mut Vec<u8>, line: u32) -> Result<(), Refusal> {
+    let mut inside = Inside::default();
+    let mut walk: Vec<Writing<Value>> = Vec::new();
+    print_r_one(b, v, 0, out, &mut inside, &mut walk, line)?;
+    while let Some(top) = walk.last_mut() {
+        if out.len() > TEXT_LIMIT {
+            return Err(Refusal::at(PRINT_R_TOO_LONG, line));
+        }
+        match top.take() {
+            Some((k, e)) => {
+                let pad = top.pad;
+                spaces(out, pad + 4);
+                out.push(b'[');
+                key_text(b, k, out);
+                out.extend_from_slice(b"] => ");
+                if !print_r_one(b, e, pad + 8, out, &mut inside, &mut walk, line)? {
+                    out.push(b'\n');
+                }
+            }
+            None => {
+                let done = walk.pop().expect("a walk");
+                spaces(out, done.pad);
+                out.extend_from_slice(b")\n");
+                inside.leave(done.of);
+                if !walk.is_empty() {
+                    out.push(b'\n');
+                }
+            }
+        }
+    }
+    if out.len() > TEXT_LIMIT {
+        return Err(Refusal::at(PRINT_R_TOO_LONG, line));
     }
     Ok(())
 }
 
-/// A value as `print_r` writes it, an array's lines indented by `pad`.
-fn print_r_value(
+/// Writes `v` as `print_r` writes it, an array's lines indented by `pad`: all of it, or, for an
+/// array or an object, its opening lines, with the array or object put on `walk` to write what
+/// it holds and its closing line. Gives back whether it put one there.
+fn print_r_one(
     b: &Blocks,
     v: Value,
     pad: usize,
     out: &mut Vec<u8>,
     inside: &mut Inside,
+    walk: &mut Vec<Writing<Value>>,
     line: u32,
-) -> Result<(), Refusal> {
-    let entries = match v {
+) -> Result<bool, Refusal> {
+    let (of, entries) = match v {
         Value::Array(a) => {
             enter(a, &mut inside.arrays, "printed", line)?;
             out.extend_from_slice(b"Array\n");
-            b.entries(a)
+            (Of::Array(a), b.entries(a))
         }
         Value::Object(o) => {
             out.extend_from_slice(&b.class_of(o).name);
             out.extend_from_slice(b" Object\n");
             if inside.objects.contains(&o) {
                 out.extend_from_slice(b" *RECURSION*");
-                return Ok(());
+                return Ok(false);
             }
-            inside.objects.push(o);
-            b.object_props(o)
+            inside.objects.insert(o);
+            let entries = b
+                .object_props(o)
                 .into_iter()
                 .map(|(k, s)| (k, b.deref(s)))
-                .collect()
+                .collect();
+            (Of::Object(o), entries)
         }
         v => {
             out.extend_from_slice(&text(b, piece(v, line)?));
-            return Ok(());
+            return Ok(false);
         }
     };
     spaces(out, pad);
     out.extend_from_slice(b"(\n");
-    for (k, e) in entries {
-        spaces(out, pad + 4);
-        out.push(b'[');
-        key_text(b, k, out);
-        out.extend_from_slice(b"] => ");
-        print_r_value(b, e, pad + 8, out, inside, line)?;
-        out.push(b'\n');
-    }
-    spaces(out, pad);
-    out.extend_from_slice(b")\n");
-    if matches!(v, Value::Object(_)) {
-        inside.objects.pop();
-    } else {
-        inside.arrays.pop();
-    }
-    Ok(())
+    walk.push(Writing {
+        of,
+        entries,
+        next: 0,
+        pad,
+    });
+    Ok(true)
 }
 
 /// Whether a function that can give its text back was asked to.
@@ -982,7 +1203,7 @@ fn var_dump(
         return Err(Refusal::at("var_dump() with 0 arguments", line));
     }
     for v in args {
-        dump(b, *v, 0, out, &mut Inside::default(), line)?;
+        dump(b, *v, out, line)?;
     }
     Ok(Value::Null)
 }
@@ -995,7 +1216,7 @@ fn var_export(
 ) -> Result<Value, Refusal> {
     arity(args, 1, 2, "var_export", line)?;
     let mut text = Vec::new();
-    export(b, args[0], 0, &mut text, &mut Inside::default(), line)?;
+    export(b, args[0], &mut text, line)?;
     if returns_text(b, args, line)? {
         return Ok(Value::Str(b.adopt(b.depth(), text)));
     }
@@ -1006,7 +1227,7 @@ fn var_export(
 fn print_r(b: &mut Blocks, args: &[Value], out: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
     arity(args, 1, 2, "print_r", line)?;
     let mut text = Vec::new();
-    print_r_value(b, args[0], 0, &mut text, &mut Inside::default(), line)?;
+    print_r_text(b, args[0], &mut text, line)?;
     if returns_text(b, args, line)? {
         return Ok(Value::Str(b.adopt(b.depth(), text)));
     }
@@ -2498,12 +2719,14 @@ const JSON_ERROR_DEPTH: i64 = 1;
 const JSON_ERROR_UTF8: i64 = 5;
 const JSON_ERROR_INF_OR_NAN: i64 = 7;
 
-/// One `json_encode`: its flags, the deepest array it may enter, the error it met, and the text.
+/// One `json_encode`: its flags, the deepest array it may enter, the error it met, the text, and
+/// the most arrays it was inside at once.
 struct Json {
     flags: i64,
     depth: i64,
     error: Option<i64>,
     out: Vec<u8>,
+    deepest: usize,
 }
 
 impl Json {
@@ -2625,12 +2848,72 @@ impl Json {
         true
     }
 
+    /// `v` as JSON text. The arrays being written are kept on a list of the walk's own, never on
+    /// the thread's stack.
     fn value(
         &mut self,
         b: &Blocks,
         v: Value,
+        path: &mut HashSet<ArrayRef>,
+        line: u32,
+    ) -> Result<(), Refusal> {
+        let mut walk: Vec<Encoding> = Vec::new();
+        self.value_one(b, v, 0, path, &mut walk, line)?;
+        while let Some(top) = walk.last_mut() {
+            let n = top.next;
+            match top.entries.get(n).copied() {
+                Some((k, e)) => {
+                    top.next += 1;
+                    let (list, level) = (top.list, top.level);
+                    if n > 0 {
+                        self.out.push(b',');
+                    }
+                    self.indent(level + 1);
+                    if !list {
+                        let written = match k {
+                            Key::Int(i) => {
+                                self.out.push(b'"');
+                                self.out.extend_from_slice(Text::of_int(i).bytes());
+                                self.out.push(b'"');
+                                true
+                            }
+                            Key::Str(s) => self.string(b.bytes(s)),
+                        };
+                        if !written {
+                            return Err(Refusal::at(
+                                "json_encode() of a key that is not UTF-8",
+                                line,
+                            ));
+                        }
+                        self.out.push(b':');
+                        if self.has(JSON_PRETTY_PRINT) {
+                            self.out.push(b' ');
+                        }
+                    }
+                    self.value_one(b, e, level + 1, path, &mut walk, line)?;
+                }
+                None => {
+                    let done = walk.pop().expect("a walk");
+                    if !done.entries.is_empty() {
+                        self.indent(done.level);
+                    }
+                    self.out.push(done.close);
+                    path.remove(&done.a);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes `v` at `level`: all of it, or, for an array, its opening bracket, with the array
+    /// put on `walk` to write its entries and its closing bracket.
+    fn value_one(
+        &mut self,
+        b: &Blocks,
+        v: Value,
         level: usize,
-        path: &mut Vec<ArrayRef>,
+        path: &mut HashSet<ArrayRef>,
+        walk: &mut Vec<Encoding>,
         line: u32,
     ) -> Result<(), Refusal> {
         match v {
@@ -2671,44 +2954,41 @@ impl Json {
                         .all(|(i, (k, _))| matches!(*k, Key::Int(j) if j == i as i64));
                 let (open, close) = if list { (b'[', b']') } else { (b'{', b'}') };
                 self.out.push(open);
-                for (n, (k, e)) in entries.iter().enumerate() {
-                    if n > 0 {
-                        self.out.push(b',');
-                    }
-                    self.indent(level + 1);
-                    if !list {
-                        let written = match *k {
-                            Key::Int(i) => {
-                                self.out.push(b'"');
-                                self.out.extend_from_slice(Text::of_int(i).bytes());
-                                self.out.push(b'"');
-                                true
-                            }
-                            Key::Str(s) => self.string(b.bytes(s)),
-                        };
-                        if !written {
-                            return Err(Refusal::at(
-                                "json_encode() of a key that is not UTF-8",
-                                line,
-                            ));
-                        }
-                        self.out.push(b':');
-                        if self.has(JSON_PRETTY_PRINT) {
-                            self.out.push(b' ');
-                        }
-                    }
-                    self.value(b, *e, level + 1, path, line)?;
-                }
-                if !entries.is_empty() {
-                    self.indent(level);
-                }
-                self.out.push(close);
-                path.pop();
+                walk.push(Encoding {
+                    a,
+                    entries,
+                    next: 0,
+                    list,
+                    close,
+                    level,
+                });
+                self.deepest = self.deepest.max(walk.len());
             }
         }
         Ok(())
     }
 }
+
+/// An array `json_encode` is writing: its entries, the next to write, whether it is written as a
+/// list, its closing bracket, and its level.
+struct Encoding {
+    a: ArrayRef,
+    entries: Vec<(Key, Value)>,
+    next: usize,
+    list: bool,
+    close: u8,
+    level: usize,
+}
+
+/// What `json_encode` of arrays nested deeper than PHP encodes meets, where PHP's answer moves
+/// from run to run: its text where it gives back what it got so far, or false where nothing else
+/// already makes it false.
+const JSON_TOO_DEEP: &str = "json_encode() of arrays nested deeper than PHP can";
+
+/// The most arrays inside one another `json_encode` wrote in every run, read off the oracle (PHP
+/// 8.5.11, its default 8 MiB stack): 21,650 around an empty one. Past it PHP stops with
+/// "Maximum stack depth exceeded", whatever depth it was given.
+const PHP_ENCODES_ARRAYS: usize = 21_650 + 1;
 
 /// `json_encode($v, $flags, $depth)`: the value as JSON text, or false where it meets an error
 /// and `JSON_PARTIAL_OUTPUT_ON_ERROR` is not given; `json_last_error` then gives the error, and 0
@@ -2740,8 +3020,15 @@ fn json_encode(
         depth,
         error: None,
         out: Vec::new(),
+        deepest: 0,
     };
-    j.value(b, args[0], 0, &mut Vec::new(), line)?;
+    j.value(b, args[0], &mut HashSet::new(), line)?;
+    // Past PHP's depth its answer moves from run to run, unless a depth error makes it false.
+    if j.deepest > PHP_ENCODES_ARRAYS
+        && (flags & JSON_PARTIAL_OUTPUT_ON_ERROR != 0 || j.error != Some(JSON_ERROR_DEPTH))
+    {
+        return Err(Refusal::at(JSON_TOO_DEEP, line));
+    }
     string_fits(j.out.len(), line)?;
     b.set_json_error(j.error.unwrap_or(0));
     if j.error.is_some() && flags & JSON_PARTIAL_OUTPUT_ON_ERROR == 0 {
