@@ -5,6 +5,7 @@
 //! takes here is refused, never answered differently.
 
 use std::borrow::Cow;
+use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
@@ -12,9 +13,9 @@ use crate::Refusal;
 use crate::block::Blocks;
 use crate::number::Mode;
 use crate::value::{
-    ArrayRef, CellRef, Key, Num, Numeric, Piece, Slot, Str, Text, Value, float_to_int,
+    ArrayRef, CellRef, Key, Num, Numeric, Piece, Slot, Str, Text, Value, compare, float_to_int,
     holds_itself, identical, loose_equal, numeric, piece, spaceship, string_fits, to_float, to_int,
-    truthy, type_name, whole,
+    to_key, truthy, type_name, whole,
 };
 
 /// The functions PHP has, by lowercased name, as PHP 8.5.11 lists them (`functions.txt`).
@@ -70,6 +71,12 @@ pub fn find(name: &[u8]) -> Option<Builtin> {
         b"floatval" => floatval,
         b"is_numeric" => is_numeric,
         b"fmod" => fmod,
+        b"array_values" => array_values,
+        b"array_key_exists" => array_key_exists,
+        b"is_bool" => is_bool,
+        b"is_finite" => is_finite,
+        b"strcmp" => strcmp,
+        b"substr" => substr,
         _ => return None,
     })
 }
@@ -109,6 +116,30 @@ pub fn find_by_ref(name: &[u8]) -> Option<ByRef> {
             run: array_unshift,
             reorders: true,
         },
+        b"sort" => ByRef::Array {
+            run: sort,
+            reorders: true,
+        },
+        b"rsort" => ByRef::Array {
+            run: rsort,
+            reorders: true,
+        },
+        b"asort" => ByRef::Array {
+            run: asort,
+            reorders: true,
+        },
+        b"arsort" => ByRef::Array {
+            run: arsort,
+            reorders: true,
+        },
+        b"ksort" => ByRef::Array {
+            run: ksort,
+            reorders: true,
+        },
+        b"krsort" => ByRef::Array {
+            run: krsort,
+            reorders: true,
+        },
         _ => return None,
     })
 }
@@ -118,15 +149,9 @@ pub fn find_by_ref(name: &[u8]) -> Option<ByRef> {
 pub fn by_reference(name: &[u8]) -> bool {
     matches!(
         name,
-        b"sort"
-            | b"rsort"
-            | b"usort"
+        b"usort"
             | b"uasort"
             | b"uksort"
-            | b"ksort"
-            | b"krsort"
-            | b"asort"
-            | b"arsort"
             | b"natsort"
             | b"natcasesort"
             | b"shuffle"
@@ -361,6 +386,85 @@ fn array_keys(
         b.push(keys, k.value(), line)?;
     }
     Ok(Value::Array(keys))
+}
+
+/// `array_values($a)`: the values in order, numbered from 0; an element held by reference
+/// elsewhere stays that reference, as a copy keeps it.
+fn array_values(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "array_values", line)?;
+    let a = array_arg(args[0], "array_values", line)?;
+    let n = b.len(a);
+    if n == 0 {
+        return Ok(Value::Array(b.new_array(b.depth())));
+    }
+    let values = b.copy(b.depth(), a);
+    b.reorder(values, &(0..n).collect::<Vec<_>>(), true);
+    Ok(Value::Array(values))
+}
+
+/// `array_key_exists($key, $a)`: whether the array holds the key, read as an index reads it. Null
+/// and bool keys are refused, as PHP deprecates or throws for them.
+fn array_key_exists(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 2, 2, "array_key_exists", line)?;
+    let a = array_arg(args[1], "array_key_exists", line)?;
+    if let Value::Bool(_) | Value::Null = args[0] {
+        return Err(Refusal::at(
+            format!("array_key_exists() given {} as a key", type_name(args[0])),
+            line,
+        ));
+    }
+    let k = to_key(b, args[0], line)?;
+    Ok(Value::Bool(b.get(a, k).is_some()))
+}
+
+/// `strcmp($a, $b)`: the two strings compared byte by byte, as -1, 0 or 1.
+fn strcmp(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 2, 2, "strcmp", line)?;
+    let x = string_arg(b, args[0], line)?.into_owned();
+    let y = string_arg(b, args[1], line)?;
+    Ok(Value::Int(match x.as_slice().cmp(&y) {
+        Ordering::Less => -1,
+        Ordering::Equal => 0,
+        Ordering::Greater => 1,
+    }))
+}
+
+/// `substr($s, $offset, $length)`: the bytes from the offset, counted from the end where it is
+/// negative, for the length, or to the end where it is missing or null, or up to that many bytes
+/// before the end where it is negative.
+fn substr(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 2, 3, "substr", line)?;
+    let s = string_arg(b, args[0], line)?.into_owned();
+    let len = s.len() as i64;
+    let offset = int_arg(b, args[1], line)?;
+    let from = if offset < 0 {
+        len.saturating_add(offset).max(0)
+    } else {
+        offset.min(len)
+    };
+    let to = match args.get(2) {
+        None | Some(Value::Null) => len,
+        Some(&v) => {
+            let n = int_arg(b, v, line)?;
+            if n < 0 {
+                len.saturating_add(n).max(from)
+            } else {
+                from.saturating_add(n).min(len)
+            }
+        }
+    };
+    let out = s[from as usize..to.max(from) as usize].to_vec();
+    Ok(Value::Str(b.adopt(b.depth(), out)))
 }
 
 fn in_array(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
@@ -728,6 +832,19 @@ fn boolval(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result
 fn is_float(_: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
     arity(args, 1, 1, "is_float", line)?;
     Ok(Value::Bool(matches!(args[0], Value::Float(_))))
+}
+
+fn is_bool(_: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "is_bool", line)?;
+    Ok(Value::Bool(matches!(args[0], Value::Bool(_))))
+}
+
+/// `is_finite($x)`: whether the number, read as a float, is neither infinite nor NAN.
+fn is_finite(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "is_finite", line)?;
+    Ok(Value::Bool(
+        float_arg(b, args[0], "is_finite", line)?.is_finite(),
+    ))
 }
 
 fn gettype(_: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
@@ -1223,6 +1340,253 @@ fn array_shift(b: &mut Blocks, a: ArrayRef, args: &[Value], line: u32) -> Result
 fn array_unshift(b: &mut Blocks, a: ArrayRef, args: &[Value], line: u32) -> Result<Value, Refusal> {
     b.unshift(a, &args[1..], line)?;
     Ok(Value::Int(b.len(a) as i64))
+}
+
+// ---------------------------------------------------------------------------------------------
+// The sorts
+
+/// What `sort`, `rsort`, `asort`, `arsort`, `ksort` and `krsort` refuse where PHP's answer would
+/// depend on its own way of sorting rather than on the values alone.
+const OWN_ALGORITHM: &str = "sorting values PHP orders by its own algorithm";
+
+/// The flags whp sorts by: `SORT_REGULAR` and `SORT_STRING`.
+const SORT_REGULAR: i64 = 0;
+const SORT_STRING: i64 = 2;
+
+/// How one of the six sorts reads and leaves its array.
+struct Sorting {
+    name: &'static str,
+    /// The keys are sorted, not the values.
+    by_key: bool,
+    /// Largest first.
+    reverse: bool,
+    /// The keys are numbered again from 0, as `sort` and `rsort` leave them.
+    renumber: bool,
+}
+
+/// `sort($a, $flags)`: the values smallest first, numbered again from 0.
+fn sort(b: &mut Blocks, a: ArrayRef, args: &[Value], line: u32) -> Result<Value, Refusal> {
+    sorted(
+        b,
+        a,
+        args,
+        line,
+        Sorting {
+            name: "sort",
+            by_key: false,
+            reverse: false,
+            renumber: true,
+        },
+    )
+}
+
+/// `rsort($a, $flags)`: the values largest first, numbered again from 0.
+fn rsort(b: &mut Blocks, a: ArrayRef, args: &[Value], line: u32) -> Result<Value, Refusal> {
+    sorted(
+        b,
+        a,
+        args,
+        line,
+        Sorting {
+            name: "rsort",
+            by_key: false,
+            reverse: true,
+            renumber: true,
+        },
+    )
+}
+
+/// `asort($a, $flags)`: the values smallest first, each with its key.
+fn asort(b: &mut Blocks, a: ArrayRef, args: &[Value], line: u32) -> Result<Value, Refusal> {
+    sorted(
+        b,
+        a,
+        args,
+        line,
+        Sorting {
+            name: "asort",
+            by_key: false,
+            reverse: false,
+            renumber: false,
+        },
+    )
+}
+
+/// `arsort($a, $flags)`: the values largest first, each with its key.
+fn arsort(b: &mut Blocks, a: ArrayRef, args: &[Value], line: u32) -> Result<Value, Refusal> {
+    sorted(
+        b,
+        a,
+        args,
+        line,
+        Sorting {
+            name: "arsort",
+            by_key: false,
+            reverse: true,
+            renumber: false,
+        },
+    )
+}
+
+/// `ksort($a, $flags)`: the keys smallest first.
+fn ksort(b: &mut Blocks, a: ArrayRef, args: &[Value], line: u32) -> Result<Value, Refusal> {
+    sorted(
+        b,
+        a,
+        args,
+        line,
+        Sorting {
+            name: "ksort",
+            by_key: true,
+            reverse: false,
+            renumber: false,
+        },
+    )
+}
+
+/// `krsort($a, $flags)`: the keys largest first.
+fn krsort(b: &mut Blocks, a: ArrayRef, args: &[Value], line: u32) -> Result<Value, Refusal> {
+    sorted(
+        b,
+        a,
+        args,
+        line,
+        Sorting {
+            name: "krsort",
+            by_key: true,
+            reverse: true,
+            renumber: false,
+        },
+    )
+}
+
+/// The six sorts: the array's elements put in order by their values (or keys), giving true.
+/// Elements that compare equal keep the order they had, the reversed sorts too. Under
+/// `SORT_REGULAR` they compare as `<=>` compares them, and only where the things sorted are all of
+/// one kind (`one_kind`); under `SORT_STRING`, as their text, byte by byte. An array of fewer than
+/// two elements is never compared.
+fn sorted(
+    b: &mut Blocks,
+    a: ArrayRef,
+    args: &[Value],
+    line: u32,
+    how: Sorting,
+) -> Result<Value, Refusal> {
+    arity(args, 1, 2, how.name, line)?;
+    let flag = match args.get(1) {
+        None => SORT_REGULAR,
+        Some(&Value::Int(f)) if f == SORT_REGULAR || f == SORT_STRING => f,
+        Some(_) => return Err(Refusal::at("a sort flag whp does not run", line)),
+    };
+    let things: Vec<Value> = b
+        .slots(a)
+        .into_iter()
+        .map(|(k, s)| if how.by_key { k.value() } else { b.deref(s) })
+        .collect();
+    let mut order: Vec<usize> = (0..things.len()).collect();
+    let turn = |o: Ordering| if how.reverse { o.reverse() } else { o };
+    if things.len() > 1 {
+        if flag == SORT_STRING {
+            let texts = things
+                .iter()
+                .map(|&v| match v {
+                    Value::Array(_) => Err(Refusal::at(OWN_ALGORITHM, line)),
+                    v => Ok(text(b, piece(v, line)?).into_owned()),
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            order.sort_by(|&i, &j| turn(texts[i].cmp(&texts[j])));
+        } else {
+            if !one_kind(b, &things, how.by_key) {
+                return Err(Refusal::at(OWN_ALGORITHM, line));
+            }
+            let mut failed = None;
+            order.sort_by(|&i, &j| match compare(b, things[i], things[j], line) {
+                Ok(Some(o)) => turn(o),
+                Ok(None) => {
+                    failed.get_or_insert_with(|| Refusal::at(OWN_ALGORITHM, line));
+                    Ordering::Equal
+                }
+                Err(e) => {
+                    failed.get_or_insert(e);
+                    Ordering::Equal
+                }
+            });
+            if let Some(e) = failed {
+                return Err(e);
+            }
+        }
+    }
+    b.reorder(a, &order, how.renumber);
+    Ok(Value::Bool(true))
+}
+
+/// The ints a float holds exactly, every one of them: from -2^53 to 2^53.
+const EXACT_IN_A_FLOAT: i64 = 1 << 53;
+
+/// Whether the things a sort compares under `SORT_REGULAR` are all of one kind, where `<=>` puts
+/// them in one order whatever order they come in:
+/// - numbers and numeric strings, each read as its number, all finite, where no float is among
+///   them or every int is one a float holds exactly. Two strings written as different ints past
+///   PHP's int range are left out, since PHP compares those as text;
+/// - strings, none of them numeric;
+/// - bools;
+/// - nulls.
+///
+/// Keys are all ints, or all strings of one of those kinds.
+fn one_kind(b: &Blocks, things: &[Value], by_key: bool) -> bool {
+    #[derive(PartialEq, Clone, Copy)]
+    enum Kind {
+        Number,
+        Text,
+        Bool,
+        Null,
+    }
+    let mut kind = None;
+    let mut float = false;
+    let mut inexact = false;
+    let mut past_int: Option<&[u8]> = None;
+    for &v in things {
+        let (k, n) = match v {
+            Value::Null => (Kind::Null, None),
+            Value::Bool(_) => (Kind::Bool, None),
+            Value::Int(i) => (Kind::Number, Some(Num::Int(i))),
+            Value::Float(x) => (Kind::Number, Some(Num::Float(x))),
+            Value::Str(s) => {
+                let bytes = b.bytes(s);
+                match numeric(bytes) {
+                    Numeric::Int(i) => (Kind::Number, Some(Num::Int(i))),
+                    Numeric::Float(x) => {
+                        if !bytes.iter().any(|&c| matches!(c, b'.' | b'e' | b'E')) {
+                            match past_int {
+                                Some(p) if p != bytes => return false,
+                                _ => past_int = Some(bytes),
+                            }
+                        }
+                        (Kind::Number, Some(Num::Float(x)))
+                    }
+                    _ => (Kind::Text, None),
+                }
+            }
+            Value::Array(_) => return false,
+        };
+        if *kind.get_or_insert(k) != k {
+            return false;
+        }
+        match n {
+            Some(Num::Float(x)) if !x.is_finite() => return false,
+            Some(Num::Float(_)) => float = true,
+            Some(Num::Int(i)) if !(-EXACT_IN_A_FLOAT..=EXACT_IN_A_FLOAT).contains(&i) => {
+                inexact = true
+            }
+            _ => {}
+        }
+    }
+    if float && inexact {
+        return false;
+    }
+    !by_key
+        || things.iter().all(|v| matches!(v, Value::Int(_)))
+        || things.iter().all(|v| matches!(v, Value::Str(_)))
 }
 
 /// The value of a slot taken out of an array, with one holder: the caller's. A reference it held

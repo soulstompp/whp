@@ -1230,6 +1230,34 @@ impl Blocks {
         ints
     }
 
+    /// Makes array `r` again in place with its live elements in `order`, given as their positions
+    /// among the live elements, as the sorts leave it. Where `renumber`, the keys are numbered from
+    /// 0 in the new order and the next append follows them; otherwise every key and the next
+    /// append's key are kept. Its holders stay. An empty array is left as it is.
+    pub fn reorder(&mut self, r: ArrayRef, order: &[usize], renumber: bool) {
+        let live = self.slots(r);
+        if live.is_empty() {
+            return;
+        }
+        let mut new = Array::new(live.len());
+        for (n, &i) in order.iter().enumerate() {
+            let (k, s) = live[i];
+            let k = if renumber { Key::Int(n as i64) } else { k };
+            new.append(self.hash_key(k), k, s);
+        }
+        let a = self.array_mut(r);
+        new.refs = a.refs;
+        new.next = if renumber {
+            Some(live.len() as i64)
+        } else {
+            a.next
+        };
+        let before = a.bytes();
+        let after = new.bytes();
+        *a = new;
+        self.resized(r.block as usize, before, after);
+    }
+
     /// A copy of the array in block `d`, for a holder to write: it shares every element value
     /// with it, and every reference held elsewhere too. An element whose cell has no other holder
     /// is copied as its value.
