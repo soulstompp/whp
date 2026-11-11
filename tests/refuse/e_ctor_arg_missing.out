@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught ArgumentCountError: Too few arguments to function A::__construct(), 1 passed in /w/e_ctor_arg_missing.php on line 3 and exactly 2 expected in /w/e_ctor_arg_missing.php:2
+Stack trace:
+#0 /w/e_ctor_arg_missing.php(3): A->__construct(1)
+#1 {main}
+  thrown in /w/e_ctor_arg_missing.php on line 2

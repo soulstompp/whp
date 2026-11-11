@@ -119,7 +119,7 @@ pub struct Modifiers {
 }
 
 impl Modifiers {
-    fn any(&self) -> bool {
+    pub fn any(&self) -> bool {
         *self != Modifiers::default()
     }
 }
@@ -269,6 +269,8 @@ pub struct Function<'s> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Param<'s> {
     pub name: &'s [u8],
+    /// The line of its name, where PHP reports a call that leaves it out.
+    pub line: u32,
     pub default: Option<Expr<'s>>,
     /// The line of the `&` before the name, when the parameter is taken by reference.
     pub by_ref: Option<u32>,
@@ -533,6 +535,17 @@ impl Expr<'_> {
             Expr::Var(..) | Expr::VarVar(..) | Expr::StaticProp { .. } => true,
             Expr::Prop { nullsafe, .. } => !nullsafe,
             Expr::Dim(base, _, _) => base.is_place(),
+            _ => false,
+        }
+    }
+
+    /// Whether it is a chain of members and elements with a `?->` in it.
+    pub fn nullsafe_chain(&self) -> bool {
+        match self {
+            Expr::Prop { base, nullsafe, .. } | Expr::MethodCall { base, nullsafe, .. } => {
+                *nullsafe || base.nullsafe_chain()
+            }
+            Expr::Dim(base, _, _) => base.nullsafe_chain(),
             _ => false,
         }
     }
@@ -1061,11 +1074,13 @@ fn function_declaration<'s>(i: &mut In<'_, 's>) -> PResult<Function<'s>> {
 fn param<'s>(i: &mut In<'_, 's>) -> PResult<(Param<'s>, Option<u32>)> {
     let typed = opt(type_declaration).parse_next(i)?;
     let by_ref = amp(i)?;
+    let line = i.first().map_or(0, |t| t.line);
     let name = variable_name(i)?;
     let default = opt(preceded(ch(b'='), expr)).parse_next(i)?;
     Ok((
         Param {
             name,
+            line,
             default,
             by_ref,
         },
@@ -1436,11 +1451,13 @@ fn method_param<'s>(i: &mut In<'_, 's>) -> PResult<MethodParam<'s>> {
     let modifiers = modifiers(i)?;
     let ty = opt(single_type).parse_next(i)?;
     let by_ref = amp(i)?;
+    let line = i.first().map_or(0, |t| t.line);
     let name = variable_name(i)?;
     let default = opt(preceded(ch(b'='), expr)).parse_next(i)?;
     Ok(MethodParam {
         param: Param {
             name,
+            line,
             default,
             by_ref,
         },
@@ -1541,7 +1558,25 @@ fn new_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         Kind::Variable | Kind::Char(b'$') => ClassRef::Dynamic(Box::new(new_variable(i)?)),
         _ => return fail.parse_next(i),
     };
-    let args = opt(paren_args).parse_next(i)?.unwrap_or_default();
+    let args = match opt(paren_args).parse_next(i)? {
+        Some(args) => args,
+        // `new C->m()` is a parse error: a member of a `new` needs its argument list.
+        None => match i.first() {
+            Some(t) if t.kind == Kind::Op(Op::Arrow) => {
+                return Ok(Expr::Refused {
+                    what: "cannot parse at `->`",
+                    line: t.line,
+                });
+            }
+            Some(t) if t.kind == Kind::Op(Op::NullsafeArrow) => {
+                return Ok(Expr::Refused {
+                    what: "cannot parse at `?->`",
+                    line: t.line,
+                });
+            }
+            _ => Vec::new(),
+        },
+    };
     Ok(Expr::New {
         class,
         args,
@@ -2117,7 +2152,23 @@ fn reference_source<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
 
 /// operand: a value, then each `[key]`, `->member`, `?->member` and `::member` after it.
 fn operand<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
+    let opens = i.first().is_some_and(|t| t.kind == Kind::Char(b'('));
     let mut base = primary(i)?;
+    // A `?->` chain in parentheses ends there, which the tree does not keep: one with more
+    // members after it is refused.
+    if opens
+        && base.nullsafe_chain()
+        && let Some(t) = i.first()
+        && matches!(
+            t.kind,
+            Kind::Char(b'[') | Kind::Op(Op::Arrow | Op::NullsafeArrow | Op::DoubleColon)
+        )
+    {
+        base = Expr::Refused {
+            what: "a ?-> chain in parentheses with more after it",
+            line: t.line,
+        };
+    }
     loop {
         if let Some(t) = opt(ch(b'[')).parse_next(i)? {
             let key = opt(expr).parse_next(i)?;
@@ -3356,7 +3407,7 @@ mod tests {
     #[test]
     fn the_compiler_refuses_each_new_node_where_the_parser_did() {
         assert_eq!(
-            refusal("<?php\n\nclass A { function f() {} }"),
+            refusal("<?php\n\nclass A { private function f() {} }"),
             ("classes".into(), 3)
         );
         assert_eq!(
@@ -3368,16 +3419,27 @@ mod tests {
             ("a destructor".into(), 2)
         );
         assert_eq!(
-            refusal("<?php\nif (1) {\n class A {} }"),
+            refusal("<?php\nif (1) {\n class A extends B {} }"),
             ("classes".into(), 3)
         );
         assert_eq!(refusal("<?php\nenum E { case A; }"), ("enums".into(), 2));
         assert_eq!(refusal("<?php\n#[X]\nclass A {}"), ("attributes".into(), 2));
         assert_eq!(
-            refusal("<?php echo 1;\n$a = new A(1);"),
+            refusal("<?php echo 1;\n$a = new static(1);"),
             ("objects".into(), 2)
         );
-        assert_eq!(refusal("<?php\n$a\n->b();"), ("objects".into(), 3));
+        assert_eq!(
+            refusal("<?php\nfunction f() {\n return $this\n->b(); }"),
+            ("$this outside an object, an error PHP throws".into(), 3)
+        );
+        assert_eq!(
+            refusal("<?php\necho 1;\necho new C\n->m();"),
+            ("cannot parse at `->`".into(), 4)
+        );
+        assert_eq!(
+            refusal("<?php\necho ($a?->b)\n->c;"),
+            ("a ?-> chain in parentheses with more after it".into(), 3)
+        );
         assert_eq!(refusal("<?php\n$a = &$b\n->c;"), ("objects".into(), 3));
         assert_eq!(refusal("<?php\necho C::X;"), ("classes".into(), 2));
         assert_eq!(
@@ -3389,7 +3451,7 @@ mod tests {
             refusal("<?php\nif (1) { $x = clone $y; }"),
             ("objects".into(), 2)
         );
-        // Refused where they are compiled, as before: after the function declared below.
+        // `instanceof` runs; a constant is refused where it is compiled.
         assert_eq!(
             refusal("<?php\n$a instanceof B;\nfunction f() { return FOO; }"),
             ("constants".into(), 3)

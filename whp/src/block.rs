@@ -312,6 +312,9 @@ struct Block {
     homed: Vec<CellRef>,
     /// The objects made or moved here, listed as `homed` lists cells.
     objects: Vec<ObjRef>,
+    /// The names of the variables of a call made by a name made while it ran (`$$name`), in the
+    /// order made, a name made again listed again.
+    named: Vec<Box<[u8]>>,
     /// The bytes the block holds.
     held: usize,
 }
@@ -328,6 +331,7 @@ impl Block {
             arrays: Vec::new(),
             homed: Vec::new(),
             objects: Vec::new(),
+            named: Vec::new(),
             held: 0,
         }
     }
@@ -1310,10 +1314,18 @@ impl Blocks {
                 "re-assigning $this, which PHP throws for",
                 line,
             )),
-            At::Named(d, Key::Str(Str::Page(name))) => Ok(self.put_var(d, Name::Page(name), s)),
             At::Named(d, k) => {
-                let name = Name::Made(self.global_name(k).into_boxed_slice());
-                Ok(self.put_var(d, name, s))
+                let bytes = self.global_name(k).into_boxed_slice();
+                let old = match k {
+                    Key::Str(Str::Page(name)) => self.put_var(d, Name::Page(name), s),
+                    _ => self.put_var(d, Name::Made(bytes.clone()), s),
+                };
+                // A call lets go of the variables it made by name after its own, in the order made.
+                if old.is_none() && d > 0 {
+                    self.resized(d, 0, bytes.len() + size_of::<Box<[u8]>>());
+                    self.list[d].named.push(bytes);
+                }
+                Ok(old)
             }
             At::Elem(r, key) => self.set_slot(r, key, s, line),
             At::Prop(o, name) => self.put_prop(o, name, s, line),
@@ -1439,6 +1451,27 @@ impl Blocks {
             self.resized(d, kept, 0);
         }
         Some(s)
+    }
+
+    /// The names of the variables the call at depth `d` made by a name made while it ran, in the
+    /// order made, each once, at the place it was made last.
+    pub fn take_named(&mut self, d: usize) -> Vec<Box<[u8]>> {
+        let named = std::mem::take(&mut self.list[d].named);
+        let mut once: Vec<Box<[u8]>> = Vec::new();
+        for (n, name) in named.iter().enumerate() {
+            if !named[n + 1..].contains(name) {
+                once.push(name.clone());
+            }
+        }
+        once
+    }
+
+    /// Whether a variable of the scope at depth `d` holds an object, or an array that holds one.
+    pub fn vars_hold_object(&self, d: usize) -> bool {
+        self.list[d]
+            .vars
+            .values()
+            .any(|&s| self.holds_object(self.deref(s), &mut Vec::new()))
     }
 
     /// Releases every variable of a returning call.

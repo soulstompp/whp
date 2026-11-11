@@ -39,6 +39,15 @@ const REJECTED: &str = "a class PHP rejects as it is declared";
 /// What an object read or written as an array meets.
 const OBJECT_AS_ARRAY: &str = "an object used as an array, an error PHP throws";
 
+/// What a call meets returning with a variable whose place in PHP's order of release whp does
+/// not know, holding an object.
+const UNKNOWN_ORDER: &str = "a call's variables released in an order whp does not know";
+
+/// What a `new` or an `instanceof` meets naming its class by a value that is neither a string nor
+/// an object.
+const NOT_A_CLASS_NAME: &str =
+    "a class named by a value that is neither a string nor an object, an error PHP throws";
+
 /// The bits of a path's `props` for the keys after its root, `rest`, the tail of `keys`.
 fn rest_props(path: Path, keys: &[Value], rest: &[Value]) -> u32 {
     path.props >> (keys.len() - rest.len())
@@ -214,11 +223,15 @@ enum Read {
 #[derive(Clone, Copy)]
 enum Callee {
     Own(&'static Page, &'static Function),
+    /// A method of the class of the object under the call's arguments.
+    Method(&'static Page, &'static Function),
     /// `sleep()` or `usleep()`.
     Waits,
     Builtin(builtins::Builtin),
     /// One of PHP's that takes its first argument by reference.
     ByRef(builtins::ByRef),
+    /// The constructor of a class that declares none: its arguments run and are let go.
+    NoCtor,
 }
 
 const REORDERING_A_WALK: &str = "reordering an array a foreach walks by reference";
@@ -255,8 +268,9 @@ struct Machine<'s, S: Store + ?Sized> {
     /// What the last built-in wrote to the page.
     printed: Vec<u8>,
     functions: HashMap<&'static [u8], (&'static Page, &'static Function)>,
-    /// The classes declared, by lowercased name, each with the run of a page that declared it.
-    classes: HashMap<&'static [u8], (&'static Class, u32)>,
+    /// The classes declared, by lowercased name, each with the run of a page that declared it and
+    /// that page, whose names its methods' code reads.
+    classes: HashMap<&'static [u8], (&'static Class, u32, &'static Page)>,
     /// The runs of a page begun: the entry page's, then one for each include.
     runs: u32,
     included: HashSet<&'static [u8]>,
@@ -479,9 +493,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             self.functions.insert(&f.key, (page, f));
         }
-        for c in &page.classes {
+        for c in page.classes.iter().filter(|c| c.hoisted) {
             if !self.classes.contains_key(&*c.key) && !builtins::php_has_class(&c.key) {
-                self.classes.insert(&c.key, (c, run));
+                self.classes.insert(&c.key, (c, run, page));
             }
         }
         Ok(())
@@ -489,7 +503,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
 
     /// The class `key`, lowercased, names: one the request declared, or `stdClass`.
     fn class(&self, key: &[u8], line: u32) -> Result<&'static Class, Refusal> {
-        if let Some(&(c, _)) = self.classes.get(key) {
+        if let Some(&(c, _, _)) = self.classes.get(key) {
             return Ok(c);
         }
         if key == b"stdclass" {
@@ -1137,13 +1151,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let v = self.blocks.cell_value(c);
                 self.blocks.share(v);
                 self.stack.push(v);
-                return self.ret(Some(c));
+                return self.ret(Some(c), line);
             }
             Op::ReturnCall => {
                 let Some(c) = self.returned.take() else {
                     return Err(Refusal::at(crate::compile::NON_VARIABLE_RETURNED, line));
                 };
-                return self.ret(Some(c));
+                return self.ret(Some(c), line);
             }
             Op::BindReturned(place) => {
                 let v = self.pop();
@@ -1202,7 +1216,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 argc,
                 want_ref,
             } => {
-                if let Some(w) = self.call(name(n), argc as usize, want_ref, line)? {
+                if let Some(w) = self.call(name(n), argc as usize, want_ref, false, line)? {
                     return Ok(Flow::Wait(w));
                 }
                 if !self.printed.is_empty() {
@@ -1212,7 +1226,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.printed.clear();
                 }
             }
-            Op::Return => return self.ret(None),
+            Op::Return => return self.ret(None, line),
             Op::NewArray => {
                 let a = self.blocks.new_array(self.blocks.depth());
                 self.stack.push(Value::Array(a));
@@ -1471,11 +1485,6 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
             }
             Op::Unmatched => return Err(Refusal::at("a match with no arm for its value", line)),
-            Op::New(key) => {
-                let class = self.class(name(key), line)?;
-                let o = self.instantiate(class, line)?;
-                self.stack.push(Value::Object(o));
-            }
             Op::Prop | Op::PropQuiet | Op::PropAsk => {
                 let n = self.pop();
                 let base = self.pop();
@@ -1513,8 +1522,90 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Op::DeclareClass(n) => {
                 let c = &f.page.classes[n as usize];
                 match self.classes.get(&*c.key) {
-                    Some(&(declared, run)) if std::ptr::eq(declared, c) && run == f.run => {}
+                    Some(&(declared, run, _))
+                        if c.hoisted && std::ptr::eq(declared, c) && run == f.run => {}
+                    None if !c.hoisted && !builtins::php_has_class(&c.key) => {
+                        self.classes.insert(&c.key, (c, f.run, f.page));
+                    }
                     _ => return Err(Refusal::at(REJECTED, line)),
+                }
+            }
+            Op::New(key) => {
+                let class = self.class(name(key), line)?;
+                self.make(class, line)?;
+            }
+            Op::NewDynamic => {
+                let named = self.pop();
+                let class = match named {
+                    Value::Str(s) => {
+                        let bytes = self.blocks.bytes(s);
+                        let key = bytes
+                            .strip_prefix(b"\\")
+                            .unwrap_or(bytes)
+                            .to_ascii_lowercase();
+                        self.class(&key, line)
+                    }
+                    Value::Object(o) => Ok(self.blocks.class_of(o)),
+                    _ => Err(Refusal::at(NOT_A_CLASS_NAME, line)),
+                };
+                self.blocks.release(named);
+                self.make(class?, line)?;
+            }
+            Op::FindMethod(n) => {
+                let named = match n {
+                    Some(_) => Value::Null,
+                    None => self.pop(),
+                };
+                let found = self.method(named, n.map(name), line);
+                self.blocks.release(named);
+                let callee = found?;
+                self.pending.push(Pending {
+                    callee,
+                    cells: Vec::new(),
+                });
+            }
+            Op::CallMethod { argc, keep } => {
+                if let Some(w) = self.call(b"", argc as usize, false, keep, line)? {
+                    return Ok(Flow::Wait(w));
+                }
+            }
+            Op::InstanceOf(n) => {
+                let key: Vec<u8> = match n {
+                    Some(n) => name(n).to_vec(),
+                    None => {
+                        let c = self.pop();
+                        let key = match c {
+                            Value::Str(s) => {
+                                let bytes = self.blocks.bytes(s);
+                                Ok(bytes
+                                    .strip_prefix(b"\\")
+                                    .unwrap_or(bytes)
+                                    .to_ascii_lowercase())
+                            }
+                            Value::Object(o) => Ok(self.blocks.class_of(o).key.to_vec()),
+                            _ => Err(Refusal::at(NOT_A_CLASS_NAME, line)),
+                        };
+                        self.blocks.release(c);
+                        key?
+                    }
+                };
+                let v = self.pop();
+                let is = matches!(v, Value::Object(o) if *self.blocks.class_of(o).key == *key);
+                self.blocks.release(v);
+                self.stack.push(Value::Bool(is));
+            }
+            Op::Promote(n) => {
+                let Some(Value::Object(o)) = self.blocks.var(f.scope, b"this") else {
+                    unreachable!("a constructor's object")
+                };
+                let v = self.blocks.var(f.scope, name(n)).expect("a parameter");
+                self.blocks.share(v);
+                self.blocks
+                    .write(At::Prop(o, Str::Page(name(n))), v, line)?;
+            }
+            Op::JumpIfNull(t) => {
+                if matches!(self.top(), Value::Null) {
+                    self.frame().pc = t as usize;
                 }
             }
             Op::ArgProp(n) => {
@@ -1524,6 +1615,73 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
         }
         Ok(Flow::Go)
+    }
+
+    /// `new`: an object of `class` pushed, and its constructor found for the arguments that come
+    /// next.
+    fn make(&mut self, class: &'static Class, line: u32) -> Result<(), Refusal> {
+        let o = self.instantiate(class, line)?;
+        self.stack.push(Value::Object(o));
+        let callee = match class.ctor {
+            Some(i) => Callee::Method(self.page_of(class), &class.methods[i]),
+            None => Callee::NoCtor,
+        };
+        self.pending.push(Pending {
+            callee,
+            cells: Vec::new(),
+        });
+        Ok(())
+    }
+
+    /// The page that declared `class`, a class the request declared.
+    fn page_of(&self, class: &'static Class) -> &'static Page {
+        match self.classes.get(&*class.key) {
+            Some(&(c, _, page)) if std::ptr::eq(c, class) => page,
+            _ => unreachable!("a declared class"),
+        }
+    }
+
+    /// The method the object on top of the stack has by the name `key` gives, lowercased, or else
+    /// by the value `named`, a string. A value that is no object, a name that is no string, and
+    /// a method its class does not have, PHP throws for.
+    fn method(
+        &self,
+        named: Value,
+        key: Option<&'static [u8]>,
+        line: u32,
+    ) -> Result<Callee, Refusal> {
+        let base = self.top();
+        let Value::Object(o) = base else {
+            return Err(Refusal::at(
+                format!(
+                    "a call to a method on {}, an error PHP throws",
+                    type_name(base)
+                ),
+                line,
+            ));
+        };
+        let lower;
+        let key = match (key, named) {
+            (Some(k), _) => k,
+            (None, Value::Str(s)) => {
+                lower = self.blocks.bytes(s).to_ascii_lowercase();
+                &lower[..]
+            }
+            _ => {
+                return Err(Refusal::at(
+                    "a method's name that is not a string, an error PHP throws",
+                    line,
+                ));
+            }
+        };
+        let class = self.blocks.class_of(o);
+        match class.method(key) {
+            Some(m) => Ok(Callee::Method(self.page_of(class), m)),
+            None => Err(Refusal::at(
+                "a call to a method its class does not have, an error PHP throws",
+                line,
+            )),
+        }
     }
 
     /// An object of `class`, made in the running call's block, its properties at their defaults.
@@ -2602,7 +2760,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// Whether the function the innermost running call found takes position `n` by reference.
     fn takes_ref(&self, n: u32) -> bool {
         match self.pending.last().expect("a found call").callee {
-            Callee::Own(_, func) => func.by_ref.get(n as usize).copied().unwrap_or(false),
+            Callee::Own(_, func) | Callee::Method(_, func) => {
+                func.by_ref.get(n as usize).copied().unwrap_or(false)
+            }
             Callee::ByRef(_) => n == 0,
             _ => false,
         }
@@ -2642,68 +2802,115 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         Ok(v)
     }
 
+    /// Pushes the frame of a call of `func`, its arguments on the stack from `at`, each bound to
+    /// its parameter, by reference where `cells` holds its cell; a method's `$this` is bound to
+    /// `this`, which the frame holds.
+    #[allow(clippy::too_many_arguments)]
+    fn enter(
+        &mut self,
+        page: &'static Page,
+        func: &'static Function,
+        at: usize,
+        cells: Vec<(u32, CellRef)>,
+        want_ref: bool,
+        this: Option<ObjRef>,
+        line: u32,
+    ) -> Result<(), Refusal> {
+        let argc = self.stack.len() - at;
+        if argc < func.required {
+            let what = format!(
+                "too few arguments to {}(), an error PHP throws",
+                func.shown()
+            );
+            // PHP throws at the parameter left out, in the page that declares it.
+            return Err(Refusal::at(what, func.lines[argc]).in_file(&page.path));
+        }
+        if self.live_calls + 1 >= DEEPEST {
+            return Err(Refusal::at(
+                "a call deeper than PHP's memory_limit allows",
+                line,
+            ));
+        }
+        self.calls += 1;
+        self.live_calls += 1;
+        self.blocks.push_call(self.calls);
+        let scope = self.blocks.depth();
+        if let Some(o) = this {
+            self.blocks.share(Value::Object(o));
+            self.blocks.set_var(scope, b"this", Value::Object(o));
+        }
+        let mut cells = cells.into_iter().peekable();
+        for n in 0..argc {
+            let arg = self.stack[at + n];
+            let cell = cells.next_if(|&(i, _)| i as usize == n).map(|(_, c)| c);
+            match (func.params.get(n), cell) {
+                (Some(&p), Some(c)) => {
+                    self.blocks
+                        .bind(At::Var(scope, &page.names[p as usize]), c, line)?;
+                }
+                (Some(&p), None) => {
+                    self.blocks.set_var(scope, &page.names[p as usize], arg);
+                }
+                (None, Some(c)) => self.blocks.release_cell(c),
+                (None, None) => self.blocks.release(arg),
+            }
+        }
+        self.stack.truncate(at);
+        let (base, walks) = (self.stack.len(), self.walks.len());
+        self.frames.push(Frame {
+            page,
+            code: &func.code,
+            pc: 0,
+            scope,
+            base,
+            walks,
+            kind: FrameKind::Function,
+            want_ref,
+            run: 0,
+        });
+        Ok(())
+    }
+
     /// Calls the function the innermost running call found, with its `argc` arguments on the
-    /// stack. A parameter taken by reference is bound to its argument's cell. Where `want_ref`,
-    /// the caller takes a cell the call returns by reference.
+    /// stack; a method's object lies under them, and stays there where `keep`. A parameter taken
+    /// by reference is bound to its argument's cell. Where `want_ref`, the caller takes a cell
+    /// the call returns by reference.
     fn call(
         &mut self,
         key: &'static [u8],
         argc: usize,
         want_ref: bool,
+        keep: bool,
         line: u32,
     ) -> Result<Option<Wait>, Refusal> {
         let at = self.stack.len() - argc;
         let Pending { callee, cells } = self.pending.pop().expect("a found call");
         match callee {
             Callee::Own(page, func) => {
-                if argc < func.required {
-                    return Err(Refusal::at(
-                        format!(
-                            "too few arguments to {}()",
-                            String::from_utf8_lossy(&func.name)
-                        ),
-                        line,
-                    ));
+                self.enter(page, func, at, cells, want_ref, None, line)?;
+                Ok(None)
+            }
+            Callee::Method(page, func) => {
+                let Value::Object(o) = self.stack[at - 1] else {
+                    unreachable!("a method's object")
+                };
+                self.enter(page, func, at, cells, want_ref, Some(o), line)?;
+                if !keep {
+                    // The call's frame holds the object now; the stack lets go of it.
+                    let base = self.stack.remove(at - 1);
+                    self.blocks.release(base);
+                    self.frame().base -= 1;
                 }
-                if self.live_calls + 1 >= DEEPEST {
-                    return Err(Refusal::at(
-                        "a call deeper than PHP's memory_limit allows",
-                        line,
-                    ));
+                Ok(None)
+            }
+            Callee::NoCtor => {
+                for (_, c) in cells {
+                    self.blocks.release_cell(c);
                 }
-                self.calls += 1;
-                self.live_calls += 1;
-                self.blocks.push_call(self.calls);
-                let scope = self.blocks.depth();
-                let mut cells = cells.into_iter().peekable();
-                for n in 0..argc {
-                    let arg = self.stack[at + n];
-                    let cell = cells.next_if(|&(i, _)| i as usize == n).map(|(_, c)| c);
-                    match (func.params.get(n), cell) {
-                        (Some(&p), Some(c)) => {
-                            self.blocks
-                                .bind(At::Var(scope, &page.names[p as usize]), c, line)?;
-                        }
-                        (Some(&p), None) => {
-                            self.blocks.set_var(scope, &page.names[p as usize], arg);
-                        }
-                        (None, Some(c)) => self.blocks.release_cell(c),
-                        (None, None) => self.blocks.release(arg),
-                    }
+                for v in self.stack.split_off(at) {
+                    self.blocks.release(v);
                 }
-                self.stack.truncate(at);
-                let (base, walks) = (self.stack.len(), self.walks.len());
-                self.frames.push(Frame {
-                    page,
-                    code: &func.code,
-                    pc: 0,
-                    scope,
-                    base,
-                    walks,
-                    kind: FrameKind::Function,
-                    want_ref,
-                    run: 0,
-                });
+                self.stack.push(Value::Null);
                 Ok(None)
             }
             Callee::Waits => self.wait(key, argc, line),
@@ -2755,7 +2962,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// by reference, with one holder. A caller that takes the cell is handed it, moved home to the
     /// caller's block, with its value as the call's; any other is given the value. Gives back
     /// whether the request goes on.
-    fn ret(&mut self, cell: Option<CellRef>) -> Result<Flow, Refusal> {
+    fn ret(&mut self, cell: Option<CellRef>, line: u32) -> Result<Flow, Refusal> {
         let v = self.pop();
         let f = self.frames.pop().expect("a frame");
         while self.stack.len() > f.base {
@@ -2783,7 +2990,27 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
                 None => v,
             };
+            // The call's variables are let go one by one: those its code names, in the order
+            // the compiler gave, then those it made by a name made while it ran, in the order
+            // made, then a method's `$this`.
+            let this = self.blocks.remove_var(f.scope, b"this");
+            for &n in &f.code.vars {
+                if let Some(s) = self.blocks.remove_var(f.scope, &f.page.names[n as usize]) {
+                    self.blocks.release_slot(s);
+                }
+            }
+            for name in self.blocks.take_named(f.scope) {
+                if let Some(s) = self.blocks.remove_var(f.scope, &name) {
+                    self.blocks.release_slot(s);
+                }
+            }
+            if self.blocks.vars_hold_object(f.scope) {
+                return Err(Refusal::at(UNKNOWN_ORDER, line));
+            }
             self.blocks.release_vars(f.scope);
+            if let Some(this) = this {
+                self.blocks.release_slot(this);
+            }
             self.live_calls -= 1;
             self.blocks.pop_call(v)
         } else {

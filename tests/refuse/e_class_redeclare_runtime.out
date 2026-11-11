@@ -1,0 +1,6 @@
+once
+
+Fatal error: Cannot redeclare class H8 (previously declared in /w/e_class_redeclare_runtime.php:2) in /w/e_class_redeclare_runtime.php on line 2
+Stack trace:
+#0 /w/e_class_redeclare_runtime.php(5): mk()
+#1 {main}

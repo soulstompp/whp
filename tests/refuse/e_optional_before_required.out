@@ -1,0 +1,3 @@
+
+Deprecated: A::__construct(): Optional parameter $a declared before required parameter $b is implicitly treated as a required parameter in /w/e_optional_before_required.php on line 2
+56

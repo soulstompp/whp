@@ -1,0 +1,231 @@
+f1:
+object(X)#4 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#3 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#2 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#1 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#5 (1) {
+  ["n"]=>
+  int(0)
+}
+f2:
+object(X)#2 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#5 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#1 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#3 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#4 (1) {
+  ["n"]=>
+  int(0)
+}
+f3:
+object(X)#4 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#1 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#3 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#5 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#2 (1) {
+  ["n"]=>
+  int(0)
+}
+f4:
+object(X)#2 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#5 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#3 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#1 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#4 (1) {
+  ["n"]=>
+  int(0)
+}
+f5:
+object(X)#3 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#1 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#4 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#5 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#2 (1) {
+  ["n"]=>
+  int(0)
+}
+f6:
+object(X)#4 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#5 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#2 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#1 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#3 (1) {
+  ["n"]=>
+  int(0)
+}
+f7:
+object(X)#1 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#3 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#2 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#5 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#4 (1) {
+  ["n"]=>
+  int(0)
+}
+f8:
+object(X)#4 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#5 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#2 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#3 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#1 (1) {
+  ["n"]=>
+  int(0)
+}
+f10:
+object(X)#1 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#3 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#5 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#2 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#4 (1) {
+  ["n"]=>
+  int(0)
+}
+f11:
+object(X)#3 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#5 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#4 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#2 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#1 (1) {
+  ["n"]=>
+  int(0)
+}
+f12:
+object(X)#1 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#5 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#2 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#4 (1) {
+  ["n"]=>
+  int(0)
+}
+object(X)#3 (1) {
+  ["n"]=>
+  int(0)
+}

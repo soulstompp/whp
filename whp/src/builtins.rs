@@ -1521,7 +1521,18 @@ fn settype(b: &mut Blocks, c: CellRef, args: &[Value], line: u32) -> Result<Valu
                 Value::Array(a)
             }
         },
-        b"object" => return Err(Refusal::at("objects", line)),
+        b"object" => match v {
+            Value::Object(_) => return Ok(Value::Bool(true)),
+            Value::Array(a) => Value::Object(b.array_to_object(a, home, line)?),
+            Value::Null => {
+                Value::Object(b.new_object(&crate::compile::STD_CLASS, Vec::new(), home))
+            }
+            v => {
+                let o = b.new_object(&crate::compile::STD_CLASS, Vec::new(), home);
+                b.write(At::Prop(o, Str::Page(b"scalar")), v, line)?;
+                Value::Object(o)
+            }
+        },
         b"resource" => {
             return Err(Refusal::at(
                 "settype() to a resource, which PHP throws for",

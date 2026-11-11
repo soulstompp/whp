@@ -173,3 +173,71 @@ $big = [new stdClass, new stdClass]; $big = null;
         other => panic!("the page stopped: {other:?}"),
     }
 }
+
+/// Objects through methods: `$this` held by each call's frame, constructors with promoted
+/// parameters, `new` made before its arguments, chains returning `$this`, `?->` on null, a
+/// method's statics, `instanceof` and the casts. Every count of holders is exact after every
+/// instruction, and the page gives PHP's bytes.
+#[test]
+fn every_holder_count_is_exact_through_methods() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("counts_methods");
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = dir.join("methods.php");
+    std::fs::write(
+        &page,
+        r#"<?php
+class Box { public $items = []; public $tag; function __construct(public $owner = null, $tag = "t") { $this->tag = $tag . "ag"; } function add($x) { $this->items[] = $x; return $this; } function first() { return $this->items[0] ?? null; } function self() { return $this; } }
+class Node { public $next; function __construct(public $v) {} function link($n) { $this->next = $n; return $n; } function at($k) { return $k == 0 ? $this : $this->next?->at($k - 1); } }
+function fill($b) { return $b->add(new Node(str_repeat("n", 2)))->add([new Node(1)]); }
+$b = new Box(new Box, "x");
+fill($b)->add($b->owner)->self()->add(new Box($b));
+$h = new Node(0); $h->link(new Node(1))->link(new Node(2));
+echo $h->at(2)->v, $h->at(5)?->v ?? "-", $b->first()->v, count($b->items), "\n";
+class Keep { function hold($o) { static $kept = []; $kept[] = $o; return count($kept); } }
+$k = new Keep; $k->hold(new Node("s")); $k->hold($h->next); echo (new Keep)->hold($k), "\n";
+$n = null; var_dump($n?->add(new Box), $n?->items[0]->v);
+$made = new Box(null, "y"); $made->owner = $made; unset($made);
+$c = new Box((object) ['p' => new Node(3)]); $arr = (array) $c; settype($arr, "object"); var_dump($arr->owner->p->v);
+var_dump($b->items[1][0] instanceof Node, $b instanceof $h, new Box() instanceof Box);
+print_r($h);
+"#,
+    )
+    .unwrap();
+    let want = r#"2-nn4
+3
+NULL
+NULL
+int(3)
+bool(true)
+bool(false)
+bool(true)
+Node Object
+(
+    [next] => Node Object
+        (
+            [next] => Node Object
+                (
+                    [next] => 
+                    [v] => 2
+                )
+
+            [v] => 1
+        )
+
+    [v] => 0
+)
+"#;
+    let store = Files::default();
+    let dir = dir.canonicalize().unwrap();
+    let entry = store
+        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        .expect("the page compiles");
+    let mut request = Request::new(&store, entry);
+    request.audit_counts();
+    let mut out = Vec::new();
+    match request.resume(&mut out) {
+        Ok(Step::Done(_)) => {}
+        other => panic!("the page stopped: {other:?}"),
+    }
+    assert_eq!(String::from_utf8_lossy(&out), want);
+}

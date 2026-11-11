@@ -11,8 +11,8 @@ use crate::builtins;
 use crate::lex::lex;
 use crate::parse::{
     AsValue, Attribute, BinOp, CastTo, ClassKind, ClassRef, Expr, IncludeKind, Item, Member,
-    MemberName, Modifiers, Part, Pattern, Stmt, StmtKind, Target, UnOp, Visibility, parse_page,
-    significant,
+    MemberName, Modifiers, Param, Part, Pattern, Stmt, StmtKind, Target, UnOp, Visibility,
+    parse_page, significant,
 };
 
 /// One step of a place, from its variable outward: an element's key (none for `[]`), or a
@@ -28,6 +28,44 @@ const REJECTED: &str = "a class PHP rejects as it is declared";
 const CLASSES: &str = "classes";
 const OBJECTS: &str = "objects";
 const EXCEPTIONS: &str = "exceptions";
+/// What `$this` meets where no object is: at a page's top level, or in a function.
+const THIS_OUTSIDE: &str = "$this outside an object, an error PHP throws";
+/// The names PHP keeps from classes, in lowercase.
+const RESERVED: &[&[u8]] = &[
+    b"int",
+    b"float",
+    b"bool",
+    b"string",
+    b"true",
+    b"false",
+    b"null",
+    b"void",
+    b"iterable",
+    b"object",
+    b"mixed",
+    b"never",
+    b"self",
+    b"parent",
+];
+/// The magic methods whp does not run yet; `__construct` it runs, and `__destruct` is refused by
+/// its own name.
+const MAGIC: &[&[u8]] = &[
+    b"__call",
+    b"__callstatic",
+    b"__get",
+    b"__set",
+    b"__isset",
+    b"__unset",
+    b"__sleep",
+    b"__wakeup",
+    b"__serialize",
+    b"__unserialize",
+    b"__tostring",
+    b"__invoke",
+    b"__set_state",
+    b"__clone",
+    b"__debuginfo",
+];
 pub(crate) const NON_VARIABLE_RETURNED: &str = "a non-variable returned by reference";
 
 /// `$GLOBALS`, which whp has only where it is indexed: `$GLOBALS[k]` is the request's variable
@@ -70,7 +108,8 @@ pub struct Page {
 }
 
 /// A class as whp runs it: its name, its properties in the order it declares them, each with
-/// its default, and whether its objects take properties it does not declare without a word.
+/// its default, its methods, and whether its objects take properties it does not declare without
+/// a word.
 #[derive(Debug)]
 pub struct Class {
     pub name: Box<[u8]>,
@@ -80,12 +119,24 @@ pub struct Class {
     pub defaults: Vec<Konst>,
     /// `stdClass`, or a class marked `#[AllowDynamicProperties]`.
     pub dynamic: bool,
+    /// Its methods in the order it declares them, each found by its lowercased name.
+    pub methods: Vec<Function>,
+    /// The place of `__construct` among its methods.
+    pub ctor: Option<usize>,
+    /// Whether it is declared with its page, before its statement: one at the page's top level.
+    /// Any other is declared when its statement runs.
+    pub hoisted: bool,
 }
 
 impl Class {
     /// The place among the declared properties of the one named `name`.
     pub fn declared(&self, name: &[u8]) -> Option<usize> {
         self.props.iter().position(|p| **p == *name)
+    }
+
+    /// The method `key`, lowercased, names.
+    pub fn method(&self, key: &[u8]) -> Option<&Function> {
+        self.methods.iter().find(|m| *m.key == *key)
     }
 }
 
@@ -96,6 +147,9 @@ pub static STD_CLASS: std::sync::LazyLock<Class> = std::sync::LazyLock::new(|| C
     props: Vec::new(),
     defaults: Vec::new(),
     dynamic: true,
+    methods: Vec::new(),
+    ctor: None,
+    hoisted: true,
 });
 
 /// A property's default: a literal, or an array of them.
@@ -111,17 +165,38 @@ pub struct Function {
     pub name: Box<[u8]>,
     /// The name, lowercased: functions are found without regard to case.
     pub key: Box<[u8]>,
+    /// The class a method is declared in, by its name as written; none for a function.
+    pub class: Option<Box<[u8]>>,
     pub params: Vec<u32>,
+    /// The line of each parameter, where PHP reports a call that leaves it out.
+    pub lines: Vec<u32>,
     /// Which parameters are taken by reference.
     pub by_ref: Vec<bool>,
     pub required: usize,
     pub code: Code,
 }
 
+impl Function {
+    /// The name as PHP writes it in a message: `f`, or `C::m` for a method.
+    pub fn shown(&self) -> String {
+        match &self.class {
+            Some(c) => format!(
+                "{}::{}",
+                String::from_utf8_lossy(c),
+                String::from_utf8_lossy(&self.name)
+            ),
+            None => String::from_utf8_lossy(&self.name).into_owned(),
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Code {
     pub ops: Vec<Op>,
     pub lines: Vec<u32>,
+    /// A function's variables, by name, in the order a returning call lets them go: its
+    /// parameters, then the others in the order PHP numbers them.
+    pub vars: Vec<u32>,
 }
 
 /// A literal a page holds.
@@ -331,8 +406,26 @@ pub enum Op {
         keep: bool,
     },
     /// `new C`, the class by its lowercased name: an object of it, its properties at their
-    /// defaults.
+    /// defaults, pushed, and its constructor found for the arguments after it.
     New(u32),
+    /// As [`Op::New`], the class named by the value it pops: a string, or an object of it.
+    NewDynamic,
+    /// Pops a method's name where none is given, and finds the method of the object on the
+    /// stack it names, before the call's arguments run.
+    FindMethod(Option<u32>),
+    /// Calls the method [`Op::FindMethod`] or [`Op::New`] found, on the object under its `argc`
+    /// arguments, which it pops unless `keep`, as `new` keeps its object.
+    CallMethod {
+        argc: u32,
+        keep: bool,
+    },
+    /// Pops a class, by its lowercased name where none is given, and the value under it, and
+    /// pushes whether the value is an object of that class.
+    InstanceOf(Option<u32>),
+    /// A constructor's promoted parameter: the variable written to the property of its name.
+    Promote(u32),
+    /// Jumps keeping the value when it is null: a `?->` on null.
+    JumpIfNull(u32),
     /// Pops a property's name and the value under it, pushes the property: `base->name`.
     Prop,
     /// As [`Op::Prop`], for `??` and `??=`: null where the property or the object is not there.
@@ -414,15 +507,15 @@ pub fn compile_page(path: &[u8], source: &[u8]) -> Result<Page, Refusal> {
         lit_index: HashMap::new(),
         functions: Vec::new(),
         classes: Vec::new(),
-        declared: 0,
+        class_at: HashMap::new(),
         statics: 0,
     };
     let result = (|| {
         let mut main = Emitter::default();
-        for s in &stmts {
-            if let StmtKind::Class(c) = &s.kind {
-                pc.class(c);
-            }
+        let mut hoisted = Vec::new();
+        top_classes(&stmts, &mut hoisted);
+        for c in hoisted {
+            pc.class(c, true)?;
         }
         for s in &stmts {
             if let StmtKind::Function(f) = &s.kind {
@@ -463,8 +556,9 @@ struct PageCompiler {
     lit_index: HashMap<Lit, u32>,
     functions: Vec<Function>,
     classes: Vec<Class>,
-    /// The top-level class statements compiled so far.
-    declared: u32,
+    /// Each class statement compiled, by the place of its declaration in the page's tree, with
+    /// its number among the page's classes.
+    class_at: HashMap<usize, u32>,
     /// The statics numbered so far, across the page's functions and its top level.
     statics: u32,
 }
@@ -481,6 +575,14 @@ struct Emitter {
     in_function: bool,
     /// The variables the body declares static.
     statics: Vec<u32>,
+    /// The class whose method the body is, by its lowercased name: `$this` and `self` are
+    /// there.
+    class: Option<Box<[u8]>>,
+    /// Whether the next expression compiled is the base of a step of a chain of members and
+    /// elements, which a `?->` in it ends with null.
+    in_chain: bool,
+    /// The jumps of the `?->` met in the chain being compiled, to its end.
+    null_jumps: Vec<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -517,6 +619,7 @@ impl Emitter {
             Op::JumpIfTrue(_) => Op::JumpIfTrue(target),
             Op::JumpIfTruthyKeep(_) => Op::JumpIfTruthyKeep(target),
             Op::JumpIfNotNullKeep(_) => Op::JumpIfNotNullKeep(target),
+            Op::JumpIfNull(_) => Op::JumpIfNull(target),
             Op::JumpIfBound(p, _) => Op::JumpIfBound(p, target),
             Op::IterNext { key, value, .. } => Op::IterNext {
                 key,
@@ -588,29 +691,92 @@ impl PageCompiler {
         Ok(self.name(name))
     }
 
-    /// A top-level class, which [`first_unrun`] has let through: its properties in order with
-    /// their defaults.
-    fn class(&mut self, c: &crate::parse::Class<'_>) {
+    /// `$this`, read: the variable a method's call binds to its object. Anywhere else PHP throws.
+    fn this(&mut self, e: &Emitter) -> Result<u32, Refusal> {
+        match e.class {
+            Some(_) => Ok(self.name(b"this")),
+            None => self.refuse(e, THIS_OUTSIDE),
+        }
+    }
+
+    /// The class a `new` or an `instanceof` names, by its lowercased name: as written, or the
+    /// method's own for `self`. A class named by a value is none; `static` and `parent` are not
+    /// run yet.
+    fn class_key(&mut self, e: &Emitter, class: &ClassRef<'_>) -> Result<Option<u32>, Refusal> {
+        match class {
+            ClassRef::Named(n) => Ok(Some(self.name(&n.to_ascii_lowercase()))),
+            ClassRef::SelfClass => match e.class.clone() {
+                Some(k) => Ok(Some(self.name(&k))),
+                None => self.refuse(e, OBJECTS),
+            },
+            ClassRef::Static | ClassRef::Parent => self.refuse(e, OBJECTS),
+            ClassRef::Dynamic(_) => Ok(None),
+        }
+    }
+
+    /// A class, which [`first_unrun`] has let through: its properties in order with their
+    /// defaults, a constructor's promoted parameters among them where it declares it, and its
+    /// methods. One `hoisted` is declared with its page.
+    fn class(&mut self, c: &crate::parse::Class<'_>, hoisted: bool) -> Result<(), Refusal> {
+        let key: Box<[u8]> = c.name.to_ascii_lowercase().into();
         let mut props = Vec::new();
         let mut defaults = Vec::new();
+        let mut methods = Vec::new();
+        let mut ctor = None;
         for m in &c.members {
-            if let Member::Property(p) = m {
-                for (name, default) in &p.items {
-                    props.push((*name).into());
-                    defaults.push(match default {
-                        Some(d) => konst(d).expect("a constant default"),
-                        None => Konst::Lit(Lit::Null),
-                    });
+            match m {
+                Member::Property(p) => {
+                    for (name, default) in &p.items {
+                        props.push((*name).into());
+                        defaults.push(match default {
+                            Some(d) => konst(d).expect("a constant default"),
+                            None => Konst::Lit(Lit::Null),
+                        });
+                    }
                 }
+                Member::Method(m) => {
+                    let promoted: Vec<&[u8]> = m
+                        .params
+                        .iter()
+                        .filter(|p| p.modifiers.any())
+                        .map(|p| p.param.name)
+                        .collect();
+                    for name in &promoted {
+                        props.push((*name).into());
+                        defaults.push(Konst::Lit(Lit::Null));
+                    }
+                    let mut e = Emitter {
+                        line: m.line,
+                        returns_ref: m.by_ref.is_some(),
+                        in_function: true,
+                        class: Some(key.clone()),
+                        ..Default::default()
+                    };
+                    let params: Vec<&Param<'_>> = m.params.iter().map(|p| &p.param).collect();
+                    let body = m.body.as_deref().expect("a method with a body");
+                    let mut f = self.routine(&mut e, m.name, &params, &promoted, body, m.end)?;
+                    f.class = Some(c.name.into());
+                    if *f.key == *b"__construct" {
+                        ctor = Some(methods.len());
+                    }
+                    methods.push(f);
+                }
+                _ => unreachable!("a member whp runs"),
             }
         }
+        let at = std::ptr::from_ref(c) as usize;
+        self.class_at.insert(at, self.classes.len() as u32);
         self.classes.push(Class {
             name: c.name.into(),
-            key: c.name.to_ascii_lowercase().into(),
+            key,
             props,
             defaults,
             dynamic: !c.attributes.is_empty(),
+            methods,
+            ctor,
+            hoisted,
         });
+        Ok(())
     }
 
     fn function(&mut self, f: &crate::parse::Function<'_>) -> Result<(), Refusal> {
@@ -634,64 +800,96 @@ impl PageCompiler {
                 ),
             );
         }
+        let params: Vec<&Param<'_>> = f.params.iter().collect();
+        let func = self.routine(&mut e, f.name, &params, &[], &f.body, f.end)?;
+        if self.functions.iter().any(|g| g.key == key) {
+            return self.refuse(&e, "a function declared twice");
+        }
+        self.functions.push(func);
+        Ok(())
+    }
+
+    /// The body of a function or a method named `name`: its parameters bound, each default
+    /// computed where its argument was not given, the parameters `promoted` written to the
+    /// object's properties of their names, then its statements.
+    fn routine(
+        &mut self,
+        e: &mut Emitter,
+        name: &[u8],
+        given: &[&Param<'_>],
+        promoted: &[&[u8]],
+        body: &[Stmt<'_>],
+        end: u32,
+    ) -> Result<Function, Refusal> {
         let mut params = Vec::new();
         let mut required = 0;
         let mut seen_default = false;
-        for (n, p) in f.params.iter().enumerate() {
-            let idx = self.var(&e, p.name)?;
+        for (n, p) in given.iter().enumerate() {
+            let idx = self.var(e, p.name)?;
             if params.contains(&idx) {
-                return self.refuse(&e, "a parameter named twice");
+                return self.refuse(e, "a parameter named twice");
             }
             params.push(idx);
             match &p.default {
                 Some(d) if !constant(d) => {
-                    return self
-                        .refuse(&e, "a parameter default that is not a constant expression");
+                    return self.refuse(e, "a parameter default that is not a constant expression");
                 }
                 Some(d) if object_cast_in(d).is_some() => {
                     e.at_line(object_cast_in(d).unwrap_or(e.line));
-                    return self.refuse(&e, OBJECTS);
+                    return self.refuse(e, OBJECTS);
                 }
                 Some(d) => {
                     seen_default = true;
                     let jump = e.emit(Op::JumpIfBound(idx, 0));
-                    self.expr(&mut e, d)?;
+                    self.expr(e, d)?;
                     e.emit(Op::Store(idx));
                     e.emit(Op::Pop);
                     let here = e.here();
                     e.patch(jump, here);
                 }
                 None if seen_default => {
-                    return self.refuse(&e, "a required parameter after an optional one");
+                    return self.refuse(
+                        e,
+                        "a required parameter after an optional one, a deprecation PHP prints",
+                    );
                 }
                 None => required = n + 1,
             }
         }
-        for s in &f.body {
-            self.stmt(&mut e, s)?;
+        for p in promoted {
+            let idx = self.name(p);
+            e.emit(Op::Promote(idx));
+        }
+        for s in body {
+            self.stmt(e, s)?;
         }
         if e.returns_ref {
             // Running off the end of a function that returns by reference returns null, which
             // PHP notices at its closing brace.
-            e.at_line(f.end);
+            e.at_line(end);
             e.emit(Op::Refuse(NON_VARIABLE_RETURNED));
         } else {
             let null = self.lit(Lit::Null);
             e.emit(Op::Lit(null));
             e.emit(Op::Return);
         }
-        if self.functions.iter().any(|g| g.key == key) {
-            return self.refuse(&e, "a function declared twice");
+        let mut named: Vec<&[u8]> = Vec::new();
+        for p in given {
+            name_var(p.name, &mut named);
         }
-        self.functions.push(Function {
-            name: f.name.into(),
-            key,
+        named_vars(body, &mut named);
+        let mut code = std::mem::take(&mut e.code);
+        code.vars = named.into_iter().map(|n| self.name(n)).collect();
+        Ok(Function {
+            name: name.into(),
+            key: name.to_ascii_lowercase().into(),
+            class: None,
             params,
-            by_ref: f.params.iter().map(|p| p.by_ref.is_some()).collect(),
+            lines: given.iter().map(|p| p.line).collect(),
+            by_ref: given.iter().map(|p| p.by_ref.is_some()).collect(),
             required,
-            code: e.code,
-        });
-        Ok(())
+            code,
+        })
     }
 
     fn body(&mut self, e: &mut Emitter, stmts: &[Stmt<'_>]) -> Result<(), Refusal> {
@@ -705,9 +903,17 @@ impl PageCompiler {
         e.at_line(s.line);
         match &s.kind {
             // Only a top-level class that whp runs comes this far; it was declared with its page.
-            StmtKind::Class(_) => {
-                e.emit(Op::DeclareClass(self.declared));
-                self.declared += 1;
+            StmtKind::Class(c) => {
+                let at = std::ptr::from_ref(c) as usize;
+                let n = match self.class_at.get(&at) {
+                    Some(&n) => n,
+                    None => {
+                        self.class(c, false)?;
+                        self.classes.len() as u32 - 1
+                    }
+                };
+                e.at_line(s.line);
+                e.emit(Op::DeclareClass(n));
             }
             StmtKind::Try { .. } => {
                 let (what, line) = unrun_stmt(s, Ctx::TOP).unwrap_or((CLASSES, s.line));
@@ -1111,7 +1317,13 @@ impl PageCompiler {
                         Some(Step::Prop(_)) if globals => return self.refuse(e, OBJECTS),
                         _ => {}
                     }
-                    let var = if globals { 0 } else { self.var(e, name)? };
+                    let var = if globals {
+                        0
+                    } else if *name == b"this" && !keys.is_empty() {
+                        self.this(e)?
+                    } else {
+                        self.var(e, name)?
+                    };
                     let props = self.keys(e, &keys, append_ok)?;
                     return Ok(Path {
                         var,
@@ -1430,9 +1642,8 @@ impl PageCompiler {
         Ok(())
     }
 
-    /// A call: its function found, then each argument in turn, a place as its slot or its value
-    /// and a call as the cell it returns or its value, as the function takes that position. Where
-    /// `want_ref`, the cell the call returns by reference is kept for the next instruction.
+    /// A call: its function found, then its arguments. Where `want_ref`, the cell the call
+    /// returns by reference is kept for the next instruction.
     fn call(
         &mut self,
         e: &mut Emitter,
@@ -1444,10 +1655,25 @@ impl PageCompiler {
         e.at_line(line);
         let n = self.name(&name.to_ascii_lowercase());
         e.emit(Op::Find(n));
+        self.args(e, args)?;
+        e.at_line(line);
+        e.emit(Op::Call {
+            name: n,
+            argc: args.len() as u32,
+            want_ref,
+        });
+        Ok(())
+    }
+
+    /// The arguments of the call found last, each in turn: a place as its slot or its value and a
+    /// call as the cell it returns or its value, as the function takes that position.
+    fn args(&mut self, e: &mut Emitter, args: &[Expr<'_>]) -> Result<(), Refusal> {
         for (at, a) in args.iter().enumerate() {
             let at = at as u32;
             match a {
-                Expr::Var(_, l) | Expr::VarVar(_, l) | Expr::Dim(_, _, l) if is_place(a) => {
+                Expr::Var(_, l) | Expr::VarVar(_, l) | Expr::Dim(_, _, l)
+                    if is_place(a) && !is_this(a) =>
+                {
                     let place = self.place(e, a)?;
                     e.at_line(*l);
                     e.emit(Op::Arg { n: at, place });
@@ -1466,19 +1692,15 @@ impl PageCompiler {
                 }
             }
         }
-        e.at_line(line);
-        e.emit(Op::Call {
-            name: n,
-            argc: args.len() as u32,
-            want_ref,
-        });
         Ok(())
     }
 
-    /// What `isset` or `empty` asks of: `$this` itself, which whp never sets, is asked of as null,
-    /// as PHP asks of it outside an object; anything else is read as [`Self::quiet`] reads it.
+    /// What `isset` or `empty` asks of: `$this` itself outside an object is asked of as null, as
+    /// PHP asks of it there; anything else is read as [`Self::quiet`] reads it.
     fn ask(&mut self, e: &mut Emitter, x: &Expr<'_>) -> Result<(), Refusal> {
-        if let Expr::Var(b"this", line) = x {
+        if let Expr::Var(b"this", line) = x
+            && e.class.is_none()
+        {
             e.at_line(*line);
             let null = self.lit(Lit::Null);
             e.emit(Op::Lit(null));
@@ -1490,7 +1712,13 @@ impl PageCompiler {
     /// An expression read where an unset variable or a missing key is no error: it reads null.
     /// Where `ask`, as `isset` and `empty` read it.
     fn quiet(&mut self, e: &mut Emitter, x: &Expr<'_>, ask: bool) -> Result<(), Refusal> {
+        let in_chain = std::mem::take(&mut e.in_chain);
         match x {
+            Expr::Var(b"this", line) => {
+                e.at_line(*line);
+                let n = self.this(e)?;
+                e.emit(Op::LoadQuiet(n));
+            }
             Expr::Var(name, line) => {
                 e.at_line(*line);
                 let n = self.var(e, name)?;
@@ -1511,62 +1739,154 @@ impl PageCompiler {
                 e.emit(Op::Global { quiet: true });
             }
             Expr::Dim(base, Some(key), line) => {
-                self.quiet(e, base, ask)?;
+                let mark = e.null_jumps.len();
+                self.chain_base(e, base, false, Some(ask))?;
                 self.expr(e, key)?;
                 e.at_line(*line);
                 e.emit(if ask { Op::DimAsk } else { Op::DimQuiet });
+                self.chain_end(e, in_chain, mark);
             }
             Expr::Prop {
                 base,
                 name,
-                nullsafe: false,
+                nullsafe,
                 line,
-            } if !is_this(base) => {
-                self.quiet(e, base, ask)?;
+            } => {
+                let mark = e.null_jumps.len();
+                self.chain_base(e, base, *nullsafe, Some(ask))?;
                 self.member(e, name)?;
                 e.at_line(*line);
                 e.emit(if ask { Op::PropAsk } else { Op::PropQuiet });
+                self.chain_end(e, in_chain, mark);
             }
-            _ => self.expr(e, x)?,
+            _ => {
+                e.in_chain = in_chain;
+                self.expr(e, x)?
+            }
         }
         Ok(())
     }
 
+    /// The base of a step of a chain of members and elements, read as an expression reads it, or
+    /// quietly as `quiet` says. Where the step is `?->`, a null base ends the whole chain there
+    /// with null.
+    fn chain_base(
+        &mut self,
+        e: &mut Emitter,
+        base: &Expr<'_>,
+        nullsafe: bool,
+        quiet: Option<bool>,
+    ) -> Result<(), Refusal> {
+        e.in_chain = true;
+        match quiet {
+            Some(ask) => self.quiet(e, base, ask)?,
+            None => self.expr(e, base)?,
+        }
+        e.in_chain = false;
+        if nullsafe {
+            let j = e.emit(Op::JumpIfNull(0));
+            e.null_jumps.push(j);
+        }
+        Ok(())
+    }
+
+    /// After a step of a chain: where it is the chain's last (`in_chain` false), the jumps its
+    /// `?->` made since `mark` land here.
+    fn chain_end(&mut self, e: &mut Emitter, in_chain: bool, mark: usize) {
+        if !in_chain {
+            let here = e.here();
+            for j in e.null_jumps.split_off(mark) {
+                e.patch(j, here);
+            }
+        }
+    }
+
     fn expr(&mut self, e: &mut Emitter, x: &Expr<'_>) -> Result<(), Refusal> {
+        let in_chain = std::mem::take(&mut e.in_chain);
         match x {
-            Expr::InstanceOf(_, _, line) => {
+            Expr::InstanceOf(a, class, line) => {
+                self.expr(e, a)?;
+                if let ClassRef::Dynamic(c) = class {
+                    self.expr(e, c)?;
+                }
                 e.at_line(*line);
-                return self.refuse(e, OBJECTS);
+                let key = self.class_key(e, class)?;
+                e.emit(Op::InstanceOf(key));
             }
             Expr::ObjectCast(a, line) => {
                 self.expr(e, a)?;
                 e.at_line(*line);
                 e.emit(Op::ObjectCast);
             }
-            Expr::New {
-                class: ClassRef::Named(name),
-                args,
-                line,
-            } if args.is_empty() => {
+            // The object is made before its arguments run; its constructor's value is let go.
+            Expr::New { class, args, line } => {
                 e.at_line(*line);
-                let key = self.name(&name.to_ascii_lowercase());
-                e.emit(Op::New(key));
+                let key = self.class_key(e, class)?;
+                if let ClassRef::Dynamic(c) = class {
+                    self.expr(e, c)?;
+                    e.at_line(*line);
+                }
+                e.emit(match key {
+                    Some(k) => Op::New(k),
+                    None => Op::NewDynamic,
+                });
+                self.args(e, args)?;
+                e.at_line(*line);
+                e.emit(Op::CallMethod {
+                    argc: args.len() as u32,
+                    keep: true,
+                });
+                e.emit(Op::Pop);
+            }
+            Expr::Var(b"this", line) => {
+                e.at_line(*line);
+                let n = self.this(e)?;
+                e.emit(Op::Load(n));
             }
             Expr::Prop {
                 base,
                 name,
-                nullsafe: false,
+                nullsafe,
                 line,
-            } if !is_this(base) => {
-                self.expr(e, base)?;
+            } => {
+                let mark = e.null_jumps.len();
+                self.chain_base(e, base, *nullsafe, None)?;
                 self.member(e, name)?;
                 e.at_line(*line);
                 e.emit(Op::Prop);
+                self.chain_end(e, in_chain, mark);
             }
-            Expr::New { .. }
-            | Expr::Prop { .. }
-            | Expr::MethodCall { .. }
-            | Expr::StaticProp { .. }
+            // The method is found before its arguments run.
+            Expr::MethodCall {
+                base,
+                name,
+                args,
+                nullsafe,
+                line,
+            } => {
+                let mark = e.null_jumps.len();
+                self.chain_base(e, base, *nullsafe, None)?;
+                e.at_line(*line);
+                match name {
+                    MemberName::Named(n) => {
+                        let k = self.name(&n.to_ascii_lowercase());
+                        e.emit(Op::FindMethod(Some(k)));
+                    }
+                    MemberName::Dynamic(n) => {
+                        self.expr(e, n)?;
+                        e.at_line(*line);
+                        e.emit(Op::FindMethod(None));
+                    }
+                }
+                self.args(e, args)?;
+                e.at_line(*line);
+                e.emit(Op::CallMethod {
+                    argc: args.len() as u32,
+                    keep: false,
+                });
+                self.chain_end(e, in_chain, mark);
+            }
+            Expr::StaticProp { .. }
             | Expr::StaticCall { .. }
             | Expr::ClassConst { .. }
             | Expr::ClassName(..)
@@ -1631,10 +1951,12 @@ impl PageCompiler {
                     e.emit(Op::Global { quiet: false });
                     return Ok(());
                 }
-                self.expr(e, base)?;
+                let mark = e.null_jumps.len();
+                self.chain_base(e, base, false, None)?;
                 self.expr(e, key)?;
                 e.at_line(*line);
                 e.emit(Op::Dim);
+                self.chain_end(e, in_chain, mark);
             }
             Expr::Call { name, args, line } => self.call(e, name, args, *line, false)?,
             Expr::Unary(op, a, line) => {
@@ -1882,10 +2204,7 @@ impl PageCompiler {
                         Expr::Var(..)
                             | Expr::VarVar(..)
                             | Expr::Dim(_, Some(_), _)
-                            | Expr::Prop {
-                                nullsafe: false,
-                                ..
-                            }
+                            | Expr::Prop { .. }
                     ) {
                         return self.refuse(
                             e,
@@ -2002,11 +2321,11 @@ fn through_prop(x: &Expr<'_>) -> bool {
     }
 }
 
-/// The line of an `(object)` cast inside a parameter's default, which PHP does not take as a
-/// constant expression.
+/// The line of an `(object)` cast or an `instanceof` inside a parameter's default, which PHP does
+/// not take as a constant expression.
 fn object_cast_in(x: &Expr<'_>) -> Option<u32> {
     match x {
-        Expr::ObjectCast(_, line) => Some(*line),
+        Expr::ObjectCast(_, line) | Expr::InstanceOf(_, _, line) => Some(*line),
         Expr::Array(items, _, _) => items.iter().find_map(|item| {
             item.key
                 .as_ref()
@@ -2107,22 +2426,44 @@ fn new_line(x: &Expr<'_>) -> Option<u32> {
     }
 }
 
-/// Where a statement stands: at the page's top level, and inside a function that returns by
-/// reference.
+/// Where a statement stands: inside a function that returns by reference, or not.
 #[derive(Clone, Copy)]
 struct Ctx {
-    top: bool,
     ret_ref: bool,
 }
 
 impl Ctx {
-    const TOP: Ctx = Ctx {
-        top: true,
-        ret_ref: false,
-    };
+    const TOP: Ctx = Ctx { ret_ref: false };
+}
 
-    fn inner(self) -> Ctx {
-        Ctx { top: false, ..self }
+thread_local! {
+    /// Whether the walk of [`first_unrun`] is in a method's body, where `$this` is read.
+    static IN_METHOD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the walk of [`first_unrun`] is in a method's body.
+fn in_method() -> bool {
+    IN_METHOD.with(|m| m.get())
+}
+
+/// Runs `walk` in a method's body where `method`, or in a function's, then goes back to where
+/// the walk was.
+fn walking<T>(method: bool, walk: impl FnOnce() -> T) -> T {
+    let was = IN_METHOD.with(|m| m.replace(method));
+    let found = walk();
+    IN_METHOD.with(|m| m.set(was));
+    found
+}
+
+/// The class statements of a page's top level, its bare blocks' among them, in the order it
+/// writes them: the classes declared with the page.
+fn top_classes<'a, 's>(stmts: &'a [Stmt<'s>], out: &mut Vec<&'a crate::parse::Class<'s>>) {
+    for s in stmts {
+        match &s.kind {
+            StmtKind::Class(c) => out.push(c),
+            StmtKind::Block(b) => top_classes(b, out),
+            _ => {}
+        }
     }
 }
 
@@ -2130,7 +2471,7 @@ impl Ctx {
 /// a class, an object's syntax, an exception's, or a reference to a call in an array literal.
 /// What it is, and its line.
 fn first_unrun(stmts: &[Stmt<'_>]) -> Option<(&'static str, u32)> {
-    unrun_body(stmts, Ctx::TOP)
+    walking(false, || unrun_body(stmts, Ctx::TOP))
 }
 
 fn unrun_body(stmts: &[Stmt<'_>], ctx: Ctx) -> Option<(&'static str, u32)> {
@@ -2139,8 +2480,7 @@ fn unrun_body(stmts: &[Stmt<'_>], ctx: Ctx) -> Option<(&'static str, u32)> {
 
 fn unrun_stmt(s: &Stmt<'_>, ctx: Ctx) -> Option<(&'static str, u32)> {
     let exprs = |xs: &[Expr<'_>]| xs.iter().find_map(unrun_expr);
-    let inner = ctx.inner();
-    let body = |b: &[Stmt<'_>]| unrun_body(b, inner);
+    let body = |b: &[Stmt<'_>]| unrun_body(b, ctx);
     match &s.kind {
         StmtKind::Html(_) | StmtKind::Break(_) | StmtKind::Continue(_) => None,
         StmtKind::Echo(xs) | StmtKind::Global(xs) => exprs(xs),
@@ -2182,22 +2522,22 @@ fn unrun_stmt(s: &Stmt<'_>, ctx: Ctx) -> Option<(&'static str, u32)> {
                 .or_else(|| unrun_target(value))
                 .or_else(|| body(b))
         }
-        StmtKind::Function(f) => f
-            .params
-            .iter()
-            .find_map(|p| {
-                let d = p.default.as_ref()?;
-                unrun_expr(d).or_else(|| new_line(d).map(|line| (OBJECTS, line)))
-            })
-            .or_else(|| {
-                unrun_body(
-                    &f.body,
-                    Ctx {
-                        top: false,
-                        ret_ref: f.by_ref.is_some(),
-                    },
-                )
-            }),
+        StmtKind::Function(f) => walking(false, || {
+            f.params
+                .iter()
+                .find_map(|p| {
+                    let d = p.default.as_ref()?;
+                    unrun_expr(d).or_else(|| new_line(d).map(|line| (OBJECTS, line)))
+                })
+                .or_else(|| {
+                    unrun_body(
+                        &f.body,
+                        Ctx {
+                            ret_ref: f.by_ref.is_some(),
+                        },
+                    )
+                })
+        }),
         StmtKind::Block(b) => body(b),
         StmtKind::Switch { subject, cases } => unrun_expr(subject).or_else(|| {
             cases
@@ -2207,7 +2547,9 @@ fn unrun_stmt(s: &Stmt<'_>, ctx: Ctx) -> Option<(&'static str, u32)> {
         StmtKind::Static(decls) => decls
             .iter()
             .find_map(|(_, x)| x.as_ref().and_then(unrun_expr)),
-        StmtKind::Class(c) => unrun_decl(c, ctx.top),
+        // PHP rejects a class declared in a method.
+        StmtKind::Class(c) if in_method() => Some((REJECTED, c.line)),
+        StmtKind::Class(c) => unrun_decl(c),
         StmtKind::Try { .. } => Some((EXCEPTIONS, s.line)),
     }
 }
@@ -2217,10 +2559,12 @@ fn allows_dynamic(a: &Attribute<'_>) -> bool {
     a.name.eq_ignore_ascii_case(b"AllowDynamicProperties") && a.args.is_empty()
 }
 
-/// A class declaration whp does not run: what it is, and its line. whp runs a class at a page's
-/// top level with no parent and no interfaces, whose members are public properties with no type
-/// and constant defaults, marked by no attribute but `#[AllowDynamicProperties]`.
-fn unrun_decl(c: &crate::parse::Class<'_>, top: bool) -> Option<(&'static str, u32)> {
+/// A class declaration whp does not run: what it is, and its line. whp runs a class with no
+/// parent and no interfaces, marked by no attribute but `#[AllowDynamicProperties]`, whose
+/// members are public properties with no type and constant defaults, and public methods with
+/// untyped parameters, the constructor's promoted ones public too, `__destruct` and the other
+/// magic methods but `__construct` left out. Then its methods' bodies, in order.
+fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
     if let Some(a) = c.attributes.first()
         && !c.attributes.iter().all(allows_dynamic)
     {
@@ -2228,6 +2572,9 @@ fn unrun_decl(c: &crate::parse::Class<'_>, top: bool) -> Option<(&'static str, u
     }
     if c.kind == ClassKind::Enum {
         return Some(("enums", c.line));
+    }
+    if RESERVED.contains(&c.name.to_ascii_lowercase().as_slice()) {
+        return Some((REJECTED, c.line));
     }
     let destructor = c
         .members
@@ -2240,8 +2587,7 @@ fn unrun_decl(c: &crate::parse::Class<'_>, top: bool) -> Option<(&'static str, u
         is_final: c.modifiers.is_final,
         ..Modifiers::default()
     };
-    if !top
-        || c.kind != ClassKind::Class
+    if c.kind != ClassKind::Class
         || !c.extends.is_empty()
         || !c.implements.is_empty()
         || c.backing.is_some()
@@ -2254,31 +2600,96 @@ fn unrun_decl(c: &crate::parse::Class<'_>, top: bool) -> Option<(&'static str, u
         ..Modifiers::default()
     };
     let mut names: Vec<&[u8]> = Vec::new();
+    let mut methods: Vec<Vec<u8>> = Vec::new();
     for m in &c.members {
-        let Member::Property(p) = m else {
-            return Some((CLASSES, c.line));
-        };
-        if !p.attributes.is_empty() || p.ty.is_some() || p.modifiers != public {
-            return Some((CLASSES, c.line));
-        }
-        for (name, default) in &p.items {
-            if names.contains(name) {
-                return Some((REJECTED, p.line));
+        match m {
+            Member::Property(p) => {
+                if !p.attributes.is_empty() || p.ty.is_some() || p.modifiers != public {
+                    return Some((CLASSES, c.line));
+                }
+                for (name, default) in &p.items {
+                    if names.contains(name) {
+                        return Some((REJECTED, p.line));
+                    }
+                    names.push(name);
+                    match default {
+                        Some(d) if new_line(d).is_some() => return Some((REJECTED, p.line)),
+                        Some(d) if konst(d).is_none() => return Some((CLASSES, c.line)),
+                        _ => {}
+                    }
+                }
             }
-            names.push(name);
-            match default {
-                Some(d) if new_line(d).is_some() => return Some((REJECTED, p.line)),
-                Some(d) if konst(d).is_none() => return Some((CLASSES, c.line)),
-                _ => {}
+            Member::Method(m) => {
+                let key = m.name.to_ascii_lowercase();
+                let modifiers = Modifiers {
+                    visibility: None,
+                    ..m.modifiers
+                };
+                if !m.attributes.is_empty()
+                    || m.refused.is_some()
+                    || m.returns.is_some()
+                    || m.body.is_none()
+                    || !matches!(m.modifiers.visibility, None | Some(Visibility::Public))
+                    || modifiers != Modifiers::default()
+                    || MAGIC.contains(&key.as_slice())
+                {
+                    return Some((CLASSES, c.line));
+                }
+                if methods.contains(&key) {
+                    return Some((REJECTED, m.line));
+                }
+                for p in &m.params {
+                    if !p.modifiers.any() {
+                        if !p.attributes.is_empty() || p.ty.is_some() {
+                            return Some((CLASSES, c.line));
+                        }
+                        continue;
+                    }
+                    if key != b"__construct" {
+                        return Some((REJECTED, p.param.line));
+                    }
+                    if p.modifiers != public
+                        || p.ty.is_some()
+                        || !p.attributes.is_empty()
+                        || p.param.by_ref.is_some()
+                    {
+                        return Some((CLASSES, c.line));
+                    }
+                    if names.contains(&p.param.name) {
+                        return Some((REJECTED, p.param.line));
+                    }
+                    names.push(p.param.name);
+                }
+                methods.push(key);
             }
+            _ => return Some((CLASSES, c.line)),
         }
     }
-    None
+    walking(true, || {
+        c.members.iter().find_map(|m| {
+            let Member::Method(m) = m else {
+                return None;
+            };
+            m.params
+                .iter()
+                .find_map(|p| {
+                    let d = p.param.default.as_ref()?;
+                    unrun_expr(d).or_else(|| new_line(d).map(|line| (OBJECTS, line)))
+                })
+                .or_else(|| {
+                    let ctx = Ctx {
+                        ret_ref: m.by_ref.is_some(),
+                    };
+                    unrun_body(m.body.as_deref()?, ctx)
+                })
+        })
+    })
 }
 
 fn unrun_expr(x: &Expr<'_>) -> Option<(&'static str, u32)> {
     let exprs = |xs: &[Expr<'_>]| xs.iter().find_map(unrun_expr);
     match x {
+        Expr::Var(b"this", line) if !in_method() => Some((THIS_OUTSIDE, *line)),
         Expr::Null
         | Expr::Bool(_)
         | Expr::Int(_)
@@ -2296,7 +2707,9 @@ fn unrun_expr(x: &Expr<'_>) -> Option<(&'static str, u32)> {
         }),
         Expr::Dim(base, key, _) => unrun_expr(base).or_else(|| key.as_deref().and_then(unrun_expr)),
         Expr::Call { args, .. } => exprs(args),
-        Expr::Isset(xs) => exprs(xs),
+        // `$this` itself is asked of outside an object without a word.
+        Expr::Isset(xs) => xs.iter().filter(|x| !is_this(x)).find_map(unrun_expr),
+        Expr::Empty(a) if is_this(a) => None,
         Expr::Unary(_, a, _)
         | Expr::Cast(_, a, _)
         | Expr::Empty(a)
@@ -2328,30 +2741,31 @@ fn unrun_expr(x: &Expr<'_>) -> Option<(&'static str, u32)> {
                     .or_else(|| unrun_expr(value))
             })
         }),
-        // `new C` and `new C()`, by a class's name; every other `new` is not run yet.
-        Expr::New {
-            class: ClassRef::Named(_),
-            args,
-            ..
-        } if args.is_empty() => None,
-        Expr::New { line, .. } | Expr::Clone { line, .. } => Some((OBJECTS, *line)),
+        // `static` and `parent` are not run yet, nor `self` outside a method.
+        Expr::New { class, args, line } => match class {
+            ClassRef::Static | ClassRef::Parent => Some((OBJECTS, *line)),
+            ClassRef::SelfClass if !in_method() => Some((OBJECTS, *line)),
+            ClassRef::Dynamic(c) => unrun_expr(c).or_else(|| exprs(args)),
+            _ => exprs(args),
+        },
+        Expr::Clone { line, .. } => Some((OBJECTS, *line)),
         Expr::Throw(_, line) => Some((EXCEPTIONS, *line)),
         Expr::Magic(_, line) => Some(("magic constants", *line)),
-        Expr::Prop {
-            base,
-            name,
-            nullsafe: false,
-            ..
-        } if !is_this(base) => unrun_expr(base).or_else(|| unrun_member(name)),
-        Expr::Prop { base, line, .. } | Expr::MethodCall { base, line, .. } => {
-            unrun_expr(base).or(Some((OBJECTS, *line)))
-        }
+        Expr::Prop { base, name, .. } => unrun_expr(base).or_else(|| unrun_member(name)),
+        Expr::MethodCall {
+            base, name, args, ..
+        } => unrun_expr(base)
+            .or_else(|| unrun_member(name))
+            .or_else(|| exprs(args)),
         Expr::StaticProp { class, line, .. }
         | Expr::StaticCall { class, line, .. }
         | Expr::ClassConst { class, line, .. }
         | Expr::ClassName(class, line) => unrun_class(class).or(Some((CLASSES, *line))),
-        // Refused where they are compiled, as they were before they were read.
-        Expr::InstanceOf(a, class, _) => unrun_expr(a).or_else(|| unrun_class(class)),
+        Expr::InstanceOf(a, class, line) => unrun_expr(a).or_else(|| match class {
+            ClassRef::Static | ClassRef::Parent => Some((OBJECTS, *line)),
+            ClassRef::SelfClass if !in_method() => Some((OBJECTS, *line)),
+            _ => unrun_class(class),
+        }),
         Expr::ObjectCast(a, _) => unrun_expr(a),
     }
 }
@@ -2391,7 +2805,7 @@ fn unrun_write(x: &Expr<'_>) -> Option<(&'static str, u32)> {
         }
     }
     let rooted = match at {
-        Expr::Var(name, _) => *name != b"this" && *name != GLOBALS,
+        Expr::Var(name, _) => (*name != b"this" || in_method()) && *name != GLOBALS,
         Expr::VarVar(..) => true,
         _ => false,
     };
@@ -2479,5 +2893,233 @@ fn unrun_target(target: &AsValue<'_>) -> Option<(&'static str, u32)> {
         AsValue::Var(_) => None,
         AsValue::Named(x) | AsValue::Place(x) => unrun_ref(x),
         AsValue::List(pattern) => unrun_pattern(pattern),
+    }
+}
+
+/// The variables a function's body names, in the order PHP numbers them, which is the order a
+/// returning call lets them go: as the code is written, but a `while`'s and a `for`'s condition
+/// after its body (a `for`'s step before its condition), a `foreach`'s value before its key, and
+/// the value of a list assignment before its places. `$this` is not among them, nor what a nested
+/// function or class declares.
+fn named_vars<'s>(stmts: &[Stmt<'s>], out: &mut Vec<&'s [u8]>) {
+    for s in stmts {
+        stmt_vars(s, out);
+    }
+}
+
+fn name_var<'s>(name: &'s [u8], out: &mut Vec<&'s [u8]>) {
+    if name != b"this" && !out.contains(&name) {
+        out.push(name);
+    }
+}
+
+fn stmt_vars<'s>(s: &Stmt<'s>, out: &mut Vec<&'s [u8]>) {
+    let exprs =
+        |xs: &[Expr<'s>], out: &mut Vec<&'s [u8]>| xs.iter().for_each(|x| expr_vars(x, out));
+    match &s.kind {
+        StmtKind::Html(_)
+        | StmtKind::Break(_)
+        | StmtKind::Continue(_)
+        | StmtKind::Function(_)
+        | StmtKind::Class(_)
+        | StmtKind::Try { .. } => {}
+        StmtKind::Echo(xs) | StmtKind::Global(xs) | StmtKind::Unset(xs) => exprs(xs, out),
+        StmtKind::Expr(x) => expr_vars(x, out),
+        StmtKind::Return(x) => x.iter().for_each(|x| expr_vars(x, out)),
+        StmtKind::If { arms, otherwise } => {
+            for (c, b) in arms {
+                expr_vars(c, out);
+                named_vars(b, out);
+            }
+            if let Some(b) = otherwise {
+                named_vars(b, out);
+            }
+        }
+        StmtKind::While { cond, body } => {
+            named_vars(body, out);
+            expr_vars(cond, out);
+        }
+        StmtKind::DoWhile { body, cond } => {
+            named_vars(body, out);
+            expr_vars(cond, out);
+        }
+        StmtKind::For {
+            init,
+            cond,
+            step,
+            body,
+        } => {
+            exprs(init, out);
+            named_vars(body, out);
+            exprs(step, out);
+            exprs(cond, out);
+        }
+        StmtKind::Foreach {
+            subject,
+            key,
+            value,
+            body,
+            ..
+        } => {
+            expr_vars(subject, out);
+            target_vars(value, out);
+            if let Some(k) = key {
+                target_vars(k, out);
+            }
+            named_vars(body, out);
+        }
+        StmtKind::Block(b) => named_vars(b, out),
+        StmtKind::Switch { subject, cases } => {
+            expr_vars(subject, out);
+            for (c, _) in cases {
+                c.iter().for_each(|c| expr_vars(c, out));
+            }
+            for (_, b) in cases {
+                named_vars(b, out);
+            }
+        }
+        StmtKind::Static(decls) => {
+            for (name, init) in decls {
+                name_var(name, out);
+                init.iter().for_each(|x| expr_vars(x, out));
+            }
+        }
+    }
+}
+
+fn target_vars<'s>(t: &AsValue<'s>, out: &mut Vec<&'s [u8]>) {
+    match t {
+        AsValue::Var(n) => name_var(n, out),
+        AsValue::Named(x) | AsValue::Place(x) => expr_vars(x, out),
+        AsValue::List(p) => pattern_vars(p, out),
+    }
+}
+
+fn pattern_vars<'s>(p: &Pattern<'s>, out: &mut Vec<&'s [u8]>) {
+    for place in p.places.iter().flatten() {
+        place.key.iter().for_each(|k| expr_vars(k, out));
+        match &place.target {
+            Target::Place(x) => expr_vars(x, out),
+            Target::List(inner) => pattern_vars(inner, out),
+        }
+    }
+}
+
+fn class_vars<'s>(c: &ClassRef<'s>, out: &mut Vec<&'s [u8]>) {
+    if let ClassRef::Dynamic(x) = c {
+        expr_vars(x, out);
+    }
+}
+
+fn member_vars<'s>(m: &MemberName<'s>, out: &mut Vec<&'s [u8]>) {
+    if let MemberName::Dynamic(x) = m {
+        expr_vars(x, out);
+    }
+}
+
+fn expr_vars<'s>(x: &Expr<'s>, out: &mut Vec<&'s [u8]>) {
+    let exprs =
+        |xs: &[Expr<'s>], out: &mut Vec<&'s [u8]>| xs.iter().for_each(|x| expr_vars(x, out));
+    let item = |i: &Item<'s>, out: &mut Vec<&'s [u8]>| {
+        i.key.iter().for_each(|k| expr_vars(k, out));
+        expr_vars(&i.value, out);
+    };
+    match x {
+        Expr::Null
+        | Expr::Bool(_)
+        | Expr::Int(_)
+        | Expr::Float(_)
+        | Expr::Str(_)
+        | Expr::Dir
+        | Expr::File
+        | Expr::Line(_)
+        | Expr::Magic(..)
+        | Expr::Refused { .. } => {}
+        Expr::Var(n, _) => name_var(n, out),
+        Expr::VarVar(a, _)
+        | Expr::Unary(_, a, _)
+        | Expr::Cast(_, a, _)
+        | Expr::Empty(a)
+        | Expr::Include(_, a, _)
+        | Expr::Print(a, _)
+        | Expr::Throw(a, _)
+        | Expr::ObjectCast(a, _) => expr_vars(a, out),
+        Expr::Interp(parts, _) => {
+            for p in parts {
+                if let Part::Expr(x) = p {
+                    expr_vars(x, out);
+                }
+            }
+        }
+        Expr::Dim(a, b, _) => {
+            expr_vars(a, out);
+            b.iter().for_each(|b| expr_vars(b, out));
+        }
+        Expr::Call { args, .. } | Expr::Isset(args) => exprs(args, out),
+        Expr::Bin(_, a, b, _)
+        | Expr::Coalesce(a, b)
+        | Expr::Assign(a, b, _)
+        | Expr::AssignRef(a, b, _)
+        | Expr::AssignOp(_, a, b, _)
+        | Expr::AssignCoalesce(a, b, _) => {
+            expr_vars(a, out);
+            expr_vars(b, out);
+        }
+        Expr::Ternary(c, t, o) => {
+            expr_vars(c, out);
+            t.iter().for_each(|t| expr_vars(t, out));
+            expr_vars(o, out);
+        }
+        Expr::IncDec { place, .. } => expr_vars(place, out),
+        Expr::Array(items, _, _) => items.iter().for_each(|i| item(i, out)),
+        Expr::List(items, _, _) => items.iter().flatten().for_each(|i| item(i, out)),
+        Expr::Destructure(pattern, value, _) => {
+            expr_vars(value, out);
+            pattern_vars(pattern, out);
+        }
+        Expr::Match { subject, arms, .. } => {
+            expr_vars(subject, out);
+            for (conds, _) in arms {
+                conds.iter().flatten().for_each(|c| expr_vars(c, out));
+            }
+            for (_, value) in arms {
+                expr_vars(value, out);
+            }
+        }
+        Expr::New { class, args, .. } => {
+            class_vars(class, out);
+            exprs(args, out);
+        }
+        Expr::Prop { base, name, .. } => {
+            expr_vars(base, out);
+            member_vars(name, out);
+        }
+        Expr::MethodCall {
+            base, name, args, ..
+        } => {
+            expr_vars(base, out);
+            member_vars(name, out);
+            exprs(args, out);
+        }
+        Expr::StaticProp { class, name, .. } | Expr::ClassConst { class, name, .. } => {
+            class_vars(class, out);
+            member_vars(name, out);
+        }
+        Expr::StaticCall {
+            class, name, args, ..
+        } => {
+            class_vars(class, out);
+            member_vars(name, out);
+            exprs(args, out);
+        }
+        Expr::ClassName(class, _) => class_vars(class, out),
+        Expr::InstanceOf(a, class, _) => {
+            expr_vars(a, out);
+            class_vars(class, out);
+        }
+        Expr::Clone { subject, with, .. } => {
+            expr_vars(subject, out);
+            with.iter().for_each(|w| expr_vars(w, out));
+        }
     }
 }
