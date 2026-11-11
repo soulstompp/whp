@@ -241,3 +241,241 @@ Node Object
     }
     assert_eq!(String::from_utf8_lossy(&out), want);
 }
+
+/// Objects as values: `foreach` over objects by value and by reference, properties made and
+/// unset as a walk goes, a reference left by a walk written through; comparisons of nested
+/// objects; and the three printers on objects nested in arrays and objects, `*RECURSION*` among
+/// them. Every count of holders is exact after every instruction, and the page gives PHP's bytes.
+#[test]
+fn every_holder_count_is_exact_through_objects_as_values() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("counts_values");
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = dir.join("values.php");
+    std::fs::write(
+        &page,
+        r#"<?php
+#[AllowDynamicProperties]
+class P { public $a = 1; public $b = [2]; public $c; }
+function walk($o) { $s = ""; foreach ($o as $k => $v) { $s .= $k; if ($k == "a") { $o->d = new P; unset($o->b); } } return $s; }
+$p = new P; $p->c = new P; echo walk($p), "\n";
+foreach ($p as $k => &$v) { if (is_int($v)) $v = $v * 10; } unset($v);
+$pc = $p->c; foreach ($pc as $k => &$v) { $v = [$k]; } echo $p->c->a[0], "\n";
+foreach ((object) ['x' => new stdClass, 'y' => 2] as $k => $v) { echo $k, gettype($v); } echo "\n";
+function byref() { $o = new P; foreach ($o as &$v) { $v = new stdClass; } return $o; }
+$r = byref(); unset($v);
+$q = new P; $q->c = new P; $q2 = new P; $q2->c = new P;
+var_dump($q == $q2, $q < $q2, $q <=> $q2, $q === $q2, $q == new stdClass, $q > "s", $q < [1], $q == null);
+$q2->c->a = 2; var_dump($q == $q2, $q < $q2, $q2 <=> $q);
+$s1 = (object) ['k' => [new P]]; $s2 = (object) ['k' => [new P]]; var_dump($s1 == $s2, in_array($s1, [$s2]), array_search($s1, ['z' => 0, 'w' => $s2], true));
+var_export([$p, 'r' => $r, 's' => $s1]); echo "\n";
+print_r($p); echo print_r($s1, true);
+$n = new stdClass; $n->self = $n; $n->list = [$n, $q]; var_dump($n); print_r($n); echo "\n";
+echo spl_object_id($q), " ", spl_object_hash($q), " ", get_class($q), " ", count(get_object_vars($p)), "\n";
+var_dump(property_exists($p, 'd'), property_exists('P', 'd'), method_exists('p', 'nope'), get_class_methods($p));
+"#,
+    )
+    .unwrap();
+    let want = r#"acd
+a
+xobjectyinteger
+bool(true)
+bool(false)
+int(0)
+bool(false)
+bool(false)
+bool(true)
+bool(false)
+bool(false)
+bool(false)
+bool(true)
+int(1)
+bool(true)
+bool(true)
+bool(false)
+array (
+  0 => 
+  \P::__set_state(array(
+     'a' => 10,
+     'c' => 
+    \P::__set_state(array(
+       'a' => 
+      array (
+        0 => 'a',
+      ),
+       'b' => 
+      array (
+        0 => 'b',
+      ),
+       'c' => 2,
+    )),
+     'd' => 
+    \P::__set_state(array(
+       'a' => 1,
+       'b' => 
+      array (
+        0 => 2,
+      ),
+       'c' => NULL,
+    )),
+  )),
+  'r' => 
+  \P::__set_state(array(
+     'a' => 
+    (object) array(
+    ),
+     'b' => 
+    (object) array(
+    ),
+     'c' => 
+    (object) array(
+    ),
+  )),
+  's' => 
+  (object) array(
+     'k' => 
+    array (
+      0 => 
+      \P::__set_state(array(
+         'a' => 1,
+         'b' => 
+        array (
+          0 => 2,
+        ),
+         'c' => NULL,
+      )),
+    ),
+  ),
+)
+P Object
+(
+    [a] => 10
+    [c] => P Object
+        (
+            [a] => Array
+                (
+                    [0] => a
+                )
+
+            [b] => Array
+                (
+                    [0] => b
+                )
+
+            [c] => 2
+        )
+
+    [d] => P Object
+        (
+            [a] => 1
+            [b] => Array
+                (
+                    [0] => 2
+                )
+
+            [c] => 
+        )
+
+)
+stdClass Object
+(
+    [k] => Array
+        (
+            [0] => P Object
+                (
+                    [a] => 1
+                    [b] => Array
+                        (
+                            [0] => 2
+                        )
+
+                    [c] => 
+                )
+
+        )
+
+)
+object(stdClass)#16 (2) {
+  ["self"]=>
+  *RECURSION*
+  ["list"]=>
+  array(2) {
+    [0]=>
+    *RECURSION*
+    [1]=>
+    object(P)#8 (3) {
+      ["a"]=>
+      int(1)
+      ["b"]=>
+      array(1) {
+        [0]=>
+        int(2)
+      }
+      ["c"]=>
+      object(P)#9 (3) {
+        ["a"]=>
+        int(1)
+        ["b"]=>
+        array(1) {
+          [0]=>
+          int(2)
+        }
+        ["c"]=>
+        NULL
+      }
+    }
+  }
+}
+stdClass Object
+(
+    [self] => stdClass Object
+ *RECURSION*
+    [list] => Array
+        (
+            [0] => stdClass Object
+ *RECURSION*
+            [1] => P Object
+                (
+                    [a] => 1
+                    [b] => Array
+                        (
+                            [0] => 2
+                        )
+
+                    [c] => P Object
+                        (
+                            [a] => 1
+                            [b] => Array
+                                (
+                                    [0] => 2
+                                )
+
+                            [c] => 
+                        )
+
+                )
+
+        )
+
+)
+
+8 00000000000000080000000000000000 P 3
+bool(true)
+bool(false)
+bool(false)
+array(0) {
+}
+"#;
+    let store = Files::default();
+    let dir = dir.canonicalize().unwrap();
+    let entry = store
+        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        .expect("the page compiles");
+    let mut request = Request::new(&store, entry);
+    request.audit_counts();
+    let mut out = Vec::new();
+    match request.resume(&mut out) {
+        Ok(Step::Done(_)) => {}
+        other => panic!("the page stopped: {other:?}"),
+    }
+    assert_eq!(String::from_utf8_lossy(&out), want);
+}

@@ -11,11 +11,12 @@ use std::sync::LazyLock;
 
 use crate::Refusal;
 use crate::block::{At, Blocks, Move};
+use crate::compile::Class;
 use crate::number::Mode;
 use crate::value::{
     ArrayRef, CellRef, Key, Num, Numeric, ObjRef, Piece, Slot, Str, Text, Value, compare,
-    float_to_int, holds_itself, identical, loose_equal, numeric, past_int, piece, spaceship,
-    string_fits, to_float, to_int, to_key, truthy, type_name, whole,
+    float_to_int, holds_itself, identical, loose_equal, numeric, past_int, piece, string_fits,
+    to_float, to_int, to_key, truthy, type_name, whole,
 };
 
 /// The functions PHP has, by lowercased name, as PHP 8.5.11 lists them (`functions.txt`).
@@ -120,6 +121,12 @@ pub fn find(name: &[u8]) -> Option<Builtin> {
         b"json_encode" => json_encode,
         b"json_last_error" => json_last_error,
         b"json_last_error_msg" => json_last_error_msg,
+        b"is_object" => is_object,
+        b"spl_object_id" => spl_object_id,
+        b"spl_object_hash" => spl_object_hash,
+        b"get_class" => get_class,
+        b"get_object_vars" => get_object_vars,
+        b"array_search" => array_search,
         _ => return None,
     })
 }
@@ -291,6 +298,12 @@ fn array_arg(v: Value, name: &str, line: u32) -> Result<ArrayRef, Refusal> {
 /// too.
 fn count(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
     arity(args, 1, 2, "count", line)?;
+    if let Value::Object(_) = args[0] {
+        return Err(Refusal::at(
+            "count() of an object, an error PHP throws",
+            line,
+        ));
+    }
     let a = array_arg(args[0], "count", line)?;
     let recursive = match args.get(1) {
         None | Some(Value::Int(0)) => false,
@@ -817,15 +830,24 @@ fn quoted(s: &[u8], out: &mut Vec<u8>) {
     }
 }
 
-/// A value as `var_export` writes it, its later lines indented by `pad`.
+/// A value as `var_export` writes it, its later lines indented by `pad`. An object is written as
+/// a call of its class's `__set_state` with an array of its properties, a `stdClass` as that
+/// array cast to an object. An object met again inside itself is refused, as PHP warns there.
 fn export(
     b: &Blocks,
     v: Value,
     pad: usize,
     out: &mut Vec<u8>,
-    path: &mut Vec<ArrayRef>,
+    inside: &mut Inside,
     line: u32,
 ) -> Result<(), Refusal> {
+    // An array or an object written as an element or a property starts on a line of its own.
+    let nested = |e: Value, out: &mut Vec<u8>| {
+        if matches!(e, Value::Array(_) | Value::Object(_)) {
+            out.push(b'\n');
+            spaces(out, pad + 2);
+        }
+    };
     match v {
         Value::Null => out.extend_from_slice(b"NULL"),
         Value::Bool(x) => out.extend_from_slice(if x { b"true" } else { b"false" }),
@@ -835,9 +857,40 @@ fn export(
         Value::Int(i) => out.extend_from_slice(Text::of_int(i).bytes()),
         Value::Float(x) => crate::print::export(x, out),
         Value::Str(s) => quoted(b.bytes(s), out),
-        Value::Object(_) => return Err(Refusal::at("var_export() of an object", line)),
+        Value::Object(o) => {
+            if inside.objects.contains(&o) {
+                return Err(Refusal::at(
+                    "var_export() of an object that holds itself, a warning PHP prints",
+                    line,
+                ));
+            }
+            inside.objects.push(o);
+            let class = b.class_of(o);
+            let std = *class.key == *b"stdclass";
+            if std {
+                out.extend_from_slice(b"(object) array(\n");
+            } else {
+                out.push(b'\\');
+                out.extend_from_slice(&class.name);
+                out.extend_from_slice(b"::__set_state(array(\n");
+            }
+            for (k, s) in b.object_props(o) {
+                spaces(out, pad + 3);
+                let mut name = Vec::new();
+                key_text(b, k, &mut name);
+                quoted(&name, out);
+                out.extend_from_slice(b" => ");
+                let e = b.deref(s);
+                nested(e, out);
+                export(b, e, pad + 2, out, inside, line)?;
+                out.extend_from_slice(b",\n");
+            }
+            spaces(out, pad);
+            out.extend_from_slice(if std { b")" } else { b"))" });
+            inside.objects.pop();
+        }
         Value::Array(a) => {
-            enter(a, path, "printed", line)?;
+            enter(a, &mut inside.arrays, "printed", line)?;
             out.extend_from_slice(b"array (\n");
             for (k, e) in b.entries(a) {
                 spaces(out, pad + 2);
@@ -846,16 +899,13 @@ fn export(
                     Key::Str(s) => quoted(b.bytes(s), out),
                 }
                 out.extend_from_slice(b" => ");
-                if matches!(e, Value::Array(_)) {
-                    out.push(b'\n');
-                    spaces(out, pad + 2);
-                }
-                export(b, e, pad + 2, out, path, line)?;
+                nested(e, out);
+                export(b, e, pad + 2, out, inside, line)?;
                 out.extend_from_slice(b",\n");
             }
             spaces(out, pad);
             out.push(b')');
-            path.pop();
+            inside.arrays.pop();
         }
     }
     Ok(())
@@ -945,7 +995,7 @@ fn var_export(
 ) -> Result<Value, Refusal> {
     arity(args, 1, 2, "var_export", line)?;
     let mut text = Vec::new();
-    export(b, args[0], 0, &mut text, &mut Vec::new(), line)?;
+    export(b, args[0], 0, &mut text, &mut Inside::default(), line)?;
     if returns_text(b, args, line)? {
         return Ok(Value::Str(b.adopt(b.depth(), text)));
     }
@@ -1257,10 +1307,21 @@ fn extreme(
     }
     let mut best = first;
     for &v in &values[1..] {
-        if spaceship(b, v, best, line)? == keep {
+        // Where two values have no order, PHP's answer depends on the order it compares them in.
+        let Some(o) = compare(b, v, best, line)? else {
+            return Err(Refusal::at(
+                format!(
+                    "{name}() of values that have no order, which PHP answers by its own algorithm"
+                ),
+                line,
+            ));
+        };
+        if o as i64 == keep {
             best = v;
         }
     }
+    // The result is one more holder of the value it is.
+    b.share(best);
     Ok(best)
 }
 
@@ -2713,6 +2774,233 @@ fn json_last_error_msg(
         _ => b"No error",
     };
     Ok(Value::Str(Str::Page(msg)))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Objects
+
+/// What a built-in that may name a class by a string finds classes through: the class a
+/// lowercased name names, where the request has declared it or it is `stdClass`.
+pub type Classes<'a> = &'a dyn Fn(&[u8]) -> Option<&'static Class>;
+
+/// A built-in that may name a class by a string: its blocks, the classes, its arguments and its
+/// line.
+pub type ClassBuiltin = fn(&mut Blocks, Classes<'_>, &[Value], u32) -> Result<Value, Refusal>;
+
+/// The function PHP calls by this lowercased name that may name a class by a string, if whp runs
+/// it.
+pub fn find_by_class(name: &[u8]) -> Option<ClassBuiltin> {
+    Some(match name {
+        b"property_exists" => property_exists,
+        b"method_exists" => method_exists,
+        b"get_class_methods" => get_class_methods,
+        _ => return None,
+    })
+}
+
+/// An object argument, or what PHP throws for anything else.
+fn object_arg(v: Value, name: &str, line: u32) -> Result<ObjRef, Refusal> {
+    match v {
+        Value::Object(o) => Ok(o),
+        _ => Err(Refusal::at(
+            format!("{name}() given something other than an object, an error PHP throws"),
+            line,
+        )),
+    }
+}
+
+/// The class an argument names: an object's, or the one a string names, a leading `\` and the
+/// case of its letters left aside; none where no class has that name. One of PHP's own that whp
+/// does not have is refused, and so is an argument neither an object nor a string, as PHP throws
+/// for it.
+fn class_arg(
+    b: &Blocks,
+    classes: Classes<'_>,
+    v: Value,
+    name: &str,
+    line: u32,
+) -> Result<Option<&'static Class>, Refusal> {
+    match v {
+        Value::Object(o) => Ok(Some(b.class_of(o))),
+        Value::Str(s) => {
+            let written = b.bytes(s);
+            let key = written
+                .strip_prefix(b"\\")
+                .unwrap_or(written)
+                .to_ascii_lowercase();
+            if let Some(c) = classes(&key) {
+                return Ok(Some(c));
+            }
+            if php_has_class(&key) {
+                return Err(Refusal::at(
+                    format!(
+                        "the class {}, which whp does not have",
+                        String::from_utf8_lossy(&key)
+                    ),
+                    line,
+                ));
+            }
+            Ok(None)
+        }
+        _ => Err(Refusal::at(
+            format!(
+                "{name}() given something other than an object or a class name, an error PHP throws"
+            ),
+            line,
+        )),
+    }
+}
+
+/// `is_object($v)`.
+fn is_object(_: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "is_object", line)?;
+    Ok(Value::Bool(matches!(args[0], Value::Object(_))))
+}
+
+/// `spl_object_id($o)`: the object's id.
+fn spl_object_id(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "spl_object_id", line)?;
+    let o = object_arg(args[0], "spl_object_id", line)?;
+    Ok(Value::Int(b.object_id(o)))
+}
+
+/// `spl_object_hash($o)`: the object's id in sixteen hex digits, then sixteen zeros, as PHP
+/// writes it.
+fn spl_object_hash(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "spl_object_hash", line)?;
+    let o = object_arg(args[0], "spl_object_hash", line)?;
+    let hash = format!("{:016x}{:016x}", b.object_id(o), 0);
+    Ok(made(b, hash.into_bytes()))
+}
+
+/// `get_class($o)`: the name of the object's class, as declared. With no argument, PHP
+/// deprecates it in a method and throws outside one, so both are refused.
+fn get_class(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    if args.is_empty() {
+        return Err(Refusal::at(
+            if b.has_var(b.depth(), b"this") {
+                "get_class() with no argument, a deprecation PHP prints"
+            } else {
+                "get_class() with no argument outside a class, an error PHP throws"
+            },
+            line,
+        ));
+    }
+    arity(args, 1, 1, "get_class", line)?;
+    let o = object_arg(args[0], "get_class", line)?;
+    Ok(Value::Str(Str::Page(&b.class_of(o).name)))
+}
+
+/// `get_object_vars($o)`: the object's properties as an array, keyed as `(array)` keys them.
+fn get_object_vars(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "get_object_vars", line)?;
+    let o = object_arg(args[0], "get_object_vars", line)?;
+    Ok(Value::Array(b.object_to_array(o, b.depth(), line)?))
+}
+
+/// `property_exists($object_or_class, $name)`: whether the class declares the property, set on
+/// the object or not, or the object has one made by that name; false for a name no class has.
+fn property_exists(
+    b: &mut Blocks,
+    classes: Classes<'_>,
+    args: &[Value],
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 2, 2, "property_exists", line)?;
+    let class = class_arg(b, classes, args[0], "property_exists", line)?;
+    let name = string_arg(b, args[1], line)?;
+    let Some(class) = class else {
+        return Ok(Value::Bool(false));
+    };
+    let made = match args[0] {
+        Value::Object(o) => b.has_made_prop(o, &name),
+        _ => false,
+    };
+    Ok(Value::Bool(class.declared(&name).is_some() || made))
+}
+
+/// `method_exists($object_or_class, $name)`: whether the class has the method, its name read
+/// without regard to case; false for a name no class has.
+fn method_exists(
+    b: &mut Blocks,
+    classes: Classes<'_>,
+    args: &[Value],
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 2, 2, "method_exists", line)?;
+    let class = class_arg(b, classes, args[0], "method_exists", line)?;
+    let name = string_arg(b, args[1], line)?.to_ascii_lowercase();
+    Ok(Value::Bool(
+        class.is_some_and(|c| c.method(&name).is_some()),
+    ))
+}
+
+/// `get_class_methods($object_or_class)`: the names of the class's methods, as declared, in the
+/// order declared. A name no class has PHP throws for, so it is refused.
+fn get_class_methods(
+    b: &mut Blocks,
+    classes: Classes<'_>,
+    args: &[Value],
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "get_class_methods", line)?;
+    let Some(class) = class_arg(b, classes, args[0], "get_class_methods", line)? else {
+        return Err(Refusal::at(
+            "get_class_methods() given a name no class has, an error PHP throws",
+            line,
+        ));
+    };
+    let names = b.new_array(b.depth());
+    for m in &class.methods {
+        b.push(names, Value::Str(Str::Page(&m.name)), line)?;
+    }
+    Ok(Value::Array(names))
+}
+
+/// `array_search($needle, $haystack, $strict)`: the key of the first element equal to the
+/// needle, by `==` or, where strict, `===`; false where there is none.
+fn array_search(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 2, 3, "array_search", line)?;
+    let a = array_arg(args[1], "array_search", line)?;
+    let strict = match args.get(2) {
+        None => false,
+        Some(Value::Null) => return Err(Refusal::at("null passed where a bool is wanted", line)),
+        Some(Value::Array(_)) => {
+            return Err(Refusal::at("an array passed where a bool is wanted", line));
+        }
+        Some(v) => truthy(b, *v, line)?,
+    };
+    for (k, v) in b.entries(a) {
+        let found = if strict {
+            identical(b, args[0], v, line)?
+        } else {
+            loose_equal(b, args[0], v, line)?
+        };
+        if found {
+            return Ok(k.value());
+        }
+    }
+    Ok(Value::Bool(false))
 }
 
 #[cfg(test)]

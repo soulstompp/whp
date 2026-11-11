@@ -957,6 +957,44 @@ impl Blocks {
         obj.props.iter().flatten().count() + obj.dynamic.map_or(0, |d| self.len(d))
     }
 
+    /// Whether a property an object's class declares is unset on it.
+    pub fn declared_unset(&self, o: ObjRef) -> bool {
+        self.object(o).props.iter().any(Option::is_none)
+    }
+
+    /// Whether object `o` has a property made on it by this name.
+    pub fn has_made_prop(&self, o: ObjRef, name: &[u8]) -> bool {
+        self.object(o).dynamic.is_some_and(|d| {
+            self.array(d)
+                .entries
+                .iter()
+                .flatten()
+                .any(|&(k, _)| matches!(k, Key::Str(s) if self.bytes(s) == name))
+        })
+    }
+
+    /// The array of the properties made on an object, if any has been made.
+    pub fn object_dynamic(&self, o: ObjRef) -> Option<ArrayRef> {
+        self.object(o).dynamic
+    }
+
+    /// The property at a place of a walk over object `o`, set or not, by its name, and how many
+    /// places there are: its declared properties first, then the places of the array of those
+    /// made on it, a removed one's place among them.
+    pub fn prop_at(&self, o: ObjRef, pos: usize) -> (Option<(Key, Slot)>, usize) {
+        let obj = self.object(o);
+        let class: &'static Class = obj.class;
+        let declared = obj.props.len();
+        let made = obj.dynamic.map_or(0, |d| self.array(d).entries.len());
+        let e = if pos < declared {
+            obj.props[pos].map(|s| (Key::Str(Str::Page(&class.props[pos][..])), s))
+        } else {
+            obj.dynamic
+                .and_then(|d| self.array(d).entries.get(pos - declared).copied().flatten())
+        };
+        (e, declared + made)
+    }
+
     /// Puts `s` in the property `name` of object `o` as it is, giving back what it held. A
     /// property the object's class does not declare is made where the class takes such
     /// properties; elsewhere PHP deprecates making one, so it is refused.

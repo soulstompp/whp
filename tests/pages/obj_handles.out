@@ -1,0 +1,53 @@
+1: 1
+2: 2
+3: 2
+4: 992
+5: 5
+6: object(H)#3 (1) {
+  ["v"]=>
+  int(0)
+}
+7: 3
+8: bool(true)
+bool(false)
+bool(false)
+bool(true)
+9: bool(false)
+10: bool(true)
+11: bool(false)
+12: bool(true)
+13: bool(true)
+14: bool(true)
+int(-1)
+int(1)
+15: bool(true)
+bool(false)
+16: bool(false)
+bool(true)
+bool(false)
+17: 0
+19: 88
+20: 4
+21: same
+22: bool(true)
+int(32)
+23: bool(true)
+bool(true)
+24: bool(true)
+25: yn
+26: 1
+27: 0
+28: bool(false)
+bool(true)
+int(-1)
+int(1)
+29: bool(false)
+bool(false)
+bool(false)
+int(1)
+30: int(1)
+bool(false)
+bool(false)
+32: bool(false)
+bool(false)
+36: 0

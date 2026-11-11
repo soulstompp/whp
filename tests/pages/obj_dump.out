@@ -1,0 +1,159 @@
+4:
+object(stdClass)#1 (1) {
+  ["self"]=>
+  *RECURSION*
+}
+5:
+stdClass Object
+(
+    [self] => stdClass Object
+ *RECURSION*
+)
+
+6:
+object(stdClass)#2 (2) {
+  ["a"]=>
+  object(stdClass)#3 (0) {
+  }
+  ["b"]=>
+  object(stdClass)#3 (0) {
+  }
+}
+stdClass Object
+(
+    [a] => stdClass Object
+        (
+        )
+
+    [b] => stdClass Object
+        (
+        )
+
+)
+
+8:
+array(2) {
+  [0]=>
+  object(stdClass)#4 (0) {
+  }
+  ["k"]=>
+  object(stdClass)#5 (1) {
+    ["x"]=>
+    array(1) {
+      [0]=>
+      int(1)
+    }
+  }
+}
+9:
+(object) array(
+   'a' => 1,
+   'b' => 
+  array (
+    0 => 1,
+  ),
+)
+10:
+array (
+  0 => 
+  (object) array(
+  ),
+  'k' => 
+  (object) array(
+     'z' => NULL,
+  ),
+)
+11:
+stdClass Object
+(
+)
+|Array
+(
+)
+|
+12:
+stdClass Object
+(
+)
+|
+14:
+object(stdClass)#4 (5) {
+  ["x"]=>
+  float(1)
+  ["y"]=>
+  NULL
+  ["z"]=>
+  bool(false)
+  ["w"]=>
+  float(-0)
+  ["v"]=>
+  float(1.0E+100)
+}
+15:
+object(stdClass)#4 (3) {
+  ["0"]=>
+  string(1) "a"
+  ["1x"]=>
+  string(1) "b"
+  ["quo'te"]=>
+  string(1) "c"
+}
+(object) array(
+   '0' => 'a',
+   '1x' => 'b',
+   'quo\'te' => 'c',
+)
+18:
+object(G)#5 (3) {
+  ["z"]=>
+  int(4)
+  ["a"]=>
+  int(2)
+  ["dyn"]=>
+  int(3)
+}
+24:
+stdClass Object
+(
+    [a] => stdClass Object
+        (
+            [b] => Array
+                (
+                    [0] => 1
+                    [1] => stdClass Object
+                        (
+                        )
+
+                )
+
+        )
+
+)
+
+26:
+array(2) {
+  [0]=>
+  object(stdClass)#8 (0) {
+  }
+  [1]=>
+  object(stdClass)#8 (0) {
+  }
+}
+27:
+object(stdClass)#7 (1) {
+  ["o"]=>
+  object(stdClass)#6 (1) {
+    ["o"]=>
+    *RECURSION*
+  }
+}
+stdClass Object
+(
+    [o] => stdClass Object
+        (
+            [o] => stdClass Object
+ *RECURSION*
+        )
+
+)
+

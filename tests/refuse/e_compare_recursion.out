@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Nesting level too deep - recursive dependency? in /w/e_compare_recursion.php:4
+Stack trace:
+#0 {main}
+  thrown in /w/e_compare_recursion.php on line 4

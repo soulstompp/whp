@@ -500,24 +500,27 @@ pub fn holds_itself(what: &str, line: u32) -> Refusal {
     Refusal::at(format!("an array that holds itself, {what}"), line)
 }
 
-/// What a comparison that meets an object refuses.
-fn compared_object(line: u32) -> Refusal {
-    Refusal::at("a comparison with an object", line)
+/// What a comparison has entered: the arrays on its path, and the objects on its left side.
+#[derive(Default)]
+struct Path {
+    arrays: Vec<ArrayRef>,
+    left: Vec<ObjRef>,
 }
 
-/// `a <=> b`, or none where they have no order: NAN on either side, or two arrays that cannot be
-/// compared.
+/// `a <=> b`, or none where they have no order: NAN on either side, two arrays that cannot be
+/// compared, or two objects of different classes or with different properties.
 pub fn compare(b: &Blocks, x: Value, y: Value, line: u32) -> Result<Option<Ordering>, Refusal> {
-    compare_on(b, x, y, line, &mut Vec::new())
+    compare_on(b, x, y, line, &mut Path::default())
 }
 
-/// `compare`, with the arrays on the path to `x` and `y`: one met again holds itself.
+/// `compare`, with what it has entered on the way to `x` and `y`: an array met again holds
+/// itself, and so does an object met again on the left side.
 fn compare_on(
     b: &Blocks,
     x: Value,
     y: Value,
     line: u32,
-    path: &mut Vec<ArrayRef>,
+    path: &mut Path,
 ) -> Result<Option<Ordering>, Refusal> {
     use Value::*;
     let number = |v: Value| match v {
@@ -532,12 +535,16 @@ fn compare_on(
                 line,
             ));
         }
-        (Object(_), _) | (_, Object(_)) => return Err(compared_object(line)),
+        (Object(p), Object(q)) => return compare_objects(b, p, q, line, path),
         (Null, Str(s)) => compare_strings(b"", b.bytes(s)),
         (Str(s), Null) => compare_strings(b.bytes(s), b""),
         (Bool(_) | Null, _) | (_, Bool(_) | Null) => {
             Some(truthy(b, x, line)?.cmp(&truthy(b, y, line)?))
         }
+        // An object of a class whp runs has no conversion to a string or an array, and stands
+        // above both.
+        (Object(_), Str(_) | Array(_)) => Some(Ordering::Greater),
+        (Str(_) | Array(_), Object(_)) => Some(Ordering::Less),
         (Int(_) | Float(_), Int(_) | Float(_)) => {
             number_order(number(x).expect("a number"), number(y).expect("a number"))
         }
@@ -553,6 +560,67 @@ fn compare_on(
         (Array(_), _) => Some(Ordering::Greater),
         (_, Array(_)) => Some(Ordering::Less),
     })
+}
+
+/// Two objects: the same one is equal to itself; objects of different classes have no order.
+/// Of one class, the one with fewer properties is less; with as many, they compare property by
+/// property in the left one's order, each found in the right one by its name, and have no order
+/// where a name is not there. An object met again on the left side holds itself, which PHP
+/// throws for; and where either has a declared property unset, PHP's answer depends on its own
+/// way of keeping properties, so both are refused.
+fn compare_objects(
+    b: &Blocks,
+    p: ObjRef,
+    q: ObjRef,
+    line: u32,
+    path: &mut Path,
+) -> Result<Option<Ordering>, Refusal> {
+    if p == q {
+        return Ok(Some(Ordering::Equal));
+    }
+    if b.class_of(p).key != b.class_of(q).key {
+        return Ok(None);
+    }
+    if path.left.contains(&p) {
+        return Err(Refusal::at(
+            "a comparison of objects that hold themselves, an error PHP throws",
+            line,
+        ));
+    }
+    if b.declared_unset(p) || b.declared_unset(q) {
+        return Err(Refusal::at(
+            "a comparison of objects with a declared property unset, which PHP answers by its own algorithm",
+            line,
+        ));
+    }
+    let (xs, ys) = (b.object_props(p), b.object_props(q));
+    match xs.len().cmp(&ys.len()) {
+        Ordering::Equal => {}
+        o => return Ok(Some(o)),
+    }
+    let name = |k: Key| match k {
+        Key::Str(s) => b.bytes(s).to_vec(),
+        Key::Int(i) => Text::of_int(i).bytes().to_vec(),
+    };
+    let right: std::collections::HashMap<Vec<u8>, Slot> =
+        ys.into_iter().map(|(k, s)| (name(k), s)).collect();
+    path.left.push(p);
+    let mut found = Some(Ordering::Equal);
+    for (k, s) in xs {
+        let Some(&t) = right.get(&name(k)) else {
+            found = None;
+            break;
+        };
+        match compare_on(b, b.deref(s), b.deref(t), line, path)? {
+            Some(Ordering::Equal) => {}
+            other => {
+                found = other;
+                break;
+            }
+        }
+    }
+    path.left.pop();
+    Ok(found)
 }
 
 /// Whether a numeric string that reads as a float is one PHP marks as written past the int
@@ -601,31 +669,31 @@ fn compare_arrays(
     x: ArrayRef,
     y: ArrayRef,
     line: u32,
-    path: &mut Vec<ArrayRef>,
+    path: &mut Path,
 ) -> Result<Option<Ordering>, Refusal> {
     match b.len(x).cmp(&b.len(y)) {
         Ordering::Equal => {}
         o => return Ok(Some(o)),
     }
-    if path.contains(&x) || path.contains(&y) {
+    if path.arrays.contains(&x) || path.arrays.contains(&y) {
         return Err(holds_itself("compared", line));
     }
-    let depth = path.len();
-    path.extend([x, y]);
+    let depth = path.arrays.len();
+    path.arrays.extend([x, y]);
     for (k, v) in b.entries(x) {
         let Some(w) = b.get(y, k) else {
-            path.truncate(depth);
+            path.arrays.truncate(depth);
             return Ok(None);
         };
         match compare_on(b, v, w, line, path)? {
             Some(Ordering::Equal) => {}
             other => {
-                path.truncate(depth);
+                path.arrays.truncate(depth);
                 return Ok(other);
             }
         }
     }
-    path.truncate(depth);
+    path.arrays.truncate(depth);
     Ok(Some(Ordering::Equal))
 }
 
@@ -643,7 +711,8 @@ pub fn spaceship(b: &Blocks, x: Value, y: Value, line: u32) -> Result<i64, Refus
     })
 }
 
-/// `a === b`: the same type and the same value; arrays hold the same pairs in the same order.
+/// `a === b`: the same type and the same value; arrays hold the same pairs in the same order, and
+/// two objects are the same object.
 pub fn identical(b: &Blocks, x: Value, y: Value, line: u32) -> Result<bool, Refusal> {
     identical_on(b, x, y, line, &mut Vec::new())
 }
@@ -657,7 +726,7 @@ fn identical_on(
 ) -> Result<bool, Refusal> {
     use Value::*;
     Ok(match (x, y) {
-        (Object(_), _) | (_, Object(_)) => return Err(compared_object(line)),
+        (Object(p), Object(q)) => p == q,
         (Null, Null) => true,
         (Bool(p), Bool(q)) => p == q,
         (Int(p), Int(q)) => p == q,
