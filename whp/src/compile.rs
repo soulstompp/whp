@@ -27,7 +27,7 @@ const GLOBALS_APPEND: &str = "[] on $GLOBALS, which PHP refuses";
 
 /// The variables PHP itself defines, which whp does not have yet: a page that names one is
 /// refused, since it would read them as unset.
-const PREDEFINED: &[&[u8]] = &[
+pub(crate) const PREDEFINED: &[&[u8]] = &[
     b"_SERVER",
     b"_GET",
     b"_POST",
@@ -101,6 +101,14 @@ pub enum Op {
     /// `global $var;`: the variable bound to the request's variable of its name, made as null
     /// where it is not set.
     GlobalBind(u32),
+    /// Pops a name and pushes the running scope's variable of that name, `$$name` or `${expr}`;
+    /// one not set is refused, as PHP warns, or read as null where `quiet`.
+    Named {
+        quiet: bool,
+    },
+    /// `global $$name;`: pops a name and binds the variable of that name as [`Op::GlobalBind`]
+    /// binds one.
+    GlobalNamed,
     /// Pops a key and a container, pushes the element.
     Dim,
     DimQuiet,
@@ -273,15 +281,27 @@ pub enum Op {
 }
 
 /// A place as an instruction names it: its variable, how many keys follow it, and whether the
-/// last is `[]`, which appends. Its keys are on the stack, `[]` taking none. Where `globals`, the
-/// place is `$GLOBALS[k]…`: its first key names the request's variable it starts from, and `var`
-/// names nothing.
+/// last is `[]`, which appends. Its keys are on the stack, `[]` taking none. Its root says where
+/// it starts.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Path {
     pub var: u32,
     pub depth: u32,
     pub append: bool,
-    pub globals: bool,
+    pub root: Root,
+}
+
+/// Where a place starts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Root {
+    /// The variable `var` names, in the running scope.
+    Var,
+    /// `$GLOBALS[k]…`: the first key names the request's variable it starts from, and `var` names
+    /// nothing.
+    Globals,
+    /// `$$name…` or `${expr}…`: the first key is the name of the running scope's variable it
+    /// starts from, and `var` names nothing.
+    Named,
 }
 
 impl Path {
@@ -698,17 +718,45 @@ impl PageCompiler {
                         e.emit(Op::IterInit);
                     }
                 }
-                let key = key.map(|k| self.var(e, k)).transpose()?;
+                // A key or a value written to a variable whose name is computed is written as a
+                // list's places are, from a step that pushes them.
+                let (key, named_key) = match key {
+                    None => (None, None),
+                    Some(AsValue::Var(k)) => (Some(self.var(e, k)?), None),
+                    Some(AsValue::Named(x)) => (None, Some(x)),
+                    Some(AsValue::List(_)) => unreachable!("a key is never a list"),
+                };
+                let pushes_key = key.is_some() || named_key.is_some();
                 let next = e.here();
                 let iter = match value {
-                    AsValue::Var(v) => {
+                    AsValue::Var(v) if named_key.is_none() => {
                         let value = self.var(e, v)?;
                         e.emit(Op::IterNext { key, value, end: 0 })
+                    }
+                    AsValue::Var(_) | AsValue::Named(_) => {
+                        let place = match value {
+                            AsValue::Var(v) => Expr::Var(v, s.line),
+                            AsValue::Named(x) => x.clone(),
+                            AsValue::List(_) => unreachable!("a variable"),
+                        };
+                        let iter = e.emit(Op::IterList {
+                            key: pushes_key,
+                            end: 0,
+                        });
+                        if by_ref {
+                            let to = self.path(e, &place, false)?;
+                            e.at_line(s.line);
+                            e.emit(Op::ListBind(to));
+                        } else {
+                            self.put(e, &place, s.line)?;
+                        }
+                        self.foreach_key(e, key, named_key, s.line)?;
+                        iter
                     }
                     // The value is written to the list's places first, then the key.
                     AsValue::List(pattern) => {
                         let iter = e.emit(Op::IterList {
-                            key: key.is_some(),
+                            key: pushes_key,
                             end: 0,
                         });
                         if by_ref {
@@ -718,10 +766,7 @@ impl PageCompiler {
                             self.unpack(e, pattern)?;
                             e.emit(Op::Pop);
                         }
-                        if let Some(k) = key {
-                            e.emit(Op::Store(k));
-                            e.emit(Op::Pop);
-                        }
+                        self.foreach_key(e, key, named_key, s.line)?;
                         iter
                     }
                 };
@@ -823,8 +868,19 @@ impl PageCompiler {
             }
             StmtKind::Global(names) => {
                 for name in names {
-                    let var = self.var(e, name)?;
-                    e.emit(Op::GlobalBind(var));
+                    match name {
+                        Expr::Var(name, line) => {
+                            e.at_line(*line);
+                            let var = self.var(e, name)?;
+                            e.emit(Op::GlobalBind(var));
+                        }
+                        Expr::VarVar(name, line) => {
+                            self.expr(e, name)?;
+                            e.at_line(*line);
+                            e.emit(Op::GlobalNamed);
+                        }
+                        _ => unreachable!("global names a variable"),
+                    }
                 }
             }
             StmtKind::Switch { subject, cases } => {
@@ -912,7 +968,7 @@ impl PageCompiler {
 
     /// The keys of a place, pushed in order, and the path naming it. A place ending in `[]`
     /// appends, which only an assignment may do. `$GLOBALS[k]…` starts from the request's
-    /// variable its first key names.
+    /// variable its first key names; `$$name…` from the variable its name, pushed first, names.
     fn path(
         &mut self,
         e: &mut Emitter,
@@ -931,19 +987,23 @@ impl PageCompiler {
                         return self.refuse(e, GLOBALS_APPEND);
                     }
                     let var = if globals { 0 } else { self.var(e, name)? };
-                    let depth = keys.len() as u32;
-                    for (n, k) in keys.iter().rev().enumerate() {
-                        match k {
-                            Some(k) => self.expr(e, k)?,
-                            None if n + 1 == keys.len() && append_ok => {}
-                            None => return self.refuse(e, "[] outside an assignment"),
-                        }
-                    }
+                    self.keys(e, &keys, append_ok)?;
                     return Ok(Path {
                         var,
-                        depth,
+                        depth: keys.len() as u32,
                         append,
-                        globals,
+                        root: if globals { Root::Globals } else { Root::Var },
+                    });
+                }
+                Expr::VarVar(name, line) => {
+                    self.expr(e, name)?;
+                    e.at_line(*line);
+                    self.keys(e, &keys, append_ok)?;
+                    return Ok(Path {
+                        var: 0,
+                        depth: keys.len() as u32 + 1,
+                        append,
+                        root: Root::Named,
                     });
                 }
                 Expr::Dim(base, key, line) => {
@@ -954,6 +1014,24 @@ impl PageCompiler {
                 _ => return self.refuse(e, "writing to this expression"),
             }
         }
+    }
+
+    /// The keys a place gathered from its outermost `[…]` inward, pushed innermost first; `[]`
+    /// may end them where `append_ok`.
+    fn keys(
+        &mut self,
+        e: &mut Emitter,
+        keys: &[Option<&Expr<'_>>],
+        append_ok: bool,
+    ) -> Result<(), Refusal> {
+        for (n, k) in keys.iter().rev().enumerate() {
+            match k {
+                Some(k) => self.expr(e, k)?,
+                None if n + 1 == keys.len() && append_ok => {}
+                None => return self.refuse(e, "[] outside an assignment"),
+            }
+        }
+        Ok(())
     }
 
     /// A place's keys, pushed in order, and the path naming it; `[]` may end it.
@@ -1148,6 +1226,24 @@ impl PageCompiler {
         }
     }
 
+    /// Writes a walk's key, on the stack, to the variable `key` or the place `named`, and pops it.
+    fn foreach_key(
+        &mut self,
+        e: &mut Emitter,
+        key: Option<u32>,
+        named: Option<&Expr<'_>>,
+        line: u32,
+    ) -> Result<(), Refusal> {
+        if let Some(k) = key {
+            e.emit(Op::Store(k));
+            e.emit(Op::Pop);
+        }
+        if let Some(x) = named {
+            self.put(e, x, line)?;
+        }
+        Ok(())
+    }
+
     /// Writes the value on the stack into a place of a list, and pops it.
     fn put(&mut self, e: &mut Emitter, place: &Expr<'_>, line: u32) -> Result<(), Refusal> {
         match place {
@@ -1187,7 +1283,7 @@ impl PageCompiler {
         for (at, a) in args.iter().enumerate() {
             let at = at as u32;
             match a {
-                Expr::Var(_, l) | Expr::Dim(_, _, l) if is_place(a) => {
+                Expr::Var(_, l) | Expr::VarVar(_, l) | Expr::Dim(_, _, l) if is_place(a) => {
                     let place = self.place(e, a)?;
                     e.at_line(*l);
                     e.emit(Op::Arg { n: at, place });
@@ -1211,6 +1307,18 @@ impl PageCompiler {
         Ok(())
     }
 
+    /// What `isset` or `empty` asks of: `$this` itself, which whp never sets, is asked of as null,
+    /// as PHP asks of it outside an object; anything else is read as [`Self::quiet`] reads it.
+    fn ask(&mut self, e: &mut Emitter, x: &Expr<'_>) -> Result<(), Refusal> {
+        if let Expr::Var(b"this", line) = x {
+            e.at_line(*line);
+            let null = self.lit(Lit::Null);
+            e.emit(Op::Lit(null));
+            return Ok(());
+        }
+        self.quiet(e, x, true)
+    }
+
     /// An expression read where an unset variable or a missing key is no error: it reads null.
     /// Where `ask`, as `isset` and `empty` read it.
     fn quiet(&mut self, e: &mut Emitter, x: &Expr<'_>, ask: bool) -> Result<(), Refusal> {
@@ -1219,6 +1327,15 @@ impl PageCompiler {
                 e.at_line(*line);
                 let n = self.var(e, name)?;
                 e.emit(Op::LoadQuiet(n));
+            }
+            // `isset` and `empty` read the name quietly too; `??` reads it as any value.
+            Expr::VarVar(name, line) => {
+                match ask {
+                    true => self.quiet(e, name, true)?,
+                    false => self.expr(e, name)?,
+                }
+                e.at_line(*line);
+                e.emit(Op::Named { quiet: true });
             }
             Expr::Dim(base, Some(key), line) if is_globals(base) => {
                 self.expr(e, key)?;
@@ -1275,6 +1392,11 @@ impl PageCompiler {
                 e.at_line(*line);
                 let n = self.var(e, name)?;
                 e.emit(Op::Load(n));
+            }
+            Expr::VarVar(name, line) => {
+                self.expr(e, name)?;
+                e.at_line(*line);
+                e.emit(Op::Named { quiet: false });
             }
             Expr::Dim(base, key, line) => {
                 let Some(key) = key else {
@@ -1533,13 +1655,16 @@ impl PageCompiler {
             Expr::Isset(places) => {
                 let mut shorts = Vec::new();
                 for (n, p) in places.iter().enumerate() {
-                    if !matches!(p, Expr::Var(..) | Expr::Dim(_, Some(_), _)) {
+                    if !matches!(
+                        p,
+                        Expr::Var(..) | Expr::VarVar(..) | Expr::Dim(_, Some(_), _)
+                    ) {
                         return self.refuse(
                             e,
                             "isset() on something other than a variable or an element",
                         );
                     }
-                    self.quiet(e, p, true)?;
+                    self.ask(e, p)?;
                     e.emit(Op::NotNull);
                     if n + 1 < places.len() {
                         shorts.push(e.emit(Op::JumpIfFalse(0)));
@@ -1558,7 +1683,7 @@ impl PageCompiler {
                 }
             }
             Expr::Empty(x) => {
-                self.quiet(e, x, true)?;
+                self.ask(e, x)?;
                 e.emit(Op::Unary(UnOp::Not));
             }
             Expr::Include(kind, path, line) => {
@@ -1620,7 +1745,7 @@ fn constant(x: &Expr<'_>) -> bool {
 /// Whether an expression names a slot: a variable, or an element of one.
 fn is_place(x: &Expr<'_>) -> bool {
     match x {
-        Expr::Var(..) => true,
+        Expr::Var(..) | Expr::VarVar(..) => true,
         Expr::Dim(base, _, _) => is_place(base),
         _ => false,
     }
@@ -1640,10 +1765,8 @@ fn first_unrun(stmts: &[Stmt<'_>]) -> Option<(&'static str, u32)> {
 fn unrun_stmt(s: &Stmt<'_>) -> Option<(&'static str, u32)> {
     let exprs = |xs: &[Expr<'_>]| xs.iter().find_map(unrun_expr);
     match &s.kind {
-        StmtKind::Html(_) | StmtKind::Break(_) | StmtKind::Continue(_) | StmtKind::Global(_) => {
-            None
-        }
-        StmtKind::Echo(xs) | StmtKind::Unset(xs) => exprs(xs),
+        StmtKind::Html(_) | StmtKind::Break(_) | StmtKind::Continue(_) => None,
+        StmtKind::Echo(xs) | StmtKind::Unset(xs) | StmtKind::Global(xs) => exprs(xs),
         StmtKind::Expr(x) => unrun_expr(x),
         StmtKind::Return(x) => x.as_ref().and_then(unrun_expr),
         StmtKind::If { arms, otherwise } => arms
@@ -1663,14 +1786,13 @@ fn unrun_stmt(s: &Stmt<'_>) -> Option<(&'static str, u32)> {
             .or_else(|| first_unrun(body)),
         StmtKind::Foreach {
             subject,
+            key,
             value,
             body,
             ..
         } => unrun_expr(subject)
-            .or_else(|| match value {
-                AsValue::Var(_) => None,
-                AsValue::List(pattern) => unrun_pattern(pattern),
-            })
+            .or_else(|| key.as_ref().and_then(unrun_target))
+            .or_else(|| unrun_target(value))
             .or_else(|| first_unrun(body)),
         StmtKind::Function(f) => f
             .params
@@ -1702,6 +1824,7 @@ fn unrun_expr(x: &Expr<'_>) -> Option<(&'static str, u32)> {
         | Expr::File
         | Expr::Line(_)
         | Expr::Refused { .. } => None,
+        Expr::VarVar(name, _) => unrun_expr(name),
         Expr::Interp(parts, _) => parts.iter().find_map(|p| match p {
             Part::Text(_) => None,
             Part::Expr(x) => unrun_expr(x),
@@ -1765,4 +1888,13 @@ fn unrun_item(item: &Item<'_>) -> Option<(&'static str, u32)> {
                 .map(|line| (REFERENCES, line))
         })
         .or_else(|| unrun_expr(&item.value))
+}
+
+/// What a `foreach` writes its key or value to, as the page writes it.
+fn unrun_target(target: &AsValue<'_>) -> Option<(&'static str, u32)> {
+    match target {
+        AsValue::Var(_) => None,
+        AsValue::Named(x) => unrun_expr(x),
+        AsValue::List(pattern) => unrun_pattern(pattern),
+    }
 }

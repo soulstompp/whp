@@ -70,12 +70,13 @@ fn gone() -> ! {
     panic!("whp read a value after its block was let go")
 }
 
-/// Where a slot lies: a variable of the scope whose block is at a depth, a variable of the
-/// request named by a key made while it ran (`$GLOBALS[$k]`), or an element of an array.
+/// Where a slot lies: a variable of the scope whose block is at a depth, one named there by a key
+/// made while the request ran (`$GLOBALS[$k]` in the request's scope, `$$name` in any), or an
+/// element of an array.
 #[derive(Clone, Copy, Debug)]
 pub enum At {
     Var(usize, &'static [u8]),
-    Global(Key),
+    Named(usize, Key),
     Elem(ArrayRef, Key),
 }
 
@@ -733,8 +734,8 @@ impl Blocks {
     pub fn slot(&self, at: At) -> Option<Slot> {
         match at {
             At::Var(d, name) => self.list[d].vars.get(name).copied(),
-            At::Global(Key::Str(s)) => self.list[0].vars.get(self.bytes(s)).copied(),
-            At::Global(k) => self.list[0].vars.get(&*self.global_name(k)).copied(),
+            At::Named(d, Key::Str(s)) => self.list[d].vars.get(self.bytes(s)).copied(),
+            At::Named(d, k) => self.list[d].vars.get(&*self.global_name(k)).copied(),
             At::Elem(r, key) => {
                 let pos = self.find(r, key, self.hash_key(key))?;
                 self.array(r).entries[pos].map(|(_, s)| s)
@@ -756,10 +757,16 @@ impl Blocks {
     fn put_slot(&mut self, at: At, s: Slot, line: u32) -> Result<Option<Slot>, Refusal> {
         match at {
             At::Var(d, name) => Ok(self.put_var(d, Name::Page(name), s)),
-            At::Global(Key::Str(Str::Page(name))) => Ok(self.put_var(0, Name::Page(name), s)),
-            At::Global(k) => {
+            // A variable named `this` by a name made at run time is `$this`, which PHP refuses to
+            // write; whp never sets one, so a slot made for it is always a write.
+            At::Named(_, Key::Str(n)) if self.bytes(n) == b"this" => Err(Refusal::at(
+                "re-assigning $this, which PHP throws for",
+                line,
+            )),
+            At::Named(d, Key::Str(Str::Page(name))) => Ok(self.put_var(d, Name::Page(name), s)),
+            At::Named(d, k) => {
                 let name = Name::Made(self.global_name(k).into_boxed_slice());
-                Ok(self.put_var(0, name, s))
+                Ok(self.put_var(d, name, s))
             }
             At::Elem(r, key) => self.set_slot(r, key, s, line),
         }
@@ -1445,7 +1452,7 @@ impl Blocks {
 fn slot_home(at: At) -> usize {
     match at {
         At::Var(d, _) => d,
-        At::Global(_) => 0,
+        At::Named(d, _) => d,
         At::Elem(r, _) => r.block as usize,
     }
 }

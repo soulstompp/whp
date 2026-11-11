@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Cannot re-assign $this in /w/globals_this_concat.php:3
+Stack trace:
+#0 {main}
+  thrown in /w/globals_this_concat.php on line 3

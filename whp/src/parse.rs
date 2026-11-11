@@ -55,7 +55,8 @@ pub enum StmtKind<'s> {
     },
     Foreach {
         subject: Expr<'s>,
-        key: Option<&'s [u8]>,
+        /// What the key is written to: a variable, or a variable whose name is computed.
+        key: Option<AsValue<'s>>,
         value: AsValue<'s>,
         /// The line of the `&` before the value, when the value is taken by reference.
         by_ref: Option<u32>,
@@ -77,8 +78,8 @@ pub enum StmtKind<'s> {
     },
     /// `static $a = value, $b;`: each variable, and the value it starts with.
     Static(Vec<(&'s [u8], Option<Expr<'s>>)>),
-    /// `global $a, $b;`: each variable.
-    Global(Vec<&'s [u8]>),
+    /// `global $a, $b;`: each variable, a variable or one whose name is computed (`global $$n`).
+    Global(Vec<Expr<'s>>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -112,10 +113,13 @@ pub struct Item<'s> {
     pub by_ref: Option<u32>,
 }
 
-/// What a `foreach` writes each value to: a variable, or the places of a list.
+/// What a `foreach` writes each value to: a variable, a variable whose name is computed, or the
+/// places of a list.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AsValue<'s> {
     Var(&'s [u8]),
+    /// `$$name` or `${expr}`.
+    Named(Expr<'s>),
     List(Pattern<'s>),
 }
 
@@ -222,6 +226,9 @@ pub enum Expr<'s> {
     Str(Vec<u8>),
     Interp(Vec<Part<'s>>, u32),
     Var(&'s [u8], u32),
+    /// A variable whose name is computed when it runs: `$$name`, `${expr}`, and the line of
+    /// its `$`.
+    VarVar(Box<Expr<'s>>, u32),
     /// `base[key]`; a missing key is `base[]`, which only an assignment may name.
     Dim(Box<Expr<'s>>, Option<Box<Expr<'s>>>, u32),
     Call {
@@ -276,7 +283,7 @@ impl Expr<'_> {
     /// A place an assignment may write: a variable, or a variable's element at any depth.
     pub fn is_place(&self) -> bool {
         match self {
-            Expr::Var(..) => true,
+            Expr::Var(..) | Expr::VarVar(..) => true,
             Expr::Dim(base, _, _) => base.is_place(),
             _ => false,
         }
@@ -367,9 +374,11 @@ fn construct(t: &Tok<'_>, next: Option<&Tok<'_>>) -> Option<&'static str> {
             }
             Kw::New | Kw::Clone | Kw::InstanceOf => "objects",
             Kw::Fn => "arrow functions",
+            // `static $$name` and `static ${…}`, which PHP cannot parse.
+            Kw::Static if next_kind == Some(Kind::Char(b'$')) => {
+                "a variable variable declared static, which PHP cannot parse"
+            }
             Kw::Static => "static variables",
-            // `global $name` runs; what is left is `global ${…}` and `global $$name`.
-            Kw::Global => "variable variables",
             Kw::Try | Kw::Catch | Kw::Finally | Kw::Throw => "exceptions",
             Kw::Yield => "generators",
             Kw::Namespace | Kw::Use => "namespaces",
@@ -417,6 +426,50 @@ fn end(i: &mut In<'_, '_>) -> PResult<()> {
 
 fn variable_name<'s>(i: &mut In<'_, 's>) -> PResult<&'s [u8]> {
     kind(Kind::Variable).map(|t| &t.text[1..]).parse_next(i)
+}
+
+/// A variable `global` names: `$name`, or one whose name is computed, `$$name` or `${expr}`.
+fn global_name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
+    match i.first() {
+        Some(t) if t.kind == Kind::Char(b'$') => variable_variable(i),
+        _ => kind(Kind::Variable)
+            .map(|t| Expr::Var(&t.text[1..], t.line))
+            .parse_next(i),
+    }
+}
+
+/// A variable whose name is computed when it runs: `$` and then a variable (`$$name`), another
+/// such variable (`$$$name`), or an expression in braces (`${expr}`). A constant string in the
+/// braces with nothing to cook names the variable as written, so `${'a'}` is `$a` itself.
+fn variable_variable<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
+    let dollar = ch(b'$').parse_next(i)?;
+    let Some(t) = i.first().copied() else {
+        return fail.parse_next(i);
+    };
+    let name = match t.kind {
+        Kind::Variable => {
+            any.parse_next(i)?;
+            Expr::Var(&t.text[1..], t.line)
+        }
+        Kind::Char(b'$') => variable_variable(i)?,
+        Kind::Char(b'{') => {
+            any.parse_next(i)?;
+            if let [s, close, ..] = *i
+                && s.kind == Kind::ConstantEncapsedString
+                && close.kind == Kind::Char(b'}')
+            {
+                let written = &s.text[1..s.text.len() - 1];
+                if constant_string(s.text).is_ok_and(|cooked| cooked == written) {
+                    any.parse_next(i)?;
+                    any.parse_next(i)?;
+                    return Ok(Expr::Var(written, dollar.line));
+                }
+            }
+            terminated(expr, ch(b'}')).parse_next(i)?
+        }
+        _ => return fail.parse_next(i),
+    };
+    Ok(Expr::VarVar(Box::new(name), dollar.line))
 }
 
 fn is_amp(k: Kind) -> bool {
@@ -471,7 +524,7 @@ fn statement<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
         Kind::Keyword(Kw::Static) if i.get(1).is_some_and(|t| t.kind == Kind::Variable) => {
             static_statement(i)
         }
-        Kind::Keyword(Kw::Global) => delimited(any, separated(1.., variable_name, ch(b',')), end)
+        Kind::Keyword(Kw::Global) => delimited(any, separated(1.., global_name, ch(b',')), end)
             .map(StmtKind::Global)
             .parse_next(i),
         Kind::Char(b'{') => block.map(StmtKind::Block).parse_next(i),
@@ -571,13 +624,16 @@ fn for_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
     })
 }
 
-/// What a `foreach` writes after `as` or `=>`: `&` and a variable, a variable, or a list, which
-/// is refused by name where PHP refuses it.
+/// What a `foreach` writes after `as` or `=>`: `&` and a variable, a variable, one whose name is
+/// computed, or a list, which is refused by name where PHP refuses it.
 #[allow(clippy::type_complexity)]
 fn foreach_target<'s>(
     i: &mut In<'_, 's>,
 ) -> PResult<(Option<u32>, Result<AsValue<'s>, (&'static str, u32)>)> {
     let by_ref = amp(i)?;
+    if i.first().is_some_and(|t| t.kind == Kind::Char(b'$')) {
+        return Ok((by_ref, Ok(AsValue::Named(variable_variable(i)?))));
+    }
     if by_ref.is_some() || i.first().is_some_and(|t| t.kind == Kind::Variable) {
         return Ok((by_ref, Ok(AsValue::Var(variable_name(i)?))));
     }
@@ -595,7 +651,11 @@ fn foreach_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
     ch(b')').parse_next(i)?;
     let (key, value, by_ref) = match (first, second) {
         // A key is never taken by reference, and never a list.
-        (Ok(AsValue::Var(k)), Some((by_ref, v))) if first_ref.is_none() => (Some(k), v, by_ref),
+        (Ok(k @ (AsValue::Var(_) | AsValue::Named(_))), Some((by_ref, v)))
+            if first_ref.is_none() =>
+        {
+            (Some(k), v, by_ref)
+        }
         (_, Some(_)) => return fail.parse_next(i),
         (v, None) => (None, v, first_ref),
     };
@@ -1166,7 +1226,7 @@ fn operand<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             }
             if t.kind == Kind::Char(b'(') && !matches!(base, Expr::Call { .. }) {
                 let line = t.line;
-                let what = if matches!(base, Expr::Var(..)) {
+                let what = if matches!(base, Expr::Var(..) | Expr::VarVar(..)) {
                     "calling a variable"
                 } else {
                     "calling a value"
@@ -1192,6 +1252,7 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             any.parse_next(i)?;
             Ok(Expr::Var(&t.text[1..], t.line))
         }
+        Kind::Char(b'$') => variable_variable(i),
         Kind::LNumber => {
             any.parse_next(i)?;
             Ok(Expr::Int(int_literal(t.text)))
@@ -1894,6 +1955,9 @@ mod tests {
             "<?php function &f(&$p, &$q = 1) { static $a; static $b = 1 + 2, $c; global $d, $e; }",
             "<?php static $a = 1;",
             "<?php global $a;",
+            "<?php global $$x, ${'a' . $b}, $$$y;",
+            "<?php $$a[0] = ${$b}[1] ?? ${'c d'};",
+            "<?php foreach ($$s as $$k => &$$v) {}",
         ] {
             assert!(try_parse(src).is_ok(), "{src}");
         }
@@ -1901,7 +1965,8 @@ mod tests {
             "<?php $a = &1;",
             "<?php f(&$x);",
             "<?php foreach ($s as &$k => $v) {}",
-            "<?php global $$x;",
+            "<?php global $$x[0];",
+            "<?php static $$x;",
             "<?php static function f() {}",
             "<?php static::f();",
         ] {

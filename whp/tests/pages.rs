@@ -219,6 +219,46 @@ fn every_refusal_page_gives_phps_bytes_or_is_refused_at_its_line() {
     );
 }
 
+/// No page of either corpus makes whp panic, compiling or running: each gives bytes or a refusal,
+/// and every page that panics is named, not only the first.
+#[test]
+fn no_page_of_either_corpus_panics() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests");
+    let mut pages = Vec::new();
+    for corpus in ["pages", "refuse"] {
+        let dir = root.join(corpus).canonicalize().unwrap();
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.extension() == Some(OsStr::new("php")) {
+                pages.push((dir.clone(), p));
+            }
+        }
+    }
+    pages.sort();
+    assert!(pages.len() >= 113, "the corpora are missing pages");
+    let panicked: Vec<String> = pages
+        .iter()
+        .filter(|(dir, page)| {
+            std::panic::catch_unwind(|| {
+                let store = Files::default();
+                let mut got = Vec::new();
+                let _ = store
+                    .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+                    .and_then(|p| whp::run(&store, p, &mut got));
+            })
+            .is_err()
+        })
+        .map(|(_, page)| page.display().to_string())
+        .collect();
+    assert!(
+        panicked.is_empty(),
+        "{} of {} pages panicked:\n{}",
+        panicked.len(),
+        pages.len(),
+        panicked.join("\n")
+    );
+}
+
 /// A loop of `.=` on an element grows its string where the element's value lives, in place: the
 /// request's blocks hold about as many bytes as the string, never every string on the way to it.
 #[test]

@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Cannot use a scalar value as an array in /w/varvars_dim_scalar_write.php:5
+Stack trace:
+#0 {main}
+  thrown in /w/varvars_dim_scalar_write.php on line 5

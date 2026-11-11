@@ -1,0 +1,5 @@
+
+Deprecated: Using ${expr} (variable variables) in strings is deprecated, use {${expr}} instead in /w/varvars_interp_dollar_brace_expr.php on line 4
+a
+AB
+b

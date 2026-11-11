@@ -1,0 +1,36 @@
+<?php
+function j($v) { return var_export($v, true); }
+echo "1: "; $name = 'foo'; $foo = 'bar'; echo $$name, "\n";
+echo "2: "; $ab = 'AB'; echo ${'a' . 'b'}, "\n";
+echo "3: "; $n = 'v3'; $$n = 3; echo $v3, "\n";
+echo "4: "; $n = 'v4'; ${$n} = [1, 2]; echo j($v4), "\n";
+echo "5: "; $x = 'arr5'; $arr5 = ['p', 'q']; echo ${$x}[0], "\n";
+echo "6: "; $x = ['one6', 'two6']; $one6 = 'ONE'; echo ${$x[0]}, "\n";
+echo "7: "; $x = 'arr7'; $arr7 = ['p', 'q']; echo $$x[1], "\n";
+echo "8: "; $x = 'arr8'; $arr8 = []; $$x[0] = 'w'; echo j($arr8), "\n";
+echo "9: "; $x = ['n9']; ${$x[0]} = 9; echo $n9, "\n";
+echo "10: "; $a = 'b'; $b = 'c'; $c = 'd'; echo $$$a, "\n";
+echo "11: "; $a = 'b'; $b = 'c'; $$$a = 'set'; echo $c, "\n";
+echo "12: "; $n = 'v12'; $$n = 1; $$n .= 'x'; echo $v12, "\n";
+echo "13: "; $n = 'v13'; $v13 = 5; $$n++; ++$$n; echo $v13, "\n";
+echo "14: "; $n = 'v14'; $v14 = 5; echo $$n--, --$$n, $v14, "\n";
+echo "15: "; $n = 'v15'; $v15 = 2; $$n += 3; $$n *= 2; echo $v15, "\n";
+echo "16: "; $n = 'v16'; $v16 = 'x'; echo "{$$n}", "\n";
+echo "17: "; $n = 'v17'; $v17 = 'x'; echo "$$n", "\n";
+echo "18: "; $n = 'v18'; $v18 = ['k' => 'K']; echo "{$$n['k']}", "\n";
+echo "21: "; $i = 21; $v21 = 'num'; echo ${'v' . $i}, "\n";
+echo "22: "; for ($i = 0; $i < 3; $i++) { ${"loop$i"} = $i * 2; } echo $loop0, $loop1, $loop2, "\n";
+echo "23: "; $n = 'v23'; $$n = 'first'; $n = 'w23'; $$n = 'second'; echo $v23, $w23, "\n";
+echo "24: "; $n = 'v24'; $v24 = 1; $r = ($$n = 7); echo $r, $v24, "\n";
+echo "25: "; $n = 'n'; $$n = 'changed'; echo $n, "\n";
+echo "29: "; $x = 'arr29'; $arr29 = [[1, 2]]; echo $$x[0][1], "\n";
+echo "30: "; $n = 'V'; $V = 'upper'; $v = 'lower'; echo $$n, ${'v'}, "\n";
+echo "31: "; $n = 5; $v = 'v'; ${5} = 'five'; echo ${'5'}, $$n, "\n";
+echo "32: "; $n = 'v32'; [$$n, $n] = [1, 'w32']; echo $v32, $n, "\n";
+echo "33: "; $n = 'v33'; $$n['a']['b'] = 1; echo j($v33), "\n";
+echo "34: "; $n = 'v34'; $$n[] = 1; $$n[] = 2; echo j($v34), "\n";
+echo "35: "; $k = 'kk'; $kk = 'v35'; ${$$k} = 35; echo $v35, "\n";
+echo "37: "; $s = 'v37'; $v37 = 'ok'; echo ${$s}, ${"$s"}, ${'v' . 37}, "\n";
+echo "38: "; $n = true; ${'1'} = 'one'; echo $$n, "\n";
+echo "39: "; $n = 1.5; ${'1.5'} = 'float'; echo $$n, "\n";
+echo "40: "; $n = 'v40'; $v40 = null; echo j($$n ?? 'dflt'), "\n";

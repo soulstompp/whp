@@ -1,0 +1,5 @@
+a
+
+Deprecated: Increment on non-numeric string is deprecated, use str_increment() instead in /w/varvars_increment_string.php on line 5
+string(1) "b"
+b

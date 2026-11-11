@@ -597,9 +597,7 @@ impl<'s> Lexer<'s> {
         if b == b'&' {
             let after = &rest[1..];
             let after = &after[after.iter().take_while(|&&b| is_ws(b)).count()..];
-            let var = (after.first() == Some(&b'$')
-                && after.get(1).is_some_and(|&c| ident_start(c)))
-                || after.starts_with(b"...");
+            let var = after.first() == Some(&b'$') || after.starts_with(b"...");
             self.emit(if var { Kind::AmpVar } else { Kind::AmpNotVar }, 1);
             return Ok(());
         }

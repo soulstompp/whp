@@ -19,7 +19,7 @@ use hashbrown::{HashMap, HashSet};
 use crate::Refusal;
 use crate::block::{At, Blocks};
 use crate::builtins;
-use crate::compile::{Code, Function, Lit, Op, Page, Path};
+use crate::compile::{Code, Function, Lit, Op, PREDEFINED, Page, Path, Root};
 use crate::parse::{BinOp, CastTo, IncludeKind, UnOp};
 use crate::store::Store;
 use crate::value::{
@@ -492,6 +492,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// One instruction.
     fn step(&mut self, op: Op, f: Frame, line: u32, sink: &mut dyn Write) -> Result<Flow, Refusal> {
         let name = |i: u32| -> &'static [u8] { &f.page.names[i as usize] };
+        // A place rooted at `$GLOBALS[k]` or `$$name` names no variable of the page: its `var`
+        // is no index, and the page may record no name at all.
+        let var = |p: Path| -> &'static [u8] {
+            match p.root {
+                Root::Var => name(p.var),
+                Root::Globals | Root::Named => b"",
+            }
+        };
         match op {
             Op::Lit(i) => self.stack.push(lit(&f.page.lits[i as usize])),
             Op::Load(n) => {
@@ -544,6 +552,42 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.blocks.bind(At::Var(f.scope, name(n)), c, line)?;
                 }
             }
+            Op::Named { quiet } => {
+                let n = self.pop();
+                let v = self
+                    .named_at(f.scope, n, line)
+                    .and_then(|at| match self.value_at(at) {
+                        Some(v) => Ok(v),
+                        None if quiet => Ok(Value::Null),
+                        None => Err(Refusal::at(
+                            format!("reading {}, which is not set", self.root_name(at)),
+                            line,
+                        )),
+                    });
+                self.blocks.release(n);
+                let v = v?;
+                self.blocks.share(v);
+                self.stack.push(v);
+            }
+            Op::GlobalNamed => {
+                let n = self.pop();
+                let bound = self.named_at(0, n, line).and_then(|global| {
+                    let At::Named(_, key) = global else {
+                        unreachable!("a name made at run time")
+                    };
+                    if f.scope == 0 {
+                        // At the top level the name is the request's variable already.
+                        if self.blocks.slot(global).is_none() {
+                            self.blocks.write(global, Value::Null, line)?;
+                        }
+                        return Ok(());
+                    }
+                    let c = self.blocks.cell_at(global, line)?;
+                    self.blocks.bind(At::Named(f.scope, key), c, line)
+                });
+                self.blocks.release(n);
+                bound?;
+            }
             Op::Store(n) => {
                 let v = self.top();
                 self.blocks.share(v);
@@ -570,7 +614,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let keys: Vec<Value> = self.stack[at..self.stack.len() - 1].to_vec();
                 self.stack.remove(at + n_keys);
                 self.stack.truncate(at);
-                let (root, rest) = self.root(f.scope, name(place.var), place, &keys, line)?;
+                let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
                 let v = self.store_at(root, rest, place.append, v, line)?;
                 for k in keys {
                     self.blocks.release(k);
@@ -595,7 +639,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let at = self.stack.len() - place.keys();
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
-                let (root, rest) = self.root(f.scope, name(place.var), place, &keys, line)?;
+                let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
                 let slot = self.op_place(root, rest, place.append, Writing::Step, line)?;
                 let old = self
                     .blocks
@@ -610,7 +654,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Op::CoalesceDim { place, end } => {
                 let at = self.stack.len() - place.keys();
                 let keys: Vec<Value> = self.stack[at..].to_vec();
-                let (root, rest) = self.root(f.scope, name(place.var), place, &keys, line)?;
+                let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
                 let mut v = self.value_at(root).unwrap_or(Value::Null);
                 for &k in rest {
                     v = self.element(v, k, Read::Quiet, line)?;
@@ -633,7 +677,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let at = self.stack.len() - place.keys();
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
-                let (root, rest) = self.root(f.scope, name(place.var), place, &keys, line)?;
+                let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
                 self.unset(root, rest, line)?;
                 for k in keys {
                     self.blocks.release(k);
@@ -807,7 +851,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let at = self.stack.len() - place.keys();
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
-                let (root, rest) = self.root(f.scope, name(place.var), place, &keys, line)?;
+                let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
                 let slot = self.op_place(root, rest, place.append, Writing::Compound, line)?;
                 let a = self
                     .blocks
@@ -892,7 +936,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let at = self.stack.len() - place.keys();
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
-                let v = self.arg(f.scope, n, (name(place.var), place, &keys), line);
+                let v = self.arg(f.scope, n, (var(place), place, &keys), line);
                 for k in keys {
                     self.blocks.release(k);
                 }
@@ -937,7 +981,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
                 let c = self
-                    .place_of(f.scope, name(place.var), place, &keys, Writing::Ref, line)
+                    .place_of(f.scope, var(place), place, &keys, Writing::Ref, line)
                     .and_then(|slot| self.blocks.cell_at(slot, line));
                 for k in keys {
                     self.blocks.release(k);
@@ -966,7 +1010,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     ));
                 };
                 let bound = self
-                    .place_of(f.scope, name(place.var), place, &keys, Writing::Ref, line)
+                    .place_of(f.scope, var(place), place, &keys, Writing::Ref, line)
                     .and_then(|dst| self.blocks.bind(dst, c, line));
                 for k in keys {
                     self.blocks.release(k);
@@ -1049,8 +1093,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let (pk, sk) = keys.split_at(place.keys());
                 let v = self.assign_ref(
                     f.scope,
-                    (name(place.var), place, pk),
-                    (name(source.var), source, sk),
+                    (var(place), place, pk),
+                    (var(source), source, sk),
                     line,
                 );
                 for k in keys {
@@ -1063,8 +1107,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
                 let key = matches!(op, Op::ArraySetRef(_)).then(|| self.pop());
-                let src =
-                    self.place_of(f.scope, name(source.var), source, &keys, Writing::Ref, line)?;
+                let src = self.place_of(f.scope, var(source), source, &keys, Writing::Ref, line)?;
                 let c = self.blocks.cell_at(src, line)?;
                 let Value::Array(a) = self.top() else {
                     unreachable!("an array literal")
@@ -1102,7 +1145,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         let keys: Vec<Value> = self.stack[at..].to_vec();
                         self.stack.truncate(at);
                         let c = self
-                            .root(f.scope, name(place.var), place, &keys, line)
+                            .root(f.scope, var(place), place, &keys, line)
                             .and_then(|(root, rest)| self.walked_cell(root, rest, line));
                         for k in keys {
                             self.blocks.release(k);
@@ -1184,7 +1227,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let at = self.stack.len() - place.keys();
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
-                let src = self.place_of(f.scope, name(place.var), place, &keys, Writing::Ref, line);
+                let src = self.place_of(f.scope, var(place), place, &keys, Writing::Ref, line);
                 for k in keys {
                     self.blocks.release(k);
                 }
@@ -1214,7 +1257,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
                 let c = self.lists.pop().expect("a list's element");
-                let to = self.place_of(f.scope, name(place.var), place, &keys, Writing::Ref, line);
+                let to = self.place_of(f.scope, var(place), place, &keys, Writing::Ref, line);
                 for k in keys {
                     self.blocks.release(k);
                 }
@@ -1388,36 +1431,74 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
     }
 
-    /// Where a place starts, and the keys after it: its variable, or, for `$GLOBALS[k]…`, the
-    /// request's variable its first key names.
+    /// Where a place starts, and the keys after it: its variable; for `$GLOBALS[k]…`, the
+    /// request's variable its first key names; for `$$name…`, the variable its name names.
     fn root<'k>(
-        &self,
+        &mut self,
         scope: usize,
         var: &'static [u8],
         path: Path,
         keys: &'k [Value],
         line: u32,
     ) -> Result<(At, &'k [Value]), Refusal> {
-        if !path.globals {
-            return Ok((At::Var(scope, var), keys));
-        }
-        Ok((self.global_at(keys[0], line)?, &keys[1..]))
+        Ok(match path.root {
+            Root::Var => (At::Var(scope, var), keys),
+            Root::Globals => (self.global_at(keys[0], line)?, &keys[1..]),
+            Root::Named => (self.named_at(scope, keys[0], line)?, &keys[1..]),
+        })
     }
 
     /// The request's variable `$GLOBALS[key]` names: the key converted as an array key is, then
-    /// taken as the name. A name the page writes is the page's; any other is made at run time.
+    /// taken as the name. A name the page writes is the page's; any other is made at run time, and
+    /// so is `this`, which the page never writes, so that every write to it is refused.
     fn global_at(&self, key: Value, line: u32) -> Result<At, Refusal> {
         Ok(match to_key(&self.blocks, key, line)? {
-            Key::Str(Str::Page(name)) => At::Var(0, name),
-            k => At::Global(k),
+            Key::Str(Str::Page(name)) if name != b"this" => At::Var(0, name),
+            k => At::Named(0, k),
         })
+    }
+
+    /// The variable of the scope at depth `scope` that `$$name` names: the name's value taken as
+    /// a string, as echo writes it. In the request's scope a variable PHP itself defines is
+    /// refused, since whp does not have it; in a function's it is an ordinary local.
+    fn named_at(&mut self, scope: usize, name: Value, line: u32) -> Result<At, Refusal> {
+        let key = match name {
+            Value::Int(i) => Key::Int(i),
+            Value::Array(_) => {
+                return Err(Refusal::at(
+                    "an array as a variable's name, which PHP warns about",
+                    line,
+                ));
+            }
+            v => match piece(v, line)? {
+                Piece::Str(s) => Key::Str(s),
+                Piece::Text(t) => {
+                    let depth = self.blocks.depth();
+                    Key::Str(self.blocks.adopt(depth, t.bytes().to_vec()))
+                }
+            },
+        };
+        let at = At::Named(scope, key);
+        if scope == 0 {
+            let bytes = self.blocks.global_name(key);
+            if PREDEFINED.contains(&bytes.as_slice()) {
+                return Err(Refusal::at(
+                    format!(
+                        "${}, which it does not have yet",
+                        String::from_utf8_lossy(&bytes)
+                    ),
+                    line,
+                ));
+            }
+        }
+        Ok(at)
     }
 
     /// The name of a place's root as a refusal writes it: `$x`.
     fn root_name(&self, at: At) -> String {
         let name = match at {
             At::Var(_, name) => name.to_vec(),
-            At::Global(k) => self.blocks.global_name(k),
+            At::Named(_, k) => self.blocks.global_name(k),
             At::Elem(..) => unreachable!("a root is a variable"),
         };
         format!("${}", String::from_utf8_lossy(&name))
@@ -1646,6 +1727,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let mut at = root;
         if self.blocks.slot(at).is_none() {
             let var = self.root_name(root);
+            // `$this` by a name made at run time is never set; writing it is what PHP throws for.
+            if var == "$this" {
+                return Err(Refusal::at(
+                    "re-assigning $this, which PHP throws for",
+                    line,
+                ));
+            }
             return Err(Refusal::at(
                 match why {
                     Writing::Step if keys.is_empty() => {
@@ -1881,9 +1969,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if keys.is_empty() {
             let old = match root {
                 At::Var(d, var) => self.blocks.remove_var(d, var),
-                At::Global(k) => {
+                At::Named(d, k) => {
                     let name = self.blocks.global_name(k);
-                    self.blocks.remove_var(0, &name)
+                    self.blocks.remove_var(d, &name)
                 }
                 At::Elem(..) => unreachable!("a root is a variable"),
             };

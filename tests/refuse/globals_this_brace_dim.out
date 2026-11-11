@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Using $this when not in object context in /w/globals_this_brace_dim.php:3
+Stack trace:
+#0 {main}
+  thrown in /w/globals_this_brace_dim.php on line 3

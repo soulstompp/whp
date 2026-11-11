@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught Error: Cannot re-assign $this in /w/globals_this_function.php:2
+Stack trace:
+#0 /w/globals_this_function.php(4): f()
+#1 {main}
+  thrown in /w/globals_this_function.php on line 2
