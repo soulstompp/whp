@@ -57,6 +57,8 @@ pub enum StmtKind<'s> {
         subject: Expr<'s>,
         key: Option<&'s [u8]>,
         value: &'s [u8],
+        /// The line of the `&` before the value, when the value is taken by reference.
+        by_ref: Option<u32>,
         body: Vec<Stmt<'s>>,
     },
     /// `break`, with how many loops it leaves.
@@ -73,6 +75,10 @@ pub enum StmtKind<'s> {
         #[allow(clippy::type_complexity)]
         cases: Vec<(Option<Expr<'s>>, Vec<Stmt<'s>>)>,
     },
+    /// `static $a = value, $b;`: each variable, and the value it starts with.
+    Static(Vec<(&'s [u8], Option<Expr<'s>>)>),
+    /// `global $a, $b;`: each variable.
+    Global(Vec<&'s [u8]>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -81,6 +87,8 @@ pub struct Function<'s> {
     pub params: Vec<Param<'s>>,
     pub body: Vec<Stmt<'s>>,
     pub line: u32,
+    /// The line of the `&` before the name, when the function returns by reference.
+    pub by_ref: Option<u32>,
     /// A part of the declaration whp does not run yet, and its line.
     pub refused: Option<(&'static str, u32)>,
 }
@@ -89,6 +97,17 @@ pub struct Function<'s> {
 pub struct Param<'s> {
     pub name: &'s [u8],
     pub default: Option<Expr<'s>>,
+    /// The line of the `&` before the name, when the parameter is taken by reference.
+    pub by_ref: Option<u32>,
+}
+
+/// An item of an array literal: its key if it names one, and its value.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item<'s> {
+    pub key: Option<Expr<'s>>,
+    pub value: Expr<'s>,
+    /// The line of the `&` before the value, when the value is taken by reference.
+    pub by_ref: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,6 +193,8 @@ pub enum Expr<'s> {
     Coalesce(Box<Expr<'s>>, Box<Expr<'s>>),
     Ternary(Box<Expr<'s>>, Option<Box<Expr<'s>>>, Box<Expr<'s>>),
     Assign(Box<Expr<'s>>, Box<Expr<'s>>, u32),
+    /// `place = &source`, and the line of its `&`.
+    AssignRef(Box<Expr<'s>>, Box<Expr<'s>>, u32),
     AssignOp(BinOp, Box<Expr<'s>>, Box<Expr<'s>>, u32),
     IncDec {
         pre: bool,
@@ -181,7 +202,7 @@ pub enum Expr<'s> {
         place: Box<Expr<'s>>,
         line: u32,
     },
-    Array(Vec<(Option<Expr<'s>>, Expr<'s>)>, u32),
+    Array(Vec<Item<'s>>, u32),
     Match {
         subject: Box<Expr<'s>>,
         arms: Vec<(Option<Vec<Expr<'s>>>, Expr<'s>)>,
@@ -236,17 +257,18 @@ pub fn significant<'s>(src: &'s [u8], tokens: &[Token]) -> Vec<Tok<'s>> {
         .collect()
 }
 
-/// Parses a page's significant tokens into its statements.
-pub fn parse_page<'s>(toks: &[Tok<'s>]) -> Result<Vec<Stmt<'s>>, ParseError> {
+/// Parses a page's significant tokens into its statements: every statement up to the first that
+/// does not parse, and why that one does not, if there is one.
+pub fn parse_page<'s>(toks: &[Tok<'s>]) -> (Vec<Stmt<'s>>, Option<ParseError>) {
     let mut input: In<'_, 's> = toks;
     let stmts: Vec<Stmt<'s>> = repeat(0.., statement)
         .parse_next(&mut input)
         .unwrap_or_default();
     if input.is_empty() {
-        return Ok(stmts);
+        return (stmts, None);
     }
     let at = toks.len() - input.len();
-    Err(explain(toks, at))
+    (stmts, Some(explain(toks, at)))
 }
 
 /// Names what stopped the parser: a construct whp does not run yet, or the token itself.
@@ -346,6 +368,17 @@ fn variable_name<'s>(i: &mut In<'_, 's>) -> PResult<&'s [u8]> {
     kind(Kind::Variable).map(|t| &t.text[1..]).parse_next(i)
 }
 
+fn is_amp(k: Kind) -> bool {
+    matches!(k, Kind::AmpVar | Kind::AmpNotVar)
+}
+
+/// An `&`, if one is next: its line.
+fn amp(i: &mut In<'_, '_>) -> PResult<Option<u32>> {
+    opt(any.verify(|t: &Tok<'_>| is_amp(t.kind)))
+        .map(|t: Option<Tok<'_>>| t.map(|t| t.line))
+        .parse_next(i)
+}
+
 // ---------------------------------------------------------------------------------------------
 // Statements
 
@@ -377,9 +410,19 @@ fn statement<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
         )
         .map(StmtKind::Unset)
         .parse_next(i),
-        Kind::Keyword(Kw::Function) if i.get(1).is_some_and(|t| t.kind == Kind::String) => {
+        Kind::Keyword(Kw::Function)
+            if i.get(1).is_some_and(|t| t.kind == Kind::String)
+                || (i.get(1).is_some_and(|t| is_amp(t.kind))
+                    && i.get(2).is_some_and(|t| t.kind == Kind::String)) =>
+        {
             function_declaration.map(StmtKind::Function).parse_next(i)
         }
+        Kind::Keyword(Kw::Static) if i.get(1).is_some_and(|t| t.kind == Kind::Variable) => {
+            static_statement(i)
+        }
+        Kind::Keyword(Kw::Global) => delimited(any, separated(1.., variable_name, ch(b',')), end)
+            .map(StmtKind::Global)
+            .parse_next(i),
         Kind::Char(b'{') => block.map(StmtKind::Block).parse_next(i),
         Kind::Char(b';') | Kind::CloseTag => end.map(|_| StmtKind::Block(Vec::new())).parse_next(i),
         _ => terminated(expr, end).map(StmtKind::Expr).parse_next(i),
@@ -478,21 +521,43 @@ fn for_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
 }
 
 fn foreach_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
-    let (_, _, subject, _, first) =
-        (kw(Kw::Foreach), ch(b'('), expr, kw(Kw::As), variable_name).parse_next(i)?;
-    let second = opt(preceded(kind(Kind::Op(Op::DoubleArrow)), variable_name)).parse_next(i)?;
+    let (_, _, subject, _, first_ref, first) = (
+        kw(Kw::Foreach),
+        ch(b'('),
+        expr,
+        kw(Kw::As),
+        amp,
+        variable_name,
+    )
+        .parse_next(i)?;
+    let second = opt(preceded(
+        kind(Kind::Op(Op::DoubleArrow)),
+        (amp, variable_name),
+    ))
+    .parse_next(i)?;
     ch(b')').parse_next(i)?;
-    let (key, value) = match second {
-        Some(v) => (Some(first), v),
-        None => (None, first),
+    let (key, value, by_ref) = match second {
+        // A key is never taken by reference.
+        Some(_) if first_ref.is_some() => return fail.parse_next(i),
+        Some((by_ref, v)) => (Some(first), v, by_ref),
+        None => (None, first, first_ref),
     };
     let body = alt((delimited(ch(b':'), inner, (kw(Kw::EndForeach), end)), body)).parse_next(i)?;
     Ok(StmtKind::Foreach {
         subject,
         key,
         value,
+        by_ref,
         body,
     })
+}
+
+/// static_statement: `static $a = value, $b;`.
+fn static_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
+    let one = (variable_name, opt(preceded(ch(b'='), expr)));
+    delimited(kw(Kw::Static), separated(1.., one, ch(b',')), end)
+        .map(StmtKind::Static)
+        .parse_next(i)
 }
 
 /// switch_statement: `switch (subject) { case c: … default: … }`, or the same with `:` and
@@ -574,7 +639,7 @@ fn jump(i: &mut In<'_, '_>) -> PResult<u32> {
 /// function_declaration: `function name($a, $b = default) { … }`. Types on the parameters or the
 /// return are parsed so that the function can be refused by name.
 fn function_declaration<'s>(i: &mut In<'_, 's>) -> PResult<Function<'s>> {
-    let (f, name) = (kw(Kw::Function), kind(Kind::String)).parse_next(i)?;
+    let (f, by_ref, name) = (kw(Kw::Function), amp, kind(Kind::String)).parse_next(i)?;
     let params: Vec<(Param<'s>, Option<u32>)> = delimited(
         ch(b'('),
         terminated(separated(0.., param, ch(b',')), opt(ch(b','))),
@@ -589,6 +654,7 @@ fn function_declaration<'s>(i: &mut In<'_, 's>) -> PResult<Function<'s>> {
         params: params.into_iter().map(|(p, _)| p).collect(),
         body,
         line: f.line,
+        by_ref,
         refused: typed.map(|line| ("type declarations", line)),
     })
 }
@@ -596,9 +662,17 @@ fn function_declaration<'s>(i: &mut In<'_, 's>) -> PResult<Function<'s>> {
 /// A parameter, and the line of its type if it has one.
 fn param<'s>(i: &mut In<'_, 's>) -> PResult<(Param<'s>, Option<u32>)> {
     let typed = opt(type_declaration).parse_next(i)?;
+    let by_ref = amp(i)?;
     let name = variable_name(i)?;
     let default = opt(preceded(ch(b'='), expr)).parse_next(i)?;
-    Ok((Param { name, default }, typed))
+    Ok((
+        Param {
+            name,
+            default,
+            by_ref,
+        },
+        typed,
+    ))
 }
 
 /// type_declaration: a type's names with `?`, `|` and `&` among them. Gives back its line.
@@ -894,6 +968,17 @@ fn expr_from<'s>(i: &mut In<'_, 's>, min: i64) -> PResult<Expr<'s>> {
             };
             last_neither = matches!(assoc, Assoc::Neither).then_some(power);
             any.parse_next(i)?;
+            if matches!(op, Infix::Assign(None))
+                && let Some(amp_line) = amp(i)?
+            {
+                let source = reference_source(i)?;
+                if !lhs.is_place() {
+                    return fail.parse_next(i);
+                }
+                lhs = Expr::AssignRef(Box::new(lhs), Box::new(source), amp_line);
+                bare_ternary = None;
+                continue;
+            }
             let rhs = expr_from(i, right)?;
             lhs = fold_infix(op, lhs, rhs, t.line)?;
             bare_ternary = None;
@@ -914,6 +999,15 @@ fn ternary<'s>(i: &mut In<'_, 's>, cond: Expr<'s>) -> PResult<(Expr<'s>, bool)> 
         Expr::Ternary(Box::new(cond), then.map(Box::new), Box::new(otherwise)),
         short,
     ))
+}
+
+/// What an `&` may take a reference to: a variable, a variable's element, or a call.
+fn reference_source<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
+    let source = operand(i)?;
+    if !source.is_place() && !matches!(source, Expr::Call { .. }) {
+        return fail.parse_next(i);
+    }
+    Ok(source)
 }
 
 /// operand: a value, then any `[key]` after it.
@@ -1091,25 +1185,46 @@ fn argument<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
 }
 
 /// array_items: `value`, `key => value`, separated by commas, a trailing comma allowed.
-#[allow(clippy::type_complexity)]
-fn array_items<'s>(i: &mut In<'_, 's>) -> PResult<Vec<(Option<Expr<'s>>, Expr<'s>)>> {
+fn array_items<'s>(i: &mut In<'_, 's>) -> PResult<Vec<Item<'s>>> {
     terminated(separated(0.., array_item, ch(b',')), opt(ch(b','))).parse_next(i)
 }
 
-fn array_item<'s>(i: &mut In<'_, 's>) -> PResult<(Option<Expr<'s>>, Expr<'s>)> {
+/// array_item: `value`, `key => value`, `&value` or `key => &value`.
+fn array_item<'s>(i: &mut In<'_, 's>) -> PResult<Item<'s>> {
     if let Some(t) = i.first()
-        && matches!(
-            t.kind,
-            Kind::Op(Op::Ellipsis) | Kind::AmpVar | Kind::AmpNotVar
-        )
+        && t.kind == Kind::Op(Op::Ellipsis)
     {
         return fail.parse_next(i);
     }
-    let first = expr(i)?;
-    match opt(preceded(kind(Kind::Op(Op::DoubleArrow)), expr)).parse_next(i)? {
-        Some(value) => Ok((Some(first), value)),
-        None => Ok((None, first)),
+    if let Some(by_ref) = amp(i)? {
+        let value = reference_source(i)?;
+        return Ok(Item {
+            key: None,
+            value,
+            by_ref: Some(by_ref),
+        });
     }
+    let first = expr(i)?;
+    if opt(kind(Kind::Op(Op::DoubleArrow)))
+        .parse_next(i)?
+        .is_none()
+    {
+        return Ok(Item {
+            key: None,
+            value: first,
+            by_ref: None,
+        });
+    }
+    let by_ref = amp(i)?;
+    let value = match by_ref {
+        Some(_) => reference_source(i)?,
+        None => expr(i)?,
+    };
+    Ok(Item {
+        key: Some(first),
+        value,
+        by_ref,
+    })
 }
 
 /// match_expr: `match (subject) { a, b => x, default => y }`.
@@ -1499,7 +1614,10 @@ mod tests {
 
     fn try_parse(src: &str) -> Result<Vec<Stmt<'_>>, ParseError> {
         let toks = lex(src.as_bytes()).unwrap();
-        parse_page(&significant(src.as_bytes(), &toks))
+        match parse_page(&significant(src.as_bytes(), &toks)) {
+            (stmts, None) => Ok(stmts),
+            (_, Some(e)) => Err(e),
+        }
     }
 
     fn one_expr(src: &str) -> Expr<'_> {
@@ -1595,6 +1713,34 @@ mod tests {
         assert_eq!(num_string(b"0", true), Expr::Str(b"-0".to_vec()));
         assert_eq!(num_string(b"0", false), Expr::Int(0));
         assert_eq!(num_string(b"7", true), Expr::Int(-7));
+    }
+
+    #[test]
+    fn references_static_and_global_parse() {
+        for src in [
+            "<?php $a = &$b;",
+            "<?php $a[] = &$b['p']['q'];",
+            "<?php $a = &$b[];",
+            "<?php $a = &f();",
+            "<?php $a = [&$x, 'k' => &$y[0]];",
+            "<?php foreach ($s as &$v) {}",
+            "<?php foreach ($s as $k => &$v) {}",
+            "<?php function &f(&$p, &$q = 1) { static $a; static $b = 1 + 2, $c; global $d, $e; }",
+            "<?php static $a = 1;",
+            "<?php global $a;",
+        ] {
+            assert!(try_parse(src).is_ok(), "{src}");
+        }
+        for src in [
+            "<?php $a = &1;",
+            "<?php f(&$x);",
+            "<?php foreach ($s as &$k => $v) {}",
+            "<?php global $$x;",
+            "<?php static function f() {}",
+            "<?php static::f();",
+        ] {
+            assert!(try_parse(src).is_err(), "{src}");
+        }
     }
 
     #[test]

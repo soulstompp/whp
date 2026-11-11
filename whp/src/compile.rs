@@ -10,8 +10,12 @@ use crate::Refusal;
 use crate::builtins;
 use crate::lex::lex;
 use crate::parse::{
-    BinOp, CastTo, Expr, IncludeKind, Part, Stmt, StmtKind, UnOp, parse_page, significant,
+    BinOp, CastTo, Expr, IncludeKind, Item, Part, Stmt, StmtKind, UnOp, parse_page, significant,
 };
+
+const REFERENCES: &str = "references";
+const STATIC: &str = "static variables";
+const GLOBAL: &str = "global";
 
 /// The variables PHP itself defines, which whp does not have yet: a page that names one is
 /// refused, since it would read them as unset.
@@ -154,7 +158,15 @@ pub fn compile_page(path: &[u8], source: &[u8]) -> Result<Page, Refusal> {
     };
     let tokens = lex(source).map_err(|e| refuse(e.what.to_string(), e.line))?;
     let sig = significant(source, &tokens);
-    let stmts = parse_page(&sig).map_err(|e| refuse(e.what, e.line))?;
+    let (stmts, unparsed) = parse_page(&sig);
+    // The first construct read and not run refuses the page ahead of everything else on it,
+    // a statement after it that does not parse included.
+    if let Some((what, line)) = first_unrun(&stmts) {
+        return Err(refuse(what.to_string(), line));
+    }
+    if let Some(e) = unparsed {
+        return Err(refuse(e.what, e.line));
+    }
     let dir = match path.iter().rposition(|&b| b == b'/') {
         Some(0) => b"/".to_vec(),
         Some(p) => path[..p].to_vec(),
@@ -316,6 +328,10 @@ impl PageCompiler {
             line: f.line,
             ..Default::default()
         };
+        if let Some(line) = f.by_ref {
+            e.at_line(line);
+            return self.refuse(&e, REFERENCES);
+        }
         if let Some((what, line)) = f.refused {
             e.at_line(line);
             return self.refuse(&e, what);
@@ -334,6 +350,10 @@ impl PageCompiler {
         let mut required = 0;
         let mut seen_default = false;
         for (n, p) in f.params.iter().enumerate() {
+            if let Some(line) = p.by_ref {
+                e.at_line(line);
+                return self.refuse(&e, REFERENCES);
+            }
             let idx = self.var(&e, p.name)?;
             if params.contains(&idx) {
                 return self.refuse(&e, "a parameter named twice");
@@ -501,9 +521,14 @@ impl PageCompiler {
                 subject,
                 key,
                 value,
+                by_ref,
                 body,
             } => {
                 self.expr(e, subject)?;
+                if let Some(line) = by_ref {
+                    e.at_line(*line);
+                    return self.refuse(e, REFERENCES);
+                }
                 e.emit(Op::IterInit);
                 let key = key.map(|k| self.var(e, k)).transpose()?;
                 let value = self.var(e, value)?;
@@ -547,6 +572,8 @@ impl PageCompiler {
                 }
             }
             StmtKind::Block(b) => self.body(e, b)?,
+            StmtKind::Static(_) => return self.refuse(e, STATIC),
+            StmtKind::Global(_) => return self.refuse(e, GLOBAL),
             StmtKind::Switch { subject, cases } => {
                 // The subject stays on the stack while the cases are compared with it in turn.
                 self.expr(e, subject)?;
@@ -831,6 +858,10 @@ impl PageCompiler {
                     }
                 }
             }
+            Expr::AssignRef(_, _, line) => {
+                e.at_line(*line);
+                return self.refuse(e, REFERENCES);
+            }
             Expr::AssignOp(op, place, value, line) => {
                 e.at_line(*line);
                 let Expr::Var(name, _) = &**place else {
@@ -864,15 +895,19 @@ impl PageCompiler {
             Expr::Array(items, line) => {
                 e.at_line(*line);
                 e.emit(Op::NewArray);
-                for (k, v) in items {
-                    match k {
+                for item in items {
+                    if let Some(line) = item.by_ref {
+                        e.at_line(line);
+                        return self.refuse(e, REFERENCES);
+                    }
+                    match &item.key {
                         Some(k) => {
                             self.expr(e, k)?;
-                            self.expr(e, v)?;
+                            self.expr(e, &item.value)?;
                             e.emit(Op::ArraySet);
                         }
                         None => {
-                            self.expr(e, v)?;
+                            self.expr(e, &item.value)?;
                             e.emit(Op::ArrayPush);
                         }
                     }
@@ -1005,13 +1040,126 @@ fn constant(x: &Expr<'_>) -> bool {
         | Expr::Line(_)
         | Expr::Refused { .. } => true,
         Expr::Interp(parts, _) => parts.iter().all(|p| matches!(p, Part::Text(_))),
-        Expr::Array(items, _) => items
-            .iter()
-            .all(|(k, v)| k.as_ref().is_none_or(constant) && constant(v)),
+        Expr::Array(items, _) => items.iter().all(|item| {
+            item.by_ref.is_none() && item.key.as_ref().is_none_or(constant) && constant(&item.value)
+        }),
         Expr::Unary(_, a, _) => constant(a),
         Expr::Bin(_, a, b, _) | Expr::Coalesce(a, b) => constant(a) && constant(b),
         Expr::Dim(a, b, _) => constant(a) && b.as_deref().is_some_and(constant),
         Expr::Ternary(c, t, o) => constant(c) && t.as_deref().is_none_or(constant) && constant(o),
         _ => false,
     }
+}
+
+/// The first reference, `static` or `global` a page writes, in the order it writes them, which
+/// whp does not run yet: what it is and its line.
+fn first_unrun(stmts: &[Stmt<'_>]) -> Option<(&'static str, u32)> {
+    stmts.iter().find_map(unrun_stmt)
+}
+
+fn unrun_stmt(s: &Stmt<'_>) -> Option<(&'static str, u32)> {
+    let exprs = |xs: &[Expr<'_>]| xs.iter().find_map(unrun_expr);
+    match &s.kind {
+        StmtKind::Html(_) | StmtKind::Break(_) | StmtKind::Continue(_) => None,
+        StmtKind::Echo(xs) | StmtKind::Unset(xs) => exprs(xs),
+        StmtKind::Expr(x) => unrun_expr(x),
+        StmtKind::Return(x) => x.as_ref().and_then(unrun_expr),
+        StmtKind::If { arms, otherwise } => arms
+            .iter()
+            .find_map(|(c, b)| unrun_expr(c).or_else(|| first_unrun(b)))
+            .or_else(|| otherwise.as_deref().and_then(first_unrun)),
+        StmtKind::While { cond, body } => unrun_expr(cond).or_else(|| first_unrun(body)),
+        StmtKind::DoWhile { body, cond } => first_unrun(body).or_else(|| unrun_expr(cond)),
+        StmtKind::For {
+            init,
+            cond,
+            step,
+            body,
+        } => exprs(init)
+            .or_else(|| exprs(cond))
+            .or_else(|| exprs(step))
+            .or_else(|| first_unrun(body)),
+        StmtKind::Foreach {
+            subject,
+            by_ref,
+            body,
+            ..
+        } => unrun_expr(subject)
+            .or_else(|| by_ref.map(|line| (REFERENCES, line)))
+            .or_else(|| first_unrun(body)),
+        StmtKind::Function(f) => f
+            .by_ref
+            .map(|line| (REFERENCES, line))
+            .or_else(|| {
+                f.params.iter().find_map(|p| {
+                    p.by_ref
+                        .map(|line| (REFERENCES, line))
+                        .or_else(|| p.default.as_ref().and_then(unrun_expr))
+                })
+            })
+            .or_else(|| first_unrun(&f.body)),
+        StmtKind::Block(b) => first_unrun(b),
+        StmtKind::Switch { subject, cases } => unrun_expr(subject).or_else(|| {
+            cases
+                .iter()
+                .find_map(|(c, b)| c.as_ref().and_then(unrun_expr).or_else(|| first_unrun(b)))
+        }),
+        StmtKind::Static(_) => Some((STATIC, s.line)),
+        StmtKind::Global(_) => Some((GLOBAL, s.line)),
+    }
+}
+
+fn unrun_expr(x: &Expr<'_>) -> Option<(&'static str, u32)> {
+    let exprs = |xs: &[Expr<'_>]| xs.iter().find_map(unrun_expr);
+    match x {
+        Expr::Null
+        | Expr::Bool(_)
+        | Expr::Int(_)
+        | Expr::Float(_)
+        | Expr::Str(_)
+        | Expr::Var(..)
+        | Expr::Dir
+        | Expr::File
+        | Expr::Line(_)
+        | Expr::Refused { .. } => None,
+        Expr::Interp(parts, _) => parts.iter().find_map(|p| match p {
+            Part::Text(_) => None,
+            Part::Expr(x) => unrun_expr(x),
+        }),
+        Expr::Dim(base, key, _) => unrun_expr(base).or_else(|| key.as_deref().and_then(unrun_expr)),
+        Expr::Call { args, .. } => exprs(args),
+        Expr::Isset(xs) => exprs(xs),
+        Expr::Unary(_, a, _)
+        | Expr::Cast(_, a, _)
+        | Expr::Empty(a)
+        | Expr::Include(_, a, _)
+        | Expr::Print(a, _)
+        | Expr::IncDec { place: a, .. } => unrun_expr(a),
+        Expr::Bin(_, a, b, _)
+        | Expr::Coalesce(a, b)
+        | Expr::Assign(a, b, _)
+        | Expr::AssignOp(_, a, b, _) => unrun_expr(a).or_else(|| unrun_expr(b)),
+        Expr::AssignRef(place, _, line) => unrun_expr(place).or(Some((REFERENCES, *line))),
+        Expr::Ternary(c, then, otherwise) => unrun_expr(c)
+            .or_else(|| then.as_deref().and_then(unrun_expr))
+            .or_else(|| unrun_expr(otherwise)),
+        Expr::Array(items, _) => items.iter().find_map(unrun_item),
+        Expr::Match { subject, arms, .. } => unrun_expr(subject).or_else(|| {
+            arms.iter().find_map(|(conds, value)| {
+                conds
+                    .as_deref()
+                    .and_then(exprs)
+                    .or_else(|| unrun_expr(value))
+            })
+        }),
+    }
+}
+
+/// An item's key, its `&`, then its value, as the page writes them.
+fn unrun_item(item: &Item<'_>) -> Option<(&'static str, u32)> {
+    item.key
+        .as_ref()
+        .and_then(unrun_expr)
+        .or_else(|| item.by_ref.map(|line| (REFERENCES, line)))
+        .or_else(|| unrun_expr(&item.value))
 }
