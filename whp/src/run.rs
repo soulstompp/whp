@@ -158,6 +158,8 @@ struct Frame {
     base: usize,
     walks: usize,
     kind: FrameKind,
+    /// Whether its caller takes a cell it returns by reference.
+    want_ref: bool,
 }
 
 /// A `foreach` walking an array: by value, the array it holds; by reference, the cell it holds,
@@ -170,6 +172,31 @@ struct Walk {
 }
 
 const NOT_AN_ARRAY_BY_REF: &str = "foreach by reference over something other than an array";
+
+/// How an element is read: as an expression reads it, where a missing one is refused; quietly,
+/// as `??` and `??=` read it, where it reads null; or as `isset` and `empty` ask after it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Read {
+    Loud,
+    Quiet,
+    Ask,
+}
+
+/// The function a call found before its arguments ran.
+#[derive(Clone, Copy)]
+enum Callee {
+    Own(&'static Page, &'static Function),
+    /// `sleep()` or `usleep()`.
+    Waits,
+    Builtin(builtins::Builtin),
+}
+
+/// A call whose arguments are running: its function, and the cells of the arguments it takes
+/// by reference, by position, each with one holder.
+struct Pending {
+    callee: Callee,
+    cells: Vec<(u32, CellRef)>,
+}
 
 /// What one instruction leaves the machine to do.
 enum Flow {
@@ -200,6 +227,11 @@ struct Machine<'s, S: Store + ?Sized> {
     loaded: Option<&'static Page>,
     /// The page and line of the include the request waits at.
     waiting_at: Option<(&'static [u8], u32)>,
+    /// The calls whose arguments are running, the innermost last.
+    pending: Vec<Pending>,
+    /// The cell the call just returned by reference, with one holder, for the instruction after
+    /// a call that takes one.
+    returned: Option<CellRef>,
 }
 
 fn lit(l: &'static Lit) -> Value {
@@ -364,6 +396,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             started: false,
             loaded: None,
             waiting_at: None,
+            pending: Vec::new(),
+            returned: None,
         }
     }
 
@@ -404,6 +438,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             base: 0,
             walks: 0,
             kind: FrameKind::Main,
+            want_ref: false,
         });
     }
 
@@ -459,10 +494,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.blocks.share(v);
                 self.blocks.set_var(f.scope, name(n), v);
             }
-            Op::Dim | Op::DimQuiet => {
+            Op::Dim | Op::DimQuiet | Op::DimAsk => {
                 let key = self.pop();
                 let container = self.pop();
-                let v = self.element(container, key, op == Op::DimQuiet, line)?;
+                let read = match op {
+                    Op::Dim => Read::Loud,
+                    Op::DimQuiet => Read::Quiet,
+                    _ => Read::Ask,
+                };
+                let v = self.element(container, key, read, line)?;
                 self.blocks.share(v);
                 self.blocks.release(container);
                 self.blocks.release(key);
@@ -524,7 +564,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     .var(f.scope, name(place.var))
                     .unwrap_or(Value::Null);
                 for &k in &self.stack[at..] {
-                    v = self.element(v, k, true, line)?;
+                    v = self.element(v, k, Read::Quiet, line)?;
                 }
                 if !matches!(v, Value::Null) {
                     self.blocks.share(v);
@@ -797,8 +837,120 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.frame().pc = t as usize;
                 }
             }
-            Op::Call { name: n, argc } => {
-                if let Some(w) = self.call(name(n), argc as usize, line)? {
+            Op::Find(n) => {
+                let callee = self.find(name(n), line)?;
+                self.pending.push(Pending {
+                    callee,
+                    cells: Vec::new(),
+                });
+            }
+            Op::Arg { n, place } => {
+                let at = self.stack.len() - place.keys();
+                let keys: Vec<Value> = self.stack[at..].to_vec();
+                self.stack.truncate(at);
+                let v = self.arg(f.scope, n, (name(place.var), place, &keys), line);
+                for k in keys {
+                    self.blocks.release(k);
+                }
+                self.stack.push(v?);
+            }
+            Op::ArgValue(n) => {
+                if self.takes_ref(n) {
+                    return Err(Refusal::at(
+                        "an argument by reference that is not a variable",
+                        line,
+                    ));
+                }
+            }
+            Op::ArgCall(n) => {
+                let c = self.returned.take();
+                match c {
+                    _ if !self.takes_ref(n) => {
+                        if let Some(c) = c {
+                            self.blocks.release_cell(c);
+                        }
+                    }
+                    Some(c) => {
+                        let v = self.pop();
+                        self.blocks.release(v);
+                        self.stack.push(Value::Null);
+                        self.pending
+                            .last_mut()
+                            .expect("a found call")
+                            .cells
+                            .push((n, c));
+                    }
+                    None => {
+                        return Err(Refusal::at(
+                            "a call's result passed by reference, which PHP notices",
+                            line,
+                        ));
+                    }
+                }
+            }
+            Op::ReturnRef(place) => {
+                let at = self.stack.len() - place.keys();
+                let keys: Vec<Value> = self.stack[at..].to_vec();
+                self.stack.truncate(at);
+                let c = self
+                    .place_at(
+                        f.scope,
+                        name(place.var),
+                        &keys,
+                        place.append,
+                        Writing::Ref,
+                        line,
+                    )
+                    .and_then(|slot| self.blocks.cell_at(slot, line));
+                for k in keys {
+                    self.blocks.release(k);
+                }
+                let c = c?;
+                let v = self.blocks.cell_value(c);
+                self.blocks.share(v);
+                self.stack.push(v);
+                return self.ret(Some(c));
+            }
+            Op::ReturnCall => {
+                let Some(c) = self.returned.take() else {
+                    return Err(Refusal::at(crate::compile::NON_VARIABLE_RETURNED, line));
+                };
+                return self.ret(Some(c));
+            }
+            Op::BindReturned(place) => {
+                let v = self.pop();
+                let at = self.stack.len() - place.keys();
+                let keys: Vec<Value> = self.stack[at..].to_vec();
+                self.stack.truncate(at);
+                let Some(c) = self.returned.take() else {
+                    return Err(Refusal::at(
+                        "a call's result assigned by reference from a function that does not return by reference, which PHP notices",
+                        line,
+                    ));
+                };
+                let bound = self
+                    .place_at(
+                        f.scope,
+                        name(place.var),
+                        &keys,
+                        place.append,
+                        Writing::Ref,
+                        line,
+                    )
+                    .and_then(|dst| self.blocks.bind(dst, c, line));
+                for k in keys {
+                    self.blocks.release(k);
+                }
+                bound?;
+                self.stack.push(v);
+            }
+            Op::Refuse(what) => return Err(Refusal::at(what, line)),
+            Op::Call {
+                name: n,
+                argc,
+                want_ref,
+            } => {
+                if let Some(w) = self.call(name(n), argc as usize, want_ref, line)? {
                     return Ok(Flow::Wait(w));
                 }
                 if !self.printed.is_empty() {
@@ -808,7 +960,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.printed.clear();
                 }
             }
-            Op::Return => return self.ret(),
+            Op::Return => return self.ret(None),
             Op::NewArray => {
                 let a = self.blocks.new_array(self.blocks.depth());
                 self.stack.push(Value::Array(a));
@@ -987,6 +1139,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         base,
                         walks,
                         kind: FrameKind::Include,
+                        want_ref: false,
                     });
                 }
             }
@@ -1000,9 +1153,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         &self,
         container: Value,
         key: Value,
-        quiet: bool,
+        read: Read,
         line: u32,
     ) -> Result<Value, Refusal> {
+        let quiet = read != Read::Loud;
         match container {
             Value::Array(a) => {
                 let k = to_key(&self.blocks, key, line)?;
@@ -1019,6 +1173,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Value::Int(i) => Some(i),
                     Value::Str(k) => match numeric(self.blocks.bytes(k)) {
                         Numeric::Int(i) => Some(i),
+                        // `isset` and `empty` answer without a word, where `??` warns.
+                        Numeric::Leading if read == Read::Quiet => {
+                            return Err(Refusal::at(
+                                "a string offset that only starts with a number, which PHP warns about",
+                                line,
+                            ));
+                        }
                         _ => None,
                     },
                     Value::Bool(b) if quiet => Some(b as i64),
@@ -1598,57 +1759,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         Ok((micros > 0).then(|| Wait::Sleep(Duration::from_micros(micros))))
     }
 
-    fn call(
-        &mut self,
-        key: &'static [u8],
-        argc: usize,
-        line: u32,
-    ) -> Result<Option<Wait>, Refusal> {
-        let at = self.stack.len() - argc;
+    /// The function `key` names, found before its call's arguments run: the page's own, or one of
+    /// PHP's whp has. The built-ins that take a variable by reference are refused here.
+    fn find(&self, key: &'static [u8], line: u32) -> Result<Callee, Refusal> {
         if let Some(&(page, func)) = self.functions.get(key) {
-            if argc < func.required {
-                return Err(Refusal::at(
-                    format!(
-                        "too few arguments to {}()",
-                        String::from_utf8_lossy(&func.name)
-                    ),
-                    line,
-                ));
-            }
-            if self.live_calls + 1 >= DEEPEST {
-                return Err(Refusal::at(
-                    "a call deeper than PHP's memory_limit allows",
-                    line,
-                ));
-            }
-            self.calls += 1;
-            self.live_calls += 1;
-            self.blocks.push_call(self.calls);
-            let scope = self.blocks.depth();
-            for n in 0..argc {
-                let arg = self.stack[at + n];
-                match func.params.get(n) {
-                    Some(&p) => {
-                        self.blocks.set_var(scope, &page.names[p as usize], arg);
-                    }
-                    None => self.blocks.release(arg),
-                }
-            }
-            self.stack.truncate(at);
-            let (base, walks) = (self.stack.len(), self.walks.len());
-            self.frames.push(Frame {
-                page,
-                code: &func.code,
-                pc: 0,
-                scope,
-                base,
-                walks,
-                kind: FrameKind::Function,
-            });
-            return Ok(None);
+            return Ok(Callee::Own(page, func));
         }
         if builtins::waits(key) {
-            return self.wait(key, argc, line);
+            return Ok(Callee::Waits);
         }
         if builtins::by_reference(key) {
             return Err(Refusal::at(
@@ -1659,29 +1777,145 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 line,
             ));
         }
-        let Some(builtin) = builtins::find(key) else {
-            return Err(Refusal::at(
+        match builtins::find(key) {
+            Some(b) => Ok(Callee::Builtin(b)),
+            None => Err(Refusal::at(
                 format!(
                     "a call to {}(), which whp does not have",
                     String::from_utf8_lossy(key)
                 ),
                 line,
-            ));
-        };
-        let args: Vec<Value> = self.stack[at..].to_vec();
-        self.stack.truncate(at);
-        self.printed.clear();
-        let r = builtin(&mut self.blocks, &args, &mut self.printed, line)?;
-        for a in args {
-            self.blocks.release(a);
+            )),
         }
-        self.stack.push(r);
-        Ok(None)
     }
 
-    /// Leaves the current frame with the value on top of its stack. Gives back whether the
-    /// request goes on.
-    fn ret(&mut self) -> Result<Flow, Refusal> {
+    /// Whether the function the innermost running call found takes position `n` by reference.
+    fn takes_ref(&self, n: u32) -> bool {
+        match self.pending.last().expect("a found call").callee {
+            Callee::Own(_, func) => func.by_ref.get(n as usize).copied().unwrap_or(false),
+            _ => false,
+        }
+    }
+
+    /// The argument at position `n` that is the place `$var[k1]…[kn]`: where the function takes
+    /// it by reference, its path made for a write and its slot's cell kept for the call, a null
+    /// standing in its place on the stack; otherwise its value, read as an expression reads it.
+    fn arg(
+        &mut self,
+        scope: usize,
+        n: u32,
+        (var, path, keys): (&'static [u8], Path, &[Value]),
+        line: u32,
+    ) -> Result<Value, Refusal> {
+        if self.takes_ref(n) {
+            let slot = self.place_at(scope, var, keys, path.append, Writing::Ref, line)?;
+            let c = self.blocks.cell_at(slot, line)?;
+            let call = self.pending.last_mut().expect("a found call");
+            call.cells.push((n, c));
+            return Ok(Value::Null);
+        }
+        if path.append {
+            return Err(Refusal::at("[] outside an assignment", line));
+        }
+        let Some(mut v) = self.blocks.var(scope, var) else {
+            return Err(Refusal::at(
+                format!(
+                    "reading ${}, which is not set",
+                    String::from_utf8_lossy(var)
+                ),
+                line,
+            ));
+        };
+        for &k in keys {
+            v = self.element(v, k, Read::Loud, line)?;
+        }
+        self.blocks.share(v);
+        Ok(v)
+    }
+
+    /// Calls the function the innermost running call found, with its `argc` arguments on the
+    /// stack. A parameter taken by reference is bound to its argument's cell. Where `want_ref`,
+    /// the caller takes a cell the call returns by reference.
+    fn call(
+        &mut self,
+        key: &'static [u8],
+        argc: usize,
+        want_ref: bool,
+        line: u32,
+    ) -> Result<Option<Wait>, Refusal> {
+        let at = self.stack.len() - argc;
+        let Pending { callee, cells } = self.pending.pop().expect("a found call");
+        match callee {
+            Callee::Own(page, func) => {
+                if argc < func.required {
+                    return Err(Refusal::at(
+                        format!(
+                            "too few arguments to {}()",
+                            String::from_utf8_lossy(&func.name)
+                        ),
+                        line,
+                    ));
+                }
+                if self.live_calls + 1 >= DEEPEST {
+                    return Err(Refusal::at(
+                        "a call deeper than PHP's memory_limit allows",
+                        line,
+                    ));
+                }
+                self.calls += 1;
+                self.live_calls += 1;
+                self.blocks.push_call(self.calls);
+                let scope = self.blocks.depth();
+                let mut cells = cells.into_iter().peekable();
+                for n in 0..argc {
+                    let arg = self.stack[at + n];
+                    let cell = cells.next_if(|&(i, _)| i as usize == n).map(|(_, c)| c);
+                    match (func.params.get(n), cell) {
+                        (Some(&p), Some(c)) => {
+                            self.blocks
+                                .bind(At::Var(scope, &page.names[p as usize]), c, line)?;
+                        }
+                        (Some(&p), None) => {
+                            self.blocks.set_var(scope, &page.names[p as usize], arg);
+                        }
+                        (None, Some(c)) => self.blocks.release_cell(c),
+                        (None, None) => self.blocks.release(arg),
+                    }
+                }
+                self.stack.truncate(at);
+                let (base, walks) = (self.stack.len(), self.walks.len());
+                self.frames.push(Frame {
+                    page,
+                    code: &func.code,
+                    pc: 0,
+                    scope,
+                    base,
+                    walks,
+                    kind: FrameKind::Function,
+                    want_ref,
+                });
+                Ok(None)
+            }
+            Callee::Waits => self.wait(key, argc, line),
+            Callee::Builtin(builtin) => {
+                let args: Vec<Value> = self.stack[at..].to_vec();
+                self.stack.truncate(at);
+                self.printed.clear();
+                let r = builtin(&mut self.blocks, &args, &mut self.printed, line)?;
+                for a in args {
+                    self.blocks.release(a);
+                }
+                self.stack.push(r);
+                Ok(None)
+            }
+        }
+    }
+
+    /// Leaves the current frame with the value on top of its stack, and `cell` where it returns
+    /// by reference, with one holder. A caller that takes the cell is handed it, moved home to the
+    /// caller's block, with its value as the call's; any other is given the value. Gives back
+    /// whether the request goes on.
+    fn ret(&mut self, cell: Option<CellRef>) -> Result<Flow, Refusal> {
         let v = self.pop();
         let f = self.frames.pop().expect("a frame");
         while self.stack.len() > f.base {
@@ -1692,7 +1926,23 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             let w = self.walks.pop().expect("a walk");
             self.end_walk(w);
         }
+        let mut kept = None;
         let v = if f.kind == FrameKind::Function {
+            let v = match cell {
+                Some(c) if f.want_ref => {
+                    self.blocks.settle_cell(c, f.scope - 1);
+                    kept = Some(c);
+                    self.blocks.release(v);
+                    let v = self.blocks.cell_value(c);
+                    self.blocks.share(v);
+                    v
+                }
+                Some(c) => {
+                    self.blocks.release_cell(c);
+                    v
+                }
+                None => v,
+            };
             self.blocks.release_vars(f.scope);
             self.live_calls -= 1;
             self.blocks.pop_call(v)
@@ -1703,6 +1953,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             self.blocks.release(v);
             return Ok(Flow::Done);
         }
+        self.returned = kept;
         self.stack.push(v);
         Ok(Flow::Go)
     }

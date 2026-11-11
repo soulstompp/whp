@@ -87,6 +87,8 @@ pub struct Function<'s> {
     pub params: Vec<Param<'s>>,
     pub body: Vec<Stmt<'s>>,
     pub line: u32,
+    /// The line of its closing `}`, where a call that runs off its end returns.
+    pub end: u32,
     /// The line of the `&` before the name, when the function returns by reference.
     pub by_ref: Option<u32>,
     /// A part of the declaration whp does not run yet, and its line.
@@ -649,13 +651,15 @@ fn function_declaration<'s>(i: &mut In<'_, 's>) -> PResult<Function<'s>> {
     )
     .parse_next(i)?;
     let returns = opt(preceded(ch(b':'), type_declaration)).parse_next(i)?;
-    let body = block(i)?;
+    let (body, close): (Vec<Stmt<'s>>, Tok<'s>) =
+        (preceded(ch(b'{'), repeat(0.., statement)), ch(b'}')).parse_next(i)?;
     let typed = params.iter().find_map(|(_, t)| *t).or(returns);
     Ok(Function {
         name: name.text,
         params: params.into_iter().map(|(p, _)| p).collect(),
         body,
         line: f.line,
+        end: close.line,
         by_ref,
         refused: typed.map(|line| ("type declarations", line)),
     })

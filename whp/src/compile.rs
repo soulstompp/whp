@@ -16,6 +16,7 @@ use crate::parse::{
 const REFERENCES: &str = "references";
 const STATIC: &str = "static variables";
 const GLOBAL: &str = "global";
+pub(crate) const NON_VARIABLE_RETURNED: &str = "a non-variable returned by reference";
 
 /// The variables PHP itself defines, which whp does not have yet: a page that names one is
 /// refused, since it would read them as unset.
@@ -53,6 +54,8 @@ pub struct Function {
     /// The name, lowercased: functions are found without regard to case.
     pub key: Box<[u8]>,
     pub params: Vec<u32>,
+    /// Which parameters are taken by reference.
+    pub by_ref: Vec<bool>,
     pub required: usize,
     pub code: Code,
 }
@@ -87,6 +90,8 @@ pub enum Op {
     /// Pops a key and a container, pushes the element.
     Dim,
     DimQuiet,
+    /// As [`Op::DimQuiet`], for `isset` and `empty`, which ask without a word where `??` speaks.
+    DimAsk,
     /// Pops `depth` keys (one fewer when appending) and a value; writes the value into the
     /// variable's element at that path, and pushes it back.
     StoreDim {
@@ -151,11 +156,40 @@ pub enum Op {
     JumpIfNotNullKeep(u32),
     /// Jumps when the parameter was given; its default is computed otherwise.
     JumpIfBound(u32, u32),
+    /// Finds the function a call names, before its arguments run, as PHP finds it.
+    Find(u32),
+    /// The argument at position `n` that is a place, its keys on the stack: its slot made for a
+    /// write and passed as its cell where the function found takes `n` by reference, and its
+    /// value read otherwise.
+    Arg {
+        n: u32,
+        place: Path,
+    },
+    /// After the argument at position `n` that is neither a place nor a call: refused where the
+    /// function found takes `n` by reference.
+    ArgValue(u32),
+    /// After the argument at position `n` that is a call: the cell it returned passed where the
+    /// function found takes `n` by reference, and its value otherwise.
+    ArgCall(u32),
+    /// Calls the function [`Op::Find`] found with the arguments on the stack. Where `want_ref`,
+    /// a cell the call returns by reference is kept for the instruction after it.
     Call {
         name: u32,
         argc: u32,
+        want_ref: bool,
     },
     Return,
+    /// `return place;` in a function that returns by reference, the place's keys on the stack:
+    /// the place made for a write, and its cell returned.
+    ReturnRef(Path),
+    /// `return call();` in a function that returns by reference: the cell the call returned,
+    /// refused where it returned none.
+    ReturnCall,
+    /// `place = &call()`, the place's keys under the call's value: the place bound to the cell
+    /// the call returned, refused where it returned none.
+    BindReturned(Path),
+    /// Refuses the page when it is reached, as PHP stops or speaks only there.
+    Refuse(&'static str),
     NewArray,
     ArrayPush,
     ArraySet,
@@ -280,6 +314,8 @@ struct Emitter {
     code: Code,
     line: u32,
     loops: Vec<Loop>,
+    /// Whether the body is a function's that returns by reference.
+    returns_ref: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -379,12 +415,9 @@ impl PageCompiler {
     fn function(&mut self, f: &crate::parse::Function<'_>) -> Result<(), Refusal> {
         let mut e = Emitter {
             line: f.line,
+            returns_ref: f.by_ref.is_some(),
             ..Default::default()
         };
-        if let Some(line) = f.by_ref {
-            e.at_line(line);
-            return self.refuse(&e, REFERENCES);
-        }
         if let Some((what, line)) = f.refused {
             e.at_line(line);
             return self.refuse(&e, what);
@@ -403,10 +436,6 @@ impl PageCompiler {
         let mut required = 0;
         let mut seen_default = false;
         for (n, p) in f.params.iter().enumerate() {
-            if let Some(line) = p.by_ref {
-                e.at_line(line);
-                return self.refuse(&e, REFERENCES);
-            }
             let idx = self.var(&e, p.name)?;
             if params.contains(&idx) {
                 return self.refuse(&e, "a parameter named twice");
@@ -435,9 +464,16 @@ impl PageCompiler {
         for s in &f.body {
             self.stmt(&mut e, s)?;
         }
-        let null = self.lit(Lit::Null);
-        e.emit(Op::Lit(null));
-        e.emit(Op::Return);
+        if e.returns_ref {
+            // Running off the end of a function that returns by reference returns null, which
+            // PHP notices at its closing brace.
+            e.at_line(f.end);
+            e.emit(Op::Refuse(NON_VARIABLE_RETURNED));
+        } else {
+            let null = self.lit(Lit::Null);
+            e.emit(Op::Lit(null));
+            e.emit(Op::Return);
+        }
         if self.functions.iter().any(|g| g.key == key) {
             return self.refuse(&e, "a function declared twice");
         }
@@ -445,6 +481,7 @@ impl PageCompiler {
             name: f.name.into(),
             key,
             params,
+            by_ref: f.params.iter().map(|p| p.by_ref.is_some()).collect(),
             required,
             code: e.code,
         });
@@ -611,6 +648,31 @@ impl PageCompiler {
             }
             StmtKind::Break(levels) => self.jump_out(e, *levels, true)?,
             StmtKind::Continue(levels) => self.jump_out(e, *levels, false)?,
+            StmtKind::Return(x) if e.returns_ref => match x {
+                Some(x) if is_place(x) => {
+                    let (var, depth) = self.path(e, x, false)?;
+                    e.at_line(s.line);
+                    e.emit(Op::ReturnRef(Path {
+                        var,
+                        depth,
+                        append: false,
+                    }));
+                }
+                Some(Expr::Call { name, args, line }) => {
+                    self.call(e, name, args, *line, true)?;
+                    e.at_line(s.line);
+                    e.emit(Op::ReturnCall);
+                }
+                // PHP returns the value, and notices.
+                Some(x) => {
+                    self.expr(e, x)?;
+                    e.at_line(s.line);
+                    e.emit(Op::Refuse(NON_VARIABLE_RETURNED));
+                }
+                None => {
+                    e.emit(Op::Refuse(NON_VARIABLE_RETURNED));
+                }
+            },
             StmtKind::Return(x) => {
                 match x {
                     Some(x) => self.expr(e, x)?,
@@ -824,8 +886,50 @@ impl PageCompiler {
         Ok(())
     }
 
+    /// A call: its function found, then each argument in turn, a place as its slot or its value
+    /// and a call as the cell it returns or its value, as the function takes that position. Where
+    /// `want_ref`, the cell the call returns by reference is kept for the next instruction.
+    fn call(
+        &mut self,
+        e: &mut Emitter,
+        name: &[u8],
+        args: &[Expr<'_>],
+        line: u32,
+        want_ref: bool,
+    ) -> Result<(), Refusal> {
+        e.at_line(line);
+        let n = self.name(&name.to_ascii_lowercase());
+        e.emit(Op::Find(n));
+        for (at, a) in args.iter().enumerate() {
+            let at = at as u32;
+            match a {
+                Expr::Var(_, l) | Expr::Dim(_, _, l) if is_place(a) => {
+                    let place = self.place(e, a)?;
+                    e.at_line(*l);
+                    e.emit(Op::Arg { n: at, place });
+                }
+                Expr::Call { name, args, line } => {
+                    self.call(e, name, args, *line, true)?;
+                    e.emit(Op::ArgCall(at));
+                }
+                a => {
+                    self.expr(e, a)?;
+                    e.emit(Op::ArgValue(at));
+                }
+            }
+        }
+        e.at_line(line);
+        e.emit(Op::Call {
+            name: n,
+            argc: args.len() as u32,
+            want_ref,
+        });
+        Ok(())
+    }
+
     /// An expression read where an unset variable or a missing key is no error: it reads null.
-    fn quiet(&mut self, e: &mut Emitter, x: &Expr<'_>) -> Result<(), Refusal> {
+    /// Where `ask`, as `isset` and `empty` read it.
+    fn quiet(&mut self, e: &mut Emitter, x: &Expr<'_>, ask: bool) -> Result<(), Refusal> {
         match x {
             Expr::Var(name, line) => {
                 e.at_line(*line);
@@ -833,10 +937,10 @@ impl PageCompiler {
                 e.emit(Op::LoadQuiet(n));
             }
             Expr::Dim(base, Some(key), line) => {
-                self.quiet(e, base)?;
+                self.quiet(e, base, ask)?;
                 self.expr(e, key)?;
                 e.at_line(*line);
-                e.emit(Op::DimQuiet);
+                e.emit(if ask { Op::DimAsk } else { Op::DimQuiet });
             }
             _ => self.expr(e, x)?,
         }
@@ -893,17 +997,7 @@ impl PageCompiler {
                 e.at_line(*line);
                 e.emit(Op::Dim);
             }
-            Expr::Call { name, args, line } => {
-                for a in args {
-                    self.expr(e, a)?;
-                }
-                e.at_line(*line);
-                let n = self.name(&name.to_ascii_lowercase());
-                e.emit(Op::Call {
-                    name: n,
-                    argc: args.len() as u32,
-                });
-            }
+            Expr::Call { name, args, line } => self.call(e, name, args, *line, false)?,
             Expr::Unary(op, a, line) => {
                 self.expr(e, a)?;
                 e.at_line(*line);
@@ -947,7 +1041,7 @@ impl PageCompiler {
                 e.emit(Op::Bin(*op));
             }
             Expr::Coalesce(a, b) => {
-                self.quiet(e, a)?;
+                self.quiet(e, a, false)?;
                 let done = e.emit(Op::JumpIfNotNullKeep(0));
                 self.expr(e, b)?;
                 let here = e.here();
@@ -991,9 +1085,17 @@ impl PageCompiler {
                 }
             }
             Expr::AssignRef(place, source, line) => {
-                if matches!(**source, Expr::Call { .. }) {
+                if let Expr::Call {
+                    name,
+                    args,
+                    line: at,
+                } = &**source
+                {
+                    let place = self.place(e, place)?;
+                    self.call(e, name, args, *at, true)?;
                     e.at_line(*line);
-                    return self.refuse(e, REFERENCES);
+                    e.emit(Op::BindReturned(place));
+                    return Ok(());
                 }
                 let place = self.place(e, place)?;
                 let source = self.place(e, source)?;
@@ -1123,7 +1225,7 @@ impl PageCompiler {
                             "isset() on something other than a variable or an element",
                         );
                     }
-                    self.quiet(e, p)?;
+                    self.quiet(e, p, true)?;
                     e.emit(Op::NotNull);
                     if n + 1 < places.len() {
                         shorts.push(e.emit(Op::JumpIfFalse(0)));
@@ -1142,7 +1244,7 @@ impl PageCompiler {
                 }
             }
             Expr::Empty(x) => {
-                self.quiet(e, x)?;
+                self.quiet(e, x, true)?;
                 e.emit(Op::Unary(UnOp::Not));
             }
             Expr::Include(kind, path, line) => {
@@ -1210,8 +1312,8 @@ fn is_place(x: &Expr<'_>) -> bool {
     }
 }
 
-/// The first reference, `static` or `global` a page writes, in the order it writes them, which
-/// whp does not run yet: what it is and its line.
+/// The first `static`, `global` or reference to a call in an array literal a page writes, in the
+/// order it writes them, which whp does not run yet: what it is and its line.
 fn first_unrun(stmts: &[Stmt<'_>]) -> Option<(&'static str, u32)> {
     stmts.iter().find_map(unrun_stmt)
 }
@@ -1242,15 +1344,9 @@ fn unrun_stmt(s: &Stmt<'_>) -> Option<(&'static str, u32)> {
             unrun_expr(subject).or_else(|| first_unrun(body))
         }
         StmtKind::Function(f) => f
-            .by_ref
-            .map(|line| (REFERENCES, line))
-            .or_else(|| {
-                f.params.iter().find_map(|p| {
-                    p.by_ref
-                        .map(|line| (REFERENCES, line))
-                        .or_else(|| p.default.as_ref().and_then(unrun_expr))
-                })
-            })
+            .params
+            .iter()
+            .find_map(|p| p.default.as_ref().and_then(unrun_expr))
             .or_else(|| first_unrun(&f.body)),
         StmtKind::Block(b) => first_unrun(b),
         StmtKind::Switch { subject, cases } => unrun_expr(subject).or_else(|| {
@@ -1294,10 +1390,7 @@ fn unrun_expr(x: &Expr<'_>) -> Option<(&'static str, u32)> {
         | Expr::Assign(a, b, _)
         | Expr::AssignOp(_, a, b, _)
         | Expr::AssignCoalesce(a, b, _) => unrun_expr(a).or_else(|| unrun_expr(b)),
-        Expr::AssignRef(place, source, line) => unrun_expr(place).or_else(|| match &**source {
-            Expr::Call { .. } => Some((REFERENCES, *line)),
-            source => unrun_expr(source),
-        }),
+        Expr::AssignRef(place, source, _) => unrun_expr(place).or_else(|| unrun_expr(source)),
         Expr::Ternary(c, then, otherwise) => unrun_expr(c)
             .or_else(|| then.as_deref().and_then(unrun_expr))
             .or_else(|| unrun_expr(otherwise)),

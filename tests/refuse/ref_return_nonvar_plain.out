@@ -1,0 +1,4 @@
+a
+
+Notice: Only variable references should be returned by reference in /w/ref_return_nonvar_plain.php on line 2
+b 1

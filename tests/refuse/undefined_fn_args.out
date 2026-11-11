@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Call to undefined function nofn() in /w/undefined_fn_args.php:3
+Stack trace:
+#0 {main}
+  thrown in /w/undefined_fn_args.php on line 3
