@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Nesting level too deep - recursive dependency? in /w/recursion_equal.php:7
+Stack trace:
+#0 {main}
+  thrown in /w/recursion_equal.php on line 7

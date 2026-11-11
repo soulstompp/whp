@@ -1,0 +1,22 @@
+<?php
+echo "1: "; $a = [1, 2]; $r = &$a[0]; $r = 9; echo implode(",", $a), "\n";
+echo "2: "; $a = [1]; $r = &$a[0]; $b = $a; $b[0] = 9; echo $a[0], "\n";
+echo "3: "; $a = [1]; $r = &$a[0]; unset($r); $b = $a; $b[0] = 9; echo $a[0], "\n";
+echo "4: "; $x = 1; $a = [&$x]; $x = 5; echo $a[0], "\n";
+echo "5: "; $x = 1; $a = ['k' => &$x]; $a['k'] = 6; echo $x, "\n";
+echo "6: "; $x = 1; $a = []; $a[] = &$x; $a[0] = 7; echo $x, "\n";
+echo "7: "; $a = []; $r = &$a['p']['q']; $r = 1; echo $a['p']['q'], count($a), "\n";
+echo "8: "; $a = []; $r = &$a[]; $r = 3; echo implode(",", $a), "\n";
+echo "9: "; $r = &$n['k']; $r = 4; echo $n['k'], "\n";
+echo "10: "; $a = [1, 2]; $r = &$a[0]; unset($a[0]); $r = 5; echo implode(",", $a), $r, "\n";
+echo "12: "; $x = 1; $a = [&$x]; $b = $a; unset($x); $b[0] = 2; echo $a[0], "\n";
+echo "13: "; $x = 1; $a = [&$x]; $b = $a; $b[0] = 2; echo $a[0], $x, "\n";
+echo "16: "; $a = [[1]]; $r = &$a[0][0]; $b = $a; $b[0][0] = 8; echo $a[0][0], "\n";
+echo "17: "; $a = [1, 2]; $b = &$a[1]; $a = [3, 4]; $b = 9; echo implode(",", $a), $b, "\n";
+echo "18: "; $a = ['x' => 1]; $r = &$a['x']; $a['x'] = 2; echo $r, "\n";
+echo "19: "; $a = [1]; $r = &$a[0]; $c = $a; unset($r); $c[0] = 3; echo $a[0], "\n";
+echo "20: "; $a = [1]; $r = &$a[0]; $r2 = &$a[0]; unset($r); $b = $a; $b[0] = 9; echo $a[0], "\n";
+echo "21: "; $a = [1, 2, 3]; foreach ($a as $k => $v) { $refs[$k] = &$a[$k]; } $refs[2] = 30; echo implode(",", $a), "\n";
+echo "22: "; $a = [1]; $r = &$a[0]; echo $a == [1] ? "eq" : "ne", $a === [1] ? "id" : "ni", "\n";
+echo "23: "; $a = ["1" => "a"]; $r = &$a[1]; $r = "b"; echo $a["1"], "\n";
+echo "24: "; $a = [1]; $b = [&$a]; $b[0][] = 2; echo count($a), "\n";

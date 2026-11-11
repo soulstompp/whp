@@ -1,0 +1,7 @@
+a
+
+Warning: var_export does not handle circular references in /w/recursion_export.php on line 5
+array (
+  0 => 1,
+  1 => NULL,
+)b

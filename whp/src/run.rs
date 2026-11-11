@@ -17,9 +17,9 @@ use std::time::Duration;
 use hashbrown::{HashMap, HashSet};
 
 use crate::Refusal;
-use crate::block::Blocks;
+use crate::block::{At, Blocks};
 use crate::builtins;
-use crate::compile::{Code, Function, Lit, Op, Page};
+use crate::compile::{Code, Function, Lit, Op, Page, Path};
 use crate::parse::{BinOp, CastTo, IncludeKind, UnOp};
 use crate::store::Store;
 use crate::value::{
@@ -393,9 +393,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Op::Store(n) => {
                 let v = self.top();
                 self.blocks.share(v);
-                if let Some(old) = self.blocks.set_var(f.scope, name(n), v) {
-                    self.blocks.release(old);
-                }
+                self.blocks.set_var(f.scope, name(n), v);
             }
             Op::Dim | Op::DimQuiet => {
                 let key = self.pop();
@@ -414,7 +412,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.remove(at + n_keys);
                 self.stack.truncate(at);
                 self.blocks.share(v);
-                self.store_dim(f.scope, name(var), &keys, (!append).then_some(()), v, line)?;
+                let place = self.place_at(f.scope, name(var), &keys, append, false, line)?;
+                self.blocks.write(place, v, line)?;
                 for k in keys {
                     self.blocks.release(k);
                 }
@@ -515,7 +514,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     UnOp::BitNot => match a {
                         Value::Str(s) => {
                             let bytes = self.blocks.bytes(s).iter().map(|b| !b).collect();
-                            Value::Str(self.blocks.adopt(bytes))
+                            Value::Str(self.blocks.adopt(self.blocks.depth(), bytes))
                         }
                         Value::Int(_) | Value::Float(_) => {
                             Value::Int(!to_int_operand(&self.blocks, a, line)?)
@@ -544,13 +543,18 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     CastTo::Bool => Value::Bool(truthy(&self.blocks, v, line)?),
                     CastTo::Str => match v {
                         Value::Str(_) => v,
-                        v => Value::Str(self.blocks.concat(&[piece(v, line)?], false, line)?),
+                        v => Value::Str(self.blocks.concat(
+                            self.blocks.depth(),
+                            &[piece(v, line)?],
+                            false,
+                            line,
+                        )?),
                     },
                     CastTo::Array => match v {
                         Value::Array(_) => v,
-                        Value::Null => Value::Array(self.blocks.new_array()),
+                        Value::Null => Value::Array(self.blocks.new_array(self.blocks.depth())),
                         v => {
-                            let a = self.blocks.new_array();
+                            let a = self.blocks.new_array(self.blocks.depth());
                             self.blocks.push(a, v, line)?;
                             Value::Array(a)
                         }
@@ -571,7 +575,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 for k in at..self.stack.len() {
                     pieces.push(piece(self.stack[k], line)?);
                 }
-                let joined = self.blocks.concat(&pieces, false, line);
+                let joined = self
+                    .blocks
+                    .concat(self.blocks.depth(), &pieces, false, line);
                 self.pieces = pieces;
                 let joined = joined?;
                 for k in at..self.stack.len() {
@@ -594,18 +600,17 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let r = match op {
                     BinOp::Concat => {
                         let pieces = [piece(a, line)?, piece(b, line)?];
-                        Value::Str(self.blocks.concat(&pieces, true, line)?)
+                        let home = self.blocks.value_home(At::Var(f.scope, name(var)));
+                        Value::Str(self.blocks.concat(home, &pieces, true, line)?)
                     }
                     op => self.binary(op, a, b, line)?,
                 };
                 self.blocks.release(b);
-                if let Some(old) = self.blocks.set_var(f.scope, name(var), r) {
-                    self.blocks.release(old);
-                }
                 if keep {
                     self.blocks.share(r);
                     self.stack.push(r);
                 }
+                self.blocks.set_var(f.scope, name(var), r);
             }
             Op::Jump(t) => self.frame().pc = t as usize,
             Op::JumpIfFalse(t) => {
@@ -655,7 +660,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Op::Return => return self.ret(),
             Op::NewArray => {
-                let a = self.blocks.new_array();
+                let a = self.blocks.new_array(self.blocks.depth());
                 self.stack.push(Value::Array(a));
             }
             Op::ArrayPush => {
@@ -672,8 +677,45 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let Value::Array(a) = self.top() else {
                     unreachable!("an array literal")
                 };
-                if let Some(old) = self.blocks.set(a, key, v, line)? {
-                    self.blocks.release(old);
+                self.blocks.set(a, key, v, line)?;
+            }
+            Op::AssignRef { place, source } => {
+                let at = self.stack.len() - place.keys() - source.keys();
+                let keys: Vec<Value> = self.stack[at..].to_vec();
+                self.stack.truncate(at);
+                let (pk, sk) = keys.split_at(place.keys());
+                let v = self.assign_ref(
+                    f.scope,
+                    (name(place.var), place, pk),
+                    (name(source.var), source, sk),
+                    line,
+                );
+                for k in keys {
+                    self.blocks.release(k);
+                }
+                self.stack.push(v?);
+            }
+            Op::ArrayPushRef(source) | Op::ArraySetRef(source) => {
+                let at = self.stack.len() - source.keys();
+                let keys: Vec<Value> = self.stack[at..].to_vec();
+                self.stack.truncate(at);
+                let key = matches!(op, Op::ArraySetRef(_)).then(|| self.pop());
+                let src =
+                    self.place_at(f.scope, name(source.var), &keys, source.append, true, line)?;
+                let c = self.blocks.cell_at(src, line)?;
+                let Value::Array(a) = self.top() else {
+                    unreachable!("an array literal")
+                };
+                match key {
+                    Some(k) => {
+                        let key = to_key(&self.blocks, k, line)?;
+                        self.blocks.bind(At::Elem(a, key), c, line)?;
+                        self.blocks.release(k);
+                    }
+                    None => self.blocks.push_ref(a, c, line)?,
+                }
+                for k in keys {
+                    self.blocks.release(k);
                 }
             }
             Op::IterInit => {
@@ -702,13 +744,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     None => self.frame().pc = end as usize,
                     Some((k, v)) => {
                         self.blocks.share(v);
-                        if let Some(old) = self.blocks.set_var(f.scope, name(value), v) {
-                            self.blocks.release(old);
-                        }
-                        if let Some(key) = key
-                            && let Some(old) = self.blocks.set_var(f.scope, name(key), k.value())
-                        {
-                            self.blocks.release(old);
+                        self.blocks.set_var(f.scope, name(value), v);
+                        if let Some(key) = key {
+                            self.blocks.set_var(f.scope, name(key), k.value());
                         }
                     }
                 }
@@ -813,18 +851,36 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
     }
 
-    /// The array a holder may write: its own, copied first if another holder shares it, or a new
-    /// one where it held null.
-    fn writable(&mut self, v: Option<Value>, line: u32) -> Result<(ArrayRef, bool), Refusal> {
-        match v {
-            None | Some(Value::Null) => Ok((self.blocks.new_array(), true)),
-            Some(Value::Array(a)) if self.blocks.refs(a) <= 1 => Ok((a, false)),
+    /// The array the slot at `at` holds, made ready for a write in the home of what the slot
+    /// holds (its cell's, where it holds one): made where it holds null or nothing, and copied
+    /// where another holder shares it or it lies in another block. For a reference (`for_ref`),
+    /// what PHP rejects there is named as a reference.
+    fn container(&mut self, at: At, for_ref: bool, line: u32) -> Result<ArrayRef, Refusal> {
+        let home = self.blocks.value_home(at);
+        let held = self.blocks.slot(at).map(|s| self.blocks.deref(s));
+        match held {
+            None | Some(Value::Null) => {
+                let a = self.blocks.new_array(home);
+                self.blocks.hold(at, Value::Array(a), line)?;
+                Ok(a)
+            }
+            Some(Value::Array(a)) if self.blocks.refs(a) <= 1 && a.block as usize == home => Ok(a),
             Some(Value::Array(a)) => {
-                let copy = self.blocks.copy(a);
-                self.blocks.release(Value::Array(a));
-                Ok((copy, true))
+                let copy = self.blocks.copy(home, a);
+                if let Some(old) = self.blocks.hold(at, Value::Array(copy), line)? {
+                    self.blocks.release(old);
+                }
+                Ok(copy)
+            }
+            Some(Value::Str(_)) if for_ref => {
+                Err(Refusal::at("references to a string offset", line))
             }
             Some(Value::Str(_)) => Err(Refusal::at("writing to a string offset", line)),
+            Some(Value::Bool(false)) if for_ref => Err(Refusal::at(
+                "a reference that turns false into an array",
+                line,
+            )),
+            Some(_) if for_ref => Err(Refusal::at("a reference into a scalar", line)),
             Some(_) => Err(Refusal::at(
                 "writing an element of a value that is not an array",
                 line,
@@ -832,44 +888,55 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
     }
 
-    /// `$var[k1]…[kn] = v`, or `$var[k1]…[] = v` when `last` is none.
-    fn store_dim(
+    /// The slot `$var[k1]…[kn]` names, or `$var[k1]…[]` when `append`, with its path made for a
+    /// write: the arrays on the way made or copied, and `[]` appending a null.
+    fn place_at(
         &mut self,
         scope: usize,
         var: &'static [u8],
         keys: &[Value],
-        last: Option<()>,
-        v: Value,
+        append: bool,
+        for_ref: bool,
         line: u32,
-    ) -> Result<(), Refusal> {
-        let held = self.blocks.var(scope, var);
-        let (mut arr, fresh) = self.writable(held, line)?;
-        if fresh {
-            self.blocks.set_var(scope, var, Value::Array(arr));
+    ) -> Result<At, Refusal> {
+        let mut at = At::Var(scope, var);
+        if keys.is_empty() && !append {
+            return Ok(at);
         }
-        let (walk, final_key) = match last {
-            Some(()) => (&keys[..keys.len() - 1], Some(keys[keys.len() - 1])),
-            None => (keys, None),
+        let (walk, last) = match append {
+            true => (keys, None),
+            false => (&keys[..keys.len() - 1], Some(keys[keys.len() - 1])),
         };
         for k in walk {
-            let key = to_key(&self.blocks, *k, line)?;
-            let child = self.blocks.get(arr, key);
-            let (child, fresh) = self.writable(child, line)?;
-            if fresh {
-                self.blocks.set(arr, key, Value::Array(child), line)?;
-            }
-            arr = child;
+            let arr = self.container(at, for_ref, line)?;
+            at = At::Elem(arr, to_key(&self.blocks, *k, line)?);
         }
-        match final_key {
-            Some(k) => {
-                let key = to_key(&self.blocks, k, line)?;
-                if let Some(old) = self.blocks.set(arr, key, v, line)? {
-                    self.blocks.release(old);
-                }
-            }
-            None => self.blocks.push(arr, v, line)?,
-        }
-        Ok(())
+        let arr = self.container(at, for_ref, line)?;
+        Ok(match last {
+            Some(k) => At::Elem(arr, to_key(&self.blocks, k, line)?),
+            None => At::Elem(arr, self.blocks.push(arr, Value::Null, line)?),
+        })
+    }
+
+    /// `place = &source`, each a variable, its path and its keys: the source's path is made for a
+    /// write and its slot made a reference, then the place's path is made and the place bound to
+    /// it. Gives back the value they now share.
+    fn assign_ref(
+        &mut self,
+        scope: usize,
+        place: (&'static [u8], Path, &[Value]),
+        source: (&'static [u8], Path, &[Value]),
+        line: u32,
+    ) -> Result<Value, Refusal> {
+        let (var, path, keys) = source;
+        let src = self.place_at(scope, var, keys, path.append, true, line)?;
+        let c = self.blocks.cell_at(src, line)?;
+        let (var, path, keys) = place;
+        let dst = self.place_at(scope, var, keys, path.append, true, line)?;
+        self.blocks.bind(dst, c, line)?;
+        let v = self.blocks.cell_value(c);
+        self.blocks.share(v);
+        Ok(v)
     }
 
     fn unset(
@@ -881,7 +948,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     ) -> Result<(), Refusal> {
         if keys.is_empty() {
             if let Some(old) = self.blocks.remove_var(scope, var) {
-                self.blocks.release(old);
+                self.blocks.release_slot(old);
             }
             return Ok(());
         }
@@ -889,8 +956,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         // warns where the variable is not set, and throws or deprecates for anything else.
         let not_an_array =
             |v: Value| Refusal::at(format!("unset on an offset of {}", type_name(v)), line);
-        let held = self.blocks.var(scope, var);
-        match held {
+        match self.blocks.var(scope, var) {
             None => {
                 return Err(Refusal::at(
                     format!(
@@ -904,27 +970,22 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Some(Value::Array(_)) => {}
             Some(v) => return Err(not_an_array(v)),
         }
-        let (mut arr, fresh) = self.writable(held, line)?;
-        if fresh {
-            self.blocks.set_var(scope, var, Value::Array(arr));
-        }
-        for k in &keys[..keys.len() - 1] {
+        let mut at = At::Var(scope, var);
+        for (n, k) in keys.iter().enumerate() {
+            let arr = self.container(at, false, line)?;
             let key = to_key(&self.blocks, *k, line)?;
-            let child = self.blocks.get(arr, key);
-            match child {
+            if n + 1 == keys.len() {
+                if let Some(old) = self.blocks.remove(arr, key) {
+                    self.blocks.release_slot(old);
+                }
+                return Ok(());
+            }
+            match self.blocks.get(arr, key) {
                 None | Some(Value::Null) => return Ok(()),
                 Some(Value::Array(_)) => {}
                 Some(v) => return Err(not_an_array(v)),
             }
-            let (child, fresh) = self.writable(child, line)?;
-            if fresh {
-                self.blocks.set(arr, key, Value::Array(child), line)?;
-            }
-            arr = child;
-        }
-        let key = to_key(&self.blocks, keys[keys.len() - 1], line)?;
-        if let Some(old) = self.blocks.remove(arr, key) {
-            self.blocks.release(old);
+            at = At::Elem(arr, key);
         }
         Ok(())
     }
@@ -945,13 +1006,16 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             BinOp::Concat => {
                 let pieces = [piece(a, line)?, piece(b, line)?];
-                Value::Str(self.blocks.concat(&pieces, false, line)?)
+                Value::Str(
+                    self.blocks
+                        .concat(self.blocks.depth(), &pieces, false, line)?,
+                )
             }
             BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor => match (a, b) {
                 (Value::Str(x), Value::Str(y)) => {
                     let (x, y) = (bl.bytes(x), bl.bytes(y));
                     let bytes = bytewise(op, x, y);
-                    Value::Str(self.blocks.adopt(bytes))
+                    Value::Str(self.blocks.adopt(self.blocks.depth(), bytes))
                 }
                 _ => {
                     let (x, y) = (to_int_operand(bl, a, line)?, to_int_operand(bl, b, line)?);
@@ -979,8 +1043,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             BinOp::Equal => Value::Bool(loose_equal(bl, a, b, line)?),
             BinOp::NotEqual => Value::Bool(!loose_equal(bl, a, b, line)?),
-            BinOp::Identical => Value::Bool(identical(bl, a, b)),
-            BinOp::NotIdentical => Value::Bool(!identical(bl, a, b)),
+            BinOp::Identical => Value::Bool(identical(bl, a, b, line)?),
+            BinOp::NotIdentical => Value::Bool(!identical(bl, a, b, line)?),
             BinOp::Less => Value::Bool(compare(bl, a, b, line)? == Some(std::cmp::Ordering::Less)),
             BinOp::LessOrEqual => Value::Bool(matches!(
                 compare(bl, a, b, line)?,

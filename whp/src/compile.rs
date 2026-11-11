@@ -138,6 +138,18 @@ pub enum Op {
     NewArray,
     ArrayPush,
     ArraySet,
+    /// Pops the keys of `place`, then of `source`, from under them: makes the source a reference,
+    /// binds the place to it, and pushes its value. `place = &source`.
+    AssignRef {
+        place: Path,
+        source: Path,
+    },
+    /// Pops a source's keys and appends a reference to it to the array literal under them:
+    /// `[&source]`.
+    ArrayPushRef(Path),
+    /// Pops a source's keys and a key, and sets that key of the array literal under them to a
+    /// reference to the source: `[key => &source]`.
+    ArraySetRef(Path),
     IterInit,
     IterNext {
         key: Option<u32>,
@@ -147,6 +159,22 @@ pub enum Op {
     PopIter,
     Include(IncludeKind),
     Unmatched,
+}
+
+/// A place as an instruction names it: its variable, how many keys follow it, and whether the
+/// last is `[]`, which appends. Its keys are on the stack, `[]` taking none.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Path {
+    pub var: u32,
+    pub depth: u32,
+    pub append: bool,
+}
+
+impl Path {
+    /// How many keys the place pops.
+    pub fn keys(self) -> usize {
+        (self.depth - self.append as u32) as usize
+    }
 }
 
 /// Compiles one page from its source. `path` is the page's resolved path.
@@ -692,6 +720,13 @@ impl PageCompiler {
         }
     }
 
+    /// A place's keys, pushed in order, and the path naming it; `[]` may end it.
+    fn place(&mut self, e: &mut Emitter, x: &Expr<'_>) -> Result<Path, Refusal> {
+        let append = matches!(x, Expr::Dim(_, None, _));
+        let (var, depth) = self.path(e, x, true)?;
+        Ok(Path { var, depth, append })
+    }
+
     /// An expression read where an unset variable or a missing key is no error: it reads null.
     fn quiet(&mut self, e: &mut Emitter, x: &Expr<'_>) -> Result<(), Refusal> {
         match x {
@@ -858,9 +893,15 @@ impl PageCompiler {
                     }
                 }
             }
-            Expr::AssignRef(_, _, line) => {
+            Expr::AssignRef(place, source, line) => {
+                if matches!(**source, Expr::Call { .. }) {
+                    e.at_line(*line);
+                    return self.refuse(e, REFERENCES);
+                }
+                let place = self.place(e, place)?;
+                let source = self.place(e, source)?;
                 e.at_line(*line);
-                return self.refuse(e, REFERENCES);
+                e.emit(Op::AssignRef { place, source });
             }
             Expr::AssignOp(op, place, value, line) => {
                 e.at_line(*line);
@@ -897,8 +938,20 @@ impl PageCompiler {
                 e.emit(Op::NewArray);
                 for item in items {
                     if let Some(line) = item.by_ref {
+                        if matches!(item.value, Expr::Call { .. }) {
+                            e.at_line(line);
+                            return self.refuse(e, REFERENCES);
+                        }
+                        if let Some(k) = &item.key {
+                            self.expr(e, k)?;
+                        }
+                        let source = self.place(e, &item.value)?;
                         e.at_line(line);
-                        return self.refuse(e, REFERENCES);
+                        e.emit(match item.key {
+                            Some(_) => Op::ArraySetRef(source),
+                            None => Op::ArrayPushRef(source),
+                        });
+                        continue;
                     }
                     match &item.key {
                         Some(k) => {
@@ -1139,7 +1192,10 @@ fn unrun_expr(x: &Expr<'_>) -> Option<(&'static str, u32)> {
         | Expr::Coalesce(a, b)
         | Expr::Assign(a, b, _)
         | Expr::AssignOp(_, a, b, _) => unrun_expr(a).or_else(|| unrun_expr(b)),
-        Expr::AssignRef(place, _, line) => unrun_expr(place).or(Some((REFERENCES, *line))),
+        Expr::AssignRef(place, source, line) => unrun_expr(place).or_else(|| match &**source {
+            Expr::Call { .. } => Some((REFERENCES, *line)),
+            source => unrun_expr(source),
+        }),
         Expr::Ternary(c, then, otherwise) => unrun_expr(c)
             .or_else(|| then.as_deref().and_then(unrun_expr))
             .or_else(|| unrun_expr(otherwise)),
@@ -1155,11 +1211,16 @@ fn unrun_expr(x: &Expr<'_>) -> Option<(&'static str, u32)> {
     }
 }
 
-/// An item's key, its `&`, then its value, as the page writes them.
+/// An item's key, its `&` to a call, then its value, as the page writes them.
 fn unrun_item(item: &Item<'_>) -> Option<(&'static str, u32)> {
+    let to_call = matches!(item.value, Expr::Call { .. });
     item.key
         .as_ref()
         .and_then(unrun_expr)
-        .or_else(|| item.by_ref.map(|line| (REFERENCES, line)))
+        .or_else(|| {
+            item.by_ref
+                .filter(|_| to_call)
+                .map(|line| (REFERENCES, line))
+        })
         .or_else(|| unrun_expr(&item.value))
 }

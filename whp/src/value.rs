@@ -80,6 +80,22 @@ pub struct ArrayRef {
     pub slot: u32,
 }
 
+/// A reference, named by its place in the request's table of cells and the generation it was
+/// made in: a cell freed and made again has a new generation, so an old name of it never reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CellRef {
+    pub index: u32,
+    pub generation: u32,
+}
+
+/// What a variable and an array's element hold: a value of their own, or a reference they share
+/// with its other holders. The operand stack holds values only.
+#[derive(Clone, Copy, Debug)]
+pub enum Slot {
+    Val(Value),
+    Ref(CellRef),
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum Key {
     Int(i64),
@@ -447,9 +463,26 @@ fn number_and_string(n: Num, s: &[u8], line: u32) -> Result<Option<Ordering>, Re
     })
 }
 
+/// What a walk that meets an array holding itself refuses, as PHP prints `*RECURSION*`, warns or
+/// throws there: "printed", "counted" or "compared".
+pub fn holds_itself(what: &str, line: u32) -> Refusal {
+    Refusal::at(format!("an array that holds itself, {what}"), line)
+}
+
 /// `a <=> b`, or none where they have no order: NAN on either side, or two arrays that cannot be
 /// compared.
 pub fn compare(b: &Blocks, x: Value, y: Value, line: u32) -> Result<Option<Ordering>, Refusal> {
+    compare_on(b, x, y, line, &mut Vec::new())
+}
+
+/// `compare`, with the arrays on the path to `x` and `y`: one met again holds itself.
+fn compare_on(
+    b: &Blocks,
+    x: Value,
+    y: Value,
+    line: u32,
+    path: &mut Vec<ArrayRef>,
+) -> Result<Option<Ordering>, Refusal> {
     use Value::*;
     let number = |v: Value| match v {
         Int(i) => Some(Num::Int(i)),
@@ -473,7 +506,7 @@ pub fn compare(b: &Blocks, x: Value, y: Value, line: u32) -> Result<Option<Order
                 .map(Ordering::reverse)
         }
         (Str(s), Str(t)) => compare_strings(b.bytes(s), b.bytes(t)),
-        (Array(p), Array(q)) => return compare_arrays(b, p, q, line),
+        (Array(p), Array(q)) => return compare_arrays(b, p, q, line, path),
         (Array(_), _) => Some(Ordering::Greater),
         (_, Array(_)) => Some(Ordering::Less),
     })
@@ -501,20 +534,31 @@ fn compare_arrays(
     x: ArrayRef,
     y: ArrayRef,
     line: u32,
+    path: &mut Vec<ArrayRef>,
 ) -> Result<Option<Ordering>, Refusal> {
     match b.len(x).cmp(&b.len(y)) {
         Ordering::Equal => {}
         o => return Ok(Some(o)),
     }
+    if path.contains(&x) || path.contains(&y) {
+        return Err(holds_itself("compared", line));
+    }
+    let depth = path.len();
+    path.extend([x, y]);
     for (k, v) in b.entries(x) {
         let Some(w) = b.get(y, k) else {
+            path.truncate(depth);
             return Ok(None);
         };
-        match compare(b, v, w, line)? {
+        match compare_on(b, v, w, line, path)? {
             Some(Ordering::Equal) => {}
-            other => return Ok(other),
+            other => {
+                path.truncate(depth);
+                return Ok(other);
+            }
         }
     }
+    path.truncate(depth);
     Ok(Some(Ordering::Equal))
 }
 
@@ -533,9 +577,19 @@ pub fn spaceship(b: &Blocks, x: Value, y: Value, line: u32) -> Result<i64, Refus
 }
 
 /// `a === b`: the same type and the same value; arrays hold the same pairs in the same order.
-pub fn identical(b: &Blocks, x: Value, y: Value) -> bool {
+pub fn identical(b: &Blocks, x: Value, y: Value, line: u32) -> Result<bool, Refusal> {
+    identical_on(b, x, y, line, &mut Vec::new())
+}
+
+fn identical_on(
+    b: &Blocks,
+    x: Value,
+    y: Value,
+    line: u32,
+    path: &mut Vec<ArrayRef>,
+) -> Result<bool, Refusal> {
     use Value::*;
-    match (x, y) {
+    Ok(match (x, y) {
         (Null, Null) => true,
         (Bool(p), Bool(q)) => p == q,
         (Int(p), Int(q)) => p == q,
@@ -543,18 +597,31 @@ pub fn identical(b: &Blocks, x: Value, y: Value) -> bool {
         (Str(p), Str(q)) => b.bytes(p) == b.bytes(q),
         (Array(p), Array(q)) => {
             let (ex, ey) = (b.entries(p), b.entries(q));
-            ex.len() == ey.len()
-                && ex.iter().zip(&ey).all(|((kx, vx), (ky, vy))| {
-                    let same_key = match (kx, ky) {
-                        (Key::Int(i), Key::Int(j)) => i == j,
-                        (Key::Str(s), Key::Str(t)) => b.bytes(*s) == b.bytes(*t),
-                        _ => false,
-                    };
-                    same_key && identical(b, *vx, *vy)
-                })
+            if ex.len() != ey.len() {
+                return Ok(false);
+            }
+            if path.contains(&p) || path.contains(&q) {
+                return Err(holds_itself("compared", line));
+            }
+            let depth = path.len();
+            path.extend([p, q]);
+            let mut same = true;
+            for ((kx, vx), (ky, vy)) in ex.iter().zip(&ey) {
+                let same_key = match (kx, ky) {
+                    (Key::Int(i), Key::Int(j)) => i == j,
+                    (Key::Str(s), Key::Str(t)) => b.bytes(*s) == b.bytes(*t),
+                    _ => false,
+                };
+                if !same_key || !identical_on(b, *vx, *vy, line, path)? {
+                    same = false;
+                    break;
+                }
+            }
+            path.truncate(depth);
+            same
         }
         _ => false,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -584,9 +651,9 @@ mod tests {
     #[test]
     fn a_copy_is_written_apart() {
         let mut b = Blocks::new();
-        let a = b.new_array();
+        let a = b.new_array(0);
         b.push(a, Value::Int(1), 0).unwrap();
-        let c = b.copy(a);
+        let c = b.copy(0, a);
         b.push(c, Value::Int(2), 0).unwrap();
         assert_eq!((b.len(a), b.len(c)), (1, 2));
     }
@@ -594,7 +661,7 @@ mod tests {
     #[test]
     fn the_next_key_follows_the_largest_int_key() {
         let mut b = Blocks::new();
-        let a = b.new_array();
+        let a = b.new_array(0);
         b.set(a, Key::Int(-5), Value::Null, 0).unwrap();
         b.push(a, Value::Null, 0).unwrap();
         assert!(b.get(a, Key::Int(-4)).is_some());

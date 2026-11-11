@@ -12,8 +12,9 @@ use crate::Refusal;
 use crate::block::Blocks;
 use crate::number::Mode;
 use crate::value::{
-    ArrayRef, Key, Num, Numeric, Piece, Str, Text, Value, float_to_int, identical, loose_equal,
-    numeric, piece, spaceship, string_fits, to_float, to_int, truthy, type_name, whole,
+    ArrayRef, Key, Num, Numeric, Piece, Slot, Str, Text, Value, float_to_int, holds_itself,
+    identical, loose_equal, numeric, piece, spaceship, string_fits, to_float, to_int, truthy,
+    type_name, whole,
 };
 
 /// The functions PHP has, by lowercased name, as PHP 8.5.11 lists them (`functions.txt`).
@@ -168,9 +169,39 @@ fn array_arg(v: Value, name: &str, line: u32) -> Result<ArrayRef, Refusal> {
     }
 }
 
+/// `count($a)`, and `count($a, COUNT_RECURSIVE)`, which counts the elements of the arrays inside
+/// too.
 fn count(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
-    arity(args, 1, 1, "count", line)?;
-    Ok(Value::Int(b.len(array_arg(args[0], "count", line)?) as i64))
+    arity(args, 1, 2, "count", line)?;
+    let a = array_arg(args[0], "count", line)?;
+    let recursive = match args.get(1) {
+        None | Some(Value::Int(0)) => false,
+        Some(Value::Int(1)) => true,
+        Some(_) => return Err(Refusal::at("count() with a mode other than 0 or 1", line)),
+    };
+    if !recursive {
+        return Ok(Value::Int(b.len(a) as i64));
+    }
+    Ok(Value::Int(count_within(b, a, &mut Vec::new(), line)? as i64))
+}
+
+/// The elements of `a` and of every array inside it, the arrays on the path kept to find one
+/// that holds itself.
+fn count_within(
+    b: &Blocks,
+    a: ArrayRef,
+    path: &mut Vec<ArrayRef>,
+    line: u32,
+) -> Result<usize, Refusal> {
+    enter(a, path, "counted", line)?;
+    let mut n = b.len(a);
+    for (_, v) in b.entries(a) {
+        if let Value::Array(inner) = v {
+            n += count_within(b, inner, path, line)?;
+        }
+    }
+    path.pop();
+    Ok(n)
 }
 
 fn strlen(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
@@ -196,7 +227,7 @@ fn implode(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result
         }
         out
     };
-    Ok(Value::Str(b.adopt(out)))
+    Ok(Value::Str(b.adopt(b.depth(), out)))
 }
 
 fn str_repeat(
@@ -226,7 +257,7 @@ fn str_repeat(
         }
         out
     };
-    Ok(Value::Str(b.adopt(out)))
+    Ok(Value::Str(b.adopt(b.depth(), out)))
 }
 
 /// How many bytes the character at the start of `s` takes, as PHP reads UTF-8, and whether they
@@ -280,7 +311,7 @@ fn htmlspecialchars(
         }
         out
     };
-    Ok(Value::Str(b.adopt(out)))
+    Ok(Value::Str(b.adopt(b.depth(), out)))
 }
 
 fn array_keys(
@@ -291,7 +322,7 @@ fn array_keys(
 ) -> Result<Value, Refusal> {
     arity(args, 1, 1, "array_keys", line)?;
     let a = array_arg(args[0], "array_keys", line)?;
-    let keys = b.new_array();
+    let keys = b.new_array(b.depth());
     for (k, _) in b.entries(a) {
         b.push(keys, k.value(), line)?;
     }
@@ -311,7 +342,7 @@ fn in_array(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Resul
     };
     for (_, v) in b.entries(a) {
         let found = if strict {
-            identical(b, args[0], v)
+            identical(b, args[0], v, line)?
         } else {
             loose_equal(b, args[0], v, line)?
         };
@@ -357,8 +388,26 @@ fn key_text(b: &Blocks, k: Key, out: &mut Vec<u8>) {
     }
 }
 
-/// A value as `var_dump` writes it, its later lines indented by `pad`.
-fn dump(b: &Blocks, v: Value, pad: usize, out: &mut Vec<u8>) {
+/// The array `a`, entered by a walk that keeps the arrays on its path: one already on it holds
+/// itself, which the walk refuses as `what`.
+fn enter(a: ArrayRef, path: &mut Vec<ArrayRef>, what: &str, line: u32) -> Result<(), Refusal> {
+    if path.contains(&a) {
+        return Err(holds_itself(what, line));
+    }
+    path.push(a);
+    Ok(())
+}
+
+/// A value as `var_dump` writes it, its later lines indented by `pad`. An element held by
+/// reference from more than one place is marked `&`.
+fn dump(
+    b: &Blocks,
+    v: Value,
+    pad: usize,
+    out: &mut Vec<u8>,
+    path: &mut Vec<ArrayRef>,
+    line: u32,
+) -> Result<(), Refusal> {
     match v {
         Value::Null => out.extend_from_slice(b"NULL\n"),
         Value::Bool(x) => out.extend_from_slice(if x { b"bool(true)\n" } else { b"bool(false)\n" }),
@@ -381,10 +430,11 @@ fn dump(b: &Blocks, v: Value, pad: usize, out: &mut Vec<u8>) {
             out.extend_from_slice(b"\"\n");
         }
         Value::Array(a) => {
+            enter(a, path, "printed", line)?;
             out.extend_from_slice(b"array(");
             out.extend_from_slice(Text::of_int(b.len(a) as i64).bytes());
             out.extend_from_slice(b") {\n");
-            for (k, e) in b.entries(a) {
+            for (k, s) in b.slots(a) {
                 spaces(out, pad + 2);
                 out.push(b'[');
                 if matches!(k, Key::Str(_)) {
@@ -396,12 +446,19 @@ fn dump(b: &Blocks, v: Value, pad: usize, out: &mut Vec<u8>) {
                 }
                 out.extend_from_slice(b"]=>\n");
                 spaces(out, pad + 2);
-                dump(b, e, pad + 2, out);
+                if let Slot::Ref(c) = s
+                    && b.holders(c) > 1
+                {
+                    out.push(b'&');
+                }
+                dump(b, b.deref(s), pad + 2, out, path, line)?;
             }
             spaces(out, pad);
             out.extend_from_slice(b"}\n");
+            path.pop();
         }
     }
+    Ok(())
 }
 
 /// A string in single quotes, as `var_export` writes it. One holding a NUL byte, which PHP writes
@@ -425,7 +482,14 @@ fn quoted(s: &[u8], out: &mut Vec<u8>, line: u32) -> Result<(), Refusal> {
 }
 
 /// A value as `var_export` writes it, its later lines indented by `pad`.
-fn export(b: &Blocks, v: Value, pad: usize, out: &mut Vec<u8>, line: u32) -> Result<(), Refusal> {
+fn export(
+    b: &Blocks,
+    v: Value,
+    pad: usize,
+    out: &mut Vec<u8>,
+    path: &mut Vec<ArrayRef>,
+    line: u32,
+) -> Result<(), Refusal> {
     match v {
         Value::Null => out.extend_from_slice(b"NULL"),
         Value::Bool(x) => out.extend_from_slice(if x { b"true" } else { b"false" }),
@@ -433,6 +497,7 @@ fn export(b: &Blocks, v: Value, pad: usize, out: &mut Vec<u8>, line: u32) -> Res
         Value::Float(x) => crate::print::export(x, out),
         Value::Str(s) => quoted(b.bytes(s), out, line)?,
         Value::Array(a) => {
+            enter(a, path, "printed", line)?;
             out.extend_from_slice(b"array (\n");
             for (k, e) in b.entries(a) {
                 spaces(out, pad + 2);
@@ -445,11 +510,12 @@ fn export(b: &Blocks, v: Value, pad: usize, out: &mut Vec<u8>, line: u32) -> Res
                     out.push(b'\n');
                     spaces(out, pad + 2);
                 }
-                export(b, e, pad + 2, out, line)?;
+                export(b, e, pad + 2, out, path, line)?;
                 out.extend_from_slice(b",\n");
             }
             spaces(out, pad);
             out.push(b')');
+            path.pop();
         }
     }
     Ok(())
@@ -461,12 +527,14 @@ fn print_r_value(
     v: Value,
     pad: usize,
     out: &mut Vec<u8>,
+    path: &mut Vec<ArrayRef>,
     line: u32,
 ) -> Result<(), Refusal> {
     let Value::Array(a) = v else {
         out.extend_from_slice(&text(b, piece(v, line)?));
         return Ok(());
     };
+    enter(a, path, "printed", line)?;
     out.extend_from_slice(b"Array\n");
     spaces(out, pad);
     out.extend_from_slice(b"(\n");
@@ -475,11 +543,12 @@ fn print_r_value(
         out.push(b'[');
         key_text(b, k, out);
         out.extend_from_slice(b"] => ");
-        print_r_value(b, e, pad + 8, out, line)?;
+        print_r_value(b, e, pad + 8, out, path, line)?;
         out.push(b'\n');
     }
     spaces(out, pad);
     out.extend_from_slice(b")\n");
+    path.pop();
     Ok(())
 }
 
@@ -501,7 +570,7 @@ fn var_dump(
         return Err(Refusal::at("var_dump() with 0 arguments", line));
     }
     for v in args {
-        dump(b, *v, 0, out);
+        dump(b, *v, 0, out, &mut Vec::new(), line)?;
     }
     Ok(Value::Null)
 }
@@ -514,9 +583,9 @@ fn var_export(
 ) -> Result<Value, Refusal> {
     arity(args, 1, 2, "var_export", line)?;
     let mut text = Vec::new();
-    export(b, args[0], 0, &mut text, line)?;
+    export(b, args[0], 0, &mut text, &mut Vec::new(), line)?;
     if returns_text(b, args, line)? {
-        return Ok(Value::Str(b.adopt(text)));
+        return Ok(Value::Str(b.adopt(b.depth(), text)));
     }
     out.extend_from_slice(&text);
     Ok(Value::Null)
@@ -525,9 +594,9 @@ fn var_export(
 fn print_r(b: &mut Blocks, args: &[Value], out: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
     arity(args, 1, 2, "print_r", line)?;
     let mut text = Vec::new();
-    print_r_value(b, args[0], 0, &mut text, line)?;
+    print_r_value(b, args[0], 0, &mut text, &mut Vec::new(), line)?;
     if returns_text(b, args, line)? {
-        return Ok(Value::Str(b.adopt(text)));
+        return Ok(Value::Str(b.adopt(b.depth(), text)));
     }
     out.extend_from_slice(&text);
     Ok(Value::Bool(true))
@@ -608,7 +677,12 @@ fn strval(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<
     arity(args, 1, 1, "strval", line)?;
     match args[0] {
         Value::Str(_) => Ok(args[0]),
-        v => Ok(Value::Str(b.concat(&[piece(v, line)?], false, line)?)),
+        v => Ok(Value::Str(b.concat(
+            b.depth(),
+            &[piece(v, line)?],
+            false,
+            line,
+        )?)),
     }
 }
 
@@ -841,7 +915,7 @@ fn number_format(
     let mut out = Vec::new();
     crate::number::number_format(x, decimals, &point, &thousands, &mut out)
         .ok_or_else(|| Refusal::at(PAST_THE_RULE, line))?;
-    Ok(Value::Str(b.adopt(out)))
+    Ok(Value::Str(b.adopt(b.depth(), out)))
 }
 
 /// What `sprintf` and `printf` write: the format with each conversion replaced by its argument.
@@ -1033,7 +1107,7 @@ fn formatted(b: &Blocks, args: &[Value], name: &str, line: u32) -> Result<Vec<u8
 
 fn sprintf(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
     let text = formatted(b, args, "sprintf", line)?;
-    Ok(Value::Str(b.adopt(text)))
+    Ok(Value::Str(b.adopt(b.depth(), text)))
 }
 
 fn printf(b: &mut Blocks, args: &[Value], out: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {

@@ -1149,6 +1149,8 @@ fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             b"PHP_ROUND_HALF_DOWN" => Expr::Int(2),
             b"PHP_ROUND_HALF_EVEN" => Expr::Int(3),
             b"PHP_ROUND_HALF_ODD" => Expr::Int(4),
+            b"COUNT_NORMAL" => Expr::Int(0),
+            b"COUNT_RECURSIVE" => Expr::Int(1),
             _ => Expr::Refused {
                 what: "constants",
                 line: t.line,

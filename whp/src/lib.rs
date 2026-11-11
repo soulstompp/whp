@@ -71,7 +71,7 @@ pub use run::{Outcome, Request, Step, Wait, run};
 pub use store::Store;
 
 #[cfg(feature = "count")]
-pub use block::live_block_bytes;
+pub use block::{live_block_bytes, live_cells};
 
 use std::fmt;
 
