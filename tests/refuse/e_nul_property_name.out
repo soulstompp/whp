@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Cannot access property starting with "\0" in /w/e_nul_property_name.php:3
+Stack trace:
+#0 {main}
+  thrown in /w/e_nul_property_name.php on line 3

@@ -1,8 +1,8 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A request that ends leaves no cell and no block bytes behind it, whatever references its page
-//! made. Counted under the `count` feature, one page at a time.
+//! A request that ends leaves no cell, no object and no block bytes behind it, whatever references
+//! and objects its page made. Counted under the `count` feature, one page at a time.
 
 #![cfg(feature = "count")]
 
@@ -42,15 +42,19 @@ impl Store for Disk {
 /// The counts are the process's, so one test reads them at a time.
 static COUNTED: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Runs a page from disk to its end, or to its refusal, and gives back the cells and block bytes
-/// left after it; none where the page does not compile.
-fn left_after(page: &Path) -> Option<(usize, usize)> {
+/// Runs a page from disk to its end, or to its refusal, and gives back the cells, block bytes and
+/// objects left after it; none where the page does not compile.
+fn left_after(page: &Path) -> Option<(usize, usize, usize)> {
     let dir = page.parent().unwrap().canonicalize().unwrap();
     let entry = Disk
         .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
         .ok()?;
     let _ = whp::run(&Disk, entry, &mut Vec::new());
-    Some((whp::live_cells(), whp::live_block_bytes()))
+    Some((
+        whp::live_cells(),
+        whp::live_block_bytes(),
+        whp::live_objects(),
+    ))
 }
 
 /// Whether a page walks something by reference.
@@ -60,7 +64,7 @@ fn walks_by_reference(page: &Path) -> bool {
 }
 
 #[test]
-fn every_request_leaves_no_cell_and_no_block_bytes() {
+fn every_request_leaves_no_cell_no_object_and_no_block_bytes() {
     let _counted = COUNTED.lock().unwrap_or_else(|e| e.into_inner());
     let mut pages: Vec<PathBuf> = ["../tests/pages", "../tests/refuse"]
         .iter()
@@ -74,12 +78,15 @@ fn every_request_leaves_no_cell_and_no_block_bytes() {
     let mut left = Vec::new();
     let mut by_reference = 0;
     for page in &pages {
-        let Some((cells, bytes)) = left_after(page) else {
+        let Some((cells, bytes, objects)) = left_after(page) else {
             continue;
         };
         by_reference += walks_by_reference(page) as usize;
-        if cells != 0 || bytes != 0 {
-            left.push(format!("{}: {cells} cells, {bytes} bytes", page.display()));
+        if cells != 0 || bytes != 0 || objects != 0 {
+            left.push(format!(
+                "{}: {cells} cells, {bytes} bytes, {objects} objects",
+                page.display()
+            ));
         }
     }
     assert!(left.is_empty(), "{}", left.join("\n"));

@@ -13,9 +13,9 @@ use crate::Refusal;
 use crate::block::{At, Blocks, Move};
 use crate::number::Mode;
 use crate::value::{
-    ArrayRef, CellRef, Key, Num, Numeric, Piece, Slot, Str, Text, Value, compare, float_to_int,
-    holds_itself, identical, loose_equal, numeric, past_int, piece, spaceship, string_fits,
-    to_float, to_int, to_key, truthy, type_name, whole,
+    ArrayRef, CellRef, Key, Num, Numeric, ObjRef, Piece, Slot, Str, Text, Value, compare,
+    float_to_int, holds_itself, identical, loose_equal, numeric, past_int, piece, spaceship,
+    string_fits, to_float, to_int, to_key, truthy, type_name, whole,
 };
 
 /// The functions PHP has, by lowercased name, as PHP 8.5.11 lists them (`functions.txt`).
@@ -30,6 +30,22 @@ static PHP_FUNCTIONS: LazyLock<HashSet<&'static [u8]>> = LazyLock::new(|| {
 /// Whether PHP has a function by this lowercased name, which a page may not declare again.
 pub fn php_has(name: &[u8]) -> bool {
     PHP_FUNCTIONS.contains(name)
+}
+
+/// The classes, interfaces and traits PHP has, by lowercased name, as PHP 8.5.11 lists them
+/// (`classes.txt`).
+static PHP_CLASSES: LazyLock<HashSet<&'static [u8]>> = LazyLock::new(|| {
+    include_str!("classes.txt")
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .map(str::as_bytes)
+        .collect()
+});
+
+/// Whether PHP has a class, an interface or a trait by this lowercased name, which a page may
+/// not declare again.
+pub fn php_has_class(name: &[u8]) -> bool {
+    PHP_CLASSES.contains(name)
 }
 
 /// A built-in: its blocks, its arguments, the bytes it writes to the page, and its line.
@@ -254,6 +270,10 @@ fn int_arg(b: &Blocks, v: Value, line: u32) -> Result<i64, Refusal> {
         },
         Value::Null => Err(Refusal::at("null passed where an int is wanted", line)),
         Value::Array(_) => Err(Refusal::at("an array passed where an int is wanted", line)),
+        Value::Object(_) => Err(Refusal::at(
+            "an object passed where an int is wanted, an error PHP throws",
+            line,
+        )),
     }
 }
 
@@ -678,14 +698,22 @@ fn enter(a: ArrayRef, path: &mut Vec<ArrayRef>, what: &str, line: u32) -> Result
     Ok(())
 }
 
-/// A value as `var_dump` writes it, its later lines indented by `pad`. An element held by
-/// reference from more than one place is marked `&`.
+/// The arrays and objects a printer's walk is inside: an array met again holds itself, which is
+/// refused; an object met again is written as `*RECURSION*`.
+#[derive(Default)]
+struct Inside {
+    arrays: Vec<ArrayRef>,
+    objects: Vec<ObjRef>,
+}
+
+/// A value as `var_dump` writes it, its later lines indented by `pad`. An element or a property
+/// held by reference from more than one place is marked `&`.
 fn dump(
     b: &Blocks,
     v: Value,
     pad: usize,
     out: &mut Vec<u8>,
-    path: &mut Vec<ArrayRef>,
+    inside: &mut Inside,
     line: u32,
 ) -> Result<(), Refusal> {
     match v {
@@ -710,34 +738,64 @@ fn dump(
             out.extend_from_slice(b"\"\n");
         }
         Value::Array(a) => {
-            enter(a, path, "printed", line)?;
+            enter(a, &mut inside.arrays, "printed", line)?;
             out.extend_from_slice(b"array(");
             out.extend_from_slice(Text::of_int(b.len(a) as i64).bytes());
             out.extend_from_slice(b") {\n");
-            for (k, s) in b.slots(a) {
-                spaces(out, pad + 2);
-                out.push(b'[');
-                if matches!(k, Key::Str(_)) {
-                    out.push(b'"');
-                    key_text(b, k, out);
-                    out.push(b'"');
-                } else {
-                    key_text(b, k, out);
-                }
-                out.extend_from_slice(b"]=>\n");
-                spaces(out, pad + 2);
-                if let Slot::Ref(c) = s
-                    && b.holders(c) > 1
-                {
-                    out.push(b'&');
-                }
-                dump(b, b.deref(s), pad + 2, out, path, line)?;
+            dump_entries(b, b.slots(a), pad, out, inside, line)?;
+            inside.arrays.pop();
+        }
+        Value::Object(o) => {
+            if inside.objects.contains(&o) {
+                out.extend_from_slice(b"*RECURSION*\n");
+                return Ok(());
             }
-            spaces(out, pad);
-            out.extend_from_slice(b"}\n");
-            path.pop();
+            inside.objects.push(o);
+            out.extend_from_slice(b"object(");
+            out.extend_from_slice(&b.class_of(o).name);
+            out.extend_from_slice(b")#");
+            out.extend_from_slice(Text::of_int(b.object_id(o)).bytes());
+            out.extend_from_slice(b" (");
+            out.extend_from_slice(Text::of_int(b.object_len(o) as i64).bytes());
+            out.extend_from_slice(b") {\n");
+            dump_entries(b, b.object_props(o), pad, out, inside, line)?;
+            inside.objects.pop();
         }
     }
+    Ok(())
+}
+
+/// The entries of an array, or the properties of an object, as `var_dump` writes them inside its
+/// braces, and the closing brace. A property is always named in quotes.
+fn dump_entries(
+    b: &Blocks,
+    entries: Vec<(Key, Slot)>,
+    pad: usize,
+    out: &mut Vec<u8>,
+    inside: &mut Inside,
+    line: u32,
+) -> Result<(), Refusal> {
+    for (k, s) in entries {
+        spaces(out, pad + 2);
+        out.push(b'[');
+        if matches!(k, Key::Str(_)) {
+            out.push(b'"');
+            key_text(b, k, out);
+            out.push(b'"');
+        } else {
+            key_text(b, k, out);
+        }
+        out.extend_from_slice(b"]=>\n");
+        spaces(out, pad + 2);
+        if let Slot::Ref(c) = s
+            && b.holders(c) > 1
+        {
+            out.push(b'&');
+        }
+        dump(b, b.deref(s), pad + 2, out, inside, line)?;
+    }
+    spaces(out, pad);
+    out.extend_from_slice(b"}\n");
     Ok(())
 }
 
@@ -777,6 +835,7 @@ fn export(
         Value::Int(i) => out.extend_from_slice(Text::of_int(i).bytes()),
         Value::Float(x) => crate::print::export(x, out),
         Value::Str(s) => quoted(b.bytes(s), out),
+        Value::Object(_) => return Err(Refusal::at("var_export() of an object", line)),
         Value::Array(a) => {
             enter(a, path, "printed", line)?;
             out.extend_from_slice(b"array (\n");
@@ -808,28 +867,50 @@ fn print_r_value(
     v: Value,
     pad: usize,
     out: &mut Vec<u8>,
-    path: &mut Vec<ArrayRef>,
+    inside: &mut Inside,
     line: u32,
 ) -> Result<(), Refusal> {
-    let Value::Array(a) = v else {
-        out.extend_from_slice(&text(b, piece(v, line)?));
-        return Ok(());
+    let entries = match v {
+        Value::Array(a) => {
+            enter(a, &mut inside.arrays, "printed", line)?;
+            out.extend_from_slice(b"Array\n");
+            b.entries(a)
+        }
+        Value::Object(o) => {
+            out.extend_from_slice(&b.class_of(o).name);
+            out.extend_from_slice(b" Object\n");
+            if inside.objects.contains(&o) {
+                out.extend_from_slice(b" *RECURSION*");
+                return Ok(());
+            }
+            inside.objects.push(o);
+            b.object_props(o)
+                .into_iter()
+                .map(|(k, s)| (k, b.deref(s)))
+                .collect()
+        }
+        v => {
+            out.extend_from_slice(&text(b, piece(v, line)?));
+            return Ok(());
+        }
     };
-    enter(a, path, "printed", line)?;
-    out.extend_from_slice(b"Array\n");
     spaces(out, pad);
     out.extend_from_slice(b"(\n");
-    for (k, e) in b.entries(a) {
+    for (k, e) in entries {
         spaces(out, pad + 4);
         out.push(b'[');
         key_text(b, k, out);
         out.extend_from_slice(b"] => ");
-        print_r_value(b, e, pad + 8, out, path, line)?;
+        print_r_value(b, e, pad + 8, out, inside, line)?;
         out.push(b'\n');
     }
     spaces(out, pad);
     out.extend_from_slice(b")\n");
-    path.pop();
+    if matches!(v, Value::Object(_)) {
+        inside.objects.pop();
+    } else {
+        inside.arrays.pop();
+    }
     Ok(())
 }
 
@@ -851,7 +932,7 @@ fn var_dump(
         return Err(Refusal::at("var_dump() with 0 arguments", line));
     }
     for v in args {
-        dump(b, *v, 0, out, &mut Vec::new(), line)?;
+        dump(b, *v, 0, out, &mut Inside::default(), line)?;
     }
     Ok(Value::Null)
 }
@@ -875,7 +956,7 @@ fn var_export(
 fn print_r(b: &mut Blocks, args: &[Value], out: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
     arity(args, 1, 2, "print_r", line)?;
     let mut text = Vec::new();
-    print_r_value(b, args[0], 0, &mut text, &mut Vec::new(), line)?;
+    print_r_value(b, args[0], 0, &mut text, &mut Inside::default(), line)?;
     if returns_text(b, args, line)? {
         return Ok(Value::Str(b.adopt(b.depth(), text)));
     }
@@ -999,17 +1080,22 @@ fn gettype(_: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result
         Value::Float(_) => b"double",
         Value::Str(_) => b"string",
         Value::Array(_) => b"array",
+        Value::Object(_) => b"object",
     };
     Ok(Value::Str(Str::Page(name)))
 }
 
 fn get_debug_type(
-    _: &mut Blocks,
+    b: &mut Blocks,
     args: &[Value],
     _: &mut Vec<u8>,
     line: u32,
 ) -> Result<Value, Refusal> {
     arity(args, 1, 1, "get_debug_type", line)?;
+    // An object is named by its class.
+    if let Value::Object(o) = args[0] {
+        return Ok(Value::Str(Str::Page(&b.class_of(o).name)));
+    }
     Ok(Value::Str(Str::Page(type_name(args[0]).as_bytes())))
 }
 
@@ -1065,7 +1151,7 @@ fn ceil(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Va
 /// `floatval`: the value as `(float)` makes it, a string's leading number among it.
 fn floatval(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
     arity(args, 1, 1, "floatval", line)?;
-    Ok(Value::Float(to_float(b, args[0])))
+    Ok(Value::Float(to_float(b, args[0], line)?))
 }
 
 /// `is_numeric`: an int, a float, or a numeric string.
@@ -1304,7 +1390,7 @@ fn formatted(b: &Blocks, args: &[Value], name: &str, line: u32) -> Result<Vec<u8
         let float_of = |v: Value| -> Result<f64, Refusal> {
             let x = match v {
                 Value::Array(_) => return Err(refuse("given an array for a number")),
-                v => to_float(b, v),
+                v => to_float(b, v, line)?,
             };
             if !x.is_finite() {
                 return Err(refuse("given INF or NAN for a number"));
@@ -1420,7 +1506,7 @@ fn settype(b: &mut Blocks, c: CellRef, args: &[Value], line: u32) -> Result<Valu
     let new = match &ty[..] {
         b"bool" | b"boolean" => Value::Bool(truthy(b, v, line)?),
         b"int" | b"integer" => Value::Int(to_int(b, v, line)?),
-        b"float" | b"double" => Value::Float(to_float(b, v)),
+        b"float" | b"double" => Value::Float(to_float(b, v, line)?),
         b"null" => Value::Null,
         b"string" => match v {
             Value::Str(_) => return Ok(Value::Bool(true)),
@@ -1715,7 +1801,7 @@ fn one_kind(b: &Blocks, things: &[Value], by_key: bool) -> bool {
                     _ => (Kind::Text, None),
                 }
             }
-            Value::Array(_) => return false,
+            Value::Array(_) | Value::Object(_) => return false,
         };
         if *kind.get_or_insert(k) != k {
             return false;
@@ -2156,6 +2242,12 @@ fn array_sum(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Resu
                     line,
                 ));
             }
+            Value::Object(_) => {
+                return Err(Refusal::at(
+                    "array_sum() of an object inside, which PHP warns about",
+                    line,
+                ));
+            }
         };
         sum = match (sum, n) {
             (Num::Int(x), Num::Int(y)) => x
@@ -2476,6 +2568,7 @@ impl Json {
                 .extend_from_slice(if x { b"true" } else { b"false" }),
             Value::Int(i) => self.out.extend_from_slice(Text::of_int(i).bytes()),
             Value::Float(x) => self.float(x, line)?,
+            Value::Object(_) => return Err(Refusal::at("json_encode() of an object", line)),
             Value::Str(s) => {
                 let s = b.bytes(s);
                 if self.has(JSON_NUMERIC_CHECK) {

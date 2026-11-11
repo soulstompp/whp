@@ -10,11 +10,21 @@ use crate::Refusal;
 use crate::builtins;
 use crate::lex::lex;
 use crate::parse::{
-    AsValue, BinOp, CastTo, ClassKind, ClassRef, Expr, IncludeKind, Item, Part, Pattern, Stmt,
-    StmtKind, Target, UnOp, parse_page, significant,
+    AsValue, Attribute, BinOp, CastTo, ClassKind, ClassRef, Expr, IncludeKind, Item, Member,
+    MemberName, Modifiers, Part, Pattern, Stmt, StmtKind, Target, UnOp, Visibility, parse_page,
+    significant,
 };
 
+/// One step of a place, from its variable outward: an element's key (none for `[]`), or a
+/// property's name.
+enum Step<'a, 's> {
+    Key(Option<&'a Expr<'s>>),
+    Prop(&'a MemberName<'s>),
+}
+
 const REFERENCES: &str = "references";
+const LONG_PLACE: &str = "a place of more than 32 elements and properties";
+const REJECTED: &str = "a class PHP rejects as it is declared";
 const CLASSES: &str = "classes";
 const OBJECTS: &str = "objects";
 const EXCEPTIONS: &str = "exceptions";
@@ -53,8 +63,47 @@ pub struct Page {
     pub(crate) dir: Box<[u8]>,
     pub(crate) main: Code,
     pub(crate) functions: Vec<Function>,
+    /// The classes the page declares at its top level, in the order it writes them.
+    pub(crate) classes: Vec<Class>,
     pub(crate) names: Vec<Box<[u8]>>,
     pub(crate) lits: Vec<Lit>,
+}
+
+/// A class as whp runs it: its name, its properties in the order it declares them, each with
+/// its default, and whether its objects take properties it does not declare without a word.
+#[derive(Debug)]
+pub struct Class {
+    pub name: Box<[u8]>,
+    /// The name, lowercased: classes are found without regard to case.
+    pub key: Box<[u8]>,
+    pub props: Vec<Box<[u8]>>,
+    pub defaults: Vec<Konst>,
+    /// `stdClass`, or a class marked `#[AllowDynamicProperties]`.
+    pub dynamic: bool,
+}
+
+impl Class {
+    /// The place among the declared properties of the one named `name`.
+    pub fn declared(&self, name: &[u8]) -> Option<usize> {
+        self.props.iter().position(|p| **p == *name)
+    }
+}
+
+/// `stdClass`, which every page has: no properties of its own, and any made on its objects.
+pub static STD_CLASS: std::sync::LazyLock<Class> = std::sync::LazyLock::new(|| Class {
+    name: b"stdClass".as_slice().into(),
+    key: b"stdclass".as_slice().into(),
+    props: Vec::new(),
+    defaults: Vec::new(),
+    dynamic: true,
+});
+
+/// A property's default: a literal, or an array of them.
+#[derive(Debug)]
+pub enum Konst {
+    Lit(Lit),
+    /// The items in order, each with its key where it names one.
+    Array(Vec<(Option<Lit>, Konst)>),
 }
 
 #[derive(Debug)]
@@ -281,17 +330,36 @@ pub enum Op {
     ListEnd {
         keep: bool,
     },
+    /// `new C`, the class by its lowercased name: an object of it, its properties at their
+    /// defaults.
+    New(u32),
+    /// Pops a property's name and the value under it, pushes the property: `base->name`.
+    Prop,
+    /// As [`Op::Prop`], for `??` and `??=`: null where the property or the object is not there.
+    PropQuiet,
+    /// As [`Op::PropQuiet`], for `isset` and `empty`.
+    PropAsk,
+    /// Pops a value and pushes it as an object: `(object) value`.
+    ObjectCast,
+    /// The top-level class numbered `n` on the page, reached: declared already, unless another
+    /// class of its name was there first, which PHP rejects here.
+    DeclareClass(u32),
+    /// After the argument at position `n` that is a property or an element of one: refused where
+    /// the function found takes `n` by reference.
+    ArgProp(u32),
 }
 
 /// A place as an instruction names it: its variable, how many keys follow it, and whether the
 /// last is `[]`, which appends. Its keys are on the stack, `[]` taking none. Its root says where
-/// it starts.
+/// it starts. A key on the stack is a property's name rather than an element's key where its bit
+/// in `props` is set, the first key pushed being bit 0.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Path {
     pub var: u32,
     pub depth: u32,
     pub append: bool,
     pub root: Root,
+    pub props: u32,
 }
 
 /// Where a place starts.
@@ -345,10 +413,17 @@ pub fn compile_page(path: &[u8], source: &[u8]) -> Result<Page, Refusal> {
         lits: Vec::new(),
         lit_index: HashMap::new(),
         functions: Vec::new(),
+        classes: Vec::new(),
+        declared: 0,
         statics: 0,
     };
     let result = (|| {
         let mut main = Emitter::default();
+        for s in &stmts {
+            if let StmtKind::Class(c) = &s.kind {
+                pc.class(c);
+            }
+        }
         for s in &stmts {
             if let StmtKind::Function(f) = &s.kind {
                 pc.function(f)?;
@@ -373,6 +448,7 @@ pub fn compile_page(path: &[u8], source: &[u8]) -> Result<Page, Refusal> {
         dir: dir.into(),
         main,
         functions: pc.functions,
+        classes: pc.classes,
         names: pc.names,
         lits: pc.lits,
     })
@@ -386,6 +462,9 @@ struct PageCompiler {
     lits: Vec<Lit>,
     lit_index: HashMap<Lit, u32>,
     functions: Vec<Function>,
+    classes: Vec<Class>,
+    /// The top-level class statements compiled so far.
+    declared: u32,
     /// The statics numbered so far, across the page's functions and its top level.
     statics: u32,
 }
@@ -509,6 +588,31 @@ impl PageCompiler {
         Ok(self.name(name))
     }
 
+    /// A top-level class, which [`first_unrun`] has let through: its properties in order with
+    /// their defaults.
+    fn class(&mut self, c: &crate::parse::Class<'_>) {
+        let mut props = Vec::new();
+        let mut defaults = Vec::new();
+        for m in &c.members {
+            if let Member::Property(p) = m {
+                for (name, default) in &p.items {
+                    props.push((*name).into());
+                    defaults.push(match default {
+                        Some(d) => konst(d).expect("a constant default"),
+                        None => Konst::Lit(Lit::Null),
+                    });
+                }
+            }
+        }
+        self.classes.push(Class {
+            name: c.name.into(),
+            key: c.name.to_ascii_lowercase().into(),
+            props,
+            defaults,
+            dynamic: !c.attributes.is_empty(),
+        });
+    }
+
     fn function(&mut self, f: &crate::parse::Function<'_>) -> Result<(), Refusal> {
         let mut e = Emitter {
             line: f.line,
@@ -543,6 +647,10 @@ impl PageCompiler {
                 Some(d) if !constant(d) => {
                     return self
                         .refuse(&e, "a parameter default that is not a constant expression");
+                }
+                Some(d) if object_cast_in(d).is_some() => {
+                    e.at_line(object_cast_in(d).unwrap_or(e.line));
+                    return self.refuse(&e, OBJECTS);
                 }
                 Some(d) => {
                     seen_default = true;
@@ -596,8 +704,13 @@ impl PageCompiler {
     fn stmt(&mut self, e: &mut Emitter, s: &Stmt<'_>) -> Result<(), Refusal> {
         e.at_line(s.line);
         match &s.kind {
-            StmtKind::Class(_) | StmtKind::Try { .. } => {
-                let (what, line) = unrun_stmt(s).unwrap_or((CLASSES, s.line));
+            // Only a top-level class that whp runs comes this far; it was declared with its page.
+            StmtKind::Class(_) => {
+                e.emit(Op::DeclareClass(self.declared));
+                self.declared += 1;
+            }
+            StmtKind::Try { .. } => {
+                let (what, line) = unrun_stmt(s, Ctx::TOP).unwrap_or((CLASSES, s.line));
                 e.at_line(line);
                 return self.refuse(e, what);
             }
@@ -984,39 +1097,58 @@ impl PageCompiler {
         append_ok: bool,
     ) -> Result<Path, Refusal> {
         let append = matches!(place, Expr::Dim(_, None, _));
-        let mut keys: Vec<Option<&Expr<'_>>> = Vec::new();
+        let mut keys: Vec<Step<'_, '_>> = Vec::new();
         let mut at = place;
         loop {
             match at {
                 Expr::Var(name, line) => {
                     e.at_line(*line);
                     let globals = *name == GLOBALS && !keys.is_empty();
-                    if globals && keys.last().is_some_and(Option::is_none) {
-                        return self.refuse(e, GLOBALS_APPEND);
+                    match keys.last() {
+                        Some(Step::Key(None)) if globals => {
+                            return self.refuse(e, GLOBALS_APPEND);
+                        }
+                        Some(Step::Prop(_)) if globals => return self.refuse(e, OBJECTS),
+                        _ => {}
                     }
                     let var = if globals { 0 } else { self.var(e, name)? };
-                    self.keys(e, &keys, append_ok)?;
+                    let props = self.keys(e, &keys, append_ok)?;
                     return Ok(Path {
                         var,
                         depth: keys.len() as u32,
                         append,
                         root: if globals { Root::Globals } else { Root::Var },
+                        props,
                     });
                 }
                 Expr::VarVar(name, line) => {
                     self.expr(e, name)?;
                     e.at_line(*line);
-                    self.keys(e, &keys, append_ok)?;
+                    let props = self.keys(e, &keys, append_ok)?;
+                    if props >> 31 != 0 {
+                        return self.refuse(e, LONG_PLACE);
+                    }
                     return Ok(Path {
                         var: 0,
                         depth: keys.len() as u32 + 1,
                         append,
                         root: Root::Named,
+                        props: props << 1,
                     });
                 }
                 Expr::Dim(base, key, line) => {
                     e.at_line(*line);
-                    keys.push(key.as_deref());
+                    keys.push(Step::Key(key.as_deref()));
+                    at = base;
+                }
+                Expr::Prop {
+                    base,
+                    name,
+                    nullsafe: false,
+                    line,
+                } => {
+                    e.at_line(*line);
+                    keys.push(Step::Prop(name));
                     at = base;
                 }
                 _ => return self.refuse(e, "writing to this expression"),
@@ -1024,22 +1156,43 @@ impl PageCompiler {
         }
     }
 
-    /// The keys a place gathered from its outermost `[…]` inward, pushed innermost first; `[]`
-    /// may end them where `append_ok`.
+    /// The keys a place gathered from its outermost `[…]` or `->` inward, pushed innermost first;
+    /// `[]` may end them where `append_ok`. Gives back which of those pushed are properties' names,
+    /// by bit.
     fn keys(
         &mut self,
         e: &mut Emitter,
-        keys: &[Option<&Expr<'_>>],
+        keys: &[Step<'_, '_>],
         append_ok: bool,
-    ) -> Result<(), Refusal> {
+    ) -> Result<u32, Refusal> {
+        let mut props = 0u32;
         for (n, k) in keys.iter().rev().enumerate() {
             match k {
-                Some(k) => self.expr(e, k)?,
-                None if n + 1 == keys.len() && append_ok => {}
-                None => return self.refuse(e, "[] outside an assignment"),
+                Step::Key(Some(k)) => self.expr(e, k)?,
+                Step::Key(None) if n + 1 == keys.len() && append_ok => {}
+                Step::Key(None) => return self.refuse(e, "[] outside an assignment"),
+                Step::Prop(name) => {
+                    if n >= 32 {
+                        return self.refuse(e, LONG_PLACE);
+                    }
+                    props |= 1 << n;
+                    self.member(e, name)?;
+                }
             }
         }
-        Ok(())
+        Ok(props)
+    }
+
+    /// A property's name, pushed: as the page writes it, or computed.
+    fn member(&mut self, e: &mut Emitter, name: &MemberName<'_>) -> Result<(), Refusal> {
+        match name {
+            MemberName::Named(n) => {
+                let l = self.lit(Lit::Str((*n).into()));
+                e.emit(Op::Lit(l));
+                Ok(())
+            }
+            MemberName::Dynamic(x) => self.expr(e, x),
+        }
     }
 
     /// A place's keys, pushed in order, and the path naming it; `[]` may end it.
@@ -1093,12 +1246,15 @@ impl PageCompiler {
             return Ok(());
         }
         let mut at = place;
-        while let Expr::Dim(base, key, l) = at {
-            if key.is_none() {
-                e.at_line(*l);
-                return self.refuse(e, "[] read by ??=, which PHP refuses");
+        loop {
+            match at {
+                Expr::Dim(_, None, l) => {
+                    e.at_line(*l);
+                    return self.refuse(e, "[] read by ??=, which PHP refuses");
+                }
+                Expr::Dim(base, _, _) | Expr::Prop { base, .. } => at = base,
+                _ => break,
             }
-            at = base;
         }
         let place = self.place(e, place)?;
         e.at_line(line);
@@ -1300,6 +1456,10 @@ impl PageCompiler {
                     self.call(e, name, args, *line, true)?;
                     e.emit(Op::ArgCall(at));
                 }
+                a if through_prop(a) => {
+                    self.expr(e, a)?;
+                    e.emit(Op::ArgProp(at));
+                }
                 a => {
                     self.expr(e, a)?;
                     e.emit(Op::ArgValue(at));
@@ -1356,6 +1516,17 @@ impl PageCompiler {
                 e.at_line(*line);
                 e.emit(if ask { Op::DimAsk } else { Op::DimQuiet });
             }
+            Expr::Prop {
+                base,
+                name,
+                nullsafe: false,
+                line,
+            } if !is_this(base) => {
+                self.quiet(e, base, ask)?;
+                self.member(e, name)?;
+                e.at_line(*line);
+                e.emit(if ask { Op::PropAsk } else { Op::PropQuiet });
+            }
             _ => self.expr(e, x)?,
         }
         Ok(())
@@ -1363,9 +1534,34 @@ impl PageCompiler {
 
     fn expr(&mut self, e: &mut Emitter, x: &Expr<'_>) -> Result<(), Refusal> {
         match x {
-            Expr::InstanceOf(_, _, line) | Expr::ObjectCast(_, line) => {
+            Expr::InstanceOf(_, _, line) => {
                 e.at_line(*line);
                 return self.refuse(e, OBJECTS);
+            }
+            Expr::ObjectCast(a, line) => {
+                self.expr(e, a)?;
+                e.at_line(*line);
+                e.emit(Op::ObjectCast);
+            }
+            Expr::New {
+                class: ClassRef::Named(name),
+                args,
+                line,
+            } if args.is_empty() => {
+                e.at_line(*line);
+                let key = self.name(&name.to_ascii_lowercase());
+                e.emit(Op::New(key));
+            }
+            Expr::Prop {
+                base,
+                name,
+                nullsafe: false,
+                line,
+            } if !is_this(base) => {
+                self.expr(e, base)?;
+                self.member(e, name)?;
+                e.at_line(*line);
+                e.emit(Op::Prop);
             }
             Expr::New { .. }
             | Expr::Prop { .. }
@@ -1683,7 +1879,13 @@ impl PageCompiler {
                 for (n, p) in places.iter().enumerate() {
                     if !matches!(
                         p,
-                        Expr::Var(..) | Expr::VarVar(..) | Expr::Dim(_, Some(_), _)
+                        Expr::Var(..)
+                            | Expr::VarVar(..)
+                            | Expr::Dim(_, Some(_), _)
+                            | Expr::Prop {
+                                nullsafe: false,
+                                ..
+                            }
                     ) {
                         return self.refuse(
                             e,
@@ -1784,66 +1986,294 @@ fn is_globals(x: &Expr<'_>) -> bool {
     matches!(x, Expr::Var(name, _) if *name == GLOBALS)
 }
 
+/// Whether an expression is `$this` itself.
+fn is_this(x: &Expr<'_>) -> bool {
+    matches!(x, Expr::Var(b"this", _))
+}
+
+/// Whether an expression is a property, or an element of one at any depth.
+fn through_prop(x: &Expr<'_>) -> bool {
+    match x {
+        Expr::Prop {
+            nullsafe: false, ..
+        } => true,
+        Expr::Dim(base, _, _) => through_prop(base),
+        _ => false,
+    }
+}
+
+/// The line of an `(object)` cast inside a parameter's default, which PHP does not take as a
+/// constant expression.
+fn object_cast_in(x: &Expr<'_>) -> Option<u32> {
+    match x {
+        Expr::ObjectCast(_, line) => Some(*line),
+        Expr::Array(items, _, _) => items.iter().find_map(|item| {
+            item.key
+                .as_ref()
+                .and_then(object_cast_in)
+                .or_else(|| object_cast_in(&item.value))
+        }),
+        Expr::Unary(_, a, _) => object_cast_in(a),
+        Expr::Bin(_, a, b, _) | Expr::Coalesce(a, b) => {
+            object_cast_in(a).or_else(|| object_cast_in(b))
+        }
+        Expr::Dim(a, b, _) => object_cast_in(a).or_else(|| b.as_deref().and_then(object_cast_in)),
+        Expr::Ternary(c, t, o) => object_cast_in(c)
+            .or_else(|| t.as_deref().and_then(object_cast_in))
+            .or_else(|| object_cast_in(o)),
+        _ => None,
+    }
+}
+
+/// A property's default as whp computes it: a literal, a number with its sign, or an array of
+/// them. None for any other expression.
+fn konst(x: &Expr<'_>) -> Option<Konst> {
+    let number = |x: &Expr<'_>| match konst(x)? {
+        Konst::Lit(Lit::Int(i)) => Some(Num::Int(i)),
+        Konst::Lit(Lit::Float(bits)) => Some(Num::Float(f64::from_bits(bits))),
+        _ => None,
+    };
+    Some(Konst::Lit(match x {
+        Expr::Null => Lit::Null,
+        Expr::Bool(b) => Lit::Bool(*b),
+        Expr::Int(i) => Lit::Int(*i),
+        Expr::Float(f) => Lit::Float(f.to_bits()),
+        Expr::Str(s) => Lit::Str(s.as_slice().into()),
+        Expr::Interp(parts, _) => {
+            let mut s = Vec::new();
+            for p in parts {
+                match p {
+                    Part::Text(t) => s.extend_from_slice(t),
+                    Part::Expr(_) => return None,
+                }
+            }
+            Lit::Str(s.into())
+        }
+        Expr::Unary(UnOp::Plus, a, _) => match number(a)? {
+            Num::Int(i) => Lit::Int(i),
+            Num::Float(f) => Lit::Float(f.to_bits()),
+        },
+        Expr::Unary(UnOp::Neg, a, _) => match number(a)? {
+            Num::Int(i) => match i.checked_neg() {
+                Some(n) => Lit::Int(n),
+                None => Lit::Float((-(i as f64)).to_bits()),
+            },
+            Num::Float(f) => Lit::Float((-f).to_bits()),
+        },
+        Expr::Array(items, _, _) => {
+            let mut out = Vec::new();
+            for item in items {
+                if item.by_ref.is_some() {
+                    return None;
+                }
+                let key = match &item.key {
+                    None => None,
+                    Some(k) => match konst(k)? {
+                        Konst::Lit(l) => Some(l),
+                        Konst::Array(_) => return None,
+                    },
+                };
+                out.push((key, konst(&item.value)?));
+            }
+            return Some(Konst::Array(out));
+        }
+        _ => return None,
+    }))
+}
+
+/// A number, as a default computes it.
+enum Num {
+    Int(i64),
+    Float(f64),
+}
+
+/// The line of a `new` in a default, which PHP rejects in a property's default and whp does not
+/// run in a parameter's.
+fn new_line(x: &Expr<'_>) -> Option<u32> {
+    match x {
+        Expr::New { line, .. } => Some(*line),
+        Expr::Array(items, _, _) => items.iter().find_map(|i| {
+            i.key
+                .as_ref()
+                .and_then(new_line)
+                .or_else(|| new_line(&i.value))
+        }),
+        Expr::Unary(_, a, _) | Expr::Cast(_, a, _) => new_line(a),
+        Expr::Bin(_, a, b, _) | Expr::Coalesce(a, b) => new_line(a).or_else(|| new_line(b)),
+        Expr::Ternary(c, t, o) => new_line(c)
+            .or_else(|| t.as_deref().and_then(new_line))
+            .or_else(|| new_line(o)),
+        _ => None,
+    }
+}
+
+/// Where a statement stands: at the page's top level, and inside a function that returns by
+/// reference.
+#[derive(Clone, Copy)]
+struct Ctx {
+    top: bool,
+    ret_ref: bool,
+}
+
+impl Ctx {
+    const TOP: Ctx = Ctx {
+        top: true,
+        ret_ref: false,
+    };
+
+    fn inner(self) -> Ctx {
+        Ctx { top: false, ..self }
+    }
+}
+
 /// The first construct a page writes, in the order it writes them, which whp does not run yet:
 /// a class, an object's syntax, an exception's, or a reference to a call in an array literal.
 /// What it is, and its line.
 fn first_unrun(stmts: &[Stmt<'_>]) -> Option<(&'static str, u32)> {
-    stmts.iter().find_map(unrun_stmt)
+    unrun_body(stmts, Ctx::TOP)
 }
 
-fn unrun_stmt(s: &Stmt<'_>) -> Option<(&'static str, u32)> {
+fn unrun_body(stmts: &[Stmt<'_>], ctx: Ctx) -> Option<(&'static str, u32)> {
+    stmts.iter().find_map(|s| unrun_stmt(s, ctx))
+}
+
+fn unrun_stmt(s: &Stmt<'_>, ctx: Ctx) -> Option<(&'static str, u32)> {
     let exprs = |xs: &[Expr<'_>]| xs.iter().find_map(unrun_expr);
+    let inner = ctx.inner();
+    let body = |b: &[Stmt<'_>]| unrun_body(b, inner);
     match &s.kind {
         StmtKind::Html(_) | StmtKind::Break(_) | StmtKind::Continue(_) => None,
-        StmtKind::Echo(xs) | StmtKind::Unset(xs) | StmtKind::Global(xs) => exprs(xs),
+        StmtKind::Echo(xs) | StmtKind::Global(xs) => exprs(xs),
+        StmtKind::Unset(xs) => xs.iter().find_map(unrun_write),
         StmtKind::Expr(x) => unrun_expr(x),
+        StmtKind::Return(x) if ctx.ret_ref => x.as_ref().and_then(unrun_ref),
         StmtKind::Return(x) => x.as_ref().and_then(unrun_expr),
         StmtKind::If { arms, otherwise } => arms
             .iter()
-            .find_map(|(c, b)| unrun_expr(c).or_else(|| first_unrun(b)))
-            .or_else(|| otherwise.as_deref().and_then(first_unrun)),
-        StmtKind::While { cond, body } => unrun_expr(cond).or_else(|| first_unrun(body)),
-        StmtKind::DoWhile { body, cond } => first_unrun(body).or_else(|| unrun_expr(cond)),
+            .find_map(|(c, b)| unrun_expr(c).or_else(|| body(b)))
+            .or_else(|| otherwise.as_deref().and_then(body)),
+        StmtKind::While { cond, body: b } => unrun_expr(cond).or_else(|| body(b)),
+        StmtKind::DoWhile { body: b, cond } => body(b).or_else(|| unrun_expr(cond)),
         StmtKind::For {
             init,
             cond,
             step,
-            body,
+            body: b,
         } => exprs(init)
             .or_else(|| exprs(cond))
             .or_else(|| exprs(step))
-            .or_else(|| first_unrun(body)),
+            .or_else(|| body(b)),
         StmtKind::Foreach {
             subject,
             key,
             value,
-            body,
-            ..
-        } => unrun_expr(subject)
-            .or_else(|| key.as_ref().and_then(unrun_target))
-            .or_else(|| unrun_target(value))
-            .or_else(|| first_unrun(body)),
+            by_ref,
+            body: b,
+        } => {
+            let by_ref =
+                by_ref.is_some() || matches!(value, AsValue::List(pattern) if pattern.has_ref());
+            let subject = if by_ref {
+                unrun_ref(subject)
+            } else {
+                unrun_expr(subject)
+            };
+            subject
+                .or_else(|| key.as_ref().and_then(unrun_target))
+                .or_else(|| unrun_target(value))
+                .or_else(|| body(b))
+        }
         StmtKind::Function(f) => f
             .params
             .iter()
-            .find_map(|p| p.default.as_ref().and_then(unrun_expr))
-            .or_else(|| first_unrun(&f.body)),
-        StmtKind::Block(b) => first_unrun(b),
+            .find_map(|p| {
+                let d = p.default.as_ref()?;
+                unrun_expr(d).or_else(|| new_line(d).map(|line| (OBJECTS, line)))
+            })
+            .or_else(|| {
+                unrun_body(
+                    &f.body,
+                    Ctx {
+                        top: false,
+                        ret_ref: f.by_ref.is_some(),
+                    },
+                )
+            }),
+        StmtKind::Block(b) => body(b),
         StmtKind::Switch { subject, cases } => unrun_expr(subject).or_else(|| {
             cases
                 .iter()
-                .find_map(|(c, b)| c.as_ref().and_then(unrun_expr).or_else(|| first_unrun(b)))
+                .find_map(|(c, b)| c.as_ref().and_then(unrun_expr).or_else(|| body(b)))
         }),
         StmtKind::Static(decls) => decls
             .iter()
             .find_map(|(_, x)| x.as_ref().and_then(unrun_expr)),
-        StmtKind::Class(c) => Some(match c.attributes.first() {
-            Some(a) => ("attributes", a.line),
-            None if c.kind == ClassKind::Enum => ("enums", c.line),
-            None => (CLASSES, c.line),
-        }),
+        StmtKind::Class(c) => unrun_decl(c, ctx.top),
         StmtKind::Try { .. } => Some((EXCEPTIONS, s.line)),
     }
+}
+
+/// Whether an attribute is `#[AllowDynamicProperties]`.
+fn allows_dynamic(a: &Attribute<'_>) -> bool {
+    a.name.eq_ignore_ascii_case(b"AllowDynamicProperties") && a.args.is_empty()
+}
+
+/// A class declaration whp does not run: what it is, and its line. whp runs a class at a page's
+/// top level with no parent and no interfaces, whose members are public properties with no type
+/// and constant defaults, marked by no attribute but `#[AllowDynamicProperties]`.
+fn unrun_decl(c: &crate::parse::Class<'_>, top: bool) -> Option<(&'static str, u32)> {
+    if let Some(a) = c.attributes.first()
+        && !c.attributes.iter().all(allows_dynamic)
+    {
+        return Some(("attributes", a.line));
+    }
+    if c.kind == ClassKind::Enum {
+        return Some(("enums", c.line));
+    }
+    let destructor = c
+        .members
+        .iter()
+        .any(|m| matches!(m, Member::Method(m) if m.name.eq_ignore_ascii_case(b"__destruct")));
+    if destructor {
+        return Some(("a destructor", c.line));
+    }
+    let plain = Modifiers {
+        is_final: c.modifiers.is_final,
+        ..Modifiers::default()
+    };
+    if !top
+        || c.kind != ClassKind::Class
+        || !c.extends.is_empty()
+        || !c.implements.is_empty()
+        || c.backing.is_some()
+        || c.modifiers != plain
+    {
+        return Some((CLASSES, c.line));
+    }
+    let public = Modifiers {
+        visibility: Some(Visibility::Public),
+        ..Modifiers::default()
+    };
+    let mut names: Vec<&[u8]> = Vec::new();
+    for m in &c.members {
+        let Member::Property(p) = m else {
+            return Some((CLASSES, c.line));
+        };
+        if !p.attributes.is_empty() || p.ty.is_some() || p.modifiers != public {
+            return Some((CLASSES, c.line));
+        }
+        for (name, default) in &p.items {
+            if names.contains(name) {
+                return Some((REJECTED, p.line));
+            }
+            names.push(name);
+            match default {
+                Some(d) if new_line(d).is_some() => return Some((REJECTED, p.line)),
+                Some(d) if konst(d).is_none() => return Some((CLASSES, c.line)),
+                _ => {}
+            }
+        }
+    }
+    None
 }
 
 fn unrun_expr(x: &Expr<'_>) -> Option<(&'static str, u32)> {
@@ -1871,22 +2301,25 @@ fn unrun_expr(x: &Expr<'_>) -> Option<(&'static str, u32)> {
         | Expr::Cast(_, a, _)
         | Expr::Empty(a)
         | Expr::Include(_, a, _)
-        | Expr::Print(a, _)
-        | Expr::IncDec { place: a, .. } => unrun_expr(a),
-        Expr::Bin(_, a, b, _)
-        | Expr::Coalesce(a, b)
-        | Expr::Assign(a, b, _)
-        | Expr::AssignOp(_, a, b, _)
-        | Expr::AssignCoalesce(a, b, _) => unrun_expr(a).or_else(|| unrun_expr(b)),
-        Expr::AssignRef(place, source, _) => unrun_expr(place).or_else(|| unrun_expr(source)),
+        | Expr::Print(a, _) => unrun_expr(a),
+        Expr::IncDec { place: a, .. } => unrun_write(a),
+        Expr::Bin(_, a, b, _) | Expr::Coalesce(a, b) => unrun_expr(a).or_else(|| unrun_expr(b)),
+        Expr::Assign(a, b, _) | Expr::AssignOp(_, a, b, _) | Expr::AssignCoalesce(a, b, _) => {
+            unrun_write(a).or_else(|| unrun_expr(b))
+        }
+        Expr::AssignRef(place, source, _) => unrun_ref(place).or_else(|| unrun_ref(source)),
         Expr::Ternary(c, then, otherwise) => unrun_expr(c)
             .or_else(|| then.as_deref().and_then(unrun_expr))
             .or_else(|| unrun_expr(otherwise)),
         Expr::Array(items, _, _) => items.iter().find_map(unrun_item),
         Expr::List(items, _, _) => items.iter().flatten().find_map(unrun_item),
-        Expr::Destructure(pattern, value, _) => {
-            unrun_pattern(pattern).or_else(|| unrun_expr(value))
-        }
+        Expr::Destructure(pattern, value, _) => unrun_pattern(pattern).or_else(|| {
+            if pattern.has_ref() {
+                unrun_ref(value)
+            } else {
+                unrun_expr(value)
+            }
+        }),
         Expr::Match { subject, arms, .. } => unrun_expr(subject).or_else(|| {
             arms.iter().find_map(|(conds, value)| {
                 conds
@@ -1895,9 +2328,21 @@ fn unrun_expr(x: &Expr<'_>) -> Option<(&'static str, u32)> {
                     .or_else(|| unrun_expr(value))
             })
         }),
+        // `new C` and `new C()`, by a class's name; every other `new` is not run yet.
+        Expr::New {
+            class: ClassRef::Named(_),
+            args,
+            ..
+        } if args.is_empty() => None,
         Expr::New { line, .. } | Expr::Clone { line, .. } => Some((OBJECTS, *line)),
         Expr::Throw(_, line) => Some((EXCEPTIONS, *line)),
         Expr::Magic(_, line) => Some(("magic constants", *line)),
+        Expr::Prop {
+            base,
+            name,
+            nullsafe: false,
+            ..
+        } if !is_this(base) => unrun_expr(base).or_else(|| unrun_member(name)),
         Expr::Prop { base, line, .. } | Expr::MethodCall { base, line, .. } => {
             unrun_expr(base).or(Some((OBJECTS, *line)))
         }
@@ -1908,6 +2353,85 @@ fn unrun_expr(x: &Expr<'_>) -> Option<(&'static str, u32)> {
         // Refused where they are compiled, as they were before they were read.
         Expr::InstanceOf(a, class, _) => unrun_expr(a).or_else(|| unrun_class(class)),
         Expr::ObjectCast(a, _) => unrun_expr(a),
+    }
+}
+
+/// A property's name, where it is computed.
+fn unrun_member(name: &MemberName<'_>) -> Option<(&'static str, u32)> {
+    match name {
+        MemberName::Named(_) => None,
+        MemberName::Dynamic(x) => unrun_expr(x),
+    }
+}
+
+/// A place a value is written to, `unset` or stepped: one through a property runs where it starts
+/// at a variable (not `$this`) or at `$GLOBALS[k]`; any other is as a reference takes it.
+fn unrun_write(x: &Expr<'_>) -> Option<(&'static str, u32)> {
+    if !through_prop_chain(x) {
+        return unrun_expr(x);
+    }
+    let mut steps = Vec::new();
+    let mut at = x;
+    loop {
+        match at {
+            Expr::Dim(base, key, _) => {
+                steps.push((None, key.as_deref()));
+                at = base;
+            }
+            Expr::Prop {
+                base,
+                name,
+                nullsafe: false,
+                ..
+            } => {
+                steps.push((Some(name), None));
+                at = base;
+            }
+            _ => break,
+        }
+    }
+    let rooted = match at {
+        Expr::Var(name, _) => *name != b"this" && *name != GLOBALS,
+        Expr::VarVar(..) => true,
+        _ => false,
+    };
+    // `$GLOBALS[k]` starts the place where its first step is a key.
+    let globals = matches!(at, Expr::Var(name, _) if *name == GLOBALS)
+        && matches!(steps.last(), Some((None, Some(_))));
+    if !rooted && !globals {
+        return unrun_ref(x);
+    }
+    let root = match at {
+        Expr::VarVar(name, _) => unrun_expr(name),
+        _ => None,
+    };
+    root.or_else(|| {
+        steps
+            .iter()
+            .rev()
+            .find_map(|(name, key)| match (name, key) {
+                (Some(name), _) => unrun_member(name),
+                (None, Some(k)) => unrun_expr(k),
+                (None, None) => None,
+            })
+    })
+}
+
+/// Whether a place goes through a property, at any depth.
+fn through_prop_chain(x: &Expr<'_>) -> bool {
+    match x {
+        Expr::Prop { .. } => true,
+        Expr::Dim(base, _, _) => through_prop_chain(base),
+        _ => false,
+    }
+}
+
+/// A place a reference is taken to or bound: one through a property is not run yet.
+fn unrun_ref(x: &Expr<'_>) -> Option<(&'static str, u32)> {
+    match x {
+        Expr::Prop { base, line, .. } => unrun_ref(base).or(Some((OBJECTS, *line))),
+        Expr::Dim(base, key, _) => unrun_ref(base).or_else(|| key.as_deref().and_then(unrun_expr)),
+        _ => unrun_expr(x),
     }
 }
 
@@ -1926,7 +2450,7 @@ fn unrun_pattern(pattern: &Pattern<'_>) -> Option<(&'static str, u32)> {
             .as_ref()
             .and_then(unrun_expr)
             .or_else(|| match &p.target {
-                Target::Place(x) => unrun_expr(x),
+                Target::Place(x) => unrun_ref(x),
                 Target::List(inner) => unrun_pattern(inner),
             })
     })
@@ -1943,14 +2467,17 @@ fn unrun_item(item: &Item<'_>) -> Option<(&'static str, u32)> {
                 .filter(|_| to_call)
                 .map(|line| (REFERENCES, line))
         })
-        .or_else(|| unrun_expr(&item.value))
+        .or_else(|| match item.by_ref {
+            Some(_) => unrun_ref(&item.value),
+            None => unrun_expr(&item.value),
+        })
 }
 
 /// What a `foreach` writes its key or value to, as the page writes it.
 fn unrun_target(target: &AsValue<'_>) -> Option<(&'static str, u32)> {
     match target {
         AsValue::Var(_) => None,
-        AsValue::Named(x) | AsValue::Place(x) => unrun_expr(x),
+        AsValue::Named(x) | AsValue::Place(x) => unrun_ref(x),
         AsValue::List(pattern) => unrun_pattern(pattern),
     }
 }

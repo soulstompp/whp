@@ -7,8 +7,11 @@
 //!
 //! An array is shared between its holders and copied before a holder writes to it, so each holder
 //! sees an array of its own, as PHP's arrays behave. Its count of holders covers a variable, an
-//! element of another array, a slot of the operand stack, or a loop walking it. A count too high
-//! costs a copy and never an answer; a count too low would let one holder's write reach another.
+//! element of another array, an object's property, a slot of the operand stack, or a loop walking
+//! it, and is exact: an array kept by a count too high keeps the objects it holds.
+//!
+//! An object is a handle: every holder of one names the same object, in the request's table of
+//! objects, and a write through any of them is seen by all.
 
 use std::cmp::Ordering;
 use std::io::Write as _;
@@ -41,6 +44,7 @@ pub enum Value {
     Float(f64),
     Str(Str),
     Array(ArrayRef),
+    Object(ObjRef),
 }
 
 /// Where a string's bytes lie.
@@ -84,6 +88,14 @@ pub struct ArrayRef {
 /// made in: a cell freed and made again has a new generation, so an old name of it never reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CellRef {
+    pub index: u32,
+    pub generation: u32,
+}
+
+/// An object, named by its place in the request's table of objects and the generation it was
+/// made in, as a cell is named. Its id is its place plus one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ObjRef {
     pub index: u32,
     pub generation: u32,
 }
@@ -186,6 +198,7 @@ pub fn truthy(b: &Blocks, v: Value, line: u32) -> Result<bool, Refusal> {
             !(s.is_empty() || s == b"0")
         }
         Value::Array(a) => b.len(a) > 0,
+        Value::Object(_) => true,
     })
 }
 
@@ -201,6 +214,7 @@ pub fn type_name(v: Value) -> &'static str {
         Value::Float(_) => "float",
         Value::Str(_) => "string",
         Value::Array(_) => "array",
+        Value::Object(_) => "object",
     }
 }
 
@@ -214,6 +228,7 @@ pub fn piece(v: Value, line: u32) -> Result<Piece, Refusal> {
         Value::Float(x) => Piece::Text(Text::of_float(x)),
         Value::Str(s) => Piece::Str(s),
         Value::Array(_) => return Err(Refusal::at("an array written as text", line)),
+        Value::Object(_) => return Err(object_as("a string", "an error PHP throws", line)),
     })
 }
 
@@ -324,6 +339,10 @@ pub fn to_number(b: &Blocks, v: Value, line: u32) -> Result<Num, Refusal> {
             Numeric::No => Err(Refusal::at("arithmetic on a non-numeric string", line)),
         },
         Value::Array(_) => Err(Refusal::at("arithmetic on an array", line)),
+        Value::Object(_) => Err(Refusal::at(
+            "arithmetic on an object, an error PHP throws",
+            line,
+        )),
     }
 }
 
@@ -370,6 +389,7 @@ pub fn to_int(b: &Blocks, v: Value, line: u32) -> Result<i64, Refusal> {
             Some((Num::Float(x), _)) => x as i64,
         },
         Value::Array(a) => (b.len(a) > 0) as i64,
+        Value::Object(_) => return Err(object_as("an int", "a warning PHP prints", line)),
     })
 }
 
@@ -385,16 +405,23 @@ pub fn float_to_int(x: f64, line: u32) -> Result<i64, Refusal> {
     }
 }
 
-/// `(float)`: a string's leading number, anything else as PHP casts it.
-pub fn to_float(b: &Blocks, v: Value) -> f64 {
-    match v {
+/// `(float)`: a string's leading number, anything else as PHP casts it. An object PHP warns
+/// about, so whp refuses.
+pub fn to_float(b: &Blocks, v: Value, line: u32) -> Result<f64, Refusal> {
+    Ok(match v {
         Value::Null => 0.0,
         Value::Bool(x) => x as i64 as f64,
         Value::Int(i) => i as f64,
         Value::Float(x) => x,
         Value::Str(s) => leading(b.bytes(s)).map_or(0.0, |(n, _)| n.float()),
         Value::Array(a) => (b.len(a) > 0) as i64 as f64,
-    }
+        Value::Object(_) => return Err(object_as("a float", "a warning PHP prints", line)),
+    })
+}
+
+/// An object converted to a scalar it has no conversion to: what PHP says there, `how`.
+pub fn object_as(to: &str, how: &str, line: u32) -> Refusal {
+    Refusal::at(format!("an object converted to {to}, {how}"), line)
 }
 
 /// A value used as an array key.
@@ -419,6 +446,10 @@ pub fn to_key(b: &Blocks, v: Value, line: u32) -> Result<Key, Refusal> {
         }),
         Value::Null => Err(Refusal::at("null as an array key", line)),
         Value::Array(_) => Err(Refusal::at("an array as an array key", line)),
+        Value::Object(_) => Err(Refusal::at(
+            "an object as an array key, an error PHP throws",
+            line,
+        )),
     }
 }
 
@@ -469,6 +500,11 @@ pub fn holds_itself(what: &str, line: u32) -> Refusal {
     Refusal::at(format!("an array that holds itself, {what}"), line)
 }
 
+/// What a comparison that meets an object refuses.
+fn compared_object(line: u32) -> Refusal {
+    Refusal::at("a comparison with an object", line)
+}
+
 /// `a <=> b`, or none where they have no order: NAN on either side, or two arrays that cannot be
 /// compared.
 pub fn compare(b: &Blocks, x: Value, y: Value, line: u32) -> Result<Option<Ordering>, Refusal> {
@@ -490,6 +526,13 @@ fn compare_on(
         _ => None,
     };
     Ok(match (x, y) {
+        (Object(_), Int(_) | Float(_)) | (Int(_) | Float(_), Object(_)) => {
+            return Err(Refusal::at(
+                "an object compared with a number, a notice PHP prints",
+                line,
+            ));
+        }
+        (Object(_), _) | (_, Object(_)) => return Err(compared_object(line)),
         (Null, Str(s)) => compare_strings(b"", b.bytes(s)),
         (Str(s), Null) => compare_strings(b.bytes(s), b""),
         (Bool(_) | Null, _) | (_, Bool(_) | Null) => {
@@ -614,6 +657,7 @@ fn identical_on(
 ) -> Result<bool, Refusal> {
     use Value::*;
     Ok(match (x, y) {
+        (Object(_), _) | (_, Object(_)) => return Err(compared_object(line)),
         (Null, Null) => true,
         (Bool(p), Bool(q)) => p == q,
         (Int(p), Int(q)) => p == q,

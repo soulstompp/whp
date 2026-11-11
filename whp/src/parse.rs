@@ -3355,12 +3355,30 @@ mod tests {
 
     #[test]
     fn the_compiler_refuses_each_new_node_where_the_parser_did() {
-        assert_eq!(refusal("<?php\n\nclass A {}"), ("classes".into(), 3));
-        assert_eq!(refusal("<?php\nfinal\nclass A {}"), ("classes".into(), 2));
+        assert_eq!(
+            refusal("<?php\n\nclass A { function f() {} }"),
+            ("classes".into(), 3)
+        );
+        assert_eq!(
+            refusal("<?php\nfinal\nclass A extends B {}"),
+            ("classes".into(), 2)
+        );
+        assert_eq!(
+            refusal("<?php\nclass A {\n function __destruct() {} }"),
+            ("a destructor".into(), 2)
+        );
+        assert_eq!(
+            refusal("<?php\nif (1) {\n class A {} }"),
+            ("classes".into(), 3)
+        );
         assert_eq!(refusal("<?php\nenum E { case A; }"), ("enums".into(), 2));
         assert_eq!(refusal("<?php\n#[X]\nclass A {}"), ("attributes".into(), 2));
-        assert_eq!(refusal("<?php echo 1;\n$a = new A;"), ("objects".into(), 2));
-        assert_eq!(refusal("<?php\n$a\n->b;"), ("objects".into(), 3));
+        assert_eq!(
+            refusal("<?php echo 1;\n$a = new A(1);"),
+            ("objects".into(), 2)
+        );
+        assert_eq!(refusal("<?php\n$a\n->b();"), ("objects".into(), 3));
+        assert_eq!(refusal("<?php\n$a = &$b\n->c;"), ("objects".into(), 3));
         assert_eq!(refusal("<?php\necho C::X;"), ("classes".into(), 2));
         assert_eq!(
             refusal("<?php\ntry { } finally { }"),
@@ -3376,6 +3394,9 @@ mod tests {
             refusal("<?php\n$a instanceof B;\nfunction f() { return FOO; }"),
             ("constants".into(), 3)
         );
-        assert_eq!(refusal("<?php\n$a = (object) [];"), ("objects".into(), 2));
+        assert_eq!(
+            refusal("<?php\nfunction f($a = (object) []) {}"),
+            ("objects".into(), 2)
+        );
     }
 }

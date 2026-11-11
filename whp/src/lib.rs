@@ -71,7 +71,7 @@ pub use run::{Outcome, Request, Step, Wait, run};
 pub use store::Store;
 
 #[cfg(feature = "count")]
-pub use block::{EndedCells, live_block_bytes, live_cells, take_ended_cells};
+pub use block::{EndedCells, live_block_bytes, live_cells, live_objects, take_ended_cells};
 
 use std::fmt;
 

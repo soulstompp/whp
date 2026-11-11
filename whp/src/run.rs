@@ -19,14 +19,30 @@ use hashbrown::{HashMap, HashSet};
 use crate::Refusal;
 use crate::block::{At, Blocks};
 use crate::builtins;
-use crate::compile::{Code, Function, Lit, Op, PREDEFINED, Page, Path, Root};
+use crate::compile::{
+    Class, Code, Function, Konst, Lit, Op, PREDEFINED, Page, Path, Root, STD_CLASS,
+};
 use crate::parse::{BinOp, CastTo, IncludeKind, UnOp};
 use crate::store::Store;
 use crate::value::{
-    ArrayRef, CellRef, Key, Num, Numeric, Piece, Slot, Str, Value, byte, compare, identical,
-    loose_equal, numeric, piece, spaceship, to_float, to_int, to_int_operand, to_key, to_number,
-    truthy, type_name,
+    ArrayRef, CellRef, Key, Num, Numeric, ObjRef, Piece, Slot, Str, Value, byte, compare,
+    identical, loose_equal, numeric, piece, spaceship, to_float, to_int, to_int_operand, to_key,
+    to_number, truthy, type_name,
 };
+
+/// What a page meets once PHP would have run its cycle collection, which whp does not run yet.
+const CYCLE_COLLECTION: &str = "a cycle collection PHP runs on its own";
+
+/// What a class declared where another of its name is already declared meets.
+const REJECTED: &str = "a class PHP rejects as it is declared";
+
+/// What an object read or written as an array meets.
+const OBJECT_AS_ARRAY: &str = "an object used as an array, an error PHP throws";
+
+/// The bits of a path's `props` for the keys after its root, `rest`, the tail of `keys`.
+fn rest_props(path: Path, keys: &[Value], rest: &[Value]) -> u32 {
+    path.props >> (keys.len() - rest.len())
+}
 
 /// What a request did, read when it ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,9 +118,10 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
         self.machine.loaded = Some(page);
     }
 
-    /// Audits every array's and every cell's holder count as the request runs: after each of
-    /// its first 20,000 instructions, every 1,000th to a million, and every 100,000th past it. A
-    /// count that differs from the holders found stops the request with a panic naming it.
+    /// Audits every array's, every cell's and every object's holder count as the request runs:
+    /// after each of its first 20,000 instructions, every 1,000th to a million, and every
+    /// 100,000th past it. A count that differs from the holders found stops the request with a
+    /// panic naming it.
     #[cfg(feature = "count")]
     pub fn audit_counts(&mut self) {
         self.machine.audits = true;
@@ -168,6 +185,9 @@ struct Frame {
     kind: FrameKind,
     /// Whether its caller takes a cell it returns by reference.
     want_ref: bool,
+    /// The run of a page the frame belongs to: 0 for the entry page's, each include's numbered
+    /// after it.
+    run: u32,
 }
 
 /// A `foreach` walking an array: by value, the array it holds; by reference, the cell it holds,
@@ -235,6 +255,10 @@ struct Machine<'s, S: Store + ?Sized> {
     /// What the last built-in wrote to the page.
     printed: Vec<u8>,
     functions: HashMap<&'static [u8], (&'static Page, &'static Function)>,
+    /// The classes declared, by lowercased name, each with the run of a page that declared it.
+    classes: HashMap<&'static [u8], (&'static Class, u32)>,
+    /// The runs of a page begun: the entry page's, then one for each include.
+    runs: u32,
     included: HashSet<&'static [u8]>,
     /// Whether the entry page has been declared: its first run does it.
     started: bool,
@@ -425,6 +449,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             pieces: Vec::new(),
             printed: Vec::new(),
             functions: HashMap::new(),
+            classes: HashMap::new(),
+            runs: 0,
             included: HashSet::new(),
             started: false,
             loaded: None,
@@ -440,8 +466,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
     }
 
-    /// Makes a page's functions callable, as PHP declares them when the page is reached.
-    fn declare(&mut self, page: &'static Page, line: u32) -> Result<(), Refusal> {
+    /// Makes a page's functions callable and its classes declared, as PHP declares them when the
+    /// page is reached, in its run numbered `run`. A class whose name is taken already, by
+    /// another class or by one of PHP's, is left to its statement, which PHP rejects.
+    fn declare(&mut self, page: &'static Page, run: u32, line: u32) -> Result<(), Refusal> {
         for f in &page.functions {
             if self.functions.contains_key(&*f.key) {
                 return Err(Refusal::at(
@@ -451,7 +479,33 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             self.functions.insert(&f.key, (page, f));
         }
+        for c in &page.classes {
+            if !self.classes.contains_key(&*c.key) && !builtins::php_has_class(&c.key) {
+                self.classes.insert(&c.key, (c, run));
+            }
+        }
         Ok(())
+    }
+
+    /// The class `key`, lowercased, names: one the request declared, or `stdClass`.
+    fn class(&self, key: &[u8], line: u32) -> Result<&'static Class, Refusal> {
+        if let Some(&(c, _)) = self.classes.get(key) {
+            return Ok(c);
+        }
+        if key == b"stdclass" {
+            return Ok(&STD_CLASS);
+        }
+        Err(Refusal::at(
+            if builtins::php_has_class(key) {
+                format!(
+                    "the class {}, which whp does not have",
+                    String::from_utf8_lossy(key)
+                )
+            } else {
+                "a class that is not declared, an error PHP throws".to_string()
+            },
+            line,
+        ))
     }
 
     fn pop(&mut self) -> Value {
@@ -478,12 +532,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             walks: 0,
             kind: FrameKind::Main,
             want_ref: false,
+            run: 0,
         });
         self.page_statics.push(Vec::new());
     }
 
-    /// Stops the request where an array's or a cell's count differs from the holders found:
-    /// every variable, element and cell value, and the machine's own below.
+    /// Stops the request where an array's, a cell's or an object's count differs from the holders
+    /// found: every variable, element, cell value and property, and the machine's own below.
     #[cfg(feature = "count")]
     fn audit(&self, page: &'static Page, line: u32) {
         let mut roots: Vec<(Slot, &str)> = Vec::new();
@@ -532,7 +587,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if !self.started {
             self.started = true;
             let entry = self.frames[0].page;
-            self.declare(entry, 0).map_err(|r| r.in_file(&entry.path))?;
+            self.declare(entry, 0, 0)
+                .map_err(|r| r.in_file(&entry.path))?;
             self.included.insert(&entry.path);
         }
         loop {
@@ -542,7 +598,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             let op = f.code.ops[f.pc];
             let line = f.code.lines[f.pc];
             self.frame().pc += 1;
-            let flow = self.step(op, f, line, sink);
+            let flow = match self.step(op, f, line, sink) {
+                // whp does not run PHP's cycle collection yet: a page that reaches its moment
+                // stops there.
+                Ok(_) if self.blocks.collection_due() => Err(Refusal::at(CYCLE_COLLECTION, line)),
+                flow => flow,
+            };
             #[cfg(feature = "count")]
             if self.audits && flow.is_ok() {
                 self.ran += 1;
@@ -688,7 +749,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.remove(at + n_keys);
                 self.stack.truncate(at);
                 let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
-                let v = self.store_at(root, rest, place.append, v, line)?;
+                let props = rest_props(place, &keys, rest);
+                let v = self.store_at(root, rest, props, place.append, v, line)?;
                 for k in keys {
                     self.blocks.release(k);
                 }
@@ -713,7 +775,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
                 let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
-                let slot = self.op_place(root, rest, place.append, Writing::Step, line)?;
+                let props = rest_props(place, &keys, rest);
+                let slot = self.op_place(root, rest, props, place.append, Writing::Step, line)?;
                 let old = self
                     .blocks
                     .deref(self.blocks.slot(slot).expect("an element"));
@@ -728,9 +791,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let at = self.stack.len() - place.keys();
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
+                let props = rest_props(place, &keys, rest);
                 let mut v = self.value_at(root).unwrap_or(Value::Null);
-                for &k in rest {
-                    v = self.element(v, k, Read::Quiet, line)?;
+                for (n, &k) in rest.iter().enumerate() {
+                    v = match props >> n & 1 {
+                        1 => self.property(v, k, Read::Quiet, line)?,
+                        _ => self.element(v, k, Read::Quiet, line)?,
+                    };
                 }
                 if !matches!(v, Value::Null) {
                     self.blocks.share(v);
@@ -751,7 +818,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
                 let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
-                self.unset(root, rest, line)?;
+                let props = rest_props(place, &keys, rest);
+                self.unset(root, rest, props, line)?;
                 for k in keys {
                     self.blocks.release(k);
                 }
@@ -835,7 +903,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let v = self.pop();
                 let r = match to {
                     CastTo::Int => Value::Int(to_int(&self.blocks, v, line)?),
-                    CastTo::Float => Value::Float(to_float(&self.blocks, v)),
+                    CastTo::Float => Value::Float(to_float(&self.blocks, v, line)?),
                     CastTo::Bool => Value::Bool(truthy(&self.blocks, v, line)?),
                     CastTo::Str => match v {
                         Value::Str(_) => v,
@@ -849,6 +917,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     CastTo::Array => match v {
                         Value::Array(_) => v,
                         Value::Null => Value::Array(self.blocks.new_array(self.blocks.depth())),
+                        Value::Object(o) => {
+                            let d = self.blocks.depth();
+                            Value::Array(self.blocks.object_to_array(o, d, line)?)
+                        }
                         v => {
                             let a = self.blocks.new_array(self.blocks.depth());
                             self.blocks.push(a, v, line)?;
@@ -925,7 +997,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
                 let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
-                let slot = self.op_place(root, rest, place.append, Writing::Compound, line)?;
+                let props = rest_props(place, &keys, rest);
+                let slot =
+                    self.op_place(root, rest, props, place.append, Writing::Compound, line)?;
                 let a = self
                     .blocks
                     .deref(self.blocks.slot(slot).expect("an element"));
@@ -1201,7 +1275,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let v = self.pop();
                 let Value::Array(array) = v else {
                     return Err(Refusal::at(
-                        "foreach over something other than an array",
+                        match v {
+                            Value::Object(_) => "foreach over an object",
+                            _ => "foreach over something other than an array",
+                        },
                         line,
                     ));
                 };
@@ -1376,7 +1453,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.stack.push(Value::Bool(true));
                 } else {
                     self.included.insert(&page.path);
-                    self.declare(page, line)?;
+                    self.runs += 1;
+                    self.declare(page, self.runs, line)?;
                     let (base, walks) = (self.stack.len(), self.walks.len());
                     self.frames.push(Frame {
                         page,
@@ -1387,13 +1465,203 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         walks,
                         kind: FrameKind::Include,
                         want_ref: false,
+                        run: self.runs,
                     });
                     self.page_statics.push(Vec::new());
                 }
             }
             Op::Unmatched => return Err(Refusal::at("a match with no arm for its value", line)),
+            Op::New(key) => {
+                let class = self.class(name(key), line)?;
+                let o = self.instantiate(class, line)?;
+                self.stack.push(Value::Object(o));
+            }
+            Op::Prop | Op::PropQuiet | Op::PropAsk => {
+                let n = self.pop();
+                let base = self.pop();
+                let read = match op {
+                    Op::Prop => Read::Loud,
+                    Op::PropQuiet => Read::Quiet,
+                    _ => Read::Ask,
+                };
+                let v = self.property(base, n, read, line)?;
+                self.blocks.share(v);
+                self.blocks.release(base);
+                self.blocks.release(n);
+                self.stack.push(v);
+            }
+            Op::ObjectCast => {
+                let v = self.pop();
+                let d = self.blocks.depth();
+                let r = match v {
+                    Value::Object(_) => v,
+                    Value::Array(a) => {
+                        let o = self.blocks.array_to_object(a, d, line)?;
+                        self.blocks.release(v);
+                        Value::Object(o)
+                    }
+                    Value::Null => Value::Object(self.blocks.new_object(&STD_CLASS, Vec::new(), d)),
+                    v => {
+                        let o = self.blocks.new_object(&STD_CLASS, Vec::new(), d);
+                        self.blocks
+                            .write(At::Prop(o, Str::Page(b"scalar")), v, line)?;
+                        Value::Object(o)
+                    }
+                };
+                self.stack.push(r);
+            }
+            Op::DeclareClass(n) => {
+                let c = &f.page.classes[n as usize];
+                match self.classes.get(&*c.key) {
+                    Some(&(declared, run)) if std::ptr::eq(declared, c) && run == f.run => {}
+                    _ => return Err(Refusal::at(REJECTED, line)),
+                }
+            }
+            Op::ArgProp(n) => {
+                if self.takes_ref(n) {
+                    return Err(Refusal::at("a property passed by reference", line));
+                }
+            }
         }
         Ok(Flow::Go)
+    }
+
+    /// An object of `class`, made in the running call's block, its properties at their defaults.
+    fn instantiate(&mut self, class: &'static Class, line: u32) -> Result<ObjRef, Refusal> {
+        let d = self.blocks.depth();
+        let mut props = Vec::with_capacity(class.defaults.len());
+        for k in &class.defaults {
+            props.push(Some(Slot::Val(self.konst(k, d, line)?)));
+        }
+        Ok(self.blocks.new_object(class, props, d))
+    }
+
+    /// A property's default, made in block `d`.
+    fn konst(&mut self, k: &'static Konst, d: usize, line: u32) -> Result<Value, Refusal> {
+        Ok(match k {
+            Konst::Lit(l) => lit(l),
+            Konst::Array(items) => {
+                let a = self.blocks.new_array(d);
+                for (key, v) in items {
+                    let v = self.konst(v, d, line)?;
+                    match key {
+                        Some(key) => {
+                            let key = to_key(&self.blocks, lit(key), line)?;
+                            self.blocks.set(a, key, v, line)?;
+                        }
+                        None => {
+                            self.blocks.push(a, v, line)?;
+                        }
+                    }
+                }
+                Value::Array(a)
+            }
+        })
+    }
+
+    /// A property's name, as PHP takes a value for one: a string as it is, a number or a bool as
+    /// echo writes it. A name starting with a NUL byte PHP throws for.
+    fn prop_name(&mut self, name: Value, line: u32) -> Result<Str, Refusal> {
+        let s = match name {
+            Value::Str(s) => s,
+            Value::Array(_) | Value::Object(_) => {
+                return Err(Refusal::at(
+                    format!(
+                        "{} as a property's name, an error PHP throws",
+                        match name {
+                            Value::Array(_) => "an array",
+                            _ => "an object",
+                        }
+                    ),
+                    line,
+                ));
+            }
+            v => match piece(v, line)? {
+                Piece::Str(s) => s,
+                Piece::Text(t) => {
+                    let d = self.blocks.depth();
+                    self.blocks.adopt(d, t.bytes().to_vec())
+                }
+            },
+        };
+        if self.blocks.bytes(s).first() == Some(&0) {
+            return Err(Refusal::at(
+                "a property's name starting with a NUL byte, an error PHP throws",
+                line,
+            ));
+        }
+        Ok(s)
+    }
+
+    /// Reads `base->name`. Quietly, as `??`, `isset` and `empty` read, a property that is not
+    /// there or a value that is no object reads null; otherwise PHP warns, so whp refuses.
+    fn property(
+        &mut self,
+        base: Value,
+        name: Value,
+        read: Read,
+        line: u32,
+    ) -> Result<Value, Refusal> {
+        let Value::Object(o) = base else {
+            return match read {
+                Read::Loud => Err(Refusal::at(
+                    format!(
+                        "reading a property of {}, a warning PHP prints",
+                        type_name(base)
+                    ),
+                    line,
+                )),
+                _ => Ok(Value::Null),
+            };
+        };
+        let name = self.prop_name(name, line)?;
+        match self.blocks.slot(At::Prop(o, name)) {
+            Some(s) => Ok(self.blocks.deref(s)),
+            None if read == Read::Loud => Err(Refusal::at(
+                "reading a property that is not set, a warning PHP prints",
+                line,
+            )),
+            None => Ok(Value::Null),
+        }
+    }
+
+    /// The object the slot at `at` holds, whose property a write of kind `why` reaches. Anything
+    /// else PHP throws for.
+    fn object_in(&self, at: At, why: Writing, line: u32) -> Result<ObjRef, Refusal> {
+        match self.value_at(at) {
+            Some(Value::Object(o)) => Ok(o),
+            v => Err(Refusal::at(
+                format!(
+                    "{} a property of {}, an error PHP throws",
+                    match why {
+                        Writing::Step => "++ or -- on",
+                        _ => "writing",
+                    },
+                    type_name(v.unwrap_or(Value::Null))
+                ),
+                line,
+            )),
+        }
+    }
+
+    /// The slot one step past the slot at `at`, made for a write of kind `why`: the property `k`
+    /// names of the object it holds, where `prop`, or else the element `k` keys of the array it
+    /// holds, made writable.
+    fn step_into(
+        &mut self,
+        at: At,
+        k: Value,
+        prop: bool,
+        why: Writing,
+        line: u32,
+    ) -> Result<At, Refusal> {
+        if prop {
+            let o = self.object_in(at, why, line)?;
+            let name = self.prop_name(k, line)?;
+            return Ok(At::Prop(o, name));
+        }
+        let arr = self.container(at, why, line)?;
+        Ok(At::Elem(arr, to_key(&self.blocks, k, line)?))
     }
 
     /// Reads `container[key]`. Quietly, a missing element reads null.
@@ -1405,6 +1673,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         line: u32,
     ) -> Result<Value, Refusal> {
         let quiet = read != Read::Loud;
+        if let (Value::Str(_), Value::Object(_)) = (container, key) {
+            return Err(Refusal::at(
+                "an object as a string offset, an error PHP throws",
+                line,
+            ));
+        }
         match container {
             Value::Array(a) => {
                 let k = to_key(&self.blocks, key, line)?;
@@ -1449,6 +1723,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     None => Err(Refusal::at("a string offset that is not there", line)),
                 }
             }
+            // PHP throws for this however it is read, `isset` and `??` too.
+            Value::Object(_) => Err(Refusal::at(OBJECT_AS_ARRAY, line)),
             _ if quiet => Ok(Value::Null),
             _ => Err(Refusal::at(
                 "reading an offset of something other than an array or a string",
@@ -1495,6 +1771,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 },
                 line,
             )),
+            Some(Value::Object(_)) => Err(Refusal::at(OBJECT_AS_ARRAY, line)),
             Some(Value::Bool(false)) if why == Writing::Ref => Err(Refusal::at(
                 "a reference that turns false into an array",
                 line,
@@ -1575,7 +1852,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let name = match at {
             At::Var(_, name) => name.to_vec(),
             At::Named(_, k) => self.blocks.global_name(k),
-            At::Elem(..) => unreachable!("a root is a variable"),
+            At::Elem(..) | At::Prop(..) => unreachable!("a root is a variable"),
         };
         format!("${}", String::from_utf8_lossy(&name))
     }
@@ -1646,6 +1923,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         &mut self,
         root: At,
         keys: &[Value],
+        props: u32,
         append: bool,
         v: Value,
         line: u32,
@@ -1661,9 +1939,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             &keys[..keys.len() - 1]
         };
         let mut at = root;
-        for k in walk {
-            let arr = self.container(at, Writing::Value, line)?;
-            at = At::Elem(arr, to_key(&self.blocks, *k, line)?);
+        for (n, k) in walk.iter().enumerate() {
+            at = self.step_into(at, *k, props >> n & 1 == 1, Writing::Value, line)?;
+        }
+        if !append && props >> (keys.len() - 1) & 1 == 1 {
+            let place = self.step_into(at, keys[keys.len() - 1], true, Writing::Value, line)?;
+            self.blocks.share(v);
+            self.blocks.write(place, v, line)?;
+            return Ok(v);
         }
         if let Some(Value::Str(s)) = self.blocks.slot(at).map(|s| self.blocks.deref(s)) {
             if append {
@@ -1721,6 +2004,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Value::Null => {
                 return Err(Refusal::at(
                     "null as a string offset, which PHP warns about",
+                    line,
+                ));
+            }
+            Value::Object(_) => {
+                return Err(Refusal::at(
+                    "an object as a string offset, an error PHP throws",
                     line,
                 ));
             }
@@ -1796,6 +2085,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         &mut self,
         root: At,
         keys: &[Value],
+        props: u32,
         append: bool,
         why: Writing,
         line: u32,
@@ -1821,12 +2111,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 line,
             ));
         }
-        for k in keys {
-            let arr = self.container(at, why, line)?;
-            at = At::Elem(arr, to_key(&self.blocks, *k, line)?);
+        for (n, k) in keys.iter().enumerate() {
+            let prop = props >> n & 1 == 1;
+            at = self.step_into(at, *k, prop, why, line)?;
             if self.blocks.slot(at).is_none() {
                 return Err(Refusal::at(
                     match why {
+                        _ if prop => "reading a property that is not set, a warning PHP prints",
                         Writing::Step => "++ or -- on an array key that is not set",
                         _ => "reading an array key that is not set",
                     },
@@ -1962,6 +2253,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 })
             }
             Value::Null => Ok(Value::Null),
+            Value::Object(_) => Err(Refusal::at(OBJECT_AS_ARRAY, line)),
             v => {
                 let a = if matches!(v, Value::Int(_)) {
                     "an"
@@ -1989,6 +2281,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 Ok(a)
             }
             Value::Str(_) => Err(Refusal::at("references to a string offset", line)),
+            Value::Object(_) => Err(Refusal::at(OBJECT_AS_ARRAY, line)),
             _ => Err(Refusal::at("a reference into a scalar", line)),
         }
     }
@@ -2041,8 +2334,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
     }
 
-    /// `unset(root[k1]…[kn])`, or of the root itself where there is no key.
-    fn unset(&mut self, root: At, keys: &[Value], line: u32) -> Result<(), Refusal> {
+    /// `unset(root[k1]…[kn])`, or of the root itself where there is no key. A key whose bit in
+    /// `props` is set names a property: PHP is silent where there is no object to unset it of,
+    /// and makes a property that is not there null where the place goes on past it.
+    fn unset(&mut self, root: At, keys: &[Value], props: u32, line: u32) -> Result<(), Refusal> {
+        if props != 0 {
+            return self.unset_through(root, keys, props, line);
+        }
         if keys.is_empty() {
             let old = match root {
                 At::Var(d, var) => self.blocks.remove_var(d, var),
@@ -2050,7 +2348,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     let name = self.blocks.global_name(k);
                     self.blocks.remove_var(d, &name)
                 }
-                At::Elem(..) => unreachable!("a root is a variable"),
+                At::Elem(..) | At::Prop(..) => unreachable!("a root is a variable"),
             };
             if let Some(old) = old {
                 self.blocks.release_slot(old);
@@ -2073,6 +2371,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Some(Value::Null) => return Ok(()),
             Some(Value::Array(_)) => {}
+            Some(Value::Object(_)) => return Err(Refusal::at(OBJECT_AS_ARRAY, line)),
             Some(v) => return Err(not_an_array(v)),
         }
         let mut at = root;
@@ -2088,7 +2387,67 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             match self.blocks.get(arr, key) {
                 None | Some(Value::Null) => return Ok(()),
                 Some(Value::Array(_)) => {}
+                Some(Value::Object(_)) => return Err(Refusal::at(OBJECT_AS_ARRAY, line)),
                 Some(v) => return Err(not_an_array(v)),
+            }
+            at = At::Elem(arr, key);
+        }
+        Ok(())
+    }
+
+    /// `unset` of a place that goes through a property, its keys after the root `keys`, a
+    /// property's name where its bit in `props` is set.
+    fn unset_through(
+        &mut self,
+        root: At,
+        keys: &[Value],
+        props: u32,
+        line: u32,
+    ) -> Result<(), Refusal> {
+        let not_an_array =
+            |v: Value| Refusal::at(format!("unset on an offset of {}", type_name(v)), line);
+        let mut at = root;
+        for (n, &k) in keys.iter().enumerate() {
+            let last = n + 1 == keys.len();
+            if props >> n & 1 == 1 {
+                let Some(Value::Object(o)) = self.value_at(at) else {
+                    return Ok(());
+                };
+                let name = self.prop_name(k, line)?;
+                if last {
+                    if let Some(old) = self.blocks.unset_prop(o, name) {
+                        self.blocks.release_slot(old);
+                    }
+                    return Ok(());
+                }
+                at = At::Prop(o, name);
+                if self.blocks.slot(at).is_none() {
+                    return self.blocks.write(at, Value::Null, line);
+                }
+                continue;
+            }
+            match self.value_at(at) {
+                None if n == 0 => {
+                    return Err(Refusal::at(
+                        format!(
+                            "unset on an offset of {}, which is not set",
+                            self.root_name(root)
+                        ),
+                        line,
+                    ));
+                }
+                None | Some(Value::Null) => return Ok(()),
+                Some(Value::Array(_)) => {}
+                Some(Value::Object(_)) => return Err(Refusal::at(OBJECT_AS_ARRAY, line)),
+                Some(v) => return Err(not_an_array(v)),
+            }
+            let arr = self.container(at, Writing::Value, line)?;
+            let key = to_key(&self.blocks, k, line)?;
+            if last {
+                if let Some(old) = self.blocks.remove(arr, key) {
+                    self.blocks.release_slot(old);
+                }
+                return Ok(());
             }
             at = At::Elem(arr, key);
         }
@@ -2343,6 +2702,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     walks,
                     kind: FrameKind::Function,
                     want_ref,
+                    run: 0,
                 });
                 Ok(None)
             }

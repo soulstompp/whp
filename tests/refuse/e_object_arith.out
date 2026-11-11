@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught TypeError: Unsupported operand types: A + int in /w/e_object_arith.php:3
+Stack trace:
+#0 {main}
+  thrown in /w/e_object_arith.php on line 3

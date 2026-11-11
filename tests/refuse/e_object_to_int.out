@@ -1,0 +1,10 @@
+
+Warning: Object of class A could not be converted to int in /w/e_object_to_int.php on line 3
+int(1)
+
+Warning: Object of class A could not be converted to float in /w/e_object_to_int.php on line 4
+float(1)
+
+Warning: Object of class A could not be converted to int in /w/e_object_to_int.php on line 5
+int(1)
+after
