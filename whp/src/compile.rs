@@ -10,11 +10,14 @@ use crate::Refusal;
 use crate::builtins;
 use crate::lex::lex;
 use crate::parse::{
-    AsValue, BinOp, CastTo, Expr, IncludeKind, Item, Part, Pattern, Stmt, StmtKind, Target, UnOp,
-    parse_page, significant,
+    AsValue, BinOp, CastTo, ClassKind, ClassRef, Expr, IncludeKind, Item, Part, Pattern, Stmt,
+    StmtKind, Target, UnOp, parse_page, significant,
 };
 
 const REFERENCES: &str = "references";
+const CLASSES: &str = "classes";
+const OBJECTS: &str = "objects";
+const EXCEPTIONS: &str = "exceptions";
 pub(crate) const NON_VARIABLE_RETURNED: &str = "a non-variable returned by reference";
 
 /// `$GLOBALS`, which whp has only where it is indexed: `$GLOBALS[k]` is the request's variable
@@ -593,6 +596,11 @@ impl PageCompiler {
     fn stmt(&mut self, e: &mut Emitter, s: &Stmt<'_>) -> Result<(), Refusal> {
         e.at_line(s.line);
         match &s.kind {
+            StmtKind::Class(_) | StmtKind::Try { .. } => {
+                let (what, line) = unrun_stmt(s).unwrap_or((CLASSES, s.line));
+                e.at_line(line);
+                return self.refuse(e, what);
+            }
             StmtKind::Html(text) => {
                 let l = self.lit(Lit::Str((*text).into()));
                 e.emit(Op::Lit(l));
@@ -723,7 +731,7 @@ impl PageCompiler {
                 let (key, named_key) = match key {
                     None => (None, None),
                     Some(AsValue::Var(k)) => (Some(self.var(e, k)?), None),
-                    Some(AsValue::Named(x)) => (None, Some(x)),
+                    Some(AsValue::Named(x) | AsValue::Place(x)) => (None, Some(x)),
                     Some(AsValue::List(_)) => unreachable!("a key is never a list"),
                 };
                 let pushes_key = key.is_some() || named_key.is_some();
@@ -733,10 +741,10 @@ impl PageCompiler {
                         let value = self.var(e, v)?;
                         e.emit(Op::IterNext { key, value, end: 0 })
                     }
-                    AsValue::Var(_) | AsValue::Named(_) => {
+                    AsValue::Var(_) | AsValue::Named(_) | AsValue::Place(_) => {
                         let place = match value {
                             AsValue::Var(v) => Expr::Var(v, s.line),
-                            AsValue::Named(x) => x.clone(),
+                            AsValue::Named(x) | AsValue::Place(x) => x.clone(),
                             AsValue::List(_) => unreachable!("a variable"),
                         };
                         let iter = e.emit(Op::IterList {
@@ -1355,6 +1363,24 @@ impl PageCompiler {
 
     fn expr(&mut self, e: &mut Emitter, x: &Expr<'_>) -> Result<(), Refusal> {
         match x {
+            Expr::InstanceOf(_, _, line) | Expr::ObjectCast(_, line) => {
+                e.at_line(*line);
+                return self.refuse(e, OBJECTS);
+            }
+            Expr::New { .. }
+            | Expr::Prop { .. }
+            | Expr::MethodCall { .. }
+            | Expr::StaticProp { .. }
+            | Expr::StaticCall { .. }
+            | Expr::ClassConst { .. }
+            | Expr::ClassName(..)
+            | Expr::Clone { .. }
+            | Expr::Throw(..)
+            | Expr::Magic(..) => {
+                let (what, line) = unrun_expr(x).unwrap_or((OBJECTS, e.line));
+                e.at_line(line);
+                return self.refuse(e, what);
+            }
             Expr::Null => {
                 let l = self.lit(Lit::Null);
                 e.emit(Op::Lit(l));
@@ -1729,7 +1755,9 @@ fn constant(x: &Expr<'_>) -> bool {
         | Expr::Dir
         | Expr::File
         | Expr::Line(_)
-        | Expr::Refused { .. } => true,
+        | Expr::Refused { .. }
+        | Expr::InstanceOf(..)
+        | Expr::ObjectCast(..) => true,
         Expr::Interp(parts, _) => parts.iter().all(|p| matches!(p, Part::Text(_))),
         Expr::Array(items, _, _) => items.iter().all(|item| {
             item.by_ref.is_none() && item.key.as_ref().is_none_or(constant) && constant(&item.value)
@@ -1756,8 +1784,9 @@ fn is_globals(x: &Expr<'_>) -> bool {
     matches!(x, Expr::Var(name, _) if *name == GLOBALS)
 }
 
-/// The first reference to a call in an array literal a page writes, in the order it writes
-/// them, which whp does not run yet: what it is and its line.
+/// The first construct a page writes, in the order it writes them, which whp does not run yet:
+/// a class, an object's syntax, an exception's, or a reference to a call in an array literal.
+/// What it is, and its line.
 fn first_unrun(stmts: &[Stmt<'_>]) -> Option<(&'static str, u32)> {
     stmts.iter().find_map(unrun_stmt)
 }
@@ -1808,6 +1837,12 @@ fn unrun_stmt(s: &Stmt<'_>) -> Option<(&'static str, u32)> {
         StmtKind::Static(decls) => decls
             .iter()
             .find_map(|(_, x)| x.as_ref().and_then(unrun_expr)),
+        StmtKind::Class(c) => Some(match c.attributes.first() {
+            Some(a) => ("attributes", a.line),
+            None if c.kind == ClassKind::Enum => ("enums", c.line),
+            None => (CLASSES, c.line),
+        }),
+        StmtKind::Try { .. } => Some((EXCEPTIONS, s.line)),
     }
 }
 
@@ -1860,6 +1895,27 @@ fn unrun_expr(x: &Expr<'_>) -> Option<(&'static str, u32)> {
                     .or_else(|| unrun_expr(value))
             })
         }),
+        Expr::New { line, .. } | Expr::Clone { line, .. } => Some((OBJECTS, *line)),
+        Expr::Throw(_, line) => Some((EXCEPTIONS, *line)),
+        Expr::Magic(_, line) => Some(("magic constants", *line)),
+        Expr::Prop { base, line, .. } | Expr::MethodCall { base, line, .. } => {
+            unrun_expr(base).or(Some((OBJECTS, *line)))
+        }
+        Expr::StaticProp { class, line, .. }
+        | Expr::StaticCall { class, line, .. }
+        | Expr::ClassConst { class, line, .. }
+        | Expr::ClassName(class, line) => unrun_class(class).or(Some((CLASSES, *line))),
+        // Refused where they are compiled, as they were before they were read.
+        Expr::InstanceOf(a, class, _) => unrun_expr(a).or_else(|| unrun_class(class)),
+        Expr::ObjectCast(a, _) => unrun_expr(a),
+    }
+}
+
+/// A class named by a value: the value, as the page writes it.
+fn unrun_class(class: &ClassRef<'_>) -> Option<(&'static str, u32)> {
+    match class {
+        ClassRef::Dynamic(x) => unrun_expr(x),
+        _ => None,
     }
 }
 
@@ -1894,7 +1950,7 @@ fn unrun_item(item: &Item<'_>) -> Option<(&'static str, u32)> {
 fn unrun_target(target: &AsValue<'_>) -> Option<(&'static str, u32)> {
     match target {
         AsValue::Var(_) => None,
-        AsValue::Named(x) => unrun_expr(x),
+        AsValue::Named(x) | AsValue::Place(x) => unrun_expr(x),
         AsValue::List(pattern) => unrun_pattern(pattern),
     }
 }

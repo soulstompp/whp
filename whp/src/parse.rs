@@ -80,6 +80,176 @@ pub enum StmtKind<'s> {
     Static(Vec<(&'s [u8], Option<Expr<'s>>)>),
     /// `global $a, $b;`: each variable, a variable or one whose name is computed (`global $$n`).
     Global(Vec<Expr<'s>>),
+    /// A class, an interface, a trait or an enum.
+    Class(Class<'s>),
+    /// `try { … } catch (A | B $e) { … } finally { … }`.
+    Try {
+        body: Vec<Stmt<'s>>,
+        catches: Vec<Catch<'s>>,
+        finally: Option<Vec<Stmt<'s>>>,
+    },
+}
+
+/// One `catch`: the classes it takes, the variable it binds if any, and its line.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Catch<'s> {
+    pub types: Vec<&'s [u8]>,
+    pub var: Option<&'s [u8]>,
+    pub body: Vec<Stmt<'s>>,
+    pub line: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Visibility {
+    Public,
+    Protected,
+    Private,
+}
+
+/// The modifiers written before a class, a member or a promoted parameter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Modifiers {
+    pub visibility: Option<Visibility>,
+    /// `private(set)` or `protected(set)`: who may write the property.
+    pub set_visibility: Option<Visibility>,
+    pub is_static: bool,
+    pub is_abstract: bool,
+    pub is_final: bool,
+    pub is_readonly: bool,
+}
+
+impl Modifiers {
+    fn any(&self) -> bool {
+        *self != Modifiers::default()
+    }
+}
+
+/// A type of one name, or its nullable form `?Name`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Type<'s> {
+    pub name: &'s [u8],
+    pub nullable: bool,
+    pub line: u32,
+}
+
+/// One attribute of a `#[…]`: its name, its arguments, and the line of its `#[`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Attribute<'s> {
+    pub name: &'s [u8],
+    pub args: Vec<Expr<'s>>,
+    pub line: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClassKind {
+    Class,
+    Interface,
+    Trait,
+    Enum,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Class<'s> {
+    pub kind: ClassKind,
+    pub name: &'s [u8],
+    pub attributes: Vec<Attribute<'s>>,
+    pub modifiers: Modifiers,
+    pub extends: Vec<&'s [u8]>,
+    pub implements: Vec<&'s [u8]>,
+    /// An enum's backing type, `int` or `string`.
+    pub backing: Option<Type<'s>>,
+    pub members: Vec<Member<'s>>,
+    /// The line of its first modifier or its keyword.
+    pub line: u32,
+    /// The line of its closing `}`.
+    pub end: u32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Member<'s> {
+    Property(Property<'s>),
+    Const(Const<'s>),
+    Method(Method<'s>),
+    Use(TraitUse<'s>),
+    /// An enum's `case A;` or `case A = value;`.
+    Case {
+        name: &'s [u8],
+        value: Option<Expr<'s>>,
+        line: u32,
+    },
+}
+
+/// `public int $a = 1, $b;`: each property and its default.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Property<'s> {
+    pub attributes: Vec<Attribute<'s>>,
+    pub modifiers: Modifiers,
+    pub ty: Option<Type<'s>>,
+    #[allow(clippy::type_complexity)]
+    pub items: Vec<(&'s [u8], Option<Expr<'s>>)>,
+    pub line: u32,
+}
+
+/// `const A = 1, B = 2;` in a class.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Const<'s> {
+    pub attributes: Vec<Attribute<'s>>,
+    pub modifiers: Modifiers,
+    pub ty: Option<Type<'s>>,
+    pub items: Vec<(&'s [u8], Expr<'s>)>,
+    pub line: u32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Method<'s> {
+    pub attributes: Vec<Attribute<'s>>,
+    pub modifiers: Modifiers,
+    pub name: &'s [u8],
+    pub params: Vec<MethodParam<'s>>,
+    pub returns: Option<Type<'s>>,
+    /// None for an abstract or interface method, written with `;`.
+    pub body: Option<Vec<Stmt<'s>>>,
+    pub line: u32,
+    /// The line of its closing `}` or its `;`.
+    pub end: u32,
+    /// The line of the `&` before the name, when the method returns by reference.
+    pub by_ref: Option<u32>,
+    /// A part of the declaration whp does not run yet, and its line.
+    pub refused: Option<(&'static str, u32)>,
+}
+
+/// A method's parameter: promoted to a property where it has modifiers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MethodParam<'s> {
+    pub param: Param<'s>,
+    pub attributes: Vec<Attribute<'s>>,
+    pub modifiers: Modifiers,
+    pub ty: Option<Type<'s>>,
+}
+
+/// `use A, B { A::m insteadof B; m as protected n; }` in a class.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TraitUse<'s> {
+    pub traits: Vec<&'s [u8]>,
+    pub rules: Vec<TraitRule<'s>>,
+    pub line: u32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum TraitRule<'s> {
+    /// `T::m insteadof A, B;`
+    InsteadOf {
+        trait_name: &'s [u8],
+        method: &'s [u8],
+        instead_of: Vec<&'s [u8]>,
+    },
+    /// `T::m as protected n;`, `m as n;`, `m as private;`
+    Alias {
+        trait_name: Option<&'s [u8]>,
+        method: &'s [u8],
+        visibility: Option<Visibility>,
+        alias: Option<&'s [u8]>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -113,13 +283,15 @@ pub struct Item<'s> {
     pub by_ref: Option<u32>,
 }
 
-/// What a `foreach` writes each value to: a variable, a variable whose name is computed, or the
-/// places of a list.
+/// What a `foreach` writes each value to: a variable, a variable whose name is computed, a
+/// property, or the places of a list.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AsValue<'s> {
     Var(&'s [u8]),
     /// `$$name` or `${expr}`.
     Named(Expr<'s>),
+    /// A property, or an element of one.
+    Place(Expr<'s>),
     List(Pattern<'s>),
 }
 
@@ -277,16 +449,103 @@ pub enum Expr<'s> {
         what: &'static str,
         line: u32,
     },
+    /// `new C(args)`, and the line of `new`.
+    New {
+        class: ClassRef<'s>,
+        args: Vec<Expr<'s>>,
+        line: u32,
+    },
+    /// `base->name` or `base?->name`, and the line of its arrow.
+    Prop {
+        base: Box<Expr<'s>>,
+        name: MemberName<'s>,
+        nullsafe: bool,
+        line: u32,
+    },
+    /// `base->name(args)` or `base?->name(args)`, and the line of its arrow.
+    MethodCall {
+        base: Box<Expr<'s>>,
+        name: MemberName<'s>,
+        args: Vec<Expr<'s>>,
+        nullsafe: bool,
+        line: u32,
+    },
+    /// `C::$name`, and the line of its `::`.
+    StaticProp {
+        class: ClassRef<'s>,
+        name: MemberName<'s>,
+        line: u32,
+    },
+    /// `C::name(args)`, and the line of its `::`.
+    StaticCall {
+        class: ClassRef<'s>,
+        name: MemberName<'s>,
+        args: Vec<Expr<'s>>,
+        line: u32,
+    },
+    /// `C::NAME` or `C::{expr}`, and the line of its `::`.
+    ClassConst {
+        class: ClassRef<'s>,
+        name: MemberName<'s>,
+        line: u32,
+    },
+    /// `C::class`, and the line of its `::`.
+    ClassName(ClassRef<'s>, u32),
+    /// `value instanceof C`, and the line of `instanceof`.
+    InstanceOf(Box<Expr<'s>>, ClassRef<'s>, u32),
+    /// `clone $x`, `clone($x)` or `clone($x, [...])`, and the line of `clone`.
+    Clone {
+        subject: Box<Expr<'s>>,
+        with: Option<Box<Expr<'s>>>,
+        line: u32,
+    },
+    /// `throw value`, and the line of `throw`.
+    Throw(Box<Expr<'s>>, u32),
+    /// `(object) value`, and the line of the cast.
+    ObjectCast(Box<Expr<'s>>, u32),
+    /// `__CLASS__`, `__FUNCTION__`, `__METHOD__` or `__TRAIT__`, and its line.
+    Magic(Magic, u32),
+}
+
+/// The class a `new`, a `::` or an `instanceof` names.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ClassRef<'s> {
+    Named(&'s [u8]),
+    SelfClass,
+    Parent,
+    Static,
+    /// A value naming the class, or an object of it.
+    Dynamic(Box<Expr<'s>>),
+}
+
+/// A member's name: as written, or computed (`$name`, `{expr}`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum MemberName<'s> {
+    Named(&'s [u8]),
+    Dynamic(Box<Expr<'s>>),
 }
 
 impl Expr<'_> {
-    /// A place an assignment may write: a variable, or a variable's element at any depth.
+    /// A place an assignment may write: a variable, a property, or an element of one at any
+    /// depth.
     pub fn is_place(&self) -> bool {
         match self {
-            Expr::Var(..) | Expr::VarVar(..) => true,
+            Expr::Var(..) | Expr::VarVar(..) | Expr::StaticProp { .. } => true,
+            Expr::Prop { nullsafe, .. } => !nullsafe,
             Expr::Dim(base, _, _) => base.is_place(),
             _ => false,
         }
+    }
+
+    /// Whether it is a call of any kind, or a `new`.
+    fn is_call(&self) -> bool {
+        matches!(
+            self,
+            Expr::Call { .. }
+                | Expr::MethodCall { .. }
+                | Expr::StaticCall { .. }
+                | Expr::New { .. }
+        )
     }
 }
 
@@ -527,6 +786,8 @@ fn statement<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
         Kind::Keyword(Kw::Global) => delimited(any, separated(1.., global_name, ch(b',')), end)
             .map(StmtKind::Global)
             .parse_next(i),
+        Kind::Keyword(Kw::Try) => try_statement(i),
+        _ if class_ahead(i) => class_declaration.map(StmtKind::Class).parse_next(i),
         Kind::Char(b'{') => block.map(StmtKind::Block).parse_next(i),
         Kind::Char(b';') | Kind::CloseTag => end.map(|_| StmtKind::Block(Vec::new())).parse_next(i),
         _ => terminated(expr, end).map(StmtKind::Expr).parse_next(i),
@@ -634,6 +895,20 @@ fn foreach_target<'s>(
     if i.first().is_some_and(|t| t.kind == Kind::Char(b'$')) {
         return Ok((by_ref, Ok(AsValue::Named(variable_variable(i)?))));
     }
+    if i.first().is_some_and(|t| t.kind == Kind::Variable)
+        && i.get(1).is_some_and(|t| {
+            matches!(
+                t.kind,
+                Kind::Op(Op::Arrow | Op::NullsafeArrow | Op::DoubleColon)
+            )
+        })
+    {
+        let place = operand(i)?;
+        if !place.is_place() {
+            return fail.parse_next(i);
+        }
+        return Ok((by_ref, Ok(AsValue::Place(place))));
+    }
     if by_ref.is_some() || i.first().is_some_and(|t| t.kind == Kind::Variable) {
         return Ok((by_ref, Ok(AsValue::Var(variable_name(i)?))));
     }
@@ -651,7 +926,7 @@ fn foreach_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
     ch(b')').parse_next(i)?;
     let (key, value, by_ref) = match (first, second) {
         // A key is never taken by reference, and never a list.
-        (Ok(k @ (AsValue::Var(_) | AsValue::Named(_))), Some((by_ref, v)))
+        (Ok(k @ (AsValue::Var(_) | AsValue::Named(_) | AsValue::Place(_))), Some((by_ref, v)))
             if first_ref.is_none() =>
         {
             (Some(k), v, by_ref)
@@ -818,6 +1093,635 @@ fn type_declaration(i: &mut In<'_, '_>) -> PResult<u32> {
     Ok(toks[0].line)
 }
 
+/// A type of one name or its nullable form: `int`, `?Foo`, `self`, `static`, `array`.
+fn single_type<'s>(i: &mut In<'_, 's>) -> PResult<Type<'s>> {
+    let q = opt(ch(b'?')).parse_next(i)?;
+    let t = any
+        .verify(|t: &Tok<'_>| {
+            matches!(
+                t.kind,
+                Kind::String
+                    | Kind::NameFullyQualified
+                    | Kind::Keyword(Kw::Array | Kw::Callable | Kw::Static)
+            )
+        })
+        .parse_next(i)?;
+    let name = if t.kind == Kind::NameFullyQualified {
+        &t.text[1..]
+    } else {
+        t.text
+    };
+    Ok(Type {
+        name,
+        nullable: q.is_some(),
+        line: q.map_or(t.line, |q| q.line),
+    })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Classes and exceptions
+
+/// A class's name: a name, or a fully qualified one without its leading `\`.
+fn class_name<'s>(i: &mut In<'_, 's>) -> PResult<&'s [u8]> {
+    any.verify_map(|t: Tok<'s>| match t.kind {
+        Kind::String => Some(t.text),
+        Kind::NameFullyQualified => Some(&t.text[1..]),
+        _ => None,
+    })
+    .parse_next(i)
+}
+
+/// A member's name as written: a name, or a word PHP reserves elsewhere.
+fn ident<'s>(i: &mut In<'_, 's>) -> PResult<&'s [u8]> {
+    any.verify_map(|t: Tok<'s>| matches!(t.kind, Kind::String | Kind::Keyword(_)).then_some(t.text))
+        .parse_next(i)
+}
+
+fn class_ref(name: &[u8]) -> ClassRef<'_> {
+    if name.eq_ignore_ascii_case(b"self") {
+        ClassRef::SelfClass
+    } else if name.eq_ignore_ascii_case(b"parent") {
+        ClassRef::Parent
+    } else {
+        ClassRef::Named(name)
+    }
+}
+
+/// try_statement: `try { … }`, each `catch (A | B $e) { … }`, then `finally { … }`.
+fn try_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
+    let body = preceded(kw(Kw::Try), block).parse_next(i)?;
+    let mut catches = Vec::new();
+    while let Some(t) = opt(kw(Kw::Catch)).parse_next(i)? {
+        ch(b'(').parse_next(i)?;
+        let types = separated(1.., class_name, ch(b'|')).parse_next(i)?;
+        let var = opt(variable_name).parse_next(i)?;
+        ch(b')').parse_next(i)?;
+        let body = block(i)?;
+        catches.push(Catch {
+            types,
+            var,
+            body,
+            line: t.line,
+        });
+    }
+    let finally = match opt(kw(Kw::Finally)).parse_next(i)? {
+        Some(_) => Some(block(i)?),
+        None => None,
+    };
+    if catches.is_empty() && finally.is_none() {
+        return fail.parse_next(i);
+    }
+    Ok(StmtKind::Try {
+        body,
+        catches,
+        finally,
+    })
+}
+
+/// Whether a class, an interface, a trait or an enum is declared next.
+fn class_ahead(i: &In<'_, '_>) -> bool {
+    let mut k = 0;
+    while i.get(k).is_some_and(|t| {
+        matches!(
+            t.kind,
+            Kind::Keyword(Kw::Abstract | Kw::Final | Kw::Readonly)
+        )
+    }) {
+        k += 1;
+    }
+    let Some(t) = i.get(k) else {
+        return false;
+    };
+    match t.kind {
+        Kind::Attribute => k == 0,
+        Kind::Keyword(Kw::Class | Kw::Interface | Kw::Trait) => true,
+        Kind::String => {
+            t.text.eq_ignore_ascii_case(b"enum")
+                && i.get(k + 1).is_some_and(|n| n.kind == Kind::String)
+        }
+        _ => false,
+    }
+}
+
+/// class_declaration: its attributes and modifiers, `class`, `interface`, `trait` or `enum`, its
+/// name, what it extends and implements, and its members.
+fn class_declaration<'s>(i: &mut In<'_, 's>) -> PResult<Class<'s>> {
+    let attributes = attributes(i)?;
+    let line = i.first().map_or(0, |t| t.line);
+    let mut modifiers = Modifiers::default();
+    loop {
+        match i.first().map(|t| t.kind) {
+            Some(Kind::Keyword(Kw::Abstract)) => modifiers.is_abstract = true,
+            Some(Kind::Keyword(Kw::Final)) => modifiers.is_final = true,
+            Some(Kind::Keyword(Kw::Readonly)) => modifiers.is_readonly = true,
+            _ => break,
+        }
+        any.parse_next(i)?;
+    }
+    let t = any.parse_next(i)?;
+    let class_kind = match t.kind {
+        Kind::Keyword(Kw::Class) => ClassKind::Class,
+        Kind::Keyword(Kw::Interface) => ClassKind::Interface,
+        Kind::Keyword(Kw::Trait) => ClassKind::Trait,
+        Kind::String if t.text.eq_ignore_ascii_case(b"enum") => ClassKind::Enum,
+        _ => return fail.parse_next(i),
+    };
+    let name = kind(Kind::String).parse_next(i)?.text;
+    let backing = match class_kind {
+        ClassKind::Enum => opt(preceded(ch(b':'), single_type)).parse_next(i)?,
+        _ => None,
+    };
+    let extends = match opt(kw(Kw::Extends)).parse_next(i)? {
+        Some(_) if class_kind == ClassKind::Interface => {
+            separated(1.., class_name, ch(b',')).parse_next(i)?
+        }
+        Some(_) if class_kind == ClassKind::Class => vec![class_name(i)?],
+        Some(_) => return fail.parse_next(i),
+        None => Vec::new(),
+    };
+    let implements = match opt(kw(Kw::Implements)).parse_next(i)? {
+        Some(_) => separated(1.., class_name, ch(b',')).parse_next(i)?,
+        None => Vec::new(),
+    };
+    let (members, close) = preceded(ch(b'{'), (repeat(0.., member), ch(b'}'))).parse_next(i)?;
+    Ok(Class {
+        kind: class_kind,
+        name,
+        attributes,
+        modifiers,
+        extends,
+        implements,
+        backing,
+        members,
+        line,
+        end: close.line,
+    })
+}
+
+/// The attribute groups `#[A, B(args)]` before a declaration.
+fn attributes<'s>(i: &mut In<'_, 's>) -> PResult<Vec<Attribute<'s>>> {
+    let mut out = Vec::new();
+    while let Some(open) = opt(kind(Kind::Attribute)).parse_next(i)? {
+        #[allow(clippy::type_complexity)]
+        let group: Vec<(&'s [u8], Option<Vec<Expr<'s>>>)> = terminated(
+            separated(1.., (class_name, opt(paren_args)), ch(b',')),
+            opt(ch(b',')),
+        )
+        .parse_next(i)?;
+        ch(b']').parse_next(i)?;
+        out.extend(group.into_iter().map(|(name, args)| Attribute {
+            name,
+            args: args.unwrap_or_default(),
+            line: open.line,
+        }));
+    }
+    Ok(out)
+}
+
+/// The modifiers before a member or a promoted parameter, `private(set)` among them.
+fn modifiers(i: &mut In<'_, '_>) -> PResult<Modifiers> {
+    let mut m = Modifiers::default();
+    while let Some(t) = i.first().copied() {
+        let visibility = match t.kind {
+            Kind::Keyword(Kw::Public | Kw::Var) => Some(Visibility::Public),
+            Kind::Keyword(Kw::Protected) => Some(Visibility::Protected),
+            Kind::Keyword(Kw::Private) => Some(Visibility::Private),
+            Kind::Keyword(Kw::Static) => {
+                m.is_static = true;
+                None
+            }
+            Kind::Keyword(Kw::Abstract) => {
+                m.is_abstract = true;
+                None
+            }
+            Kind::Keyword(Kw::Final) => {
+                m.is_final = true;
+                None
+            }
+            Kind::Keyword(Kw::Readonly) => {
+                m.is_readonly = true;
+                None
+            }
+            _ => break,
+        };
+        any.parse_next(i)?;
+        let Some(v) = visibility else {
+            continue;
+        };
+        if let [open, set, close, ..] = **i
+            && open.kind == Kind::Char(b'(')
+            && set.kind == Kind::String
+            && set.text.eq_ignore_ascii_case(b"set")
+            && close.kind == Kind::Char(b')')
+        {
+            (any, any, any).parse_next(i)?;
+            m.set_visibility = Some(v);
+        } else {
+            m.visibility = Some(v);
+        }
+    }
+    Ok(m)
+}
+
+/// member: a property, a constant, a method, a trait's `use`, or an enum's `case`.
+fn member<'s>(i: &mut In<'_, 's>) -> PResult<Member<'s>> {
+    let attributes = attributes(i)?;
+    let Some(first) = i.first().copied() else {
+        return fail.parse_next(i);
+    };
+    match first.kind {
+        Kind::Keyword(Kw::Use) if attributes.is_empty() => return trait_use(i).map(Member::Use),
+        Kind::Keyword(Kw::Case) if attributes.is_empty() => {
+            any.parse_next(i)?;
+            let name = ident(i)?;
+            let value = opt(preceded(ch(b'='), expr)).parse_next(i)?;
+            ch(b';').parse_next(i)?;
+            return Ok(Member::Case {
+                name,
+                value,
+                line: first.line,
+            });
+        }
+        _ => {}
+    }
+    let modifiers = modifiers(i)?;
+    match i.first().map(|t| t.kind) {
+        Some(Kind::Keyword(Kw::Const)) => {
+            any.parse_next(i)?;
+            let ty = match i.get(1) {
+                Some(n) if n.kind != Kind::Char(b'=') => Some(single_type(i)?),
+                _ => None,
+            };
+            let items =
+                separated(1.., (ident, preceded(ch(b'='), expr)), ch(b',')).parse_next(i)?;
+            ch(b';').parse_next(i)?;
+            Ok(Member::Const(Const {
+                attributes,
+                modifiers,
+                ty,
+                items,
+                line: first.line,
+            }))
+        }
+        Some(Kind::Keyword(Kw::Function)) => {
+            method(i, attributes, modifiers, first.line).map(Member::Method)
+        }
+        _ if modifiers.any() => {
+            let ty = opt(single_type).parse_next(i)?;
+            let items = separated(
+                1..,
+                (variable_name, opt(preceded(ch(b'='), expr))),
+                ch(b','),
+            )
+            .parse_next(i)?;
+            ch(b';').parse_next(i)?;
+            Ok(Member::Property(Property {
+                attributes,
+                modifiers,
+                ty,
+                items,
+                line: first.line,
+            }))
+        }
+        _ => fail.parse_next(i),
+    }
+}
+
+/// method: `function name(params): type { … }`, or `;` in place of the body.
+fn method<'s>(
+    i: &mut In<'_, 's>,
+    attributes: Vec<Attribute<'s>>,
+    modifiers: Modifiers,
+    line: u32,
+) -> PResult<Method<'s>> {
+    let (_, by_ref, name) = (kw(Kw::Function), amp, ident).parse_next(i)?;
+    let params: Vec<MethodParam<'s>> = delimited(
+        ch(b'('),
+        terminated(separated(0.., method_param, ch(b',')), opt(ch(b','))),
+        ch(b')'),
+    )
+    .parse_next(i)?;
+    let returns = opt(preceded(ch(b':'), single_type)).parse_next(i)?;
+    let (body, end) = match opt(ch(b';')).parse_next(i)? {
+        Some(semi) => (None, semi.line),
+        None => {
+            let (body, close): (Vec<Stmt<'s>>, Tok<'s>) =
+                (preceded(ch(b'{'), repeat(0.., statement)), ch(b'}')).parse_next(i)?;
+            (Some(body), close.line)
+        }
+    };
+    // Types on parameters not promoted wait for milestone 7.
+    let refused = params
+        .iter()
+        .find(|p| !p.modifiers.any() && p.ty.is_some())
+        .and_then(|p| p.ty)
+        .map(|t| ("type declarations", t.line));
+    Ok(Method {
+        attributes,
+        modifiers,
+        name,
+        params,
+        returns,
+        body,
+        line,
+        end,
+        by_ref,
+        refused,
+    })
+}
+
+/// A method's parameter, with its attributes, the modifiers that promote it, and its type.
+fn method_param<'s>(i: &mut In<'_, 's>) -> PResult<MethodParam<'s>> {
+    let attributes = attributes(i)?;
+    let modifiers = modifiers(i)?;
+    let ty = opt(single_type).parse_next(i)?;
+    let by_ref = amp(i)?;
+    let name = variable_name(i)?;
+    let default = opt(preceded(ch(b'='), expr)).parse_next(i)?;
+    Ok(MethodParam {
+        param: Param {
+            name,
+            default,
+            by_ref,
+        },
+        attributes,
+        modifiers,
+        ty,
+    })
+}
+
+/// trait_use: `use A, B;` or `use A, B { A::m insteadof B; m as protected n; }`.
+fn trait_use<'s>(i: &mut In<'_, 's>) -> PResult<TraitUse<'s>> {
+    let t = kw(Kw::Use).parse_next(i)?;
+    let traits = separated(1.., class_name, ch(b',')).parse_next(i)?;
+    let rules = match opt(ch(b'{')).parse_next(i)? {
+        Some(_) => terminated(repeat(0.., trait_rule), ch(b'}')).parse_next(i)?,
+        None => {
+            ch(b';').parse_next(i)?;
+            Vec::new()
+        }
+    };
+    Ok(TraitUse {
+        traits,
+        rules,
+        line: t.line,
+    })
+}
+
+fn trait_rule<'s>(i: &mut In<'_, 's>) -> PResult<TraitRule<'s>> {
+    let (trait_name, method) = if i
+        .get(1)
+        .is_some_and(|t| t.kind == Kind::Op(Op::DoubleColon))
+    {
+        let (t, _, m) = (class_name, kind(Kind::Op(Op::DoubleColon)), ident).parse_next(i)?;
+        (Some(t), m)
+    } else {
+        (None, ident(i)?)
+    };
+    if opt(kw(Kw::InsteadOf)).parse_next(i)?.is_some() {
+        let Some(trait_name) = trait_name else {
+            return fail.parse_next(i);
+        };
+        let instead_of =
+            terminated(separated(1.., class_name, ch(b',')), ch(b';')).parse_next(i)?;
+        return Ok(TraitRule::InsteadOf {
+            trait_name,
+            method,
+            instead_of,
+        });
+    }
+    kw(Kw::As).parse_next(i)?;
+    let visibility = opt(any.verify_map(|t: Tok<'_>| match t.kind {
+        Kind::Keyword(Kw::Public) => Some(Visibility::Public),
+        Kind::Keyword(Kw::Protected) => Some(Visibility::Protected),
+        Kind::Keyword(Kw::Private) => Some(Visibility::Private),
+        _ => None,
+    }))
+    .parse_next(i)?;
+    let alias = opt(ident).parse_next(i)?;
+    if visibility.is_none() && alias.is_none() {
+        return fail.parse_next(i);
+    }
+    ch(b';').parse_next(i)?;
+    Ok(TraitRule::Alias {
+        trait_name,
+        method,
+        visibility,
+        alias,
+    })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Objects
+
+/// The arguments of a call: `(a, b, …)`, a trailing comma allowed.
+fn paren_args<'s>(i: &mut In<'_, 's>) -> PResult<Vec<Expr<'s>>> {
+    delimited(
+        ch(b'('),
+        terminated(separated(0.., argument, ch(b',')), opt(ch(b','))),
+        ch(b')'),
+    )
+    .parse_next(i)
+}
+
+/// new_expr: `new` and the class, by name, `static`, a variable or a parenthesised value, then
+/// its arguments if it has them.
+fn new_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
+    let t = kw(Kw::New).parse_next(i)?;
+    let Some(c) = i.first().copied() else {
+        return fail.parse_next(i);
+    };
+    let class = match c.kind {
+        Kind::String | Kind::NameFullyQualified => class_ref(class_name(i)?),
+        Kind::Keyword(Kw::Static) => {
+            any.parse_next(i)?;
+            ClassRef::Static
+        }
+        Kind::Char(b'(') => ClassRef::Dynamic(Box::new(paren(i)?)),
+        Kind::Variable | Kind::Char(b'$') => ClassRef::Dynamic(Box::new(new_variable(i)?)),
+        _ => return fail.parse_next(i),
+    };
+    let args = opt(paren_args).parse_next(i)?.unwrap_or_default();
+    Ok(Expr::New {
+        class,
+        args,
+        line: t.line,
+    })
+}
+
+/// The variable a `new` takes its class from, with its elements and properties, never a call.
+fn new_variable<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
+    let mut base = match i.first() {
+        Some(t) if t.kind == Kind::Char(b'$') => variable_variable(i)?,
+        _ => kind(Kind::Variable)
+            .map(|t| Expr::Var(&t.text[1..], t.line))
+            .parse_next(i)?,
+    };
+    while let Some(t) = i.first().copied() {
+        base = match t.kind {
+            Kind::Char(b'[') => {
+                let key = delimited(any, expr, ch(b']')).parse_next(i)?;
+                Expr::Dim(Box::new(base), Some(Box::new(key)), t.line)
+            }
+            Kind::Op(Op::Arrow | Op::NullsafeArrow) => {
+                any.parse_next(i)?;
+                Expr::Prop {
+                    base: Box::new(base),
+                    name: member_name(i)?,
+                    nullsafe: t.kind == Kind::Op(Op::NullsafeArrow),
+                    line: t.line,
+                }
+            }
+            Kind::Op(Op::DoubleColon) => {
+                any.parse_next(i)?;
+                Expr::StaticProp {
+                    class: ClassRef::Dynamic(Box::new(base)),
+                    name: static_prop_name(i)?,
+                    line: t.line,
+                }
+            }
+            _ => break,
+        };
+    }
+    Ok(base)
+}
+
+/// A member's name after `->`: as written, a variable, or `{expr}`.
+fn member_name<'s>(i: &mut In<'_, 's>) -> PResult<MemberName<'s>> {
+    let Some(t) = i.first().copied() else {
+        return fail.parse_next(i);
+    };
+    Ok(match t.kind {
+        Kind::String => {
+            any.parse_next(i)?;
+            MemberName::Named(t.text)
+        }
+        Kind::Variable => {
+            any.parse_next(i)?;
+            MemberName::Dynamic(Box::new(Expr::Var(&t.text[1..], t.line)))
+        }
+        Kind::Char(b'$') => MemberName::Dynamic(Box::new(variable_variable(i)?)),
+        Kind::Char(b'{') => {
+            MemberName::Dynamic(Box::new(delimited(any, expr, ch(b'}')).parse_next(i)?))
+        }
+        _ => return fail.parse_next(i),
+    })
+}
+
+/// A static property's name after `::`: `$name`, or one computed, `$$name` or `${expr}`.
+fn static_prop_name<'s>(i: &mut In<'_, 's>) -> PResult<MemberName<'s>> {
+    if let Some(t) = i.first().copied()
+        && t.kind == Kind::Variable
+    {
+        any.parse_next(i)?;
+        return Ok(MemberName::Named(&t.text[1..]));
+    }
+    match variable_variable(i)? {
+        Expr::Var(name, _) => Ok(MemberName::Named(name)),
+        Expr::VarVar(name, _) => Ok(MemberName::Dynamic(name)),
+        _ => fail.parse_next(i),
+    }
+}
+
+/// After a value: `->name` or `?->name`, a property, or with arguments a method call.
+fn arrow<'s>(i: &mut In<'_, 's>, base: Expr<'s>) -> PResult<Expr<'s>> {
+    let t = any.parse_next(i)?;
+    let nullsafe = t.kind == Kind::Op(Op::NullsafeArrow);
+    let name = member_name(i)?;
+    Ok(match opt(paren_args).parse_next(i)? {
+        Some(args) => Expr::MethodCall {
+            base: Box::new(base),
+            name,
+            args,
+            nullsafe,
+            line: t.line,
+        },
+        None => Expr::Prop {
+            base: Box::new(base),
+            name,
+            nullsafe,
+            line: t.line,
+        },
+    })
+}
+
+/// After a class: `::$name`, `::name(args)`, `::$name(args)`, `::NAME`, `::{expr}` or `::class`.
+fn static_member<'s>(i: &mut In<'_, 's>, class: ClassRef<'s>) -> PResult<Expr<'s>> {
+    let line = kind(Kind::Op(Op::DoubleColon)).parse_next(i)?.line;
+    let Some(t) = i.first().copied() else {
+        return fail.parse_next(i);
+    };
+    let name = match t.kind {
+        Kind::Variable if i.get(1).is_some_and(|n| n.kind == Kind::Char(b'(')) => {
+            any.parse_next(i)?;
+            MemberName::Dynamic(Box::new(Expr::Var(&t.text[1..], t.line)))
+        }
+        Kind::Variable | Kind::Char(b'$') => {
+            let name = static_prop_name(i)?;
+            return Ok(Expr::StaticProp { class, name, line });
+        }
+        Kind::String => {
+            any.parse_next(i)?;
+            if t.text.eq_ignore_ascii_case(b"class")
+                && !i.first().is_some_and(|n| n.kind == Kind::Char(b'('))
+            {
+                return Ok(Expr::ClassName(class, line));
+            }
+            MemberName::Named(t.text)
+        }
+        Kind::Char(b'{') => {
+            MemberName::Dynamic(Box::new(delimited(any, expr, ch(b'}')).parse_next(i)?))
+        }
+        _ => return fail.parse_next(i),
+    };
+    Ok(match opt(paren_args).parse_next(i)? {
+        Some(args) => Expr::StaticCall {
+            class,
+            name,
+            args,
+            line,
+        },
+        None => Expr::ClassConst { class, name, line },
+    })
+}
+
+/// clone_expr: `clone value`, or PHP 8.5's `clone(value)` and `clone(value, [properties])`.
+fn clone_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
+    let t = kw(Kw::Clone).parse_next(i)?;
+    if i.first().is_some_and(|n| n.kind == Kind::Char(b'(')) {
+        let mut args: Vec<Expr<'s>> = delimited(
+            ch(b'('),
+            terminated(separated(1..=2, expr, ch(b',')), opt(ch(b','))),
+            ch(b')'),
+        )
+        .parse_next(i)?;
+        let with = (args.len() == 2).then(|| Box::new(args.remove(1)));
+        return Ok(Expr::Clone {
+            subject: Box::new(args.remove(0)),
+            with,
+            line: t.line,
+        });
+    }
+    let subject = expr_from(i, power::POSTFIX)?;
+    Ok(Expr::Clone {
+        subject: Box::new(subject),
+        with: None,
+        line: t.line,
+    })
+}
+
+/// The class on the right of `instanceof`: a name, `static`, or a value.
+fn instanceof_class<'s>(i: &mut In<'_, 's>, power: i64) -> PResult<ClassRef<'s>> {
+    match i.first().map(|t| t.kind) {
+        Some(Kind::String | Kind::NameFullyQualified) => Ok(class_ref(class_name(i)?)),
+        Some(Kind::Keyword(Kw::Static)) => {
+            any.parse_next(i)?;
+            Ok(ClassRef::Static)
+        }
+        _ => Ok(ClassRef::Dynamic(Box::new(expr_from(i, power)?))),
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Expressions
 
@@ -862,7 +1766,7 @@ enum Infix {
     Assign(Option<BinOp>),
     Coalesce,
     AssignCoalesce,
-    Refused(&'static str),
+    InstanceOf,
 }
 
 #[derive(Clone, Copy)]
@@ -872,6 +1776,7 @@ enum Prefix {
     Print,
     Include(IncludeKind),
     Cast(Cast),
+    Throw,
     Refused(&'static str),
 }
 
@@ -884,7 +1789,7 @@ enum Postfix {
 /// The infix operator a token is: its binding power, how it groups, and what it makes.
 fn infix(k: Kind) -> Option<(i64, Assoc, Infix)> {
     use Assoc::{Left, Neither, Right};
-    use Infix::{Assign, AssignCoalesce, Bin, Coalesce, Refused};
+    use Infix::{Assign, AssignCoalesce, Bin, Coalesce, InstanceOf};
     Some(match k {
         Kind::Keyword(Kw::Or) => (power::OR, Left, Bin(BinOp::Or)),
         Kind::Keyword(Kw::Xor) => (power::XOR, Left, Bin(BinOp::Xor)),
@@ -928,7 +1833,7 @@ fn infix(k: Kind) -> Option<(i64, Assoc, Infix)> {
         Kind::Char(b'*') => (power::MUL, Left, Bin(BinOp::Mul)),
         Kind::Char(b'/') => (power::MUL, Left, Bin(BinOp::Div)),
         Kind::Char(b'%') => (power::MUL, Left, Bin(BinOp::Mod)),
-        Kind::Keyword(Kw::InstanceOf) => (power::INSTANCEOF, Left, Refused("objects")),
+        Kind::Keyword(Kw::InstanceOf) => (power::INSTANCEOF, Left, InstanceOf),
         Kind::Op(Op::Pow) => (power::POW, Right, Bin(BinOp::Pow)),
         _ => return None,
     })
@@ -944,6 +1849,7 @@ fn prefix(k: Kind) -> Option<(i64, Prefix)> {
         Kind::Op(Op::Dec) => (power::UNARY, Prefix::IncDec(false)),
         Kind::Char(b'~') => (power::UNARY, Prefix::Unary(UnOp::BitNot)),
         Kind::Char(b'@') => (power::UNARY, Prefix::Refused("@")),
+        Kind::Keyword(Kw::Throw) => (0, Prefix::Throw),
         Kind::Cast(c) => (power::UNARY, Prefix::Cast(c)),
         Kind::Keyword(Kw::Print) => (power::PRINT, Prefix::Print),
         Kind::Keyword(Kw::Include) => (power::PRINT, Prefix::Include(IncludeKind::Include)),
@@ -1073,12 +1979,7 @@ fn fold_prefix<'s>(op: Prefix, a: Expr<'s>, line: u32) -> PResult<Expr<'s>> {
                         line,
                     });
                 }
-                Cast::Object => {
-                    return Ok(Expr::Refused {
-                        what: "objects",
-                        line,
-                    });
-                }
+                Cast::Object => return Ok(Expr::ObjectCast(Box::new(a), line)),
                 Cast::Real | Cast::Unset | Cast::Void => {
                     return Ok(Expr::Refused {
                         what: "a cast PHP does not have",
@@ -1088,6 +1989,7 @@ fn fold_prefix<'s>(op: Prefix, a: Expr<'s>, line: u32) -> PResult<Expr<'s>> {
             };
             Expr::Cast(to, Box::new(a), line)
         }
+        Prefix::Throw => Expr::Throw(Box::new(a), line),
         Prefix::Refused(what) => Expr::Refused { what, line },
     })
 }
@@ -1100,8 +2002,8 @@ fn fold_infix<'s>(op: Infix, a: Expr<'s>, b: Expr<'s>, line: u32) -> PResult<Exp
         Infix::AssignCoalesce if a.is_place() => {
             Expr::AssignCoalesce(Box::new(a), Box::new(b), line)
         }
-        Infix::AssignCoalesce => return Err(ContextError::new()),
-        Infix::Refused(what) => Expr::Refused { what, line },
+        // `instanceof` takes a class, not a value, on its right: read in `expr_from`.
+        Infix::AssignCoalesce | Infix::InstanceOf => return Err(ContextError::new()),
     })
 }
 
@@ -1171,6 +2073,12 @@ fn expr_from<'s>(i: &mut In<'_, 's>, min: i64) -> PResult<Expr<'s>> {
                 bare_ternary = None;
                 continue;
             }
+            if matches!(op, Infix::InstanceOf) {
+                let class = instanceof_class(i, right)?;
+                lhs = Expr::InstanceOf(Box::new(lhs), class, t.line);
+                bare_ternary = None;
+                continue;
+            }
             let rhs = expr_from(i, right)?;
             lhs = fold_infix(op, lhs, rhs, t.line)?;
             bare_ternary = None;
@@ -1193,16 +2101,21 @@ fn ternary<'s>(i: &mut In<'_, 's>, cond: Expr<'s>) -> PResult<(Expr<'s>, bool)> 
     ))
 }
 
-/// What an `&` may take a reference to: a variable, a variable's element, or a call.
+/// What an `&` may take a reference to: a variable, a property, an element of one, or a call.
 fn reference_source<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     let source = operand(i)?;
-    if !source.is_place() && !matches!(source, Expr::Call { .. }) {
+    if !source.is_place()
+        && !matches!(
+            source,
+            Expr::Call { .. } | Expr::MethodCall { .. } | Expr::StaticCall { .. }
+        )
+    {
         return fail.parse_next(i);
     }
     Ok(source)
 }
 
-/// operand: a value, then any `[key]` after it.
+/// operand: a value, then each `[key]`, `->member`, `?->member` and `::member` after it.
 fn operand<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     let mut base = primary(i)?;
     loop {
@@ -1213,18 +2126,15 @@ fn operand<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             continue;
         }
         if let Some(t) = i.first() {
-            if matches!(
-                t.kind,
-                Kind::Op(Op::Arrow | Op::NullsafeArrow | Op::DoubleColon)
-            ) {
-                let line = t.line;
-                any.parse_next(i)?;
-                return Ok(Expr::Refused {
-                    what: "objects",
-                    line,
-                });
+            if matches!(t.kind, Kind::Op(Op::Arrow | Op::NullsafeArrow)) {
+                base = arrow(i, base)?;
+                continue;
             }
-            if t.kind == Kind::Char(b'(') && !matches!(base, Expr::Call { .. }) {
+            if t.kind == Kind::Op(Op::DoubleColon) {
+                base = static_member(i, ClassRef::Dynamic(Box::new(base)))?;
+                continue;
+            }
+            if t.kind == Kind::Char(b'(') && !base.is_call() {
                 let line = t.line;
                 let what = if matches!(base, Expr::Var(..) | Expr::VarVar(..)) {
                     "calling a variable"
@@ -1303,6 +2213,19 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         Kind::Magic(Magic::Dir) => any.map(|_| Expr::Dir).parse_next(i),
         Kind::Magic(Magic::File) => any.map(|_| Expr::File).parse_next(i),
         Kind::Magic(Magic::Line) => any.map(|t: Tok<'s>| Expr::Line(t.line)).parse_next(i),
+        Kind::Magic(m @ (Magic::Class | Magic::Function | Magic::Method | Magic::Trait)) => {
+            any.parse_next(i)?;
+            Ok(Expr::Magic(m, t.line))
+        }
+        Kind::Keyword(Kw::New) => new_expr(i),
+        Kind::Keyword(Kw::Clone) => clone_expr(i),
+        Kind::Keyword(Kw::Static)
+            if i.get(1)
+                .is_some_and(|n| n.kind == Kind::Op(Op::DoubleColon)) =>
+        {
+            any.parse_next(i)?;
+            static_member(i, ClassRef::Static)
+        }
         Kind::String | Kind::NameFullyQualified => name(i),
         Kind::Keyword(Kw::Function | Kw::Fn) => {
             any.parse_next(i)?;
@@ -1315,7 +2238,7 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     }
 }
 
-/// A name: a call `name(args)`, or a constant.
+/// A name: a call `name(args)`, a class's member `name::…`, or a constant.
 fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     let t = any.parse_next(i)?;
     let text = if t.kind == Kind::NameFullyQualified {
@@ -1323,6 +2246,11 @@ fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     } else {
         t.text
     };
+    if i.first()
+        .is_some_and(|n| n.kind == Kind::Op(Op::DoubleColon))
+    {
+        return static_member(i, class_ref(text));
+    }
     if opt(ch(b'(')).parse_next(i)?.is_some() {
         let args = terminated(separated(0.., argument, ch(b',')), opt(ch(b','))).parse_next(i)?;
         ch(b')').parse_next(i)?;
@@ -1646,11 +2574,15 @@ fn interpolated<'s>(i: &mut In<'_, 's>, t: Tok<'s>) -> PResult<Expr<'s>> {
         Kind::Variable => {
             let var = Expr::Var(&t.text[1..], t.line);
             if opt(ch(b'[')).parse_next(i)?.is_none() {
-                if let Some(a) = i.first()
+                if let [a, n, ..] = **i
                     && matches!(a.kind, Kind::Op(Op::Arrow | Op::NullsafeArrow))
+                    && n.kind == Kind::String
                 {
-                    return Ok(Expr::Refused {
-                        what: "objects",
+                    (any, any).parse_next(i)?;
+                    return Ok(Expr::Prop {
+                        base: Box::new(var),
+                        name: MemberName::Named(n.text),
+                        nullsafe: a.kind == Kind::Op(Op::NullsafeArrow),
                         line: a.line,
                     });
                 }
@@ -1998,16 +2930,9 @@ mod tests {
             "<?php global $$x[0];",
             "<?php static $$x;",
             "<?php static function f() {}",
-            "<?php static::f();",
         ] {
             assert!(try_parse(src).is_err(), "{src}");
         }
-    }
-
-    #[test]
-    fn a_class_is_refused_by_name() {
-        let err = try_parse("<?php class A {}").unwrap_err();
-        assert_eq!(err.what, "classes");
     }
 
     #[test]
@@ -2017,5 +2942,440 @@ mod tests {
             panic!()
         };
         assert_eq!(f.refused, Some(("type declarations", 2)));
+    }
+
+    fn class(src: &str) -> Class<'_> {
+        match try_parse(src).unwrap().remove(0).kind {
+            StmtKind::Class(c) => c,
+            s => panic!("{s:?}"),
+        }
+    }
+
+    fn refusal(src: &str) -> (String, u32) {
+        let r = crate::compile::compile_page(b"/t.php", src.as_bytes()).expect_err("refused");
+        (r.what, r.line)
+    }
+
+    fn parses_all(srcs: &[&str]) {
+        for src in srcs {
+            assert!(try_parse(src).is_ok(), "{src}: {:?}", try_parse(src));
+        }
+    }
+
+    #[test]
+    fn a_class_with_modifiers_extends_and_implements() {
+        let c = class("<?php\nabstract class A extends B implements I, \\J {}");
+        assert_eq!(c.kind, ClassKind::Class);
+        assert!(c.modifiers.is_abstract);
+        assert_eq!(c.extends, vec![&b"B"[..]]);
+        assert_eq!(c.implements, vec![&b"I"[..], &b"J"[..]]);
+        assert_eq!((c.line, c.end), (2, 2));
+        assert!(class("<?php final class A {}").modifiers.is_final);
+        assert!(
+            class("<?php readonly final class A {}")
+                .modifiers
+                .is_readonly
+        );
+    }
+
+    #[test]
+    fn an_interface_extends_several() {
+        let c = class("<?php interface I extends J, K { const X = 1; function f(); }");
+        assert_eq!(c.kind, ClassKind::Interface);
+        assert_eq!(c.extends.len(), 2);
+        assert_eq!(c.members.len(), 2);
+    }
+
+    #[test]
+    fn a_trait_is_declared() {
+        let c = class("<?php trait T { public $a = 1; function f() { return 1; } }");
+        assert_eq!(c.kind, ClassKind::Trait);
+        assert_eq!(c.members.len(), 2);
+    }
+
+    #[test]
+    fn enums_pure_and_backed() {
+        let c = class("<?php enum E { case A; case B; }");
+        assert_eq!(c.kind, ClassKind::Enum);
+        assert!(c.backing.is_none());
+        let c = class("<?php enum S: string implements I { case A = 'a'; const X = self::A; }");
+        assert_eq!(c.backing.map(|t| t.name), Some(&b"string"[..]));
+        assert!(
+            matches!(&c.members[0], Member::Case { name, value: Some(_), .. } if *name == b"A")
+        );
+        assert_eq!(
+            class("<?php enum N: int { case One = 1; }").members.len(),
+            1
+        );
+    }
+
+    #[test]
+    fn attributes_before_a_class_a_member_and_a_parameter() {
+        let c = class(
+            "<?php #[AllowDynamicProperties, \\X(1)]\nclass A { #[Y] public $p; #[Z] function f(#[W] $a) {} }",
+        );
+        assert_eq!(c.attributes.len(), 2);
+        assert_eq!(c.line, 2);
+        let Member::Method(m) = &c.members[1] else {
+            panic!()
+        };
+        assert_eq!(m.attributes.len(), 1);
+        assert_eq!(m.params[0].attributes.len(), 1);
+    }
+
+    #[test]
+    fn properties_with_modifiers_types_and_defaults() {
+        let c = class(
+            "<?php class A { public static ?int $a = 1, $b; var $c; private readonly string $d; \
+             public private(set) int $e = 0; protected(set) array $f = []; }",
+        );
+        let props: Vec<&Property<'_>> = c
+            .members
+            .iter()
+            .map(|m| match m {
+                Member::Property(p) => p,
+                m => panic!("{m:?}"),
+            })
+            .collect();
+        assert!(props[0].modifiers.is_static);
+        assert_eq!(props[0].items.len(), 2);
+        assert!(props[0].ty.is_some_and(|t| t.nullable));
+        assert_eq!(props[1].modifiers.visibility, Some(Visibility::Public));
+        assert!(props[2].modifiers.is_readonly);
+        assert_eq!(props[3].modifiers.set_visibility, Some(Visibility::Private));
+        assert_eq!(
+            props[4].modifiers.set_visibility,
+            Some(Visibility::Protected)
+        );
+        assert_eq!(props[4].modifiers.visibility, None);
+    }
+
+    #[test]
+    fn class_constants_with_visibility_and_final() {
+        let c = class(
+            "<?php class A { const X = 1, Y = 2; final public const Z = 'z'; const int N = 3; }",
+        );
+        let Member::Const(k) = &c.members[1] else {
+            panic!()
+        };
+        assert!(k.modifiers.is_final);
+        assert_eq!(k.modifiers.visibility, Some(Visibility::Public));
+        let Member::Const(k) = &c.members[2] else {
+            panic!()
+        };
+        assert_eq!(k.ty.map(|t| t.name), Some(&b"int"[..]));
+    }
+
+    #[test]
+    fn methods_with_modifiers_return_types_and_bodies() {
+        let c = class(
+            "<?php abstract class A { abstract protected function f(); \
+             final public static function &g($a, &$b = 1): ?self { return $a; } \
+             function new() {} }",
+        );
+        let Member::Method(f) = &c.members[0] else {
+            panic!()
+        };
+        assert!(f.modifiers.is_abstract && f.body.is_none());
+        let Member::Method(g) = &c.members[1] else {
+            panic!()
+        };
+        assert!(g.modifiers.is_static && g.modifiers.is_final && g.by_ref.is_some());
+        assert_eq!(g.params.len(), 2);
+        assert!(g.returns.is_some_and(|t| t.nullable && t.name == b"self"));
+        assert!(g.refused.is_none());
+    }
+
+    #[test]
+    fn promoted_constructor_parameters() {
+        let c = class(
+            "<?php class P { function __construct(public readonly int $x, private ?string $y = null, $z = 0) {} }",
+        );
+        let Member::Method(m) = &c.members[0] else {
+            panic!()
+        };
+        assert!(m.params[0].modifiers.is_readonly);
+        assert_eq!(m.params[1].modifiers.visibility, Some(Visibility::Private));
+        assert!(!m.params[2].modifiers.any());
+        assert!(m.refused.is_none());
+    }
+
+    #[test]
+    fn a_method_parameter_type_not_promoted_is_refused() {
+        let c = class("<?php class A {\nfunction f(int $a) {} }");
+        let Member::Method(m) = &c.members[0] else {
+            panic!()
+        };
+        assert_eq!(m.refused, Some(("type declarations", 2)));
+    }
+
+    #[test]
+    fn traits_used_with_rules() {
+        let c = class(
+            "<?php class C { use A, B { A::m insteadof B; B::m as protected n; m as o; k as private; } use D; }",
+        );
+        let Member::Use(u) = &c.members[0] else {
+            panic!()
+        };
+        assert_eq!(u.traits.len(), 2);
+        assert_eq!(u.rules.len(), 4);
+        assert!(
+            matches!(&u.rules[0], TraitRule::InsteadOf { instead_of, .. } if instead_of.len() == 1)
+        );
+        assert!(matches!(
+            &u.rules[1],
+            TraitRule::Alias { visibility: Some(Visibility::Protected), alias: Some(n), .. } if *n == b"n"
+        ));
+        assert!(matches!(&c.members[1], Member::Use(u) if u.rules.is_empty()));
+    }
+
+    #[test]
+    fn new_in_its_forms() {
+        parses_all(&[
+            "<?php new C;",
+            "<?php new C(1, 2);",
+            "<?php new \\C();",
+            "<?php new $n;",
+            "<?php new $a['k'];",
+            "<?php new $o->p;",
+            "<?php new $o::$p;",
+            "<?php new ('C' . $x);",
+            "<?php new static;",
+            "<?php new self();",
+            "<?php new parent;",
+        ]);
+        let e = one_expr("<?php new C()->m();");
+        assert!(matches!(e, Expr::MethodCall { base, .. } if matches!(*base, Expr::New { .. })));
+        let e = one_expr("<?php new $a['k']();");
+        assert!(
+            matches!(e, Expr::New { class: ClassRef::Dynamic(c), .. } if matches!(*c, Expr::Dim(..)))
+        );
+    }
+
+    #[test]
+    fn properties_and_methods_through_arrows() {
+        let e = one_expr("<?php $o?->p->q;");
+        let Expr::Prop { base, nullsafe, .. } = e else {
+            panic!()
+        };
+        assert!(!nullsafe);
+        assert!(matches!(*base, Expr::Prop { nullsafe: true, .. }));
+        parses_all(&[
+            "<?php $o->m(1)->n();",
+            "<?php $o->$name;",
+            "<?php $o->$m();",
+            "<?php $o->{'a' . 'b'};",
+            "<?php $o->{$m}();",
+            "<?php $o->list;",
+            "<?php $o->p = 1;",
+            "<?php $o->a[] = 1;",
+            "<?php $o->p++;",
+            "<?php $o->p .= 'x';",
+            "<?php $o->p ??= 1;",
+            "<?php $a = &$o->p;",
+            "<?php unset($o->p);",
+            "<?php isset($o->p, $o?->q);",
+        ]);
+        assert!(try_parse("<?php $o?->p = 1;").is_err());
+    }
+
+    #[test]
+    fn static_members_and_class_names() {
+        parses_all(&[
+            "<?php C::m();",
+            "<?php C::$p;",
+            "<?php C::$p = 1;",
+            "<?php C::$$n;",
+            "<?php C::$m();",
+            "<?php $cls::$n;",
+            "<?php $cls::m();",
+            "<?php C::X;",
+            "<?php C::{$c};",
+            "<?php C::class;",
+            "<?php $o::class;",
+            "<?php self::X;",
+            "<?php parent::__construct();",
+            "<?php static::f();",
+            "<?php \\C::m();",
+        ]);
+        assert!(matches!(
+            one_expr("<?php C::class;"),
+            Expr::ClassName(ClassRef::Named(_), _)
+        ));
+        assert!(matches!(
+            one_expr("<?php static::$p;"),
+            Expr::StaticProp {
+                class: ClassRef::Static,
+                name: MemberName::Named(_),
+                ..
+            }
+        ));
+        assert!(matches!(
+            one_expr("<?php C::$$n;"),
+            Expr::StaticProp {
+                name: MemberName::Dynamic(_),
+                ..
+            }
+        ));
+        assert!(matches!(
+            one_expr("<?php parent::f();"),
+            Expr::StaticCall {
+                class: ClassRef::Parent,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn instanceof_takes_a_class() {
+        assert!(matches!(
+            one_expr("<?php $a instanceof C;"),
+            Expr::InstanceOf(_, ClassRef::Named(_), _)
+        ));
+        assert!(matches!(
+            one_expr("<?php $a instanceof $b;"),
+            Expr::InstanceOf(_, ClassRef::Dynamic(_), _)
+        ));
+        assert!(matches!(
+            one_expr("<?php !$a instanceof ('C' . $x);"),
+            Expr::Unary(UnOp::Not, ..)
+        ));
+        assert!(matches!(
+            one_expr("<?php $a instanceof self && $b;"),
+            Expr::Bin(BinOp::And, ..)
+        ));
+    }
+
+    #[test]
+    fn clone_and_the_object_cast() {
+        assert!(matches!(
+            one_expr("<?php clone $x->p;"),
+            Expr::Clone { with: None, .. }
+        ));
+        assert!(matches!(
+            one_expr("<?php clone($x);"),
+            Expr::Clone { with: None, .. }
+        ));
+        assert!(matches!(
+            one_expr("<?php clone($x, ['a' => 1]);"),
+            Expr::Clone { with: Some(_), .. }
+        ));
+        assert!(matches!(
+            one_expr("<?php clone (object) ['a' => 1];"),
+            Expr::Clone { subject, .. } if matches!(*subject, Expr::ObjectCast(..))
+        ));
+        assert!(matches!(
+            one_expr("<?php (object) [];"),
+            Expr::ObjectCast(..)
+        ));
+    }
+
+    #[test]
+    fn throw_as_a_statement_and_an_expression() {
+        assert!(matches!(
+            one_expr("<?php throw new E('x');"),
+            Expr::Throw(..)
+        ));
+        assert!(matches!(
+            one_expr("<?php $a ?? throw new E;"),
+            Expr::Coalesce(_, b) if matches!(*b, Expr::Throw(..))
+        ));
+        parses_all(&["<?php $f = $x ? 1 : throw new E;"]);
+    }
+
+    #[test]
+    fn try_catch_and_finally() {
+        let stmts =
+            try_parse("<?php try { f(); } catch (A | \\B $e) { } catch (C) { } finally { g(); }")
+                .unwrap();
+        let StmtKind::Try {
+            catches, finally, ..
+        } = &stmts[0].kind
+        else {
+            panic!()
+        };
+        assert_eq!(catches[0].types.len(), 2);
+        assert!(catches[1].var.is_none());
+        assert!(finally.is_some());
+        parses_all(&["<?php try { } finally { }"]);
+        assert!(try_parse("<?php try { }").is_err());
+    }
+
+    #[test]
+    fn properties_in_strings_and_foreach_targets() {
+        let e = one_expr("<?php \"a $o->p b $o?->q {$o->r()}\";");
+        let Expr::Interp(parts, _) = e else { panic!() };
+        assert!(matches!(
+            &parts[1],
+            Part::Expr(Expr::Prop {
+                nullsafe: false,
+                ..
+            })
+        ));
+        assert!(matches!(
+            &parts[3],
+            Part::Expr(Expr::Prop { nullsafe: true, .. })
+        ));
+        let stmts = try_parse("<?php foreach ($a as $o->k => $o->v) {}").unwrap();
+        assert!(matches!(
+            &stmts[0].kind,
+            StmtKind::Foreach {
+                key: Some(AsValue::Place(_)),
+                value: AsValue::Place(_),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn magic_constants_of_a_class() {
+        parses_all(&[
+            "<?php class A { function f() { return __CLASS__ . __METHOD__ . __FUNCTION__ . __TRAIT__; } }",
+        ]);
+    }
+
+    #[test]
+    fn what_milestone_5_leaves_refused_does_not_parse() {
+        for src in [
+            "<?php class A { public string $s { get => 'x'; } }",
+            "<?php $o = new class {};",
+            "<?php class A { public int|string $u; }",
+            "<?php class A { function f(int|string $a) {} }",
+            "<?php class A { function f(A&B $a) {} }",
+            "<?php class A { function f(): int|string {} }",
+            "<?php class A { function f(...$a) {} }",
+        ] {
+            let err = try_parse(src).unwrap_err();
+            assert!(
+                matches!(err.what.as_str(), "classes" | "objects"),
+                "{src}: {err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_compiler_refuses_each_new_node_where_the_parser_did() {
+        assert_eq!(refusal("<?php\n\nclass A {}"), ("classes".into(), 3));
+        assert_eq!(refusal("<?php\nfinal\nclass A {}"), ("classes".into(), 2));
+        assert_eq!(refusal("<?php\nenum E { case A; }"), ("enums".into(), 2));
+        assert_eq!(refusal("<?php\n#[X]\nclass A {}"), ("attributes".into(), 2));
+        assert_eq!(refusal("<?php echo 1;\n$a = new A;"), ("objects".into(), 2));
+        assert_eq!(refusal("<?php\n$a\n->b;"), ("objects".into(), 3));
+        assert_eq!(refusal("<?php\necho C::X;"), ("classes".into(), 2));
+        assert_eq!(
+            refusal("<?php\ntry { } finally { }"),
+            ("exceptions".into(), 2)
+        );
+        assert_eq!(refusal("<?php\n\nthrow new E;"), ("exceptions".into(), 3));
+        assert_eq!(
+            refusal("<?php\nif (1) { $x = clone $y; }"),
+            ("objects".into(), 2)
+        );
+        // Refused where they are compiled, as before: after the function declared below.
+        assert_eq!(
+            refusal("<?php\n$a instanceof B;\nfunction f() { return FOO; }"),
+            ("constants".into(), 3)
+        );
+        assert_eq!(refusal("<?php\n$a = (object) [];"), ("objects".into(), 2));
     }
 }
