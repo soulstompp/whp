@@ -14,8 +14,8 @@ use crate::block::Blocks;
 use crate::number::Mode;
 use crate::value::{
     ArrayRef, CellRef, Key, Num, Numeric, Piece, Slot, Str, Text, Value, compare, float_to_int,
-    holds_itself, identical, loose_equal, numeric, piece, spaceship, string_fits, to_float, to_int,
-    to_key, truthy, type_name, whole,
+    holds_itself, identical, loose_equal, numeric, past_int, piece, spaceship, string_fits,
+    to_float, to_int, to_key, truthy, type_name, whole,
 };
 
 /// The functions PHP has, by lowercased name, as PHP 8.5.11 lists them (`functions.txt`).
@@ -1526,8 +1526,10 @@ const EXACT_IN_A_FLOAT: i64 = 1 << 53;
 /// Whether the things a sort compares under `SORT_REGULAR` are all of one kind, where `<=>` puts
 /// them in one order whatever order they come in:
 /// - numbers and numeric strings, each read as its number, all finite, where no float is among
-///   them or every int is one a float holds exactly. Two strings written as different ints past
-///   PHP's int range are left out, since PHP compares those as text;
+///   them or every int is one a float holds exactly. Two different strings written past PHP's
+///   int range are left out, since PHP compares those as text where they read as one float, and
+///   so is one such string that reads as a float an int can equal, since PHP puts it beyond every
+///   int whatever it reads as;
 /// - strings, none of them numeric;
 /// - bools;
 /// - nulls.
@@ -1544,7 +1546,7 @@ fn one_kind(b: &Blocks, things: &[Value], by_key: bool) -> bool {
     let mut kind = None;
     let mut float = false;
     let mut inexact = false;
-    let mut past_int: Option<&[u8]> = None;
+    let mut seen_past_int: Option<&[u8]> = None;
     for &v in things {
         let (k, n) = match v {
             Value::Null => (Kind::Null, None),
@@ -1556,10 +1558,13 @@ fn one_kind(b: &Blocks, things: &[Value], by_key: bool) -> bool {
                 match numeric(bytes) {
                     Numeric::Int(i) => (Kind::Number, Some(Num::Int(i))),
                     Numeric::Float(x) => {
-                        if !bytes.iter().any(|&c| matches!(c, b'.' | b'e' | b'E')) {
-                            match past_int {
+                        if past_int(bytes, x) {
+                            if x.abs() <= EXACT_IN_A_FLOAT as f64 {
+                                return false;
+                            }
+                            match seen_past_int {
                                 Some(p) if p != bytes => return false,
-                                _ => past_int = Some(bytes),
+                                _ => seen_past_int = Some(bytes),
                             }
                         }
                         (Kind::Number, Some(Num::Float(x)))

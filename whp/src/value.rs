@@ -512,19 +512,43 @@ fn compare_on(
     })
 }
 
-/// Two strings: as two numbers where both are numeric, unless both lie past the float range;
-/// otherwise byte by byte.
+/// Whether a numeric string that reads as a float is one PHP marks as written past the int
+/// range: a whole number too big for an int, twenty or more digits before its point or exponent
+/// (leading zeros not counted), or a number too big for a float.
+pub fn past_int(s: &[u8], x: f64) -> bool {
+    let t = &s[s.iter().take_while(|&&c| is_ws(c)).count()..];
+    let t = t.strip_prefix(b"+").or(t.strip_prefix(b"-")).unwrap_or(t);
+    let digits = t.iter().take_while(|c| c.is_ascii_digit()).count();
+    let zeros = t.iter().take_while(|&&c| c == b'0').count();
+    let whole = !matches!(t.get(digits), Some(b'.' | b'e' | b'E'));
+    whole || digits - zeros >= 20 || x.is_infinite()
+}
+
+/// Two strings: as two numbers where both are numeric, otherwise byte by byte. A string written
+/// past the int range stands beyond every int on its side of zero, and two such strings on the
+/// same side that read as the same float go byte by byte.
 fn compare_strings(x: &[u8], y: &[u8]) -> Option<Ordering> {
-    let as_number = |n: Numeric| match n {
-        Numeric::Int(i) => Some(Num::Int(i)),
-        Numeric::Float(f) => Some(Num::Float(f)),
+    let read = |s: &[u8]| match numeric(s) {
+        Numeric::Int(i) => Some((Num::Int(i), false)),
+        Numeric::Float(f) => Some((Num::Float(f), past_int(s, f))),
         _ => None,
     };
-    match (as_number(numeric(x)), as_number(numeric(y))) {
-        (Some(Num::Float(a)), Some(Num::Float(c))) if a.is_infinite() && c.is_infinite() => {
+    let beyond = |f: f64| {
+        if f.is_sign_negative() {
+            Ordering::Less
+        } else {
+            Ordering::Greater
+        }
+    };
+    match (read(x), read(y)) {
+        (Some((Num::Int(_), _)), Some((Num::Float(c), true))) => Some(beyond(c).reverse()),
+        (Some((Num::Float(a), true)), Some((Num::Int(_), _))) => Some(beyond(a)),
+        (Some((Num::Float(a), true)), Some((Num::Float(c), true)))
+            if a == c && a.is_sign_negative() == c.is_sign_negative() =>
+        {
             Some(x.cmp(y))
         }
-        (Some(a), Some(c)) => number_order(a, c),
+        (Some((a, _)), Some((c, _))) => number_order(a, c),
         _ => Some(x.cmp(y)),
     }
 }
@@ -684,5 +708,26 @@ mod tests {
             Numeric::Float(9223372036854775808.0)
         );
         assert_eq!(numeric(b"1_000"), Numeric::Leading);
+    }
+
+    #[test]
+    fn strings_past_the_int_range_compare_as_php_compares_them() {
+        use Ordering::*;
+        let cases: [(&[u8], &[u8], Ordering); 10] = [
+            (b"9223372036854775808", b"9223372036854775809", Less),
+            (b"9223372036854775808", b"+9223372036854775808", Greater),
+            (b"9223372036854775808", b"9.2233720368547758e18", Equal),
+            (b"9223372036854775807", b"9223372036854775808", Less),
+            (b"9223372036854775808.0", b"9223372036854775807", Equal),
+            (b"1", b"100000000000000000000e-20", Less),
+            (b"1.0", b"100000000000000000000e-20", Equal),
+            (b"0", b"-100000000000000000000e-400", Greater),
+            (b"1e400", b"1.0e400", Greater),
+            (b"+1e400", b"-1e400", Greater),
+        ];
+        for (x, y, o) in cases {
+            assert_eq!(compare_strings(x, y), Some(o));
+            assert_eq!(compare_strings(y, x), Some(o.reverse()));
+        }
     }
 }
