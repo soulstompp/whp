@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Cannot use a scalar value as an array in /w/element_ops_15.php:2
+Stack trace:
+#0 {main}
+  thrown in /w/element_ops_15.php on line 2

@@ -1,0 +1,4 @@
+
+Warning: Undefined array key "k" in /w/element_ops_4.php on line 2
+
+Warning: Decrement on type null has no effect, this will change in the next major version of PHP in /w/element_ops_4.php on line 2

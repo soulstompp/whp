@@ -266,6 +266,38 @@ fn arith(op: BinOp, x: Num, y: Num, line: u32) -> Result<Value, Refusal> {
 }
 
 /// Writes a piece of text to the page.
+/// The write that makes an element's path writable, which names what PHP rejects on the way.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Writing {
+    /// An assignment, or `unset`.
+    Value,
+    /// A reference taken or bound.
+    Ref,
+    /// A compound assignment.
+    Compound,
+    /// `++` or `--`.
+    Step,
+}
+
+/// What `++` (`inc`) or `--` makes of a value: an int past its range becomes a float, and null
+/// becomes 1 under `++`. Anything else is refused, as PHP warns about or deprecates it.
+fn stepped(old: Value, inc: bool, line: u32) -> Result<Value, Refusal> {
+    let step = if inc { 1.0 } else { -1.0 };
+    Ok(match old {
+        Value::Null if inc => Value::Int(1),
+        Value::Int(i) => {
+            let n = if inc {
+                i.checked_add(1)
+            } else {
+                i.checked_sub(1)
+            };
+            n.map_or(Value::Float(i as f64 + step), Value::Int)
+        }
+        Value::Float(x) => Value::Float(x + step),
+        _ => return Err(Refusal::at("++ or -- on something other than an int", line)),
+    })
+}
+
 fn emit(
     blocks: &Blocks,
     out_bytes: &mut u64,
@@ -412,7 +444,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.remove(at + n_keys);
                 self.stack.truncate(at);
                 self.blocks.share(v);
-                let place = self.place_at(f.scope, name(var), &keys, append, false, line)?;
+                let place =
+                    self.place_at(f.scope, name(var), &keys, append, Writing::Value, line)?;
                 self.blocks.write(place, v, line)?;
                 for k in keys {
                     self.blocks.release(k);
@@ -429,22 +462,49 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         line,
                     ));
                 };
-                let step = if inc { 1.0 } else { -1.0 };
-                let new = match old {
-                    Value::Null if inc => Value::Int(1),
-                    Value::Int(i) => {
-                        let n = if inc {
-                            i.checked_add(1)
-                        } else {
-                            i.checked_sub(1)
-                        };
-                        n.map_or(Value::Float(i as f64 + step), Value::Int)
-                    }
-                    Value::Float(x) => Value::Float(x + step),
-                    _ => return Err(Refusal::at("++ or -- on something other than an int", line)),
-                };
+                let new = stepped(old, inc, line)?;
                 self.blocks.set_var(f.scope, name(var), new);
                 self.stack.push(if pre { new } else { old });
+            }
+            Op::IncDecDim { place, pre, inc } => {
+                let at = self.stack.len() - place.keys();
+                let keys: Vec<Value> = self.stack[at..].to_vec();
+                self.stack.truncate(at);
+                let slot = self.op_place(
+                    f.scope,
+                    name(place.var),
+                    &keys,
+                    place.append,
+                    Writing::Step,
+                    line,
+                )?;
+                let old = self
+                    .blocks
+                    .deref(self.blocks.slot(slot).expect("an element"));
+                let new = stepped(old, inc, line)?;
+                self.blocks.write(slot, new, line)?;
+                for k in keys {
+                    self.blocks.release(k);
+                }
+                self.stack.push(if pre { new } else { old });
+            }
+            Op::CoalesceDim { place, end } => {
+                let at = self.stack.len() - place.keys();
+                let mut v = self
+                    .blocks
+                    .var(f.scope, name(place.var))
+                    .unwrap_or(Value::Null);
+                for &k in &self.stack[at..] {
+                    v = self.element(v, k, true, line)?;
+                }
+                if !matches!(v, Value::Null) {
+                    self.blocks.share(v);
+                    for k in self.stack.drain(at..) {
+                        self.blocks.release(k);
+                    }
+                    self.stack.push(v);
+                    self.frame().pc = end as usize;
+                }
             }
             Op::NotNull => {
                 let v = self.pop();
@@ -612,6 +672,42 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
                 self.blocks.set_var(f.scope, name(var), r);
             }
+            Op::CompoundDim { place, op, keep } => {
+                let b = self.pop();
+                let at = self.stack.len() - place.keys();
+                let keys: Vec<Value> = self.stack[at..].to_vec();
+                self.stack.truncate(at);
+                let slot = self.op_place(
+                    f.scope,
+                    name(place.var),
+                    &keys,
+                    place.append,
+                    Writing::Compound,
+                    line,
+                )?;
+                let a = self
+                    .blocks
+                    .deref(self.blocks.slot(slot).expect("an element"));
+                let r = match op {
+                    // `.=` grows the string in the element's home, so a loop of them stays as long
+                    // as the string it makes.
+                    BinOp::Concat => {
+                        let pieces = [piece(a, line)?, piece(b, line)?];
+                        let home = self.blocks.value_home(slot);
+                        Value::Str(self.blocks.concat(home, &pieces, true, line)?)
+                    }
+                    op => self.binary(op, a, b, line)?,
+                };
+                self.blocks.release(b);
+                if keep {
+                    self.blocks.share(r);
+                    self.stack.push(r);
+                }
+                self.blocks.write(slot, r, line)?;
+                for k in keys {
+                    self.blocks.release(k);
+                }
+            }
             Op::Jump(t) => self.frame().pc = t as usize,
             Op::JumpIfFalse(t) => {
                 let v = self.pop();
@@ -700,8 +796,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
                 let key = matches!(op, Op::ArraySetRef(_)).then(|| self.pop());
-                let src =
-                    self.place_at(f.scope, name(source.var), &keys, source.append, true, line)?;
+                let src = self.place_at(
+                    f.scope,
+                    name(source.var),
+                    &keys,
+                    source.append,
+                    Writing::Ref,
+                    line,
+                )?;
                 let c = self.blocks.cell_at(src, line)?;
                 let Value::Array(a) = self.top() else {
                     unreachable!("an array literal")
@@ -853,9 +955,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
 
     /// The array the slot at `at` holds, made ready for a write in the home of what the slot
     /// holds (its cell's, where it holds one): made where it holds null or nothing, and copied
-    /// where another holder shares it or it lies in another block. For a reference (`for_ref`),
-    /// what PHP rejects there is named as a reference.
-    fn container(&mut self, at: At, for_ref: bool, line: u32) -> Result<ArrayRef, Refusal> {
+    /// where another holder shares it or it lies in another block. What PHP rejects there is named
+    /// for the write that met it.
+    fn container(&mut self, at: At, why: Writing, line: u32) -> Result<ArrayRef, Refusal> {
         let home = self.blocks.value_home(at);
         let held = self.blocks.slot(at).map(|s| self.blocks.deref(s));
         match held {
@@ -872,15 +974,20 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
                 Ok(copy)
             }
-            Some(Value::Str(_)) if for_ref => {
-                Err(Refusal::at("references to a string offset", line))
-            }
-            Some(Value::Str(_)) => Err(Refusal::at("writing to a string offset", line)),
-            Some(Value::Bool(false)) if for_ref => Err(Refusal::at(
+            Some(Value::Str(_)) => Err(Refusal::at(
+                match why {
+                    Writing::Value => "writing to a string offset",
+                    Writing::Ref => "references to a string offset",
+                    Writing::Compound => "a compound assignment to a string offset",
+                    Writing::Step => "++ or -- on a string offset",
+                },
+                line,
+            )),
+            Some(Value::Bool(false)) if why == Writing::Ref => Err(Refusal::at(
                 "a reference that turns false into an array",
                 line,
             )),
-            Some(_) if for_ref => Err(Refusal::at("a reference into a scalar", line)),
+            Some(_) if why == Writing::Ref => Err(Refusal::at("a reference into a scalar", line)),
             Some(_) => Err(Refusal::at(
                 "writing an element of a value that is not an array",
                 line,
@@ -896,7 +1003,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         var: &'static [u8],
         keys: &[Value],
         append: bool,
-        for_ref: bool,
+        why: Writing,
         line: u32,
     ) -> Result<At, Refusal> {
         let mut at = At::Var(scope, var);
@@ -908,14 +1015,58 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             false => (&keys[..keys.len() - 1], Some(keys[keys.len() - 1])),
         };
         for k in walk {
-            let arr = self.container(at, for_ref, line)?;
+            let arr = self.container(at, why, line)?;
             at = At::Elem(arr, to_key(&self.blocks, *k, line)?);
         }
-        let arr = self.container(at, for_ref, line)?;
+        let arr = self.container(at, why, line)?;
         Ok(match last {
             Some(k) => At::Elem(arr, to_key(&self.blocks, k, line)?),
             None => At::Elem(arr, self.blocks.push(arr, Value::Null, line)?),
         })
+    }
+
+    /// The slot a compound assignment or `++`/`--` reads and writes, `$var[k1]…[kn]` or
+    /// `$var[k1]…[]`, with its path made for a write as [`Machine::place_at`] makes it. PHP warns
+    /// where the variable or a key on the way is not set, null being made an array without a word,
+    /// so those are refused; `[]` appends a null.
+    fn op_place(
+        &mut self,
+        scope: usize,
+        var: &'static [u8],
+        keys: &[Value],
+        append: bool,
+        why: Writing,
+        line: u32,
+    ) -> Result<At, Refusal> {
+        let mut at = At::Var(scope, var);
+        if self.blocks.slot(at).is_none() {
+            let var = String::from_utf8_lossy(var);
+            return Err(Refusal::at(
+                match why {
+                    Writing::Step => format!("++ or -- on an element of ${var}, which is not set"),
+                    _ => format!("reading ${var}, which is not set"),
+                },
+                line,
+            ));
+        }
+        for k in keys {
+            let arr = self.container(at, why, line)?;
+            at = At::Elem(arr, to_key(&self.blocks, *k, line)?);
+            if self.blocks.slot(at).is_none() {
+                return Err(Refusal::at(
+                    match why {
+                        Writing::Step => "++ or -- on an array key that is not set",
+                        _ => "reading an array key that is not set",
+                    },
+                    line,
+                ));
+            }
+        }
+        if append {
+            let arr = self.container(at, why, line)?;
+            at = At::Elem(arr, self.blocks.push(arr, Value::Null, line)?);
+        }
+        Ok(at)
     }
 
     /// `place = &source`, each a variable, its path and its keys: the source's path is made for a
@@ -929,10 +1080,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         line: u32,
     ) -> Result<Value, Refusal> {
         let (var, path, keys) = source;
-        let src = self.place_at(scope, var, keys, path.append, true, line)?;
+        let src = self.place_at(scope, var, keys, path.append, Writing::Ref, line)?;
         let c = self.blocks.cell_at(src, line)?;
         let (var, path, keys) = place;
-        let dst = self.place_at(scope, var, keys, path.append, true, line)?;
+        let dst = self.place_at(scope, var, keys, path.append, Writing::Ref, line)?;
         self.blocks.bind(dst, c, line)?;
         let v = self.blocks.cell_value(c);
         self.blocks.share(v);
@@ -972,7 +1123,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
         let mut at = At::Var(scope, var);
         for (n, k) in keys.iter().enumerate() {
-            let arr = self.container(at, false, line)?;
+            let arr = self.container(at, Writing::Value, line)?;
             let key = to_key(&self.blocks, *k, line)?;
             if n + 1 == keys.len() {
                 if let Some(old) = self.blocks.remove(arr, key) {

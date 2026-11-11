@@ -117,6 +117,27 @@ pub enum Op {
         op: BinOp,
         keep: bool,
     },
+    /// `place op= value`, the place's keys under the value: the element is read after the value,
+    /// as PHP reads it, through the arrays on its path made writable; the result written into
+    /// the element's home, and pushed when `keep`.
+    CompoundDim {
+        place: Path,
+        op: BinOp,
+        keep: bool,
+    },
+    /// `++` or `--` on an element, its keys on the stack, as [`Op::IncDec`] on a variable.
+    IncDecDim {
+        place: Path,
+        pre: bool,
+        inc: bool,
+    },
+    /// The first half of `place ??= value`, the place's keys on the stack: reads the element
+    /// quietly, and where it is not null pops the keys, pushes it and jumps; else leaves the keys
+    /// for the value and its [`Op::StoreDim`].
+    CoalesceDim {
+        place: Path,
+        end: u32,
+    },
     Unary(UnOp),
     Cast(CastTo),
     ToBool,
@@ -298,6 +319,7 @@ impl Emitter {
                 value,
                 end: target,
             },
+            Op::CoalesceDim { place, .. } => Op::CoalesceDim { place, end: target },
             op => unreachable!("patching {op:?}"),
         };
     }
@@ -447,21 +469,9 @@ impl PageCompiler {
                     e.emit(Op::Echo);
                 }
             }
-            // A compound assignment whose value is not used keeps nothing but its variable.
-            StmtKind::Expr(Expr::AssignOp(op, place, value, line))
-                if matches!(**place, Expr::Var(..)) =>
-            {
-                let Expr::Var(name, _) = &**place else {
-                    unreachable!("a variable")
-                };
-                e.at_line(*line);
-                let var = self.var(e, name)?;
-                self.expr(e, value)?;
-                e.emit(Op::Compound {
-                    var,
-                    op: *op,
-                    keep: false,
-                });
+            // A compound assignment whose value is not used keeps nothing but its place.
+            StmtKind::Expr(Expr::AssignOp(op, place, value, line)) => {
+                self.assign_op(e, *op, place, value, *line, false)?;
             }
             StmtKind::Expr(x) => {
                 self.expr(e, x)?;
@@ -727,6 +737,74 @@ impl PageCompiler {
         Ok(Path { var, depth, append })
     }
 
+    /// `place op= value`, a variable's or an element's; its result pushed when `keep`.
+    fn assign_op(
+        &mut self,
+        e: &mut Emitter,
+        op: BinOp,
+        place: &Expr<'_>,
+        value: &Expr<'_>,
+        line: u32,
+        keep: bool,
+    ) -> Result<(), Refusal> {
+        e.at_line(line);
+        if let Expr::Var(name, _) = place {
+            let var = self.var(e, name)?;
+            self.expr(e, value)?;
+            e.emit(Op::Compound { var, op, keep });
+            return Ok(());
+        }
+        let place = self.place(e, place)?;
+        self.expr(e, value)?;
+        e.at_line(line);
+        e.emit(Op::CompoundDim { place, op, keep });
+        Ok(())
+    }
+
+    /// `place ??= value`: the place is read quietly, and only where it reads null is the value
+    /// computed and written. An element's keys are computed once.
+    fn assign_coalesce(
+        &mut self,
+        e: &mut Emitter,
+        place: &Expr<'_>,
+        value: &Expr<'_>,
+        line: u32,
+    ) -> Result<(), Refusal> {
+        e.at_line(line);
+        if let Expr::Var(name, l) = place {
+            e.at_line(*l);
+            let var = self.var(e, name)?;
+            e.emit(Op::LoadQuiet(var));
+            let done = e.emit(Op::JumpIfNotNullKeep(0));
+            self.expr(e, value)?;
+            e.emit(Op::Store(var));
+            let here = e.here();
+            e.patch(done, here);
+            return Ok(());
+        }
+        let mut at = place;
+        while let Expr::Dim(base, key, l) = at {
+            if key.is_none() {
+                e.at_line(*l);
+                return self.refuse(e, "[] read by ??=, which PHP refuses");
+            }
+            at = base;
+        }
+        let place = self.place(e, place)?;
+        e.at_line(line);
+        let peek = e.emit(Op::CoalesceDim { place, end: 0 });
+        self.expr(e, value)?;
+        e.at_line(line);
+        e.emit(Op::StoreDim {
+            var: place.var,
+            depth: place.depth,
+            append: false,
+        });
+        let here = e.here();
+        e.patch(peek, here);
+        Ok(())
+    }
+
     /// An expression read where an unset variable or a missing key is no error: it reads null.
     fn quiet(&mut self, e: &mut Emitter, x: &Expr<'_>) -> Result<(), Refusal> {
         match x {
@@ -904,17 +982,10 @@ impl PageCompiler {
                 e.emit(Op::AssignRef { place, source });
             }
             Expr::AssignOp(op, place, value, line) => {
-                e.at_line(*line);
-                let Expr::Var(name, _) = &**place else {
-                    return self.refuse(e, "a compound assignment to an element");
-                };
-                let var = self.var(e, name)?;
-                self.expr(e, value)?;
-                e.emit(Op::Compound {
-                    var,
-                    op: *op,
-                    keep: true,
-                });
+                self.assign_op(e, *op, place, value, *line, true)?;
+            }
+            Expr::AssignCoalesce(place, value, line) => {
+                self.assign_coalesce(e, place, value, *line)?
             }
             Expr::IncDec {
                 pre,
@@ -924,7 +995,14 @@ impl PageCompiler {
             } => {
                 e.at_line(*line);
                 let Expr::Var(name, _) = &**place else {
-                    return self.refuse(e, "++ or -- on an element");
+                    let place = self.place(e, place)?;
+                    e.at_line(*line);
+                    e.emit(Op::IncDecDim {
+                        place,
+                        pre: *pre,
+                        inc: *inc,
+                    });
+                    return Ok(());
                 };
                 let var = self.var(e, name)?;
                 e.emit(Op::IncDec {
@@ -1191,7 +1269,8 @@ fn unrun_expr(x: &Expr<'_>) -> Option<(&'static str, u32)> {
         Expr::Bin(_, a, b, _)
         | Expr::Coalesce(a, b)
         | Expr::Assign(a, b, _)
-        | Expr::AssignOp(_, a, b, _) => unrun_expr(a).or_else(|| unrun_expr(b)),
+        | Expr::AssignOp(_, a, b, _)
+        | Expr::AssignCoalesce(a, b, _) => unrun_expr(a).or_else(|| unrun_expr(b)),
         Expr::AssignRef(place, source, line) => unrun_expr(place).or_else(|| match &**source {
             Expr::Call { .. } => Some((REFERENCES, *line)),
             source => unrun_expr(source),

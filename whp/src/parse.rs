@@ -196,6 +196,8 @@ pub enum Expr<'s> {
     /// `place = &source`, and the line of its `&`.
     AssignRef(Box<Expr<'s>>, Box<Expr<'s>>, u32),
     AssignOp(BinOp, Box<Expr<'s>>, Box<Expr<'s>>, u32),
+    /// `place ??= value`: the value is computed and written only where the place reads null.
+    AssignCoalesce(Box<Expr<'s>>, Box<Expr<'s>>, u32),
     IncDec {
         pre: bool,
         inc: bool,
@@ -738,6 +740,7 @@ enum Infix {
     Bin(BinOp),
     Assign(Option<BinOp>),
     Coalesce,
+    AssignCoalesce,
     Refused(&'static str),
 }
 
@@ -760,7 +763,7 @@ enum Postfix {
 /// The infix operator a token is: its binding power, how it groups, and what it makes.
 fn infix(k: Kind) -> Option<(i64, Assoc, Infix)> {
     use Assoc::{Left, Neither, Right};
-    use Infix::{Assign, Bin, Coalesce, Refused};
+    use Infix::{Assign, AssignCoalesce, Bin, Coalesce, Refused};
     Some(match k {
         Kind::Keyword(Kw::Or) => (power::OR, Left, Bin(BinOp::Or)),
         Kind::Keyword(Kw::Xor) => (power::XOR, Left, Bin(BinOp::Xor)),
@@ -773,7 +776,7 @@ fn infix(k: Kind) -> Option<(i64, Assoc, Infix)> {
         Kind::Op(Op::ModEqual) => (power::ASSIGN, Right, Assign(Some(BinOp::Mod))),
         Kind::Op(Op::PowEqual) => (power::ASSIGN, Right, Assign(Some(BinOp::Pow))),
         Kind::Op(Op::ConcatEqual) => (power::ASSIGN, Right, Assign(Some(BinOp::Concat))),
-        Kind::Op(Op::CoalesceEqual) => (power::ASSIGN, Right, Refused("??=")),
+        Kind::Op(Op::CoalesceEqual) => (power::ASSIGN, Right, AssignCoalesce),
         Kind::Op(Op::AndEqual) => (power::ASSIGN, Right, Assign(Some(BinOp::BitAnd))),
         Kind::Op(Op::OrEqual) => (power::ASSIGN, Right, Assign(Some(BinOp::BitOr))),
         Kind::Op(Op::XorEqual) => (power::ASSIGN, Right, Assign(Some(BinOp::BitXor))),
@@ -909,6 +912,10 @@ fn fold_infix<'s>(op: Infix, a: Expr<'s>, b: Expr<'s>, line: u32) -> PResult<Exp
         Infix::Bin(op) => Expr::Bin(op, Box::new(a), Box::new(b), line),
         Infix::Assign(op) => return assign(op, a, b, line),
         Infix::Coalesce => Expr::Coalesce(Box::new(a), Box::new(b)),
+        Infix::AssignCoalesce if a.is_place() => {
+            Expr::AssignCoalesce(Box::new(a), Box::new(b), line)
+        }
+        Infix::AssignCoalesce => return Err(ContextError::new()),
         Infix::Refused(what) => Expr::Refused { what, line },
     })
 }

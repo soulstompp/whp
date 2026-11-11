@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught TypeError: Cannot access offset of type string on string in /w/element_ops_13.php:2
+Stack trace:
+#0 {main}
+  thrown in /w/element_ops_13.php on line 2

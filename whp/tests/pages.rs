@@ -218,3 +218,26 @@ fn every_refusal_page_gives_phps_bytes_or_is_refused_at_its_line() {
         wrong.join("\n")
     );
 }
+
+/// A loop of `.=` on an element grows its string where the element's value lives, in place: the
+/// request's blocks hold about as many bytes as the string, never every string on the way to it.
+#[test]
+fn dot_equals_on_an_element_grows_in_place() {
+    let store = Files::default();
+    for src in [
+        "<?php $a = ['k' => '']; for ($i = 0; $i < 20000; $i++) { $a['k'] .= 'x'; } echo strlen($a['k']);",
+        "<?php $a = ['p' => ['k' => '']]; $r = &$a['p']['k']; for ($i = 0; $i < 20000; $i++) { $a['p']['k'] .= 'x'; } echo strlen($r);",
+        "<?php function f($p) { for ($i = 0; $i < 20000; $i++) { $p['k'] .= 'x'; } return strlen($p['k']); } $a = ['k' => '']; echo f($a);",
+    ] {
+        let page: &'static Page =
+            Box::leak(Box::new(compile_page(b"/t.php", src.as_bytes()).unwrap()));
+        let mut got = Vec::new();
+        let done = whp::run(&store, page, &mut got).unwrap();
+        assert_eq!(got, b"20000", "{src}");
+        assert!(
+            done.peak_bytes < 200_000,
+            "{src}: {} bytes at the peak",
+            done.peak_bytes
+        );
+    }
+}
