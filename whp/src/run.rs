@@ -1397,7 +1397,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.blocks.hold(at, Value::Array(a), line)?;
                 Ok(a)
             }
-            Some(Value::Array(a)) if self.blocks.refs(a) <= 1 && a.block as usize == home => Ok(a),
+            Some(Value::Array(a)) if self.blocks.refs(a) <= 1 && a.block as usize == home => {
+                self.blocks.writing(a);
+                Ok(a)
+            }
             Some(Value::Array(a)) => {
                 let copy = self.blocks.copy(home, a);
                 if let Some(Slot::Ref(c)) = self.blocks.slot(at) {
@@ -1936,6 +1939,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     fn writable_in(&mut self, c: CellRef, a: ArrayRef) -> ArrayRef {
         let home = self.blocks.cell_home(c);
         if self.blocks.refs(a) <= 1 && a.block as usize == home {
+            self.blocks.writing(a);
             return a;
         }
         let copy = self.blocks.copy(home, a);
@@ -2023,7 +2027,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         Ok(match op {
             BinOp::Add => match (a, b) {
                 (Value::Array(x), Value::Array(y)) => {
-                    let r = self.blocks.copy(self.blocks.depth(), x);
+                    let r = self.blocks.copy_apart(self.blocks.depth(), x);
                     self.blocks.union_into(r, y, line)?;
                     Value::Array(r)
                 }

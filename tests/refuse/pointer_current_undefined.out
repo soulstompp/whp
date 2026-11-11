@@ -1,0 +1,9 @@
+a
+
+Warning: Undefined variable $undef in /w/pointer_current_undefined.php on line 1
+
+Fatal error: Uncaught TypeError: current(): Argument #1 ($array) must be of type array, null given in /w/pointer_current_undefined.php:1
+Stack trace:
+#0 /w/pointer_current_undefined.php(1): current(NULL)
+#1 {main}
+  thrown in /w/pointer_current_undefined.php on line 1

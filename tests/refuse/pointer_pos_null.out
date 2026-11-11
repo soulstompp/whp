@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: pos(): Argument #1 ($array) must be of type array, null given in /w/pointer_pos_null.php:1
+Stack trace:
+#0 /w/pointer_pos_null.php(1): pos(NULL)
+#1 {main}
+  thrown in /w/pointer_pos_null.php on line 1

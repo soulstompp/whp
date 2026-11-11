@@ -1,0 +1,1 @@
+<?php $a = []; echo "a\n"; try { end($a["k"]); } catch (TypeError $e) { echo get_class($e), ": ", $e->getMessage(), "\n"; } var_dump($a); try { next($u); } catch (TypeError $e) { echo "caught\n"; } var_dump($u); echo "b\n"; // refused here

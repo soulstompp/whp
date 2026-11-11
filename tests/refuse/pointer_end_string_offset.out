@@ -1,0 +1,7 @@
+a
+int(2)
+
+Fatal error: Uncaught Error: Cannot create references to/from string offsets in /w/pointer_end_string_offset.php:1
+Stack trace:
+#0 {main}
+  thrown in /w/pointer_end_string_offset.php on line 1

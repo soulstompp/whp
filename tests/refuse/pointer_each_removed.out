@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Call to undefined function each() in /w/pointer_each_removed.php:1
+Stack trace:
+#0 {main}
+  thrown in /w/pointer_each_removed.php on line 1

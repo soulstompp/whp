@@ -1,0 +1,5 @@
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in /w/pointer_key_null_offset.php on line 1
+a
+string(0) ""
+b

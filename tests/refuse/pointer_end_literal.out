@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: end(): Argument #1 ($array) could not be passed by reference in /w/pointer_end_literal.php:1
+Stack trace:
+#0 {main}
+  thrown in /w/pointer_end_literal.php on line 1

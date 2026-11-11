@@ -1,0 +1,8 @@
+a
+int(2)
+int(2)
+
+Fatal error: Uncaught Error: Unknown named parameter $arr in /w/pointer_next_named_arg.php:1
+Stack trace:
+#0 {main}
+  thrown in /w/pointer_next_named_arg.php on line 1

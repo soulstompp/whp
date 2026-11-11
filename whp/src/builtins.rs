@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use crate::Refusal;
-use crate::block::Blocks;
+use crate::block::{Blocks, Move};
 use crate::number::Mode;
 use crate::value::{
     ArrayRef, CellRef, Key, Num, Numeric, Piece, Slot, Str, Text, Value, compare, float_to_int,
@@ -77,6 +77,9 @@ pub fn find(name: &[u8]) -> Option<Builtin> {
         b"is_finite" => is_finite,
         b"strcmp" => strcmp,
         b"substr" => substr,
+        b"current" => current,
+        b"pos" => pos,
+        b"key" => key,
         _ => return None,
     })
 }
@@ -140,6 +143,22 @@ pub fn find_by_ref(name: &[u8]) -> Option<ByRef> {
             run: krsort,
             reorders: true,
         },
+        b"next" => ByRef::Array {
+            run: next,
+            reorders: false,
+        },
+        b"prev" => ByRef::Array {
+            run: prev,
+            reorders: false,
+        },
+        b"reset" => ByRef::Array {
+            run: reset,
+            reorders: false,
+        },
+        b"end" => ByRef::Array {
+            run: end,
+            reorders: false,
+        },
         _ => return None,
     })
 }
@@ -160,10 +179,6 @@ pub fn by_reference(name: &[u8]) -> bool {
             | b"array_walk"
             | b"preg_match"
             | b"preg_match_all"
-            | b"end"
-            | b"reset"
-            | b"next"
-            | b"prev"
     )
 }
 
@@ -389,7 +404,10 @@ fn array_keys(
 }
 
 /// `array_values($a)`: the values in order, numbered from 0; an element held by reference
-/// elsewhere stays that reference, as a copy keeps it.
+/// elsewhere stays that reference, as a copy keeps it. A list PHP holds whole is handed back as
+/// it is, its pointer with it; any other array gives a new one, its pointer on the first element.
+/// A list PHP may hold either way is refused where its pointer has moved off the first element,
+/// which the two answers tell apart.
 fn array_values(
     b: &mut Blocks,
     args: &[Value],
@@ -398,13 +416,108 @@ fn array_values(
 ) -> Result<Value, Refusal> {
     arity(args, 1, 1, "array_values", line)?;
     let a = array_arg(args[0], "array_values", line)?;
-    let n = b.len(a);
-    if n == 0 {
-        return Ok(Value::Array(b.new_array(b.depth())));
+    if b.packed(a) {
+        b.share(Value::Array(a));
+        return Ok(Value::Array(a));
     }
-    let values = b.copy(b.depth(), a);
-    b.reorder(values, &(0..n).collect::<Vec<_>>(), true);
+    let list = b
+        .slots(a)
+        .iter()
+        .enumerate()
+        .all(|(i, (k, _))| matches!(*k, Key::Int(j) if j == i as i64));
+    if list && !b.pointer_at_first(a) {
+        return Err(Refusal::at(
+            "array_values() of a list PHP may hand back as it is, its pointer moved",
+            line,
+        ));
+    }
+    let n = b.len(a);
+    let values = if n == 0 {
+        b.new_array(b.depth())
+    } else {
+        let values = b.copy(b.depth(), a);
+        b.reorder(values, &(0..n).collect::<Vec<_>>(), true);
+        values
+    };
+    if list {
+        b.held_as(values, a);
+    }
     Ok(Value::Array(values))
+}
+
+// ---------------------------------------------------------------------------------------------
+// The array's pointer
+
+/// `current($a)`: the element the array's pointer is on, or false once it is off the array.
+fn current(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    pointed(b, args, "current", line)
+}
+
+/// `pos($a)`, which is `current($a)`.
+fn pos(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    pointed(b, args, "pos", line)
+}
+
+fn pointed(b: &mut Blocks, args: &[Value], name: &str, line: u32) -> Result<Value, Refusal> {
+    arity(args, 1, 1, name, line)?;
+    let a = array_arg(args[0], name, line)?;
+    let on = b.current(a, line)?;
+    Ok(element_or_false(b, on))
+}
+
+/// `key($a)`: the key of the element the array's pointer is on, or null once it is off the array.
+fn key(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "key", line)?;
+    let a = array_arg(args[0], "key", line)?;
+    Ok(match b.current(a, line)? {
+        Some((k, _)) => k.value(),
+        None => Value::Null,
+    })
+}
+
+/// `next($a)`: the pointer moved to the next element, giving it; false once off the array.
+fn next(b: &mut Blocks, a: ArrayRef, args: &[Value], line: u32) -> Result<Value, Refusal> {
+    moved(b, a, args, Move::Next, "next", line)
+}
+
+/// `prev($a)`: the pointer moved to the element before, giving it; false once off the array.
+fn prev(b: &mut Blocks, a: ArrayRef, args: &[Value], line: u32) -> Result<Value, Refusal> {
+    moved(b, a, args, Move::Prev, "prev", line)
+}
+
+/// `reset($a)`: the pointer put on the first element, giving it; false for an empty array.
+fn reset(b: &mut Blocks, a: ArrayRef, args: &[Value], line: u32) -> Result<Value, Refusal> {
+    moved(b, a, args, Move::First, "reset", line)
+}
+
+/// `end($a)`: the pointer put on the last element, giving it; false for an empty array.
+fn end(b: &mut Blocks, a: ArrayRef, args: &[Value], line: u32) -> Result<Value, Refusal> {
+    moved(b, a, args, Move::Last, "end", line)
+}
+
+fn moved(
+    b: &mut Blocks,
+    a: ArrayRef,
+    args: &[Value],
+    how: Move,
+    name: &str,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 1, 1, name, line)?;
+    let on = b.step(a, how, line)?;
+    Ok(element_or_false(b, on))
+}
+
+/// The value of the element the pointer is on, with one more holder, or false where it is off
+/// the array.
+fn element_or_false(b: &mut Blocks, on: Option<(Key, Value)>) -> Value {
+    match on {
+        Some((_, v)) => {
+            b.share(v);
+            v
+        }
+        None => Value::Bool(false),
+    }
 }
 
 /// `array_key_exists($key, $a)`: whether the array holds the key, read as an index reads it. Null

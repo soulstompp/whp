@@ -137,6 +137,47 @@ pub struct Array {
     len: usize,
     /// The key the next appended element takes; none until an int key has been used.
     next: Option<i64>,
+    /// The array's pointer, which `current`, `key`, `next`, `prev`, `reset` and `end` read and
+    /// move: the position of a live entry, or the end of the entries once it is off the array,
+    /// where the next element appended lands on it. [`LOST`] where whp cannot tell where PHP has
+    /// it.
+    pos: usize,
+    /// PHP surely holds the array as a list numbered from 0 in order with no empty places, which
+    /// `array_values` hands back as it is.
+    packed: bool,
+    /// PHP may hold empty places among the array's elements: one was removed, or an int key was
+    /// written past the next one.
+    sparse: bool,
+    /// PHP surely holds the array as a table of keys rather than a list: a string key was written
+    /// to it. It puts every element added after the ones it holds.
+    keyed: bool,
+    /// The most places PHP may have used for the array's elements, the empty ones among them.
+    used: usize,
+    /// PHP shares the array with a holder whp copied it apart for, so PHP may copy it before a
+    /// write that whp makes in place.
+    twin: bool,
+}
+
+/// The pointer of an array where whp cannot tell where PHP has it: off the array when PHP may
+/// have moved its elements together under it, or when PHP may have copied the array for a write
+/// whp made in place.
+const LOST: usize = usize::MAX;
+
+/// What reading or moving a [`LOST`] pointer meets.
+const LOST_POINTER: &str = "an array's pointer, off the array when PHP may have moved it";
+
+/// The places PHP first holds an array's elements in. Once it has used them all, an element added
+/// after others were removed may move the rest together, and a pointer off the array is no
+/// longer where that element lands.
+const FIRST_ROOM: usize = 8;
+
+/// How `next`, `prev`, `reset` and `end` move an array's pointer.
+#[derive(Clone, Copy)]
+pub enum Move {
+    Next,
+    Prev,
+    First,
+    Last,
 }
 
 impl Array {
@@ -149,7 +190,52 @@ impl Array {
             index: HashTable::with_capacity(room),
             len: 0,
             next: None,
+            pos: 0,
+            packed: true,
+            sparse: false,
+            keyed: false,
+            used: 0,
+            twin: false,
         }
+    }
+
+    /// Whether the pointer is off the array, past its last entry.
+    fn off(&self) -> bool {
+        self.pos == self.entries.len()
+    }
+
+    /// The position of the first live entry at or after `from`, or the end of the entries.
+    fn live_from(&self, from: usize) -> usize {
+        (from..self.entries.len())
+            .find(|&p| self.entries[p].is_some())
+            .unwrap_or(self.entries.len())
+    }
+
+    /// The pointer put on the first element, or off an array with none.
+    fn rewind(&mut self) {
+        self.pos = self.live_from(0);
+    }
+
+    /// What an array made again from this one's live entries, in order, carries over: the
+    /// pointer on the same element, or off the array; and what PHP may hold of it. A copy
+    /// `apart` from a holder that shares the array puts a pointer that is off the array on its
+    /// first element, as PHP does.
+    fn carry_to(&self, new: &mut Array, apart: bool) {
+        new.pos = if self.pos == LOST {
+            LOST
+        } else if self.off() {
+            if apart { 0 } else { new.entries.len() }
+        } else {
+            self.entries[..self.pos]
+                .iter()
+                .filter(|e| e.is_some())
+                .count()
+        };
+        new.packed = self.packed;
+        new.sparse = self.sparse;
+        new.keyed = self.keyed;
+        new.used = self.used.max(new.entries.len());
+        new.twin = self.twin && !apart;
     }
 
     /// The bytes the array holds beyond its own place in its block.
@@ -494,7 +580,8 @@ impl Blocks {
             Value::Str(s) => Value::Str(self.settle_str(s, h)),
             Value::Array(r) if r.block as usize > h => {
                 let mut seen = HashSet::new();
-                self.settle_in(v, h, &mut seen)
+                let shared = self.holds_elsewhere(v, 1);
+                self.settle_in(v, h, &mut seen, shared)
             }
             v => v,
         }
@@ -509,8 +596,9 @@ impl Blocks {
     }
 
     /// `settle`, with the cells already met: each is visited once, so an array that holds itself
-    /// is copied once over.
-    fn settle_in(&mut self, v: Value, h: usize, seen: &mut HashSet<u32>) -> Value {
+    /// is copied once over. Where another holder keeps `v` as well (`shared`), PHP shares one
+    /// array between them, and both copies say so.
+    fn settle_in(&mut self, v: Value, h: usize, seen: &mut HashSet<u32>, shared: bool) -> Value {
         match v {
             Value::Str(s) => Value::Str(self.settle_str(s, h)),
             Value::Array(r) if r.block as usize > h => {
@@ -526,7 +614,8 @@ impl Blocks {
                     let s = match s {
                         Slot::Val(e) => {
                             self.share(e);
-                            Slot::Val(self.settle_in(e, h, seen))
+                            let kept = shared || self.holds_elsewhere(e, 2);
+                            Slot::Val(self.settle_in(e, h, seen, kept))
                         }
                         Slot::Ref(c) => {
                             self.settle_cell_in(c, h, seen);
@@ -537,12 +626,23 @@ impl Blocks {
                     new.append(hash, k, s);
                 }
                 new.next = next;
+                self.array(r).carry_to(&mut new, false);
+                if shared {
+                    new.twin = true;
+                    self.array_mut(r).twin = true;
+                }
                 let a = self.adopt_array(h, new);
                 self.release(v);
                 Value::Array(a)
             }
             v => v,
         }
+    }
+
+    /// Whether more than `moved` holders hold `v`, an array: someone keeps it besides the holders
+    /// being moved.
+    fn holds_elsewhere(&self, v: Value, moved: u32) -> bool {
+        matches!(v, Value::Array(r) if self.array(r).refs > moved)
     }
 
     fn settle_cell_in(&mut self, c: CellRef, h: usize, seen: &mut HashSet<u32>) {
@@ -552,7 +652,8 @@ impl Blocks {
         self.cell_mut(c).home = h as u32;
         self.list_home(h, c);
         let v = self.cell(c).value;
-        let v = self.settle_in(v, h, seen);
+        let shared = self.holds_elsewhere(v, 1);
+        let v = self.settle_in(v, h, seen, shared);
         self.cell_mut(c).value = v;
     }
 
@@ -1178,6 +1279,84 @@ impl Blocks {
         self.array(r).entries.iter().flatten().copied().collect()
     }
 
+    // -----------------------------------------------------------------------------------------
+    // The pointer
+
+    /// The element the array's pointer is on, or none once it is off the array. Where whp cannot
+    /// tell where PHP has the pointer, it is refused.
+    pub fn current(&self, r: ArrayRef, line: u32) -> Result<Option<(Key, Value)>, Refusal> {
+        let a = self.array(r);
+        if a.pos == LOST {
+            return Err(Refusal::at(LOST_POINTER, line));
+        }
+        Ok(a.entries
+            .get(a.pos)
+            .copied()
+            .flatten()
+            .map(|(k, s)| (k, self.deref(s))))
+    }
+
+    /// Moves the array's pointer: to the next or the previous element, where off the array it
+    /// stays; or to the first or the last, off an empty array. Gives back the element it is then
+    /// on, as [`Blocks::current`] does.
+    pub fn step(
+        &mut self,
+        r: ArrayRef,
+        how: Move,
+        line: u32,
+    ) -> Result<Option<(Key, Value)>, Refusal> {
+        let a = self.array_mut(r);
+        let end = a.entries.len();
+        a.pos = match how {
+            Move::First => a.live_from(0),
+            Move::Last => (0..end)
+                .rev()
+                .find(|&p| a.entries[p].is_some())
+                .unwrap_or(end),
+            _ if a.pos == LOST => return Err(Refusal::at(LOST_POINTER, line)),
+            _ if a.off() => end,
+            Move::Next => a.live_from(a.pos + 1),
+            Move::Prev => (0..a.pos)
+                .rev()
+                .find(|&p| a.entries[p].is_some())
+                .unwrap_or(end),
+        };
+        self.current(r, line)
+    }
+
+    /// Whether the array's pointer is on its first element, or the array has none, so a copy of
+    /// it would have its pointer where it is.
+    pub fn pointer_at_first(&self, r: ArrayRef) -> bool {
+        let a = self.array(r);
+        a.pos == a.live_from(0)
+    }
+
+    /// Whether PHP surely holds the array as a list numbered from 0 in order with no empty
+    /// places.
+    pub fn packed(&self, r: ArrayRef) -> bool {
+        self.array(r).packed
+    }
+
+    /// An array made from another's elements, which PHP may hold as that one or as a list of its
+    /// own: what PHP may hold of it is carried over, its pointer kept on the first element.
+    pub fn held_as(&mut self, r: ArrayRef, from: ArrayRef) {
+        let (sparse, used) = (self.array(from).sparse, self.array(from).used);
+        let a = self.array_mut(r);
+        a.packed = false;
+        a.sparse |= sparse;
+        a.used = a.used.max(used);
+    }
+
+    /// Array `r`, nobody else holding it in whp, is about to be written in place. Where PHP shares
+    /// it with a copy whp made, PHP may copy it first, and a pointer off the array is no longer
+    /// told.
+    pub fn writing(&mut self, r: ArrayRef) {
+        let a = self.array_mut(r);
+        if a.twin && a.off() {
+            a.pos = LOST;
+        }
+    }
+
     /// Puts `s` under `key` as it is; the slot it replaces is given back to release. A new key
     /// past the elements PHP holds in one array is refused.
     fn set_slot(
@@ -1196,6 +1375,7 @@ impl Blocks {
                 line,
             ));
         }
+        let append_key = a.next.unwrap_or(0);
         if let Key::Int(i) = key {
             a.next = Some(match a.next {
                 Some(n) => n.max(i.saturating_add(1)),
@@ -1207,6 +1387,20 @@ impl Blocks {
             a.entries[pos] = Some((held, s));
             return Ok(Some(old));
         }
+        // A pointer off the array lands on the element appended, unless PHP may have moved its
+        // elements together first, or put this one elsewhere.
+        let appended = matches!(key, Key::Int(i) if i == append_key);
+        if a.off() && a.sparse && (a.used >= FIRST_ROOM || !(appended || a.keyed)) {
+            a.pos = LOST;
+        }
+        a.packed &= matches!(key, Key::Int(i) if i == a.len as i64);
+        a.keyed |= matches!(key, Key::Str(_));
+        if let Key::Int(i) = key {
+            a.sparse |= i > append_key;
+            let reach = usize::try_from(i).map_or(0, |i| i.saturating_add(1));
+            a.used = a.used.max(reach);
+        }
+        a.used = a.used.max(a.entries.len() + 1);
         let before = a.bytes();
         a.append(hash, key, s);
         let after = a.bytes();
@@ -1237,8 +1431,19 @@ impl Blocks {
         self.push_slot(r, Slot::Val(v), line)
     }
 
-    /// Removes `key`; its slot is given back to release.
+    /// Removes `key`, as `unset` does; its slot is given back to release. A pointer on it moves on
+    /// to the next element, or off the array.
     pub fn remove(&mut self, r: ArrayRef, key: Key) -> Option<Slot> {
+        let old = self.take(r, key)?;
+        let a = self.array_mut(r);
+        a.packed = false;
+        a.sparse = true;
+        Some(old)
+    }
+
+    /// Removes `key`, giving back its slot to release; a pointer on it moves on to the next
+    /// element, or off the array.
+    fn take(&mut self, r: ArrayRef, key: Key) -> Option<Slot> {
         let hash = self.hash_key(key);
         let pos = self.find(r, key, hash)?;
         let a = self.array_mut(r);
@@ -1247,30 +1452,45 @@ impl Blocks {
         }
         let old = a.entries[pos].take().map(|(_, s)| s);
         a.len -= 1;
+        if a.pos == pos {
+            a.pos = a.live_from(pos);
+        }
         old
     }
 
-    /// Removes the last element, as `array_pop` does, giving back its slot to release. Where its
-    /// key is the int just below the next one, the next append takes that key again.
+    /// Removes the last element, as `array_pop` does, giving back its slot to release, and puts
+    /// the pointer on the first element. Where its key is the int just below the next one, the
+    /// next append takes that key again.
     pub fn pop(&mut self, r: ArrayRef) -> Option<Slot> {
-        let (key, _) = *self.array(r).entries.iter().rev().flatten().next()?;
-        let old = self.remove(r, key);
+        let Some(&(key, _)) = self.array(r).entries.iter().rev().flatten().next() else {
+            self.array_mut(r).rewind();
+            return None;
+        };
+        let old = self.take(r, key);
         let a = self.array_mut(r);
         if let Key::Int(i) = key
             && i.checked_add(1) == a.next
         {
             a.next = Some(i);
         }
+        a.rewind();
         old
     }
 
     /// Removes the first element, as `array_shift` does, giving back its slot to release; the
-    /// int keys after it are numbered again from 0. An empty array is left as it is.
+    /// int keys after it are numbered again from 0, and the pointer is put on the first element.
     pub fn shift(&mut self, r: ArrayRef) -> Option<Slot> {
-        let (key, _) = *self.array(r).entries.iter().flatten().next()?;
-        let old = self.remove(r, key);
+        let Some(&(key, _)) = self.array(r).entries.iter().flatten().next() else {
+            self.array_mut(r).rewind();
+            return None;
+        };
+        let packed = self.array(r).packed;
+        let old = self.take(r, key);
         let ints = self.renumber(r, Vec::new());
-        self.array_mut(r).next = Some(ints);
+        let a = self.array_mut(r);
+        a.next = Some(ints);
+        a.packed = packed;
+        a.sparse |= !packed;
         old
     }
 
@@ -1290,13 +1510,17 @@ impl Blocks {
             front.push(Slot::Val(self.settle(v, r.block as usize)));
         }
         let ints = self.renumber(r, front);
-        self.array_mut(r).next = (ints > 0).then_some(ints);
+        let a = self.array_mut(r);
+        a.next = (ints > 0).then_some(ints);
+        a.packed = ints as usize == a.len;
+        a.sparse &= !a.packed;
+        a.keyed &= !a.packed;
         Ok(())
     }
 
     /// Makes array `r` again in place: `front` first, under int keys, then its live elements,
-    /// every int key numbered from 0 in order and every string key kept. Its holders stay. Gives
-    /// back how many int keys it has.
+    /// every int key numbered from 0 in order and every string key kept, the pointer on the first
+    /// element. Its holders stay. Gives back how many int keys it has.
     fn renumber(&mut self, r: ArrayRef, front: Vec<Slot>) -> i64 {
         let items: Vec<(Key, Slot)> = front
             .into_iter()
@@ -1317,6 +1541,10 @@ impl Blocks {
         }
         let a = self.array_mut(r);
         new.refs = a.refs;
+        new.sparse = a.sparse;
+        new.keyed = a.keyed;
+        new.used = a.used.max(new.entries.len());
+        new.twin = a.twin;
         let before = a.bytes();
         let after = new.bytes();
         *a = new;
@@ -1327,10 +1555,12 @@ impl Blocks {
     /// Makes array `r` again in place with its live elements in `order`, given as their positions
     /// among the live elements, as the sorts leave it. Where `renumber`, the keys are numbered from
     /// 0 in the new order and the next append follows them; otherwise every key and the next
-    /// append's key are kept. Its holders stay. An empty array is left as it is.
+    /// append's key are kept. The pointer is put on the first element. Its holders stay. An empty
+    /// array is left as it is, its pointer off it.
     pub fn reorder(&mut self, r: ArrayRef, order: &[usize], renumber: bool) {
         let live = self.slots(r);
         if live.is_empty() {
+            self.array_mut(r).rewind();
             return;
         }
         let mut new = Array::new(live.len());
@@ -1346,6 +1576,13 @@ impl Blocks {
         } else {
             a.next
         };
+        // `sort` and `rsort` leave a list PHP holds whole; the sorts that keep the keys leave
+        // one it may not.
+        new.packed = renumber;
+        new.sparse = a.sparse && !renumber;
+        new.keyed = a.keyed && !renumber;
+        new.used = a.used.max(new.entries.len());
+        new.twin = a.twin;
         let before = a.bytes();
         let after = new.bytes();
         *a = new;
@@ -1354,8 +1591,24 @@ impl Blocks {
 
     /// A copy of the array in block `d`, for a holder to write: it shares every element value
     /// with it, and every reference held elsewhere too. An element whose cell has no other holder
-    /// is copied as its value.
+    /// is copied as its value. A copy apart from another holder puts a pointer that is off the
+    /// array on its first element; one of an array nobody else holds keeps it off.
     pub fn copy(&mut self, d: usize, r: ArrayRef) -> ArrayRef {
+        let apart = self.array(r).refs > 1;
+        let a = self.copy_with(d, r, apart);
+        if !apart {
+            self.writing(a);
+        }
+        a
+    }
+
+    /// A copy of the array in block `d`, as [`Blocks::copy`] makes it, that is always apart from
+    /// it, as the result of `+` is.
+    pub fn copy_apart(&mut self, d: usize, r: ArrayRef) -> ArrayRef {
+        self.copy_with(d, r, true)
+    }
+
+    fn copy_with(&mut self, d: usize, r: ArrayRef, apart: bool) -> ArrayRef {
         let src = self.array(r);
         let (next, len) = (src.next, src.len);
         let items = src.items();
@@ -1379,6 +1632,7 @@ impl Blocks {
             new.append(hash, k, s);
         }
         new.next = next;
+        self.array(r).carry_to(&mut new, apart);
         self.adopt_array(d, new)
     }
 

@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: current() expects exactly 1 argument, 2 given in /w/pointer_current_twoargs.php:1
+Stack trace:
+#0 /w/pointer_current_twoargs.php(1): current(Array, 1)
+#1 {main}
+  thrown in /w/pointer_current_twoargs.php on line 1
