@@ -1,0 +1,56 @@
+1: string(3) "xbc"
+2: string(6) "abc  x"
+3: string(3) "abx"
+4: string(3) "xbc"
+5: string(3) "axc"
+6: string(4) "abcx"
+7: string(1) "Q"
+string(3) "aQc"
+8: string(3) "abc"
+string(3) "zbc"
+9: string(3) "abz"
+10: array(1) {
+  ["k"]=>
+  string(5) "hallo"
+}
+11: array(1) {
+  ["k"]=>
+  string(5) "hello"
+}
+array(1) {
+  ["k"]=>
+  string(5) "Jello"
+}
+12: string(8) "Inner  !"
+13: string(3) "a7c"
+string(1) "1"
+string(1) "5"
+string(3) "a15"
+15: string(1) "x"
+16: string(4) "   x"
+17: string(3) "wxy"
+18: string(3) "zyx"
+19: string(10) "axc      !"
+20: string(3) "a00"
+21: string(6) "abc  y"
+22: string(1) "x"
+string(5) "abc x"
+23: string(3) "abc"
+24: array(1) {
+  ["s"]=>
+  string(4) "ab z"
+}
+25: ayc
+26: string(1) "z"
+string(1) "z"
+27: string(3) "Zbc"
+string(3) "abc"
+28: cbc
+29: 1001
+30: string(9) "0 1 2 3 4"
+bool(true)
+bool(true)
+bool(true)
+bool(false)
+string(1) "b"
+string(4) "none"

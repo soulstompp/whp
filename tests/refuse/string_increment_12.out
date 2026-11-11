@@ -1,0 +1,4 @@
+
+Deprecated: Decrement on empty string is deprecated as non-numeric in /w/string_increment_12.php on line 2
+int(-1)
+after

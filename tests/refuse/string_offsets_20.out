@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Cannot use assign-op operators with string offsets in /w/string_offsets_20.php:2
+Stack trace:
+#0 {main}
+  thrown in /w/string_offsets_20.php on line 2

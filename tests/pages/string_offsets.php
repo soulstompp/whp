@@ -1,0 +1,33 @@
+<?php
+// Writing one byte at a string's offset: a new string, padded with spaces past its end.
+$s = 'abc'; $s[0] = 'x'; echo "1: "; var_dump($s);
+$s = 'abc'; $s[5] = 'x'; echo "2: "; var_dump($s);
+$s = 'abc'; $s[-1] = 'x'; echo "3: "; var_dump($s);
+$s = 'abc'; $s[-3] = 'x'; echo "4: "; var_dump($s);
+$s = 'abc'; $s['1'] = 'x'; echo "5: "; var_dump($s);
+$s = 'abc'; $s[3] = 'x'; echo "6: "; var_dump($s);
+$s = 'abc'; $r = ($s[1] = 'Q'); echo "7: "; var_dump($r, $s);
+$s = 'abc'; $t = $s; $t[0] = 'z'; echo "8: "; var_dump($s, $t);
+$s = 'abc'; $q = &$s; $q[2] = 'z'; echo "9: "; var_dump($s);
+$a = ['k' => 'hello']; $a['k'][1] = 'a'; echo "10: "; var_dump($a);
+$a = ['k' => 'hello']; $b = $a; $b['k'][0] = 'J'; echo "11: "; var_dump($a, $b);
+function inner() { $s = 'inner'; $s[0] = 'I'; $s[7] = '!'; return $s; } echo "12: "; var_dump(inner());
+$s = 'abc'; $s[1] = 7; echo "13: "; var_dump($s);
+$s = 'abc'; var_dump($s[1] = true, $s[2] = 5.0, $s);
+$s = ''; $s[0] = 'x'; echo "15: "; var_dump($s);
+$s = ''; $s[3] = 'x'; echo "16: "; var_dump($s);
+$s = 'abc'; $s[' 1'] = 'x'; $s['2 '] = 'y'; $s["\n0"] = 'w'; echo "17: "; var_dump($s);
+$s = 'abc'; $s['-1'] = 'x'; $s['+1'] = 'y'; $s['-0'] = 'z'; echo "18: "; var_dump($s);
+$s = 'abc'; $s['01'] = 'x'; $s['9'] = '!'; echo "19: "; var_dump($s);
+$s = 'abc'; $s[1] = '0'; $s[2] = 0; echo "20: "; var_dump($s);
+$s = 'abc'; $s[0] ??= 'x'; $s[5] ??= 'y'; echo "21: "; var_dump($s);
+$s = 'abc'; $r = ($s[4] ??= 'x'); echo "22: "; var_dump($r, $s);
+$s = 'abc'; $s[-3] ??= 'x'; $s[' 1'] ??= 'y'; $s[true] ??= 'z'; $s[null] ??= 'n'; echo "23: "; var_dump($s);
+$a = ['s' => 'ab']; $a['s'][3] ??= 'z'; echo "24: "; var_dump($a);
+$s = 'abc'; $s[1] = 'x'; $s[1] = 'y'; echo "25: ", $s, "\n";
+$s = 'abc'; $u = $v = ($s[0] = 'z'); echo "26: "; var_dump($u, $v);
+function edit($s) { $s[0] = 'Z'; return $s; } $s = 'abc'; echo "27: "; var_dump(edit($s), $s);
+$s = 'abc'; foreach ([0, 1, 2] as $i) { $s[$i] = $s[2 - $i]; } echo "28: ", $s, "\n";
+$s = 'abc'; $s[1000] = 'x'; echo "29: ", strlen($s), "\n";
+function pad() { $o = ''; for ($i = 0; $i < 5; $i++) { $o[$i * 2] = (string) $i; } return $o; } echo "30: "; var_dump(pad());
+$s = 'abc'; var_dump(isset($s[' 1']), isset($s[true]), isset($s[null]), isset($s['1x']), $s['1 '] ?? 'none', $s[-9] ?? 'none');

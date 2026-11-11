@@ -285,10 +285,28 @@ enum Writing {
     Step,
 }
 
-/// What `++` (`inc`) or `--` makes of a value: an int past its range becomes a float, and null
-/// becomes 1 under `++`. Anything else is refused, as PHP warns about or deprecates it.
-fn stepped(old: Value, inc: bool, line: u32) -> Result<Value, Refusal> {
+/// What `++` (`inc`) or `--` makes of a value: an int past its range becomes a float, null
+/// becomes 1 under `++`, and a numeric string becomes its number, stepped. Anything else is
+/// refused, as PHP warns about or deprecates it.
+fn stepped(blocks: &Blocks, old: Value, inc: bool, line: u32) -> Result<Value, Refusal> {
     let step = if inc { 1.0 } else { -1.0 };
+    let old = match old {
+        Value::Str(s) => match numeric(blocks.bytes(s)) {
+            Numeric::Int(i) => Value::Int(i),
+            Numeric::Float(x) => Value::Float(x),
+            _ => {
+                return Err(Refusal::at(
+                    if inc {
+                        "++ on a string that is not numeric, which PHP deprecates"
+                    } else {
+                        "-- on a string that is not numeric, which PHP deprecates"
+                    },
+                    line,
+                ));
+            }
+        },
+        old => old,
+    };
     Ok(match old {
         Value::Null if inc => Value::Int(1),
         Value::Int(i) => {
@@ -302,6 +320,14 @@ fn stepped(old: Value, inc: bool, line: u32) -> Result<Value, Refusal> {
         Value::Float(x) => Value::Float(x + step),
         _ => return Err(Refusal::at("++ or -- on something other than an int", line)),
     })
+}
+
+/// `+` of an array and something other than an array, which PHP throws for.
+fn union_of_other(line: u32) -> Refusal {
+    Refusal::at(
+        "+ of an array and something other than an array, which PHP throws for",
+        line,
+    )
 }
 
 fn emit(
@@ -449,10 +475,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let keys: Vec<Value> = self.stack[at..self.stack.len() - 1].to_vec();
                 self.stack.remove(at + n_keys);
                 self.stack.truncate(at);
-                self.blocks.share(v);
-                let place =
-                    self.place_at(f.scope, name(var), &keys, append, Writing::Value, line)?;
-                self.blocks.write(place, v, line)?;
+                let v = self.store_at(f.scope, name(var), &keys, append, v, line)?;
                 for k in keys {
                     self.blocks.release(k);
                 }
@@ -468,7 +491,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         line,
                     ));
                 };
-                let new = stepped(old, inc, line)?;
+                let new = stepped(&self.blocks, old, inc, line)?;
                 self.blocks.set_var(f.scope, name(var), new);
                 self.stack.push(if pre { new } else { old });
             }
@@ -487,7 +510,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let old = self
                     .blocks
                     .deref(self.blocks.slot(slot).expect("an element"));
-                let new = stepped(old, inc, line)?;
+                let new = stepped(&self.blocks, old, inc, line)?;
                 self.blocks.write(slot, new, line)?;
                 for k in keys {
                     self.blocks.release(k);
@@ -663,6 +686,17 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         line,
                     ));
                 };
+                if op == BinOp::Add
+                    && let (Value::Array(_), Value::Array(from)) = (a, b)
+                {
+                    let r = self.union_at(At::Var(f.scope, name(var)), from, line)?;
+                    self.blocks.release(b);
+                    if keep {
+                        self.blocks.share(r);
+                        self.stack.push(r);
+                    }
+                    return Ok(Flow::Go);
+                }
                 let r = match op {
                     BinOp::Concat => {
                         let pieces = [piece(a, line)?, piece(b, line)?];
@@ -694,6 +728,20 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let a = self
                     .blocks
                     .deref(self.blocks.slot(slot).expect("an element"));
+                if op == BinOp::Add
+                    && let (Value::Array(_), Value::Array(from)) = (a, b)
+                {
+                    let r = self.union_at(slot, from, line)?;
+                    self.blocks.release(b);
+                    if keep {
+                        self.blocks.share(r);
+                        self.stack.push(r);
+                    }
+                    for k in keys {
+                        self.blocks.release(k);
+                    }
+                    return Ok(Flow::Go);
+                }
                 let r = match op {
                     // `.=` grows the string in the element's home, so a loop of them stays as long
                     // as the string it makes.
@@ -965,17 +1013,17 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
             }
             Value::Str(s) => {
+                // Quietly, as `??`, `??=` and `isset` read, PHP takes a bool, null or a whole
+                // float as the int it casts to; a float with a fraction it deprecates there.
                 let offset = match key {
                     Value::Int(i) => Some(i),
-                    Value::Str(k) => {
-                        let k = self.blocks.bytes(k);
-                        match numeric(k) {
-                            Numeric::Int(i) if !k.iter().any(|b| b.is_ascii_whitespace()) => {
-                                Some(i)
-                            }
-                            _ => None,
-                        }
-                    }
+                    Value::Str(k) => match numeric(self.blocks.bytes(k)) {
+                        Numeric::Int(i) => Some(i),
+                        _ => None,
+                    },
+                    Value::Bool(b) if quiet => Some(b as i64),
+                    Value::Null if quiet => Some(0),
+                    Value::Float(x) if quiet => Some(crate::value::whole(x, line)?),
                     _ => None,
                 };
                 let s = self.blocks.bytes(s);
@@ -1026,10 +1074,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Some(Value::Str(_)) => Err(Refusal::at(
                 match why {
-                    Writing::Value => "writing to a string offset",
+                    Writing::Value => "a string offset used as an array, which PHP throws for",
                     Writing::Ref => "references to a string offset",
-                    Writing::Compound => "a compound assignment to a string offset",
-                    Writing::Step => "++ or -- on a string offset",
+                    Writing::Compound => {
+                        "a compound assignment to a string offset, which PHP throws for"
+                    }
+                    Writing::Step => "++ or -- on a string offset, which PHP throws for",
                 },
                 line,
             )),
@@ -1073,6 +1123,160 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Some(k) => At::Elem(arr, to_key(&self.blocks, k, line)?),
             None => At::Elem(arr, self.blocks.push(arr, Value::Null, line)?),
         })
+    }
+
+    /// `place += from` where both are arrays: the place's array made writable in its home and
+    /// `from`'s entries added under the keys it does not hold. Gives back the array.
+    fn union_at(&mut self, at: At, from: ArrayRef, line: u32) -> Result<Value, Refusal> {
+        let arr = self.container(at, Writing::Compound, line)?;
+        self.blocks.union_into(arr, from, line)?;
+        Ok(Value::Array(arr))
+    }
+
+    /// `$var[k1]…[kn] = v`, or `$var[k1]…[] = v` when `append`, taking the caller's holder of
+    /// `v`: the path made for a write and `v` written at its end. Where the last key is an offset
+    /// of a string, that string's byte is written instead. Gives back the value the assignment
+    /// gives: `v`, or the string of the byte written.
+    fn store_at(
+        &mut self,
+        scope: usize,
+        var: &'static [u8],
+        keys: &[Value],
+        append: bool,
+        v: Value,
+        line: u32,
+    ) -> Result<Value, Refusal> {
+        let walk = if append {
+            keys
+        } else {
+            &keys[..keys.len() - 1]
+        };
+        let mut at = At::Var(scope, var);
+        for k in walk {
+            let arr = self.container(at, Writing::Value, line)?;
+            at = At::Elem(arr, to_key(&self.blocks, *k, line)?);
+        }
+        if let Some(Value::Str(s)) = self.blocks.slot(at).map(|s| self.blocks.deref(s)) {
+            if append {
+                return Err(Refusal::at("[] on a string, which PHP throws for", line));
+            }
+            let b = self.write_offset(at, s, keys[keys.len() - 1], v, line)?;
+            self.blocks.release(v);
+            return Ok(Value::Str(byte(b)));
+        }
+        let arr = self.container(at, Writing::Value, line)?;
+        let place = if append {
+            At::Elem(arr, self.blocks.push(arr, Value::Null, line)?)
+        } else {
+            At::Elem(arr, to_key(&self.blocks, keys[keys.len() - 1], line)?)
+        };
+        self.blocks.share(v);
+        self.blocks.write(place, v, line)?;
+        Ok(v)
+    }
+
+    /// `$s[key] = v` on string `s`, which the slot at `at` holds: a new string, made in the slot's
+    /// home, with the one byte `v` writes at that offset, spaces filling any gap past the end.
+    /// Gives back the byte. What PHP warns about or throws for is refused.
+    fn write_offset(
+        &mut self,
+        at: At,
+        s: Str,
+        key: Value,
+        v: Value,
+        line: u32,
+    ) -> Result<u8, Refusal> {
+        let offset = match key {
+            Value::Int(i) => i,
+            Value::Str(k) => match numeric(self.blocks.bytes(k)) {
+                Numeric::Int(i) => i,
+                Numeric::Leading => {
+                    return Err(Refusal::at(
+                        "a string offset that only starts with a number, which PHP warns about",
+                        line,
+                    ));
+                }
+                _ => {
+                    return Err(Refusal::at(
+                        "a string offset that is not an int, which PHP throws for",
+                        line,
+                    ));
+                }
+            },
+            Value::Array(_) => {
+                return Err(Refusal::at(
+                    "an array as a string offset, which PHP throws for",
+                    line,
+                ));
+            }
+            Value::Null => {
+                return Err(Refusal::at(
+                    "null as a string offset, which PHP warns about",
+                    line,
+                ));
+            }
+            k => {
+                return Err(Refusal::at(
+                    format!(
+                        "a {} as a string offset, which PHP warns about",
+                        type_name(k)
+                    ),
+                    line,
+                ));
+            }
+        };
+        let b = match v {
+            Value::Array(_) => {
+                return Err(Refusal::at(
+                    "an array written to a string offset, which PHP warns about",
+                    line,
+                ));
+            }
+            v => {
+                let p = piece(v, line)?;
+                let bytes = match &p {
+                    Piece::Str(s) => self.blocks.bytes(*s),
+                    Piece::Text(t) => t.bytes(),
+                };
+                match bytes {
+                    [] => {
+                        return Err(Refusal::at(
+                            "an empty string written to a string offset, which PHP throws for",
+                            line,
+                        ));
+                    }
+                    [b] => *b,
+                    _ => {
+                        return Err(Refusal::at(
+                            "a string offset written with more than one byte, which PHP warns about",
+                            line,
+                        ));
+                    }
+                }
+            }
+        };
+        let old = self.blocks.bytes(s);
+        let len = old.len() as i64;
+        let pos = if offset < 0 { len + offset } else { offset };
+        if pos < 0 {
+            return Err(Refusal::at(
+                "a string offset before the string's start, which PHP warns about",
+                line,
+            ));
+        }
+        let pos = usize::try_from(pos).unwrap_or(usize::MAX);
+        crate::value::string_fits(pos.saturating_add(1).max(old.len()), line)?;
+        let mut out = old.to_vec();
+        if pos < out.len() {
+            out[pos] = b;
+        } else {
+            out.resize(pos, b' ');
+            out.push(b);
+        }
+        let home = self.blocks.value_home(at);
+        let new = self.blocks.adopt(home, out);
+        self.blocks.write(at, Value::Str(new), line)?;
+        Ok(b)
     }
 
     /// The slot a compound assignment or `++`/`--` reads and writes, `$var[k1]…[kn]` or
@@ -1286,7 +1490,16 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     fn binary(&mut self, op: BinOp, a: Value, b: Value, line: u32) -> Result<Value, Refusal> {
         let bl = &self.blocks;
         Ok(match op {
-            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Pow => {
+            BinOp::Add => match (a, b) {
+                (Value::Array(x), Value::Array(y)) => {
+                    let r = self.blocks.copy(self.blocks.depth(), x);
+                    self.blocks.union_into(r, y, line)?;
+                    Value::Array(r)
+                }
+                (Value::Array(_), _) | (_, Value::Array(_)) => return Err(union_of_other(line)),
+                _ => arith(op, to_number(bl, a, line)?, to_number(bl, b, line)?, line)?,
+            },
+            BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Pow => {
                 let (x, y) = (to_number(bl, a, line)?, to_number(bl, b, line)?);
                 arith(op, x, y, line)?
             }

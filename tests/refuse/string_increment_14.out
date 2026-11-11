@@ -1,0 +1,7 @@
+
+Deprecated: Increment on non-numeric string is deprecated, use str_increment() instead in /w/string_increment_14.php on line 2
+array(1) {
+  ["k"]=>
+  string(1) "c"
+}
+after

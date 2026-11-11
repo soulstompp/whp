@@ -241,3 +241,26 @@ fn dot_equals_on_an_element_grows_in_place() {
         );
     }
 }
+
+/// A loop of `+=` of two arrays adds to the array where it lives, in place: the request's blocks
+/// hold about as many bytes as the array, never a copy of it for every step.
+#[test]
+fn plus_equals_of_arrays_grows_in_place() {
+    let store = Files::default();
+    for src in [
+        "<?php $a = []; for ($i = 0; $i < 2000; $i++) { $a += [$i => $i]; } echo count($a);",
+        "<?php $a = ['k' => []]; for ($i = 0; $i < 2000; $i++) { $a['k'] += [$i => $i]; } echo count($a['k']);",
+        "<?php function f($p) { for ($i = 0; $i < 2000; $i++) { $p += [$i => $i]; } return count($p); } echo f([]);",
+    ] {
+        let page: &'static Page =
+            Box::leak(Box::new(compile_page(b"/t.php", src.as_bytes()).unwrap()));
+        let mut got = Vec::new();
+        let done = whp::run(&store, page, &mut got).unwrap();
+        assert_eq!(got, b"2000", "{src}");
+        assert!(
+            done.peak_bytes < 4_000_000,
+            "{src}: {} bytes at the peak",
+            done.peak_bytes
+        );
+    }
+}

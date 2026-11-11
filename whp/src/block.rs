@@ -1103,6 +1103,39 @@ impl Blocks {
         self.adopt_array(d, new)
     }
 
+    /// Adds to array `r` every entry of `from` under a key `r` does not hold, in `from`'s order,
+    /// as `+` of two arrays does: values are shared, and references as [`Blocks::copy`] shares
+    /// them, each settled into `r`'s block.
+    pub fn union_into(&mut self, r: ArrayRef, from: ArrayRef, line: u32) -> Result<(), Refusal> {
+        let home = r.block as usize;
+        for (hash, k, s) in self.array(from).items() {
+            if self.find(r, k, hash).is_some() {
+                continue;
+            }
+            let s = match s {
+                Slot::Ref(c) if self.cell(c).holders > 1 => {
+                    self.cell_mut(c).holders += 1;
+                    self.settle_cell(c, home);
+                    Slot::Ref(c)
+                }
+                s => {
+                    let v = self.deref(s);
+                    self.share(v);
+                    Slot::Val(self.settle(v, home))
+                }
+            };
+            let k = match k {
+                Key::Str(s) => Key::Str(self.settle_str(s, home)),
+                k => k,
+            };
+            if let Err(e) = self.set_slot(r, k, s, line) {
+                self.release_slot(s);
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+
     /// One more holder of a value.
     pub fn share(&mut self, v: Value) {
         if let Value::Array(r) = v {
