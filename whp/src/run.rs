@@ -219,6 +219,9 @@ struct Machine<'s, S: Store + ?Sized> {
     stack: Vec<Value>,
     frames: Vec<Frame>,
     walks: Vec<Walk>,
+    /// The sources of the lists bound by reference being written, the innermost last: each the
+    /// cell of the place or element it reads, with one holder for the list.
+    lists: Vec<CellRef>,
     /// The pieces of a concatenation, kept from one to the next.
     pieces: Vec<Piece>,
     /// What the last built-in wrote to the page.
@@ -405,6 +408,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             stack: Vec::new(),
             frames: Vec::new(),
             walks: Vec::new(),
+            lists: Vec::new(),
             pieces: Vec::new(),
             printed: Vec::new(),
             functions: HashMap::new(),
@@ -1130,32 +1134,106 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.frame().pc = end as usize;
                 }
             }
-            Op::IterNext { key, value, end } => {
-                let walk = self.walks.last_mut().expect("a walk");
-                let next = loop {
-                    let (entry, n) = self.blocks.at(walk.array, walk.pos);
-                    if walk.pos >= n {
-                        break None;
+            Op::IterNext { key, value, end } => match self.step_value() {
+                None => self.frame().pc = end as usize,
+                Some((k, v)) => {
+                    self.blocks.share(v);
+                    self.blocks.set_var(f.scope, name(value), v);
+                    if let Some(key) = key {
+                        self.blocks.set_var(f.scope, name(key), k.value());
                     }
-                    walk.pos += 1;
-                    if entry.is_some() {
-                        break entry;
-                    }
-                };
-                match next {
+                }
+            },
+            Op::IterList { key, end } if self.walks.last().is_some_and(|w| w.cell.is_some()) => {
+                match self.step_ref_cell(line)? {
                     None => self.frame().pc = end as usize,
-                    Some((k, v)) => {
-                        self.blocks.share(v);
-                        self.blocks.set_var(f.scope, name(value), v);
-                        if let Some(key) = key {
-                            self.blocks.set_var(f.scope, name(key), k.value());
+                    Some((k, c)) => {
+                        if key {
+                            self.stack.push(k.value());
                         }
+                        self.lists.push(c);
                     }
                 }
             }
+            Op::IterList { key, end } => match self.step_value() {
+                None => self.frame().pc = end as usize,
+                Some((k, v)) => {
+                    if key {
+                        self.stack.push(k.value());
+                    }
+                    self.blocks.share(v);
+                    self.stack.push(v);
+                }
+            },
             Op::PopIter => {
                 let walk = self.walks.pop().expect("a walk");
                 self.end_walk(walk);
+            }
+            Op::Raise(n) => {
+                let v = self.stack.remove(self.stack.len() - 1 - n as usize);
+                self.stack.push(v);
+            }
+            Op::ListGet => {
+                let key = self.pop();
+                let v = self.list_read(self.top(), key, line)?;
+                self.blocks.share(v);
+                self.blocks.release(key);
+                self.stack.push(v);
+            }
+            Op::ListSource(place) => {
+                let at = self.stack.len() - place.keys();
+                let keys: Vec<Value> = self.stack[at..].to_vec();
+                self.stack.truncate(at);
+                let src = self.place_of(f.scope, name(place.var), place, &keys, Writing::Ref, line);
+                for k in keys {
+                    self.blocks.release(k);
+                }
+                let c = self.blocks.cell_at(src?, line)?;
+                self.lists.push(c);
+            }
+            Op::ListCell => {
+                let key = self.pop();
+                let source = *self.lists.last().expect("a list's source");
+                let arr = self.list_array(source, line)?;
+                let k = to_key(&self.blocks, key, line)?;
+                self.blocks.release(key);
+                let c = self.blocks.cell_at(At::Elem(arr, k), line)?;
+                self.lists.push(c);
+            }
+            Op::ListGetRef => {
+                let key = self.pop();
+                let source = *self.lists.last().expect("a list's source");
+                let held = self.blocks.cell_value(source);
+                let v = self.list_read(held, key, line)?;
+                self.blocks.share(v);
+                self.blocks.release(key);
+                self.stack.push(v);
+            }
+            Op::ListBind(place) => {
+                let at = self.stack.len() - place.keys();
+                let keys: Vec<Value> = self.stack[at..].to_vec();
+                self.stack.truncate(at);
+                let c = self.lists.pop().expect("a list's element");
+                let to = self.place_of(f.scope, name(place.var), place, &keys, Writing::Ref, line);
+                for k in keys {
+                    self.blocks.release(k);
+                }
+                match to {
+                    Ok(to) => self.blocks.bind(to, c, line)?,
+                    Err(r) => {
+                        self.blocks.release_cell(c);
+                        return Err(r);
+                    }
+                }
+            }
+            Op::ListEnd { keep } => {
+                let c = self.lists.pop().expect("a list's source");
+                if keep {
+                    let v = self.blocks.cell_value(c);
+                    self.blocks.share(v);
+                    self.stack.push(v);
+                }
+                self.blocks.release_cell(c);
             }
             Op::Include(kind) => {
                 let path: Vec<u8> = match piece(self.top(), line)? {
@@ -1633,9 +1711,24 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         self.blocks.cell_at(at, line)
     }
 
-    /// One step of the innermost walk, by reference: its cell's array read, the walk restarted
-    /// where that is another array than the one it was on, and the next element, made a cell in
-    /// the array made writable, bound to `value`. Gives back whether there was one.
+    /// One step of the innermost walk, by value: the next element's key and value, if there is
+    /// one.
+    fn step_value(&mut self) -> Option<(Key, Value)> {
+        let walk = self.walks.last_mut().expect("a walk");
+        loop {
+            let (entry, n) = self.blocks.at(walk.array, walk.pos);
+            if walk.pos >= n {
+                return None;
+            }
+            walk.pos += 1;
+            if entry.is_some() {
+                return entry;
+            }
+        }
+    }
+
+    /// One step of the innermost walk, by reference, the next element bound to `value`. Gives
+    /// back whether there was one.
     fn step_ref(
         &mut self,
         scope: usize,
@@ -1643,6 +1736,21 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         value: &'static [u8],
         line: u32,
     ) -> Result<bool, Refusal> {
+        let Some((k, element)) = self.step_ref_cell(line)? else {
+            return Ok(false);
+        };
+        self.blocks.bind(At::Var(scope, value), element, line)?;
+        if let Some(key) = key {
+            self.blocks.set_var(scope, key, k.value());
+        }
+        Ok(true)
+    }
+
+    /// One step of the innermost walk, by reference: its cell's array read, the walk restarted
+    /// where that is another array than the one it was on, and the next element made a cell in
+    /// the array made writable. Gives back its key and its cell, with one holder for the caller,
+    /// if there is one.
+    fn step_ref_cell(&mut self, line: u32) -> Result<Option<(Key, CellRef)>, Refusal> {
         let w = self.walks.len() - 1;
         let c = self.walks[w].cell.expect("a walk by reference");
         let Value::Array(now) = self.blocks.cell_value(c) else {
@@ -1657,7 +1765,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             let (entry, n) = self.blocks.at(now, pos);
             if pos >= n {
                 self.walks[w].pos = pos;
-                return Ok(false);
+                return Ok(None);
             }
             if entry.is_some() {
                 break;
@@ -1672,11 +1780,53 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             unreachable!("a live entry")
         };
         let element = self.blocks.cell_at(At::Elem(array, k), line)?;
-        self.blocks.bind(At::Var(scope, value), element, line)?;
-        if let Some(key) = key {
-            self.blocks.set_var(scope, key, k.value());
+        Ok(Some((k, element)))
+    }
+
+    /// One place of a list read by value from `container`, with `key`: a null container gives
+    /// null. What PHP warns about is refused: a key that is not set, and a container that is
+    /// neither an array nor null.
+    fn list_read(&self, container: Value, key: Value, line: u32) -> Result<Value, Refusal> {
+        match container {
+            Value::Array(a) => {
+                let k = to_key(&self.blocks, key, line)?;
+                self.blocks.get(a, k).ok_or_else(|| {
+                    Refusal::at(
+                        "destructuring a key that is not set, which PHP warns about",
+                        line,
+                    )
+                })
+            }
+            Value::Null => Ok(Value::Null),
+            v => {
+                let a = if matches!(v, Value::Int(_)) {
+                    "an"
+                } else {
+                    "a"
+                };
+                Err(Refusal::at(
+                    format!("destructuring {a} {}, which PHP warns about", type_name(v)),
+                    line,
+                ))
+            }
         }
-        Ok(true)
+    }
+
+    /// The array the source of a list bound by reference holds, cell `c`, made writable in the
+    /// cell's home: null and false become an empty array without a word, as PHP makes them. A
+    /// string or another scalar is refused, as PHP throws for it.
+    fn list_array(&mut self, c: CellRef, line: u32) -> Result<ArrayRef, Refusal> {
+        match self.blocks.cell_value(c) {
+            Value::Array(a) => Ok(self.writable_in(c, a)),
+            Value::Null | Value::Bool(false) => {
+                let a = self.blocks.new_array(self.blocks.cell_home(c));
+                let old = self.blocks.hold_cell(c, Value::Array(a));
+                self.blocks.release(old);
+                Ok(a)
+            }
+            Value::Str(_) => Err(Refusal::at("references to a string offset", line)),
+            _ => Err(Refusal::at("a reference into a scalar", line)),
+        }
     }
 
     /// A copy for a write through cell `c` put `new` where `old` was: every walk by reference

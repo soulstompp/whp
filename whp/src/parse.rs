@@ -56,7 +56,7 @@ pub enum StmtKind<'s> {
     Foreach {
         subject: Expr<'s>,
         key: Option<&'s [u8]>,
-        value: &'s [u8],
+        value: AsValue<'s>,
         /// The line of the `&` before the value, when the value is taken by reference.
         by_ref: Option<u32>,
         body: Vec<Stmt<'s>>,
@@ -110,6 +110,46 @@ pub struct Item<'s> {
     pub value: Expr<'s>,
     /// The line of the `&` before the value, when the value is taken by reference.
     pub by_ref: Option<u32>,
+}
+
+/// What a `foreach` writes each value to: a variable, or the places of a list.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AsValue<'s> {
+    Var(&'s [u8]),
+    List(Pattern<'s>),
+}
+
+/// A list on the left of `=` or after `as`, `[…]` or `list(…)`: its places in order, `None` for
+/// each one left out, and the line of its opening bracket.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pattern<'s> {
+    pub places: Vec<Option<ListPlace<'s>>>,
+    pub line: u32,
+}
+
+/// One place of a list: the key it reads, if it names one, what it writes, and the line of the
+/// `&` before it, when the place is bound by reference.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListPlace<'s> {
+    pub key: Option<Expr<'s>>,
+    pub target: Target<'s>,
+    pub by_ref: Option<u32>,
+}
+
+/// What a list's place writes: a variable or an element, or the places of a list inside it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Target<'s> {
+    Place(Expr<'s>),
+    List(Pattern<'s>),
+}
+
+impl Pattern<'_> {
+    /// Whether a place of the list, or of a list inside it, is bound by reference.
+    pub fn has_ref(&self) -> bool {
+        self.places.iter().flatten().any(|p| {
+            p.by_ref.is_some() || matches!(&p.target, Target::List(inner) if inner.has_ref())
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -206,7 +246,14 @@ pub enum Expr<'s> {
         place: Box<Expr<'s>>,
         line: u32,
     },
-    Array(Vec<Item<'s>>, u32),
+    /// An array literal, and whether it is written `[…]` rather than `array(…)`: only the first
+    /// may be a list.
+    Array(Vec<Item<'s>>, u32, bool),
+    /// `list(…)`, or `[…]` with an item left out, whether it is written `[…]`, and its line:
+    /// only the left of `=` or a `foreach`'s `as` may hold one.
+    List(Vec<Option<Item<'s>>>, bool, u32),
+    /// `list = value`, and the line of its `=`.
+    Destructure(Pattern<'s>, Box<Expr<'s>>, u32),
     Match {
         subject: Box<Expr<'s>>,
         arms: Vec<(Option<Vec<Expr<'s>>>, Expr<'s>)>,
@@ -327,7 +374,6 @@ fn construct(t: &Tok<'_>, next: Option<&Tok<'_>>) -> Option<&'static str> {
             Kw::Yield => "generators",
             Kw::Namespace | Kw::Use => "namespaces",
             Kw::Goto => "goto",
-            Kw::List => "list()",
             Kw::Declare | Kw::EndDeclare => "declare",
             Kw::Eval => "eval",
             Kw::Exit | Kw::Die => "exit",
@@ -525,29 +571,39 @@ fn for_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
     })
 }
 
+/// What a `foreach` writes after `as` or `=>`: `&` and a variable, a variable, or a list, which
+/// is refused by name where PHP refuses it.
+#[allow(clippy::type_complexity)]
+fn foreach_target<'s>(
+    i: &mut In<'_, 's>,
+) -> PResult<(Option<u32>, Result<AsValue<'s>, (&'static str, u32)>)> {
+    let by_ref = amp(i)?;
+    if by_ref.is_some() || i.first().is_some_and(|t| t.kind == Kind::Variable) {
+        return Ok((by_ref, Ok(AsValue::Var(variable_name(i)?))));
+    }
+    let list = primary(i)?;
+    if !matches!(list, Expr::Array(_, _, true) | Expr::List(..)) {
+        return fail.parse_next(i);
+    }
+    Ok((None, pattern_of(list, None).map(AsValue::List)))
+}
+
 fn foreach_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
-    let (_, _, subject, _, first_ref, first) = (
-        kw(Kw::Foreach),
-        ch(b'('),
-        expr,
-        kw(Kw::As),
-        amp,
-        variable_name,
-    )
-        .parse_next(i)?;
-    let second = opt(preceded(
-        kind(Kind::Op(Op::DoubleArrow)),
-        (amp, variable_name),
-    ))
-    .parse_next(i)?;
+    let (_, _, subject, _, (first_ref, first)) =
+        (kw(Kw::Foreach), ch(b'('), expr, kw(Kw::As), foreach_target).parse_next(i)?;
+    let second = opt(preceded(kind(Kind::Op(Op::DoubleArrow)), foreach_target)).parse_next(i)?;
     ch(b')').parse_next(i)?;
-    let (key, value, by_ref) = match second {
-        // A key is never taken by reference.
-        Some(_) if first_ref.is_some() => return fail.parse_next(i),
-        Some((by_ref, v)) => (Some(first), v, by_ref),
-        None => (None, first, first_ref),
+    let (key, value, by_ref) = match (first, second) {
+        // A key is never taken by reference, and never a list.
+        (Ok(AsValue::Var(k)), Some((by_ref, v))) if first_ref.is_none() => (Some(k), v, by_ref),
+        (_, Some(_)) => return fail.parse_next(i),
+        (v, None) => (None, v, first_ref),
     };
     let body = alt((delimited(ch(b':'), inner, (kw(Kw::EndForeach), end)), body)).parse_next(i)?;
+    let value = match value {
+        Ok(v) => v,
+        Err((what, line)) => return Ok(StmtKind::Expr(Expr::Refused { what, line })),
+    };
     Ok(StmtKind::Foreach {
         subject,
         key,
@@ -853,6 +909,12 @@ pub fn expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
 }
 
 fn assign<'s>(op: Option<BinOp>, place: Expr<'s>, value: Expr<'s>, line: u32) -> PResult<Expr<'s>> {
+    if op.is_none() && matches!(place, Expr::Array(_, _, true) | Expr::List(..)) {
+        return Ok(match pattern_of(place, None) {
+            Ok(p) => Expr::Destructure(p, Box::new(value), line),
+            Err((what, line)) => Expr::Refused { what, line },
+        });
+    }
     if !place.is_place() {
         return Err(ContextError::new());
     }
@@ -860,6 +922,64 @@ fn assign<'s>(op: Option<BinOp>, place: Expr<'s>, value: Expr<'s>, line: u32) ->
         None => Expr::Assign(Box::new(place), Box::new(value), line),
         Some(op) => Expr::AssignOp(op, Box::new(place), Box::new(value), line),
     })
+}
+
+/// The list a `[…]` or `list(…)` on the left of `=` or after `as` writes, inside a list written
+/// the way `outer` is, where there is one. What PHP refuses before the page runs is refused by
+/// name: an empty list, keyed and unkeyed places mixed, a place left out of a keyed list, `[]`
+/// inside `list()` or the other way round, and a place that is not a variable or an element.
+fn pattern_of(list: Expr<'_>, outer: Option<bool>) -> Result<Pattern<'_>, (&'static str, u32)> {
+    let (items, short, line) = match list {
+        Expr::Array(items, line, short) => (items.into_iter().map(Some).collect(), short, line),
+        Expr::List(items, short, line) => (items, short, line),
+        _ => unreachable!("a list"),
+    };
+    if outer.is_some_and(|o| o != short) {
+        return Err(("[] and list() mixed in one list, which PHP refuses", line));
+    }
+    let items: Vec<Option<Item<'_>>> = items;
+    if items.iter().all(Option::is_none) {
+        return Err(("an empty list, which PHP refuses", line));
+    }
+    let keyed = items.iter().flatten().any(|it| it.key.is_some());
+    if keyed && items.iter().flatten().any(|it| it.key.is_none()) {
+        return Err((
+            "a list with keyed and unkeyed places mixed, which PHP refuses",
+            line,
+        ));
+    }
+    if keyed && items.iter().any(Option::is_none) {
+        return Err(("a place left out of a keyed list, which PHP refuses", line));
+    }
+    let mut places = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(item) = item else {
+            places.push(None);
+            continue;
+        };
+        let target = match item.value {
+            Expr::Refused { what, line } => return Err((what, line)),
+            v @ (Expr::Array(_, _, true) | Expr::List(..)) if item.by_ref.is_none() => {
+                Target::List(pattern_of(v, Some(short))?)
+            }
+            v if v.is_place() => Target::Place(v),
+            Expr::Call { .. } => {
+                return Err(("a call's value written to, which PHP refuses", line));
+            }
+            _ => {
+                return Err((
+                    "a value that is not a place written to, which PHP refuses",
+                    line,
+                ));
+            }
+        };
+        places.push(Some(ListPlace {
+            key: item.key,
+            target,
+            by_ref: item.by_ref,
+        }));
+    }
+    Ok(Pattern { places, line })
 }
 
 fn inc_dec<'s>(pre: bool, inc: bool, place: Expr<'s>, line: u32) -> PResult<Expr<'s>> {
@@ -1090,12 +1210,22 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         Kind::Char(b'"') => double_quoted(i),
         Kind::StartHeredoc => heredoc(i),
         Kind::Char(b'(') => paren(i),
-        Kind::Char(b'[') => delimited(ch(b'['), array_items, ch(b']'))
-            .map(|items| Expr::Array(items, t.line))
-            .parse_next(i),
+        Kind::Char(b'[') => {
+            let items = delimited(ch(b'['), holed_items, ch(b']')).parse_next(i)?;
+            Ok(if items.iter().all(Option::is_some) {
+                Expr::Array(items.into_iter().flatten().collect(), t.line, true)
+            } else {
+                Expr::List(items, true, t.line)
+            })
+        }
+        Kind::Keyword(Kw::List) if i.get(1).is_some_and(|t| t.kind == Kind::Char(b'(')) => {
+            delimited((any, ch(b'(')), holed_items, ch(b')'))
+                .map(|items| Expr::List(items, false, t.line))
+                .parse_next(i)
+        }
         Kind::Keyword(Kw::Array) if i.get(1).is_some_and(|t| t.kind == Kind::Char(b'(')) => {
             delimited((any, ch(b'(')), array_items, ch(b')'))
-                .map(|items| Expr::Array(items, t.line))
+                .map(|items| Expr::Array(items, t.line, false))
                 .parse_next(i)
         }
         Kind::Keyword(Kw::Isset) => delimited(
@@ -1207,6 +1337,22 @@ fn argument<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
 /// array_items: `value`, `key => value`, separated by commas, a trailing comma allowed.
 fn array_items<'s>(i: &mut In<'_, 's>) -> PResult<Vec<Item<'s>>> {
     terminated(separated(0.., array_item, ch(b',')), opt(ch(b','))).parse_next(i)
+}
+
+/// The items of `[…]` or `list(…)`, any of which may be left out, `None` for each: a list may
+/// skip places. A comma after the last item is no item.
+fn holed_items<'s>(i: &mut In<'_, 's>) -> PResult<Vec<Option<Item<'s>>>> {
+    let mut items = Vec::new();
+    loop {
+        items.push(opt(array_item).parse_next(i)?);
+        if opt(ch(b',')).parse_next(i)?.is_none() {
+            break;
+        }
+    }
+    if items.last().is_some_and(Option::is_none) {
+        items.pop();
+    }
+    Ok(items)
 }
 
 /// array_item: `value`, `key => value`, `&value` or `key => &value`.

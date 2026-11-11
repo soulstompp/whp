@@ -1,0 +1,4 @@
+
+Fatal error: Cannot re-assign $this in /w/destructure_this_top.php on line 3
+Stack trace:
+#0 {main}

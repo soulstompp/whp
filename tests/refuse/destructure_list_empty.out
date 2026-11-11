@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use empty list in /w/destructure_list_empty.php on line 3
+Stack trace:
+#0 {main}

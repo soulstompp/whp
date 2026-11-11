@@ -1,0 +1,4 @@
+
+Fatal error: Can't use function return value in write context in /w/destructure_temp_place.php on line 3
+Stack trace:
+#0 {main}

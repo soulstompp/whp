@@ -1,0 +1,4 @@
+
+Fatal error: Assignments can only happen to writable values in /w/destructure_const_place.php on line 3
+Stack trace:
+#0 {main}

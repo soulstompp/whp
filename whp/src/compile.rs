@@ -10,7 +10,8 @@ use crate::Refusal;
 use crate::builtins;
 use crate::lex::lex;
 use crate::parse::{
-    BinOp, CastTo, Expr, IncludeKind, Item, Part, Stmt, StmtKind, UnOp, parse_page, significant,
+    AsValue, BinOp, CastTo, Expr, IncludeKind, Item, Part, Pattern, Stmt, StmtKind, Target, UnOp,
+    parse_page, significant,
 };
 
 const REFERENCES: &str = "references";
@@ -238,9 +239,37 @@ pub enum Op {
         value: u32,
         end: u32,
     },
+    /// The next step of a walk whose value a list takes: its key pushed where `key`, then, by
+    /// value, its value pushed, or, by reference, its element's cell made the list's source.
+    /// Jumps to `end` when the walk is done.
+    IterList {
+        key: bool,
+        end: u32,
+    },
     PopIter,
     Include(IncludeKind),
     Unmatched,
+    /// Moves the value under the top `n` values of the stack up to its top.
+    Raise(u32),
+    /// Pops a key and pushes that element of the value under it, which stays: one place of a
+    /// list read by value. A null value gives null.
+    ListGet,
+    /// Pops a place's keys and makes the place, made for a write, the source of a list whose
+    /// places are bound by reference.
+    ListSource(Path),
+    /// Pops a key and makes that element of the innermost list's source the source of what comes
+    /// next: a place bound to it, or a list inside the list. The source becomes an array first
+    /// where it is null, unset or false, and the element is made null where it is not there.
+    ListCell,
+    /// Pops a key and pushes that element of the innermost list's source, as it is now: a place
+    /// of a list bound by reference that is itself read by value.
+    ListGetRef,
+    /// Pops a place's keys and binds the place to the element [`Op::ListCell`] made the source.
+    ListBind(Path),
+    /// Ends the innermost list's source; its value pushed where `keep`.
+    ListEnd {
+        keep: bool,
+    },
 }
 
 /// A place as an instruction names it: its variable, how many keys follow it, and whether the
@@ -392,6 +421,7 @@ impl Emitter {
                 value,
                 end: target,
             },
+            Op::IterList { key, .. } => Op::IterList { key, end: target },
             Op::CoalesceDim { place, .. } => Op::CoalesceDim { place, end: target },
             Op::StaticBind { var, id, top, .. } => Op::StaticBind {
                 var,
@@ -647,28 +677,54 @@ impl PageCompiler {
                 by_ref,
                 body,
             } => {
+                // A list with a place bound by reference walks by reference.
+                let by_ref = by_ref.is_some()
+                    || matches!(value, AsValue::List(pattern) if pattern.has_ref());
                 match by_ref {
                     // A variable or an element is walked in its slot; anything else is a
                     // temporary the walk holds alone.
-                    Some(_) if is_place(subject) => {
+                    true if is_place(subject) => {
                         let place = self.path(e, subject, false)?;
                         e.at_line(s.line);
                         e.emit(Op::IterInitRef(Some(place)));
                     }
-                    Some(_) => {
+                    true => {
                         self.expr(e, subject)?;
                         e.at_line(s.line);
                         e.emit(Op::IterInitRef(None));
                     }
-                    None => {
+                    false => {
                         self.expr(e, subject)?;
                         e.emit(Op::IterInit);
                     }
                 }
                 let key = key.map(|k| self.var(e, k)).transpose()?;
-                let value = self.var(e, value)?;
                 let next = e.here();
-                let iter = e.emit(Op::IterNext { key, value, end: 0 });
+                let iter = match value {
+                    AsValue::Var(v) => {
+                        let value = self.var(e, v)?;
+                        e.emit(Op::IterNext { key, value, end: 0 })
+                    }
+                    // The value is written to the list's places first, then the key.
+                    AsValue::List(pattern) => {
+                        let iter = e.emit(Op::IterList {
+                            key: key.is_some(),
+                            end: 0,
+                        });
+                        if by_ref {
+                            self.unpack_ref(e, pattern)?;
+                            e.emit(Op::ListEnd { keep: false });
+                        } else {
+                            self.unpack(e, pattern)?;
+                            e.emit(Op::Pop);
+                        }
+                        if let Some(k) = key {
+                            e.emit(Op::Store(k));
+                            e.emit(Op::Pop);
+                        }
+                        iter
+                    }
+                };
                 e.loops.push(Loop {
                     kind: LoopKind::Foreach,
                     breaks: vec![iter],
@@ -972,6 +1028,148 @@ impl PageCompiler {
         Ok(())
     }
 
+    /// `list = value`: the value computed once, then each place written in turn, its key and its
+    /// own keys computed when its turn comes; the value is left on the stack. A list with a place
+    /// bound by reference takes a place as its source, made for a write.
+    fn destructure(
+        &mut self,
+        e: &mut Emitter,
+        pattern: &Pattern<'_>,
+        value: &Expr<'_>,
+        line: u32,
+    ) -> Result<(), Refusal> {
+        e.at_line(line);
+        if !pattern.has_ref() {
+            self.expr(e, value)?;
+            return self.unpack(e, pattern);
+        }
+        match value {
+            x if is_globals(x) => self.refuse(e, GLOBALS_REFERENCE),
+            x if is_place(x) => {
+                let source = self.path(e, x, false)?;
+                e.at_line(line);
+                e.emit(Op::ListSource(source));
+                self.unpack_ref(e, pattern)?;
+                e.at_line(line);
+                e.emit(Op::ListEnd { keep: true });
+                Ok(())
+            }
+            // PHP gives a notice and destructures the value.
+            Expr::Call { .. } => {
+                self.expr(e, value)?;
+                e.at_line(line);
+                e.emit(Op::Refuse(
+                    "a list bound by reference to a call's value, which PHP gives a notice for",
+                ));
+                Ok(())
+            }
+            Expr::Refused { .. } => self.expr(e, value),
+            _ => self.refuse(
+                e,
+                "a list bound by reference to a value that is not a place, which PHP refuses",
+            ),
+        }
+    }
+
+    /// The places of a list read by value from the value on the stack, which stays there.
+    fn unpack(&mut self, e: &mut Emitter, pattern: &Pattern<'_>) -> Result<(), Refusal> {
+        let mut index = 0;
+        for place in &pattern.places {
+            let Some(place) = place else {
+                index += 1;
+                continue;
+            };
+            self.list_key(e, place.key.as_ref(), &mut index)?;
+            e.at_line(pattern.line);
+            e.emit(Op::ListGet);
+            match &place.target {
+                Target::List(inner) => {
+                    self.unpack(e, inner)?;
+                    e.emit(Op::Pop);
+                }
+                Target::Place(x) => self.put(e, x, pattern.line)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// The places of a list whose source is the innermost one [`Op::ListSource`] or
+    /// [`Op::ListCell`] made: each bound by reference to its element, or read by value.
+    fn unpack_ref(&mut self, e: &mut Emitter, pattern: &Pattern<'_>) -> Result<(), Refusal> {
+        let mut index = 0;
+        for place in &pattern.places {
+            let Some(place) = place else {
+                index += 1;
+                continue;
+            };
+            self.list_key(e, place.key.as_ref(), &mut index)?;
+            e.at_line(pattern.line);
+            match &place.target {
+                Target::Place(x) if place.by_ref.is_some() => {
+                    e.emit(Op::ListCell);
+                    let to = self.path(e, x, true)?;
+                    e.at_line(pattern.line);
+                    e.emit(Op::ListBind(to));
+                }
+                Target::Place(x) => {
+                    e.emit(Op::ListGetRef);
+                    self.put(e, x, pattern.line)?;
+                }
+                Target::List(inner) if inner.has_ref() => {
+                    e.emit(Op::ListCell);
+                    self.unpack_ref(e, inner)?;
+                    e.emit(Op::ListEnd { keep: false });
+                }
+                Target::List(inner) => {
+                    e.emit(Op::ListGetRef);
+                    self.unpack(e, inner)?;
+                    e.emit(Op::Pop);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The key a place of a list reads, pushed: the one it names, or the next int.
+    fn list_key(
+        &mut self,
+        e: &mut Emitter,
+        key: Option<&Expr<'_>>,
+        index: &mut i64,
+    ) -> Result<(), Refusal> {
+        match key {
+            Some(k) => self.expr(e, k),
+            None => {
+                let l = self.lit(Lit::Int(*index));
+                *index += 1;
+                e.emit(Op::Lit(l));
+                Ok(())
+            }
+        }
+    }
+
+    /// Writes the value on the stack into a place of a list, and pops it.
+    fn put(&mut self, e: &mut Emitter, place: &Expr<'_>, line: u32) -> Result<(), Refusal> {
+        match place {
+            Expr::Var(name, l) => {
+                e.at_line(*l);
+                if *name == GLOBALS {
+                    return self.refuse(e, GLOBALS_WRITTEN);
+                }
+                let n = self.var(e, name)?;
+                e.emit(Op::Store(n));
+            }
+            _ => {
+                let to = self.path(e, place, true)?;
+                e.at_line(line);
+                e.emit(Op::Raise(to.keys() as u32));
+                e.emit(Op::StoreDim(to));
+            }
+        }
+        e.emit(Op::Pop);
+        Ok(())
+    }
+
     /// A call: its function found, then each argument in turn, a place as its slot or its value
     /// and a call as the cell it returns or its value, as the function takes that position. Where
     /// `want_ref`, the cell the call returns by reference is kept for the next instruction.
@@ -1205,6 +1403,19 @@ impl PageCompiler {
                 e.at_line(*line);
                 e.emit(Op::AssignRef { place, source });
             }
+            Expr::Destructure(pattern, value, line) => {
+                self.destructure(e, pattern, value, *line)?
+            }
+            Expr::List(_, short, line) => {
+                e.at_line(*line);
+                return self.refuse(
+                    e,
+                    match short {
+                        true => "an array element left out, which PHP refuses",
+                        false => "list() outside an assignment, which PHP refuses",
+                    },
+                );
+            }
             Expr::AssignOp(op, place, value, line) => {
                 self.assign_op(e, *op, place, value, *line, true)?;
             }
@@ -1235,7 +1446,7 @@ impl PageCompiler {
                     inc: *inc,
                 });
             }
-            Expr::Array(items, line) => {
+            Expr::Array(items, line, _) => {
                 e.at_line(*line);
                 e.emit(Op::NewArray);
                 for item in items {
@@ -1395,7 +1606,7 @@ fn constant(x: &Expr<'_>) -> bool {
         | Expr::Line(_)
         | Expr::Refused { .. } => true,
         Expr::Interp(parts, _) => parts.iter().all(|p| matches!(p, Part::Text(_))),
-        Expr::Array(items, _) => items.iter().all(|item| {
+        Expr::Array(items, _, _) => items.iter().all(|item| {
             item.by_ref.is_none() && item.key.as_ref().is_none_or(constant) && constant(&item.value)
         }),
         Expr::Unary(_, a, _) => constant(a),
@@ -1450,9 +1661,17 @@ fn unrun_stmt(s: &Stmt<'_>) -> Option<(&'static str, u32)> {
             .or_else(|| exprs(cond))
             .or_else(|| exprs(step))
             .or_else(|| first_unrun(body)),
-        StmtKind::Foreach { subject, body, .. } => {
-            unrun_expr(subject).or_else(|| first_unrun(body))
-        }
+        StmtKind::Foreach {
+            subject,
+            value,
+            body,
+            ..
+        } => unrun_expr(subject)
+            .or_else(|| match value {
+                AsValue::Var(_) => None,
+                AsValue::List(pattern) => unrun_pattern(pattern),
+            })
+            .or_else(|| first_unrun(body)),
         StmtKind::Function(f) => f
             .params
             .iter()
@@ -1505,7 +1724,11 @@ fn unrun_expr(x: &Expr<'_>) -> Option<(&'static str, u32)> {
         Expr::Ternary(c, then, otherwise) => unrun_expr(c)
             .or_else(|| then.as_deref().and_then(unrun_expr))
             .or_else(|| unrun_expr(otherwise)),
-        Expr::Array(items, _) => items.iter().find_map(unrun_item),
+        Expr::Array(items, _, _) => items.iter().find_map(unrun_item),
+        Expr::List(items, _, _) => items.iter().flatten().find_map(unrun_item),
+        Expr::Destructure(pattern, value, _) => {
+            unrun_pattern(pattern).or_else(|| unrun_expr(value))
+        }
         Expr::Match { subject, arms, .. } => unrun_expr(subject).or_else(|| {
             arms.iter().find_map(|(conds, value)| {
                 conds
@@ -1515,6 +1738,19 @@ fn unrun_expr(x: &Expr<'_>) -> Option<(&'static str, u32)> {
             })
         }),
     }
+}
+
+/// Each place of a list: its key, then what it writes, as the page writes them.
+fn unrun_pattern(pattern: &Pattern<'_>) -> Option<(&'static str, u32)> {
+    pattern.places.iter().flatten().find_map(|p| {
+        p.key
+            .as_ref()
+            .and_then(unrun_expr)
+            .or_else(|| match &p.target {
+                Target::Place(x) => unrun_expr(x),
+                Target::List(inner) => unrun_pattern(inner),
+            })
+    })
 }
 
 /// An item's key, its `&` to a call, then its value, as the page writes them.

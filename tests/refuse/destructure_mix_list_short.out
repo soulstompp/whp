@@ -1,0 +1,4 @@
+
+Fatal error: Cannot mix [] and list() in /w/destructure_mix_list_short.php on line 3
+Stack trace:
+#0 {main}
