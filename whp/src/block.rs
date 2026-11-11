@@ -21,9 +21,11 @@
 //! as a cell is: its class, its properties, the count of the slots that hold it, and its home. A
 //! write into a property lands in the object's home, and a handle written into a slot older than
 //! the object's home moves the object there, with what its properties hold. An object nobody holds
-//! is freed at once, its place taken again by the next object made.
+//! is freed at once, its place taken again by the next object made; one whose class has a
+//! destructor falls due first, and every release after it waits until its destructor has run.
 
 use std::borrow::Borrow;
+use std::collections::VecDeque;
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::mem::size_of;
 
@@ -285,7 +287,7 @@ struct Cell {
 /// An object: its class, its declared properties in their class's order (none where one is
 /// unset), the array of the properties made on it in the order made, how many slots hold it, the
 /// depth of the block it lives as long as, and its generation, which goes up by one when its
-/// place is freed.
+/// place is freed; and whether its destructor has been queued to run, which it never is twice.
 struct Object {
     class: &'static Class,
     props: Vec<Option<Slot>>,
@@ -293,6 +295,31 @@ struct Object {
     holders: u32,
     home: u32,
     generation: u32,
+    destructed: bool,
+}
+
+/// A release put off because a destructor runs first: one holder of what a slot holds, let go;
+/// or the place of an object whose properties have gone, freed.
+#[derive(Clone, Copy, Debug)]
+enum Work {
+    Release(Slot),
+    Free(ObjRef),
+}
+
+/// The releases put off behind a destructor that is due, in the order they are owed. Each
+/// `Release` holds one holder of what its slot holds.
+#[derive(Default)]
+pub struct Owed(VecDeque<Work>);
+
+impl Owed {
+    /// The slots the releases still hold, for the audit.
+    #[cfg(feature = "count")]
+    pub fn slots(&self) -> impl Iterator<Item = Slot> + '_ {
+        self.0.iter().filter_map(|w| match w {
+            Work::Release(s) => Some(*s),
+            Work::Free(_) => None,
+        })
+    }
 }
 
 struct Block {
@@ -451,6 +478,14 @@ impl Drop for Blocks {
         // its variables, its functions' statics, then what its arrays still hold. A cell live
         // after that was held more often than counted.
         if self.list.len() == 1 {
+            // Nothing falls due as the request goes: a destructor owed was refused already, and
+            // the releases owed behind one are done here.
+            self.sweeping = true;
+            if let Some((o, owed)) = self.take_due() {
+                self.release(Value::Object(o));
+                self.owed = owed;
+                self.run_owed();
+            }
             self.release_vars(0);
             for c in std::mem::take(&mut self.statics) {
                 if self.live_cell(c).is_some() {
@@ -507,6 +542,11 @@ pub struct Blocks {
     kept_releases: u64,
     /// The error the last `json_encode` left, as `json_last_error` gives it.
     json_error: i64,
+    /// An object whose last holder went and whose destructor is to run before anything else is
+    /// released; the queue holds it, with one holder.
+    due: Option<ObjRef>,
+    /// The releases owed after the due destructor, in order.
+    owed: Owed,
 }
 
 impl Blocks {
@@ -534,6 +574,8 @@ impl Blocks {
             cycle_object: false,
             kept_releases: 0,
             json_error: 0,
+            due: None,
+            owed: Owed::default(),
         }
     }
 
@@ -600,17 +642,21 @@ impl Blocks {
     /// Lets the innermost call's block go, with `v`, what the call gives back, settled into the
     /// caller's block first. The call's variables are released already. An object still homed in
     /// the block and still held is held only by what the block holds, and moves home to the
-    /// request's block with what it holds. Then an array of the block still counted as held gives
-    /// up its references, and every cell still homed in the block is freed with it.
+    /// request's block with what it holds. One whose destructor has not run waits for PHP's
+    /// cycle collection, which the request meets here. Then an array of the block still counted
+    /// as held gives up its references, and every cell still homed in the block is freed with it.
     pub fn pop_call(&mut self, v: Value) -> Value {
         let d = self.depth();
         let v = self.settle(v, d - 1);
         let objects = std::mem::take(&mut self.list[d].objects);
         for o in objects {
-            if self
-                .live_object(o)
-                .is_some_and(|obj| obj.home as usize == d)
+            if let Some(obj) = self.live_object(o)
+                && obj.home as usize == d
             {
+                // Its destructor waits for PHP's cycle collection.
+                if obj.class.dtor.is_some() && !obj.destructed {
+                    self.cycle_object = true;
+                }
                 self.settle_object_in(o, 0, &mut HashSet::new());
             }
         }
@@ -846,6 +892,7 @@ impl Blocks {
                 obj.dynamic = None;
                 obj.holders = 1;
                 obj.home = home as u32;
+                obj.destructed = false;
                 ObjRef {
                     index: i,
                     generation: obj.generation,
@@ -859,6 +906,7 @@ impl Blocks {
                     holders: 1,
                     home: home as u32,
                     generation: 0,
+                    destructed: false,
                 });
                 ObjRef {
                     index: (self.objects.len() - 1) as u32,
@@ -897,7 +945,8 @@ impl Blocks {
 
     /// Frees an object nobody holds: its declared properties are released in their order, then
     /// the ones made on it, then its place is freed, its generation up by one so an old name of
-    /// it never reads it again.
+    /// it never reads it again. Where a destructor fell due on the way, the place is freed once
+    /// the releases owed before it are done.
     fn free_object(&mut self, o: ObjRef) {
         if self.sweeping {
             self.cycle_object = true;
@@ -914,6 +963,18 @@ impl Blocks {
         let before = self.table_bytes();
         self.prop_bytes -= props.capacity() * size_of::<Option<Slot>>();
         drop(props);
+        let after = self.table_bytes();
+        self.resized(0, before, after);
+        if self.due.is_some() {
+            self.owed.0.push_back(Work::Free(o));
+        } else {
+            self.free_place(o);
+        }
+    }
+
+    /// Frees the place of an object whose properties have gone.
+    fn free_place(&mut self, o: ObjRef) {
+        let before = self.table_bytes();
         let obj = self.object_mut(o);
         obj.generation = obj.generation.wrapping_add(1);
         self.free_objects.push(o.index);
@@ -1271,8 +1332,13 @@ impl Blocks {
         self.cell_mut(c).holders += 1;
     }
 
-    /// One holder fewer of a cell; one nobody holds is freed.
+    /// One holder fewer of a cell; one nobody holds is freed. While a destructor is due, the
+    /// release is owed.
     pub fn release_cell(&mut self, c: CellRef) {
+        if self.due.is_some() {
+            self.owed.0.push_back(Work::Release(Slot::Ref(c)));
+            return;
+        }
         let cell = self.cell_mut(c);
         debug_assert!(cell.holders > 0, "a cell released more often than held");
         cell.holders = cell.holders.saturating_sub(1);
@@ -2197,8 +2263,13 @@ impl Blocks {
     }
 
     /// One holder fewer. An array nobody holds lets go of its elements; an object nobody holds
-    /// is freed.
+    /// is freed, or, where its class has a destructor that has not run, falls due: the queue
+    /// keeps its holder, and every release after it is owed until its destructor has run.
     pub fn release(&mut self, v: Value) {
+        if self.due.is_some() && matches!(v, Value::Array(_) | Value::Object(_)) {
+            self.owed.0.push_back(Work::Release(Slot::Val(v)));
+            return;
+        }
         match v {
             Value::Array(r) => {
                 let a = self.array_mut(r);
@@ -2216,9 +2287,15 @@ impl Blocks {
                 }
             }
             Value::Object(o) => {
+                let sweeping = self.sweeping;
                 let obj = self.object_mut(o);
                 let n = obj.holders;
                 debug_assert!(n > 0, "an object released more often than shared");
+                if n == 1 && obj.class.dtor.is_some() && !obj.destructed && !sweeping {
+                    obj.destructed = true;
+                    self.due = Some(o);
+                    return;
+                }
                 obj.holders = n.saturating_sub(1);
                 if n == 1 {
                     self.free_object(o);
@@ -2236,6 +2313,59 @@ impl Blocks {
             Slot::Val(v) => self.release(v),
             Slot::Ref(c) => self.release_cell(c),
         }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Deaths
+
+    /// The object whose destructor is due, with the queue's holder of it, and the releases owed
+    /// after it, which wait while the destructor runs.
+    pub fn take_due(&mut self) -> Option<(ObjRef, Owed)> {
+        let o = self.due.take()?;
+        Some((o, std::mem::take(&mut self.owed)))
+    }
+
+    /// Once the destructor of `o` has run and its call has gone: the queue lets go of `o`, which
+    /// is freed where nothing else holds it, and then the releases `owed` behind it are done in
+    /// order, up to the next destructor that falls due.
+    pub fn after_destructor(&mut self, o: ObjRef, owed: Owed) {
+        self.release(Value::Object(o));
+        self.owed.0.extend(owed.0);
+        self.run_owed();
+    }
+
+    /// Does the owed releases in order while no destructor is due. Those a release owes in turn
+    /// come before the ones owed already.
+    fn run_owed(&mut self) {
+        while self.due.is_none() {
+            let Some(w) = self.owed.0.pop_front() else {
+                return;
+            };
+            let rest = std::mem::take(&mut self.owed.0);
+            match w {
+                Work::Release(s) => self.release_slot(s),
+                Work::Free(o) => self.free_place(o),
+            }
+            self.owed.0.extend(rest);
+        }
+    }
+
+    /// Whether an object still live has a destructor that has not run.
+    pub fn destructor_owed(&self) -> bool {
+        self.due.is_some()
+            || self
+                .objects
+                .iter()
+                .any(|obj| obj.holders > 0 && obj.class.dtor.is_some() && !obj.destructed)
+    }
+
+    /// The object whose destructor is due, and the releases owed, as holders, for the audit.
+    #[cfg(feature = "count")]
+    fn owed_roots(&self) -> impl Iterator<Item = Slot> + '_ {
+        self.due
+            .map(|o| Slot::Val(Value::Object(o)))
+            .into_iter()
+            .chain(self.owed.slots())
     }
 }
 
@@ -2308,6 +2438,9 @@ impl Blocks {
         };
         for &(s, from) in roots {
             t.hold(self, s, &|| from.to_string());
+        }
+        for s in self.owed_roots() {
+            t.hold(self, s, &|| "the queue of destructors".to_string());
         }
         for (d, blk) in self.list.iter().enumerate() {
             for (name, &s) in &blk.vars {

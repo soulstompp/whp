@@ -3415,8 +3415,8 @@ mod tests {
             ("classes".into(), 2)
         );
         assert_eq!(
-            refusal("<?php\nclass A {\n function __destruct() {} }"),
-            ("a destructor".into(), 2)
+            refusal("<?php\nclass A {\n function __destruct($x) {} }"),
+            ("a class PHP rejects as it is declared".into(), 3)
         );
         assert_eq!(
             refusal("<?php\nif (1) {\n class A extends B {} }"),

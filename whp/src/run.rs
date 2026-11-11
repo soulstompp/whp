@@ -17,7 +17,7 @@ use std::time::Duration;
 use hashbrown::{HashMap, HashSet};
 
 use crate::Refusal;
-use crate::block::{At, Blocks};
+use crate::block::{At, Blocks, Owed};
 use crate::builtins;
 use crate::compile::{
     Class, Code, Function, Konst, Lit, Op, PREDEFINED, Page, Path, Root, STD_CLASS,
@@ -42,6 +42,9 @@ const OBJECT_AS_ARRAY: &str = "an object used as an array, an error PHP throws";
 /// What a call meets returning with a variable whose place in PHP's order of release whp does
 /// not know, holding an object.
 const UNKNOWN_ORDER: &str = "a call's variables released in an order whp does not know";
+
+/// What a request meets reaching its end with an object alive whose destructor has not run.
+const END_WITH_DESTRUCTORS: &str = "the end of a request with destructors to run";
 
 /// What a `new` or an `instanceof` meets naming its class by a value that is neither a string nor
 /// an object.
@@ -180,6 +183,8 @@ enum FrameKind {
     Main,
     Function,
     Include,
+    /// A destructor's call, run when its object's last holder went.
+    Destructor,
 }
 
 #[derive(Clone, Copy)]
@@ -197,6 +202,11 @@ struct Frame {
     /// The run of a page the frame belongs to: 0 for the entry page's, each include's numbered
     /// after it.
     run: u32,
+    /// Whether a call is returning: its value lies on the stack at its base, and its variables are
+    /// being let go, each destructor that falls due running before the next release.
+    leaving: bool,
+    /// The cell a returning call hands its caller by reference, with one holder.
+    kept: Option<CellRef>,
 }
 
 /// A `foreach` walking an array or an object: by value, the array or the object it holds; by
@@ -313,6 +323,9 @@ struct Machine<'s, S: Store + ?Sized> {
     /// include's after it, the innermost last; each holds one holder of its cells, let go when
     /// its run ends.
     page_statics: Vec<Vec<(u32, CellRef)>>,
+    /// The destructors running, the innermost last: each one's object, with the queue's holder of
+    /// it, and the releases owed after it.
+    dying: Vec<(ObjRef, Owed)>,
     /// Whether the holder counts are audited as the request runs, and the instructions it ran.
     #[cfg(feature = "count")]
     audits: bool,
@@ -494,6 +507,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             returned: None,
             statics: HashMap::new(),
             page_statics: Vec::new(),
+            dying: Vec::new(),
             #[cfg(feature = "count")]
             audits: false,
             #[cfg(feature = "count")]
@@ -568,6 +582,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             kind: FrameKind::Main,
             want_ref: false,
             run: 0,
+            leaving: false,
+            kept: None,
         });
         self.page_statics.push(Vec::new());
     }
@@ -610,6 +626,16 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         for run in &self.page_statics {
             roots.extend(run.iter().map(|&(_, c)| (Slot::Ref(c), "a page's static")));
         }
+        for (o, owed) in &self.dying {
+            roots.push((Slot::Val(Value::Object(*o)), "a running destructor's queue"));
+            roots.extend(
+                owed.slots()
+                    .map(|s| (s, "a release owed after a destructor")),
+            );
+        }
+        for f in &self.frames {
+            roots.extend(f.kept.map(|c| (Slot::Ref(c), "a returning call's cell")));
+        }
         if let Some(d) = self.blocks.audit(&roots) {
             panic!(
                 "{d}, after the instruction at {}:{line}",
@@ -631,10 +657,20 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             let Some(&f) = self.frames.last() else {
                 return Ok(None);
             };
-            let op = f.code.ops[f.pc];
-            let line = f.code.lines[f.pc];
-            self.frame().pc += 1;
-            let flow = match self.step(op, f, line, sink) {
+            // A destructor that fell due runs before the next instruction of the frame whose
+            // release made it due; a returning call goes once its variables are let go.
+            let (flow, line) = if let Some((o, owed)) = self.blocks.take_due() {
+                let line = f.code.lines[f.pc.saturating_sub(1)];
+                (self.destruct(o, owed, line).map(|()| Flow::Go), line)
+            } else if f.leaving {
+                (self.leave(), f.code.lines[f.pc - 1])
+            } else {
+                let op = f.code.ops[f.pc];
+                let line = f.code.lines[f.pc];
+                self.frame().pc += 1;
+                (self.step(op, f, line, sink), line)
+            };
+            let flow = match flow {
                 // whp does not run PHP's cycle collection yet: a page that reaches its moment
                 // stops there.
                 Ok(_) if self.blocks.collection_due() => Err(Refusal::at(CYCLE_COLLECTION, line)),
@@ -1505,6 +1541,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         kind: FrameKind::Include,
                         want_ref: false,
                         run: self.runs,
+                        leaving: false,
+                        kept: None,
                     });
                     self.page_statics.push(Vec::new());
                 }
@@ -2943,6 +2981,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             kind: FrameKind::Function,
             want_ref,
             run: 0,
+            leaving: false,
+            kept: None,
         });
         Ok(())
     }
@@ -3055,11 +3095,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
 
     /// Leaves the current frame with the value on top of its stack, and `cell` where it returns
     /// by reference, with one holder. A caller that takes the cell is handed it, moved home to the
-    /// caller's block, with its value as the call's; any other is given the value. Gives back
-    /// whether the request goes on.
+    /// caller's block, with its value as the call's; any other is given the value. A call's
+    /// variables are let go first, one by one, and the call goes once every destructor that fell
+    /// due on the way has run ([`Machine::leave`]). Gives back whether the request goes on.
     fn ret(&mut self, cell: Option<CellRef>, line: u32) -> Result<Flow, Refusal> {
         let v = self.pop();
-        let f = self.frames.pop().expect("a frame");
+        let f = *self.frames.last().expect("a frame");
+        if matches!(f.kind, FrameKind::Main | FrameKind::Include) {
+            self.frames.pop();
+        }
         while self.stack.len() > f.base {
             let left = self.pop();
             self.blocks.release(left);
@@ -3068,59 +3112,115 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             let w = self.walks.pop().expect("a walk");
             self.end_walk(w);
         }
-        let mut kept = None;
-        let v = if f.kind == FrameKind::Function {
-            let v = match cell {
-                Some(c) if f.want_ref => {
-                    self.blocks.settle_cell(c, f.scope - 1);
-                    kept = Some(c);
-                    self.blocks.release(v);
-                    let v = self.blocks.cell_value(c);
-                    self.blocks.share(v);
-                    v
-                }
-                Some(c) => {
-                    self.blocks.release_cell(c);
-                    v
-                }
-                None => v,
-            };
-            // The call's variables are let go one by one: those its code names, in the order
-            // the compiler gave, then those it made by a name made while it ran, in the order
-            // made, then a method's `$this`.
-            let this = self.blocks.remove_var(f.scope, b"this");
-            for &n in &f.code.vars {
-                if let Some(s) = self.blocks.remove_var(f.scope, &f.page.names[n as usize]) {
-                    self.blocks.release_slot(s);
-                }
-            }
-            for name in self.blocks.take_named(f.scope) {
-                if let Some(s) = self.blocks.remove_var(f.scope, &name) {
-                    self.blocks.release_slot(s);
-                }
-            }
-            if self.blocks.vars_hold_object(f.scope) {
-                return Err(Refusal::at(UNKNOWN_ORDER, line));
-            }
-            self.blocks.release_vars(f.scope);
-            if let Some(this) = this {
-                self.blocks.release_slot(this);
-            }
-            self.live_calls -= 1;
-            self.blocks.pop_call(v)
-        } else {
+        if matches!(f.kind, FrameKind::Main | FrameKind::Include) {
             // A run of a page ends: its top-level statics go with it.
             for (_, c) in self.page_statics.pop().expect("a page's run") {
                 self.blocks.release_cell(c);
             }
+            if f.kind == FrameKind::Main || self.frames.is_empty() {
+                self.blocks.release(v);
+                if self.blocks.destructor_owed() {
+                    return Err(Refusal::at(END_WITH_DESTRUCTORS, line));
+                }
+                return Ok(Flow::Done);
+            }
+            self.stack.push(v);
+            return Ok(Flow::Go);
+        }
+        let mut kept = None;
+        let v = match cell {
+            Some(c) if f.want_ref => {
+                self.blocks.settle_cell(c, f.scope - 1);
+                kept = Some(c);
+                self.blocks.release(v);
+                let v = self.blocks.cell_value(c);
+                self.blocks.share(v);
+                v
+            }
+            Some(c) => {
+                self.blocks.release_cell(c);
+                v
+            }
+            None => v,
+        };
+        // A value the caller throws away (its next instruction pops it) is let go before the
+        // call's variables, as PHP does: the caller is given null in its place.
+        let caller = self.frames[self.frames.len() - 2];
+        let v = if f.kind == FrameKind::Function
+            && kept.is_none()
+            && matches!(caller.code.ops.get(caller.pc), Some(Op::Pop))
+        {
+            self.blocks.release(v);
+            Value::Null
+        } else {
             v
         };
-        if f.kind == FrameKind::Main || self.frames.is_empty() {
-            self.blocks.release(v);
-            return Ok(Flow::Done);
+        // The call's variables are let go one by one: those its code names, in the order the
+        // compiler gave, then those it made by a name made while it ran, in the order made, then
+        // a method's `$this`. A release that makes a destructor due leaves the ones after it owed
+        // until the destructor has run.
+        let this = self.blocks.remove_var(f.scope, b"this");
+        for &n in &f.code.vars {
+            if let Some(s) = self.blocks.remove_var(f.scope, &f.page.names[n as usize]) {
+                self.blocks.release_slot(s);
+            }
         }
-        self.returned = kept;
+        for name in self.blocks.take_named(f.scope) {
+            if let Some(s) = self.blocks.remove_var(f.scope, &name) {
+                self.blocks.release_slot(s);
+            }
+        }
+        if self.blocks.vars_hold_object(f.scope) {
+            return Err(Refusal::at(UNKNOWN_ORDER, line));
+        }
+        self.blocks.release_vars(f.scope);
+        if let Some(this) = this {
+            self.blocks.release_slot(this);
+        }
+        self.stack.push(v);
+        let frame = self.frame();
+        frame.leaving = true;
+        frame.kept = kept;
+        Ok(Flow::Go)
+    }
+
+    /// The end of a returning call, once its variables are let go and no destructor is due: its
+    /// block goes, with what it gives back settled into the caller's. A destructor's value is let
+    /// go, and then the queue lets go of its object; any other call's caller is given its value.
+    fn leave(&mut self) -> Result<Flow, Refusal> {
+        let f = self.frames.pop().expect("a frame");
+        let v = self.pop();
+        self.live_calls -= 1;
+        let v = self.blocks.pop_call(v);
+        if f.kind == FrameKind::Destructor {
+            self.blocks.release(v);
+            let (o, owed) = self.dying.pop().expect("a running destructor");
+            self.blocks.after_destructor(o, owed);
+            return Ok(Flow::Go);
+        }
+        self.returned = f.kept;
         self.stack.push(v);
         Ok(Flow::Go)
+    }
+
+    /// Runs the destructor of `o`, whose last holder went: a call of its class's `__destruct`
+    /// with `$this` bound to it, in a frame like any other. The queue keeps its holder of `o`,
+    /// and `owed`, the releases owed after it, until the call has gone.
+    fn destruct(&mut self, o: ObjRef, owed: Owed, line: u32) -> Result<(), Refusal> {
+        let class = self.blocks.class_of(o);
+        let func = &class.methods[class.dtor.expect("a class with a destructor")];
+        let page = self.page_of(class);
+        self.dying.push((o, owed));
+        self.enter(
+            page,
+            func,
+            self.stack.len(),
+            Vec::new(),
+            false,
+            Some(o),
+            line,
+        )?;
+        self.frame().kind = FrameKind::Destructor;
+        Ok(())
     }
 }

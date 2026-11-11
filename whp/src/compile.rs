@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The compiler: a page's statements into whp's own instructions, once per page. A compiled page
+//! The copiler: a page's statements into whp's own instructions, once per page. A compiled page
 //! is kept by the store and only read by the requests that run it.
 
 use std::collections::HashMap;
@@ -47,8 +47,7 @@ const RESERVED: &[&[u8]] = &[
     b"self",
     b"parent",
 ];
-/// The magic methods whp does not run yet; `__construct` it runs, and `__destruct` is refused by
-/// its own name.
+/// The magic methods whp does not run yet; `__construct` and `__destruct` it runs.
 const MAGIC: &[&[u8]] = &[
     b"__call",
     b"__callstatic",
@@ -123,6 +122,8 @@ pub struct Class {
     pub methods: Vec<Function>,
     /// The place of `__construct` among its methods.
     pub ctor: Option<usize>,
+    /// The place of `__destruct` among its methods.
+    pub dtor: Option<usize>,
     /// Whether it is declared with its page, before its statement: one at the page's top level.
     /// Any other is declared when its statement runs.
     pub hoisted: bool,
@@ -149,6 +150,7 @@ pub static STD_CLASS: std::sync::LazyLock<Class> = std::sync::LazyLock::new(|| C
     dynamic: true,
     methods: Vec::new(),
     ctor: None,
+    dtor: None,
     hoisted: true,
 });
 
@@ -723,6 +725,7 @@ impl PageCompiler {
         let mut defaults = Vec::new();
         let mut methods = Vec::new();
         let mut ctor = None;
+        let mut dtor = None;
         for m in &c.members {
             match m {
                 Member::Property(p) => {
@@ -759,6 +762,9 @@ impl PageCompiler {
                     if *f.key == *b"__construct" {
                         ctor = Some(methods.len());
                     }
+                    if *f.key == *b"__destruct" {
+                        dtor = Some(methods.len());
+                    }
                     methods.push(f);
                 }
                 _ => unreachable!("a member whp runs"),
@@ -774,6 +780,7 @@ impl PageCompiler {
             dynamic: !c.attributes.is_empty(),
             methods,
             ctor,
+            dtor,
             hoisted,
         });
         Ok(())
@@ -2562,8 +2569,8 @@ fn allows_dynamic(a: &Attribute<'_>) -> bool {
 /// A class declaration whp does not run: what it is, and its line. whp runs a class with no
 /// parent and no interfaces, marked by no attribute but `#[AllowDynamicProperties]`, whose
 /// members are public properties with no type and constant defaults, and public methods with
-/// untyped parameters, the constructor's promoted ones public too, `__destruct` and the other
-/// magic methods but `__construct` left out. Then its methods' bodies, in order.
+/// untyped parameters, the constructor's promoted ones public too, the magic methods but
+/// `__construct` and `__destruct` left out. Then its methods' bodies, in order.
 fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
     if let Some(a) = c.attributes.first()
         && !c.attributes.iter().all(allows_dynamic)
@@ -2575,13 +2582,6 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
     }
     if RESERVED.contains(&c.name.to_ascii_lowercase().as_slice()) {
         return Some((REJECTED, c.line));
-    }
-    let destructor = c
-        .members
-        .iter()
-        .any(|m| matches!(m, Member::Method(m) if m.name.eq_ignore_ascii_case(b"__destruct")));
-    if destructor {
-        return Some(("a destructor", c.line));
     }
     let plain = Modifiers {
         is_final: c.modifiers.is_final,
@@ -2636,6 +2636,10 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                     return Some((CLASSES, c.line));
                 }
                 if methods.contains(&key) {
+                    return Some((REJECTED, m.line));
+                }
+                // PHP rejects a destructor that takes arguments.
+                if key == b"__destruct" && !m.params.is_empty() {
                     return Some((REJECTED, m.line));
                 }
                 for p in &m.params {

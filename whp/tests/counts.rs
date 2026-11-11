@@ -479,3 +479,134 @@ array(0) {
     }
     assert_eq!(String::from_utf8_lossy(&out), want);
 }
+
+/// A page whose destructors run at each of PHP's moments: `unset`, `= null`, a reassignment once
+/// the new value is built, a discarded `new`, a discarded return value (let go before the call's
+/// variables) and a kept one, a returning call's variables in the order its code names them, its
+/// parameter first, temporaries before the `echo` that read them prints, removed elements, an
+/// array's elements in order, an object before what it holds, a reference held once, destructors
+/// that sleep, that make and drop objects, that keep `$this`, and that let go of another object,
+/// a destructor called by hand, and the ids freed in PHP's order.
+const DESTRUCTORS: &str = r#"<?php
+#[AllowDynamicProperties]
+class D { function __construct(public $n) {} function __destruct() { echo "~", $this->n, " "; } function m() { $l = new D("m-local"); return $this->n; } }
+class Nap { function __construct(public $n) {} function __destruct() { usleep(1000); echo "~nap", $this->n, " "; } }
+class Maker { function __destruct() { echo "~maker "; $a = new D("made"); $b = [new D("in-arr")]; $b = null; echo "made-end "; } }
+class Keeper { public $n = "kept"; function __destruct() { echo "~keeper "; $GLOBALS['saved'] = $this; } }
+class Outer { public $in; function __construct() { $this->in = new D("inner"); } function __destruct() { echo "~outer "; } }
+class Killer { function __destruct() { echo "~killer "; global $victim; $victim = null; echo "killer-end "; } }
+function local() { $p = new D("p"); $q = new D("q"); echo "body "; }
+function give() { $t = new D("tmp"); return new D("given"); }
+function keep($arg) { $x = new D("x"); unset($x); $x = new D("x2"); $y = new D("y"); return "ret"; }
+echo "unset: "; $a = new D(1); unset($a); echo "\n";
+echo "null: "; $a = new D(2); $a = null; echo "\n";
+echo "reassign: "; $a = new D(3); $a = new D(4); echo "| "; $a = 0; echo "\n";
+echo "new: "; new D(5); echo "\n";
+echo "return: "; give(); echo "| "; $g = give(); echo "| "; $g = null; echo "\n";
+echo "locals: "; local(); echo "\n";
+echo "order: "; echo keep(new D("arg")), "\n";
+echo "temp: "; echo (new D(6))->n, " ", (new D(7))->m(), "\n";
+echo "elem: "; $arr = ['x' => new D(8), 'y' => new D(9)]; unset($arr['x']); echo "| "; array_pop($arr); echo "\n";
+echo "array: "; $arr = [new D(10), [new D(11), new D(12)], new D(13)]; $arr = null; echo "\n";
+echo "holds: "; $o = new Outer; $o = null; echo "\n";
+echo "ref: "; $r = new D(14); $s = &$r; unset($r); echo "| "; unset($s); echo "\n";
+echo "nap: "; $z = new Nap(1); unset($z); echo "| "; function napper() { $l = new Nap(2); echo "in "; } napper(); echo "\n";
+echo "maker: "; $m = new Maker; $m = null; echo "\n";
+echo "keeper: "; $k = new Keeper; unset($k); echo $saved->n, " | "; unset($saved); echo "\n";
+echo "nested: "; $victim = new D("victim"); $kl = new Killer; $kl = null; echo "\n";
+echo "manual: "; $h = new D(15); $h->__destruct(); echo "| "; $h = null; echo "\n";
+echo "ids: "; $i1 = new D("i1"); $i2 = new stdClass; $i3 = new D("i3"); $all = [$i1, $i2, $i3]; unset($i1, $i2, $i3); $all = null; $n = new stdClass; echo spl_object_id($n), "\n";
+echo "end\n";
+"#;
+
+/// PHP's bytes for [`DESTRUCTORS`].
+const DESTRUCTORS_OUT: &str = "unset: ~1 
+null: ~2 
+reassign: ~3 | ~4 
+new: ~5 
+return: ~given ~tmp | ~tmp | ~given 
+locals: body ~p ~q 
+order: ~x ~arg ~x2 ~y ret
+temp: ~6 6 ~m-local ~7 7
+elem: ~8 | ~9 
+array: ~10 ~11 ~12 ~13 
+holds: ~outer ~inner 
+ref: | ~14 
+nap: ~nap1 | in ~nap2 
+maker: ~maker ~in-arr made-end ~made 
+keeper: ~keeper kept | 
+nested: ~killer ~victim killer-end 
+manual: ~15 | ~15 
+ids: ~i1 ~i3 3
+end
+";
+
+/// Writes [`DESTRUCTORS`] to its own directory and gives back the page and the directory.
+fn destructors_page(name: &str) -> (PathBuf, PathBuf) {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = dir.join("destructors.php");
+    std::fs::write(&page, DESTRUCTORS).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    (page, dir)
+}
+
+/// Every destructor at its moment, each run as a call before the next instruction of the frame
+/// whose release made it due: every count of holders is exact after every instruction, the
+/// queue's and each destructor's `$this` among them, and the page gives PHP's bytes.
+#[test]
+fn every_holder_count_is_exact_through_destructors() {
+    let (page, dir) = destructors_page("counts_destructors");
+    let store = Files::default();
+    let entry = store
+        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        .expect("the page compiles");
+    let mut request = Request::new(&store, entry);
+    request.audit_counts();
+    let mut out = Vec::new();
+    let mut sleeps = 0;
+    loop {
+        match request.resume(&mut out) {
+            Ok(Step::Wait(Wait::Sleep(_))) => sleeps += 1,
+            Ok(Step::Done(_)) => break,
+            other => panic!("the page stopped: {other:?}"),
+        }
+    }
+    assert_eq!(sleeps, 2, "each sleeping destructor waits once");
+    assert_eq!(String::from_utf8_lossy(&out), DESTRUCTORS_OUT);
+}
+
+/// A request whose destructors sleep moves to another thread at each wait, the destructors'
+/// frames and the releases owed after them with it, and still gives PHP's bytes.
+#[test]
+fn a_request_whose_destructor_sleeps_moves_between_threads() {
+    let (page, dir) = destructors_page("counts_destructors_threads");
+    let store = Files::default();
+    let entry = store
+        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        .expect("the page compiles");
+    let request = Request::new(&store, entry);
+    let mut threads = Vec::new();
+    let out = std::thread::scope(|s| {
+        let (mut request, mut out) = (request, Vec::new());
+        loop {
+            let (step, back, there) = s
+                .spawn(move || {
+                    let step = request.resume(&mut out);
+                    (step, (request, out), std::thread::current().id())
+                })
+                .join()
+                .unwrap();
+            (request, out) = back;
+            threads.push(there);
+            match step {
+                Ok(Step::Wait(Wait::Sleep(_))) => {}
+                Ok(Step::Done(_)) => break out,
+                other => panic!("the page stopped: {other:?}"),
+            }
+        }
+    });
+    assert_eq!(threads.len(), 3, "the request waited at each sleep");
+    assert!(threads.windows(2).all(|w| w[0] != w[1]));
+    assert_eq!(String::from_utf8_lossy(&out), DESTRUCTORS_OUT);
+}
