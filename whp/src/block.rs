@@ -1714,6 +1714,110 @@ impl Blocks {
     }
 }
 
+/// The holders an audit finds of each array and each cell.
+#[cfg(feature = "count")]
+struct Tally {
+    /// By block, then by the array's place in it.
+    arrays: Vec<Vec<u32>>,
+    cells: Vec<u32>,
+    /// The first value found naming an array or a cell that is gone.
+    stale: Option<String>,
+}
+
+#[cfg(feature = "count")]
+impl Tally {
+    fn hold(&mut self, b: &Blocks, s: Slot, from: &dyn Fn() -> String) {
+        match s {
+            Slot::Val(Value::Array(r)) => {
+                let live = b
+                    .list
+                    .get(r.block as usize)
+                    .filter(|blk| blk.call == r.call && (r.slot as usize) < blk.arrays.len());
+                match live {
+                    Some(_) => self.arrays[r.block as usize][r.slot as usize] += 1,
+                    None => {
+                        self.stale.get_or_insert_with(|| {
+                            format!("{} holds {r:?}, which is gone", from())
+                        });
+                    }
+                }
+            }
+            Slot::Val(_) => {}
+            Slot::Ref(c) => {
+                let live = b
+                    .cells
+                    .get(c.index as usize)
+                    .is_some_and(|cell| cell.generation == c.generation && cell.holders > 0);
+                if live {
+                    self.cells[c.index as usize] += 1;
+                } else {
+                    self.stale
+                        .get_or_insert_with(|| format!("{} holds {c:?}, which is gone", from()));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(feature = "count")]
+impl Blocks {
+    /// The first holder count that differs from the holders found, in words. The holders are
+    /// `roots`, every block's variables, every live array's elements and every live cell's value.
+    pub fn audit(&self, roots: &[(Slot, &str)]) -> Option<String> {
+        let mut t = Tally {
+            arrays: self.list.iter().map(|b| vec![0; b.arrays.len()]).collect(),
+            cells: vec![0; self.cells.len()],
+            stale: None,
+        };
+        for &(s, from) in roots {
+            t.hold(self, s, &|| from.to_string());
+        }
+        for (d, blk) in self.list.iter().enumerate() {
+            for (name, &s) in &blk.vars {
+                t.hold(self, s, &|| {
+                    format!("${} of block {d}", String::from_utf8_lossy(name.bytes()))
+                });
+            }
+            for (slot, a) in blk.arrays.iter().enumerate() {
+                if a.refs == 0 {
+                    continue;
+                }
+                for &(k, s) in a.entries.iter().flatten() {
+                    t.hold(self, s, &|| format!("array {d}.{slot}'s element {k:?}"));
+                }
+            }
+        }
+        for (i, cell) in self.cells.iter().enumerate() {
+            if cell.holders > 0 {
+                t.hold(self, Slot::Val(cell.value), &|| format!("cell {i}"));
+            }
+        }
+        if t.stale.is_some() {
+            return t.stale;
+        }
+        for (d, blk) in self.list.iter().enumerate() {
+            for (slot, a) in blk.arrays.iter().enumerate() {
+                let found = t.arrays[d][slot];
+                if found != a.refs {
+                    return Some(format!(
+                        "array {d}.{slot} (call {}, {} elements) is held {found} times and counted {}",
+                        blk.call, a.len, a.refs
+                    ));
+                }
+            }
+        }
+        for (i, cell) in self.cells.iter().enumerate() {
+            if t.cells[i] != cell.holders {
+                return Some(format!(
+                    "cell {i} (home {}, holding {:?}) is held {} times and counted {}",
+                    cell.home, cell.value, t.cells[i], cell.holders
+                ));
+            }
+        }
+        None
+    }
+}
+
 /// The depth of the block a slot lies in: its scope's, or its array's.
 fn slot_home(at: At) -> usize {
     match at {

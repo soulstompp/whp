@@ -102,6 +102,14 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
         self.machine.loaded = Some(page);
     }
 
+    /// Audits every array's and every cell's holder count as the request runs: after each of
+    /// its first 20,000 instructions, every 1,000th to a million, and every 100,000th past it. A
+    /// count that differs from the holders found stops the request with a panic naming it.
+    #[cfg(feature = "count")]
+    pub fn audit_counts(&mut self) {
+        self.machine.audits = true;
+    }
+
     /// A refusal met while the host did what the request waited on, such as a page it could not
     /// load, placed at the request's include.
     pub fn failed(&self, r: Refusal) -> Refusal {
@@ -246,6 +254,11 @@ struct Machine<'s, S: Store + ?Sized> {
     /// include's after it, the innermost last; each holds one holder of its cells, let go when
     /// its run ends.
     page_statics: Vec<Vec<(u32, CellRef)>>,
+    /// Whether the holder counts are audited as the request runs, and the instructions it ran.
+    #[cfg(feature = "count")]
+    audits: bool,
+    #[cfg(feature = "count")]
+    ran: u64,
 }
 
 fn lit(l: &'static Lit) -> Value {
@@ -420,6 +433,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             returned: None,
             statics: HashMap::new(),
             page_statics: Vec::new(),
+            #[cfg(feature = "count")]
+            audits: false,
+            #[cfg(feature = "count")]
+            ran: 0,
         }
     }
 
@@ -465,6 +482,51 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         self.page_statics.push(Vec::new());
     }
 
+    /// Stops the request where an array's or a cell's count differs from the holders found:
+    /// every variable, element and cell value, and the machine's own below.
+    #[cfg(feature = "count")]
+    fn audit(&self, page: &'static Page, line: u32) {
+        let mut roots: Vec<(Slot, &str)> = Vec::new();
+        roots.extend(
+            self.stack
+                .iter()
+                .map(|&v| (Slot::Val(v), "the operand stack")),
+        );
+        for w in &self.walks {
+            roots.push(match w.cell {
+                Some(c) => (Slot::Ref(c), "a walk by reference"),
+                None => (Slot::Val(Value::Array(w.array)), "a walk by value"),
+            });
+        }
+        roots.extend(
+            self.lists
+                .iter()
+                .map(|&c| (Slot::Ref(c), "a list's source")),
+        );
+        for p in &self.pending {
+            roots.extend(
+                p.cells
+                    .iter()
+                    .map(|&(_, c)| (Slot::Ref(c), "a pending call")),
+            );
+        }
+        roots.extend(self.returned.map(|c| (Slot::Ref(c), "the returned cell")));
+        roots.extend(
+            self.statics
+                .values()
+                .map(|&c| (Slot::Ref(c), "a function's static")),
+        );
+        for run in &self.page_statics {
+            roots.extend(run.iter().map(|&(_, c)| (Slot::Ref(c), "a page's static")));
+        }
+        if let Some(d) = self.blocks.audit(&roots) {
+            panic!(
+                "{d}, after the instruction at {}:{line}",
+                String::from_utf8_lossy(&page.path)
+            );
+        }
+    }
+
     /// Runs on until the request ends (none) or must wait.
     fn run(&mut self, sink: &mut dyn Write) -> Result<Option<Wait>, Refusal> {
         if !self.started {
@@ -480,7 +542,18 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             let op = f.code.ops[f.pc];
             let line = f.code.lines[f.pc];
             self.frame().pc += 1;
-            match self.step(op, f, line, sink) {
+            let flow = self.step(op, f, line, sink);
+            #[cfg(feature = "count")]
+            if self.audits && flow.is_ok() {
+                self.ran += 1;
+                if self.ran <= 20_000
+                    || (self.ran <= 1_000_000 && self.ran.is_multiple_of(1_000))
+                    || self.ran.is_multiple_of(100_000)
+                {
+                    self.audit(f.page, line);
+                }
+            }
+            match flow {
                 Ok(Flow::Go) => {}
                 Ok(Flow::Done) => return Ok(None),
                 Ok(Flow::Wait(w)) => return Ok(Some(w)),
