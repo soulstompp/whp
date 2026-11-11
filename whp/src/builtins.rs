@@ -631,6 +631,9 @@ fn export(
     match v {
         Value::Null => out.extend_from_slice(b"NULL"),
         Value::Bool(x) => out.extend_from_slice(if x { b"true" } else { b"false" }),
+        // The least integer is written as an expression that reads back as an integer; a key
+        // keeps its plain digits.
+        Value::Int(i64::MIN) => out.extend_from_slice(b"-9223372036854775807-1"),
         Value::Int(i) => out.extend_from_slice(Text::of_int(i).bytes()),
         Value::Float(x) => crate::print::export(x, out),
         Value::Str(s) => quoted(b.bytes(s), out, line)?,
