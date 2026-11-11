@@ -321,7 +321,8 @@ fn construct(t: &Tok<'_>, next: Option<&Tok<'_>>) -> Option<&'static str> {
             Kw::New | Kw::Clone | Kw::InstanceOf => "objects",
             Kw::Fn => "arrow functions",
             Kw::Static => "static variables",
-            Kw::Global => "global",
+            // `global $name` runs; what is left is `global ${…}` and `global $$name`.
+            Kw::Global => "variable variables",
             Kw::Try | Kw::Catch | Kw::Finally | Kw::Throw => "exceptions",
             Kw::Yield => "generators",
             Kw::Namespace | Kw::Use => "namespaces",

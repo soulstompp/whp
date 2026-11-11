@@ -23,7 +23,7 @@ use crate::compile::{Code, Function, Lit, Op, Page, Path};
 use crate::parse::{BinOp, CastTo, IncludeKind, UnOp};
 use crate::store::Store;
 use crate::value::{
-    ArrayRef, CellRef, Num, Numeric, Piece, Slot, Str, Value, byte, compare, identical,
+    ArrayRef, CellRef, Key, Num, Numeric, Piece, Slot, Str, Value, byte, compare, identical,
     loose_equal, numeric, piece, spaceship, to_float, to_int, to_int_operand, to_key, to_number,
     truthy, type_name,
 };
@@ -504,6 +504,38 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.blocks.share(v);
                 self.stack.push(v);
             }
+            Op::Global { quiet } => {
+                let key = self.pop();
+                let at = self.global_at(key, line)?;
+                let v = match self.value_at(at) {
+                    Some(v) => v,
+                    None if quiet => Value::Null,
+                    None => {
+                        return Err(Refusal::at(
+                            format!(
+                                "reading the global {}, which is not set, which PHP warns about",
+                                self.root_name(at)
+                            ),
+                            line,
+                        ));
+                    }
+                };
+                self.blocks.share(v);
+                self.blocks.release(key);
+                self.stack.push(v);
+            }
+            Op::GlobalBind(n) => {
+                let global = At::Var(0, name(n));
+                if f.scope == 0 {
+                    // At the top level the name is the request's variable already.
+                    if self.blocks.slot(global).is_none() {
+                        self.blocks.set_var(0, name(n), Value::Null);
+                    }
+                } else {
+                    let c = self.blocks.cell_at(global, line)?;
+                    self.blocks.bind(At::Var(f.scope, name(n)), c, line)?;
+                }
+            }
             Op::Store(n) => {
                 let v = self.top();
                 self.blocks.share(v);
@@ -523,14 +555,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.blocks.release(key);
                 self.stack.push(v);
             }
-            Op::StoreDim { var, depth, append } => {
+            Op::StoreDim(place) => {
                 let v = self.top();
-                let n_keys = if append { depth - 1 } else { depth } as usize;
+                let n_keys = place.keys();
                 let at = self.stack.len() - 1 - n_keys;
                 let keys: Vec<Value> = self.stack[at..self.stack.len() - 1].to_vec();
                 self.stack.remove(at + n_keys);
                 self.stack.truncate(at);
-                let v = self.store_at(f.scope, name(var), &keys, append, v, line)?;
+                let (root, rest) = self.root(f.scope, name(place.var), place, &keys, line)?;
+                let v = self.store_at(root, rest, place.append, v, line)?;
                 for k in keys {
                     self.blocks.release(k);
                 }
@@ -554,14 +587,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let at = self.stack.len() - place.keys();
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
-                let slot = self.op_place(
-                    f.scope,
-                    name(place.var),
-                    &keys,
-                    place.append,
-                    Writing::Step,
-                    line,
-                )?;
+                let (root, rest) = self.root(f.scope, name(place.var), place, &keys, line)?;
+                let slot = self.op_place(root, rest, place.append, Writing::Step, line)?;
                 let old = self
                     .blocks
                     .deref(self.blocks.slot(slot).expect("an element"));
@@ -574,11 +601,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Op::CoalesceDim { place, end } => {
                 let at = self.stack.len() - place.keys();
-                let mut v = self
-                    .blocks
-                    .var(f.scope, name(place.var))
-                    .unwrap_or(Value::Null);
-                for &k in &self.stack[at..] {
+                let keys: Vec<Value> = self.stack[at..].to_vec();
+                let (root, rest) = self.root(f.scope, name(place.var), place, &keys, line)?;
+                let mut v = self.value_at(root).unwrap_or(Value::Null);
+                for &k in rest {
                     v = self.element(v, k, Read::Quiet, line)?;
                 }
                 if !matches!(v, Value::Null) {
@@ -595,11 +621,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.blocks.release(v);
                 self.stack.push(Value::Bool(!matches!(v, Value::Null)));
             }
-            Op::Unset { var, depth } => {
-                let at = self.stack.len() - depth as usize;
+            Op::Unset(place) => {
+                let at = self.stack.len() - place.keys();
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
-                self.unset(f.scope, name(var), &keys, line)?;
+                let (root, rest) = self.root(f.scope, name(place.var), place, &keys, line)?;
+                self.unset(root, rest, line)?;
                 for k in keys {
                     self.blocks.release(k);
                 }
@@ -772,14 +799,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let at = self.stack.len() - place.keys();
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
-                let slot = self.op_place(
-                    f.scope,
-                    name(place.var),
-                    &keys,
-                    place.append,
-                    Writing::Compound,
-                    line,
-                )?;
+                let (root, rest) = self.root(f.scope, name(place.var), place, &keys, line)?;
+                let slot = self.op_place(root, rest, place.append, Writing::Compound, line)?;
                 let a = self
                     .blocks
                     .deref(self.blocks.slot(slot).expect("an element"));
@@ -908,14 +929,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
                 let c = self
-                    .place_at(
-                        f.scope,
-                        name(place.var),
-                        &keys,
-                        place.append,
-                        Writing::Ref,
-                        line,
-                    )
+                    .place_of(f.scope, name(place.var), place, &keys, Writing::Ref, line)
                     .and_then(|slot| self.blocks.cell_at(slot, line));
                 for k in keys {
                     self.blocks.release(k);
@@ -944,14 +958,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     ));
                 };
                 let bound = self
-                    .place_at(
-                        f.scope,
-                        name(place.var),
-                        &keys,
-                        place.append,
-                        Writing::Ref,
-                        line,
-                    )
+                    .place_of(f.scope, name(place.var), place, &keys, Writing::Ref, line)
                     .and_then(|dst| self.blocks.bind(dst, c, line));
                 for k in keys {
                     self.blocks.release(k);
@@ -1048,14 +1055,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
                 let key = matches!(op, Op::ArraySetRef(_)).then(|| self.pop());
-                let src = self.place_at(
-                    f.scope,
-                    name(source.var),
-                    &keys,
-                    source.append,
-                    Writing::Ref,
-                    line,
-                )?;
+                let src =
+                    self.place_of(f.scope, name(source.var), source, &keys, Writing::Ref, line)?;
                 let c = self.blocks.cell_at(src, line)?;
                 let Value::Array(a) = self.top() else {
                     unreachable!("an array literal")
@@ -1092,7 +1093,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         let at = self.stack.len() - place.keys();
                         let keys: Vec<Value> = self.stack[at..].to_vec();
                         self.stack.truncate(at);
-                        let c = self.walked_cell(f.scope, name(place.var), &keys, line);
+                        let c = self
+                            .root(f.scope, name(place.var), place, &keys, line)
+                            .and_then(|(root, rest)| self.walked_cell(root, rest, line));
                         for k in keys {
                             self.blocks.release(k);
                         }
@@ -1303,18 +1306,72 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
     }
 
-    /// The slot `$var[k1]…[kn]` names, or `$var[k1]…[]` when `append`, with its path made for a
-    /// write: the arrays on the way made or copied, and `[]` appending a null.
-    fn place_at(
+    /// Where a place starts, and the keys after it: its variable, or, for `$GLOBALS[k]…`, the
+    /// request's variable its first key names.
+    fn root<'k>(
+        &self,
+        scope: usize,
+        var: &'static [u8],
+        path: Path,
+        keys: &'k [Value],
+        line: u32,
+    ) -> Result<(At, &'k [Value]), Refusal> {
+        if !path.globals {
+            return Ok((At::Var(scope, var), keys));
+        }
+        Ok((self.global_at(keys[0], line)?, &keys[1..]))
+    }
+
+    /// The request's variable `$GLOBALS[key]` names: the key converted as an array key is, then
+    /// taken as the name. A name the page writes is the page's; any other is made at run time.
+    fn global_at(&self, key: Value, line: u32) -> Result<At, Refusal> {
+        Ok(match to_key(&self.blocks, key, line)? {
+            Key::Str(Str::Page(name)) => At::Var(0, name),
+            k => At::Global(k),
+        })
+    }
+
+    /// The name of a place's root as a refusal writes it: `$x`.
+    fn root_name(&self, at: At) -> String {
+        let name = match at {
+            At::Var(_, name) => name.to_vec(),
+            At::Global(k) => self.blocks.global_name(k),
+            At::Elem(..) => unreachable!("a root is a variable"),
+        };
+        format!("${}", String::from_utf8_lossy(&name))
+    }
+
+    /// The value the slot at `at` holds, if it is there.
+    fn value_at(&self, at: At) -> Option<Value> {
+        self.blocks.slot(at).map(|s| self.blocks.deref(s))
+    }
+
+    /// The slot the place `path` names in `scope`, its keys given, made for a write as
+    /// [`Machine::place_at`] makes it.
+    fn place_of(
         &mut self,
         scope: usize,
         var: &'static [u8],
+        path: Path,
+        keys: &[Value],
+        why: Writing,
+        line: u32,
+    ) -> Result<At, Refusal> {
+        let (root, rest) = self.root(scope, var, path, keys, line)?;
+        self.place_at(root, rest, path.append, why, line)
+    }
+
+    /// The slot `root[k1]…[kn]` names, or `root[k1]…[]` when `append`, with its path made for a
+    /// write: the arrays on the way made or copied, and `[]` appending a null.
+    fn place_at(
+        &mut self,
+        root: At,
         keys: &[Value],
         append: bool,
         why: Writing,
         line: u32,
     ) -> Result<At, Refusal> {
-        let mut at = At::Var(scope, var);
+        let mut at = root;
         if keys.is_empty() && !append {
             return Ok(at);
         }
@@ -1341,25 +1398,30 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         Ok(Value::Array(arr))
     }
 
-    /// `$var[k1]…[kn] = v`, or `$var[k1]…[] = v` when `append`, taking the caller's holder of
+    /// `root[k1]…[kn] = v`, or `root[k1]…[] = v` when `append`, taking the caller's holder of
     /// `v`: the path made for a write and `v` written at its end. Where the last key is an offset
     /// of a string, that string's byte is written instead. Gives back the value the assignment
-    /// gives: `v`, or the string of the byte written.
+    /// gives: `v`, or the string of the byte written. With no key, `v` is written to the root,
+    /// as `$GLOBALS['x'] = v` writes it.
     fn store_at(
         &mut self,
-        scope: usize,
-        var: &'static [u8],
+        root: At,
         keys: &[Value],
         append: bool,
         v: Value,
         line: u32,
     ) -> Result<Value, Refusal> {
+        if keys.is_empty() && !append {
+            self.blocks.share(v);
+            self.blocks.write(root, v, line)?;
+            return Ok(v);
+        }
         let walk = if append {
             keys
         } else {
             &keys[..keys.len() - 1]
         };
-        let mut at = At::Var(scope, var);
+        let mut at = root;
         for k in walk {
             let arr = self.container(at, Writing::Value, line)?;
             at = At::Elem(arr, to_key(&self.blocks, *k, line)?);
@@ -1487,26 +1549,28 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         Ok(b)
     }
 
-    /// The slot a compound assignment or `++`/`--` reads and writes, `$var[k1]…[kn]` or
-    /// `$var[k1]…[]`, with its path made for a write as [`Machine::place_at`] makes it. PHP warns
+    /// The slot a compound assignment or `++`/`--` reads and writes, `root[k1]…[kn]` or
+    /// `root[k1]…[]`, with its path made for a write as [`Machine::place_at`] makes it. PHP warns
     /// where the variable or a key on the way is not set, null being made an array without a word,
     /// so those are refused; `[]` appends a null.
     fn op_place(
         &mut self,
-        scope: usize,
-        var: &'static [u8],
+        root: At,
         keys: &[Value],
         append: bool,
         why: Writing,
         line: u32,
     ) -> Result<At, Refusal> {
-        let mut at = At::Var(scope, var);
+        let mut at = root;
         if self.blocks.slot(at).is_none() {
-            let var = String::from_utf8_lossy(var);
+            let var = self.root_name(root);
             return Err(Refusal::at(
                 match why {
-                    Writing::Step => format!("++ or -- on an element of ${var}, which is not set"),
-                    _ => format!("reading ${var}, which is not set"),
+                    Writing::Step if keys.is_empty() => {
+                        format!("++ or -- on {var}, which is not set")
+                    }
+                    Writing::Step => format!("++ or -- on an element of {var}, which is not set"),
+                    _ => format!("reading {var}, which is not set"),
                 },
                 line,
             ));
@@ -1542,27 +1606,21 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         line: u32,
     ) -> Result<Value, Refusal> {
         let (var, path, keys) = source;
-        let src = self.place_at(scope, var, keys, path.append, Writing::Ref, line)?;
+        let src = self.place_of(scope, var, path, keys, Writing::Ref, line)?;
         let c = self.blocks.cell_at(src, line)?;
         let (var, path, keys) = place;
-        let dst = self.place_at(scope, var, keys, path.append, Writing::Ref, line)?;
+        let dst = self.place_of(scope, var, path, keys, Writing::Ref, line)?;
         self.blocks.bind(dst, c, line)?;
         let v = self.blocks.cell_value(c);
         self.blocks.share(v);
         Ok(v)
     }
 
-    /// The cell a walk by reference over `$var[k1]…[kn]` holds: the place's path made for a
+    /// The cell a walk by reference over `root[k1]…[kn]` holds: the place's path made for a
     /// write, the array it holds made writable in its home, and its slot made a cell if it holds
     /// a value. A place that holds no array is refused, as PHP warns.
-    fn walked_cell(
-        &mut self,
-        scope: usize,
-        var: &'static [u8],
-        keys: &[Value],
-        line: u32,
-    ) -> Result<CellRef, Refusal> {
-        let at = self.place_at(scope, var, keys, false, Writing::Ref, line)?;
+    fn walked_cell(&mut self, root: At, keys: &[Value], line: u32) -> Result<CellRef, Refusal> {
+        let at = self.place_at(root, keys, false, Writing::Ref, line)?;
         let held = self.blocks.slot(at).map(|s| self.blocks.deref(s));
         if !matches!(held, Some(Value::Array(_))) {
             return Err(Refusal::at(NOT_AN_ARRAY_BY_REF, line));
@@ -1655,15 +1713,18 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
     }
 
-    fn unset(
-        &mut self,
-        scope: usize,
-        var: &'static [u8],
-        keys: &[Value],
-        line: u32,
-    ) -> Result<(), Refusal> {
+    /// `unset(root[k1]…[kn])`, or of the root itself where there is no key.
+    fn unset(&mut self, root: At, keys: &[Value], line: u32) -> Result<(), Refusal> {
         if keys.is_empty() {
-            if let Some(old) = self.blocks.remove_var(scope, var) {
+            let old = match root {
+                At::Var(d, var) => self.blocks.remove_var(d, var),
+                At::Global(k) => {
+                    let name = self.blocks.global_name(k);
+                    self.blocks.remove_var(0, &name)
+                }
+                At::Elem(..) => unreachable!("a root is a variable"),
+            };
+            if let Some(old) = old {
                 self.blocks.release_slot(old);
             }
             return Ok(());
@@ -1672,12 +1733,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         // warns where the variable is not set, and throws or deprecates for anything else.
         let not_an_array =
             |v: Value| Refusal::at(format!("unset on an offset of {}", type_name(v)), line);
-        match self.blocks.var(scope, var) {
+        match self.value_at(root) {
             None => {
                 return Err(Refusal::at(
                     format!(
-                        "unset on an offset of ${}, which is not set",
-                        String::from_utf8_lossy(var)
+                        "unset on an offset of {}, which is not set",
+                        self.root_name(root)
                     ),
                     line,
                 ));
@@ -1686,7 +1747,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Some(Value::Array(_)) => {}
             Some(v) => return Err(not_an_array(v)),
         }
-        let mut at = At::Var(scope, var);
+        let mut at = root;
         for (n, k) in keys.iter().enumerate() {
             let arr = self.container(at, Writing::Value, line)?;
             let key = to_key(&self.blocks, *k, line)?;
@@ -1866,7 +1927,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         line: u32,
     ) -> Result<Value, Refusal> {
         if self.takes_ref(n) {
-            let slot = self.place_at(scope, var, keys, path.append, Writing::Ref, line)?;
+            let slot = self.place_of(scope, var, path, keys, Writing::Ref, line)?;
             let c = self.blocks.cell_at(slot, line)?;
             let call = self.pending.last_mut().expect("a found call");
             call.cells.push((n, c));
@@ -1875,12 +1936,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if path.append {
             return Err(Refusal::at("[] outside an assignment", line));
         }
-        let Some(mut v) = self.blocks.var(scope, var) else {
+        let (root, keys) = self.root(scope, var, path, keys, line)?;
+        let Some(mut v) = self.value_at(root) else {
             return Err(Refusal::at(
-                format!(
-                    "reading ${}, which is not set",
-                    String::from_utf8_lossy(var)
-                ),
+                format!("reading {}, which is not set", self.root_name(root)),
                 line,
             ));
         };

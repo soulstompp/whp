@@ -17,7 +17,8 @@
 //! than its own: a write lands in its slot's home, copying there what lies deeper, so a call's
 //! block goes whole with the cells homed in it.
 
-use std::hash::BuildHasher;
+use std::borrow::Borrow;
+use std::hash::{BuildHasher, Hash, Hasher};
 use std::mem::size_of;
 
 use hashbrown::{DefaultHashBuilder, HashMap, HashSet, HashTable};
@@ -69,13 +70,58 @@ fn gone() -> ! {
     panic!("whp read a value after its block was let go")
 }
 
-/// Where a slot lies: a variable of the scope whose block is at a depth, or an element of an
-/// array.
+/// Where a slot lies: a variable of the scope whose block is at a depth, a variable of the
+/// request named by a key made while it ran (`$GLOBALS[$k]`), or an element of an array.
 #[derive(Clone, Copy, Debug)]
 pub enum At {
     Var(usize, &'static [u8]),
+    Global(Key),
     Elem(ArrayRef, Key),
 }
+
+/// A variable's name: one a page writes, or one made while the request ran, which the request's
+/// block keeps and counts.
+enum Name {
+    Page(&'static [u8]),
+    Made(Box<[u8]>),
+}
+
+impl Name {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Name::Page(b) => b,
+            Name::Made(b) => b,
+        }
+    }
+
+    /// The bytes the name holds beyond the map's own room.
+    fn held(&self) -> usize {
+        match self {
+            Name::Page(_) => 0,
+            Name::Made(b) => b.len(),
+        }
+    }
+}
+
+impl Borrow<[u8]> for Name {
+    fn borrow(&self) -> &[u8] {
+        self.bytes()
+    }
+}
+
+impl Hash for Name {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.bytes().hash(state)
+    }
+}
+
+impl PartialEq for Name {
+    fn eq(&self, other: &Self) -> bool {
+        self.bytes() == other.bytes()
+    }
+}
+
+impl Eq for Name {}
 
 /// An array: an ordered map from keys to slots, shared between its holders and copied before a
 /// holder writes to it. `refs` counts its holders.
@@ -145,7 +191,7 @@ struct Block {
     /// The call that made the block; 0 for the request's own.
     call: u32,
     /// The call's variables; the request's own are the page's.
-    vars: HashMap<&'static [u8], Slot>,
+    vars: HashMap<Name, Slot>,
     chunks: Vec<Vec<u8>>,
     /// The chunk short strings go into.
     small: Option<usize>,
@@ -600,6 +646,8 @@ impl Blocks {
     pub fn slot(&self, at: At) -> Option<Slot> {
         match at {
             At::Var(d, name) => self.list[d].vars.get(name).copied(),
+            At::Global(Key::Str(s)) => self.list[0].vars.get(self.bytes(s)).copied(),
+            At::Global(k) => self.list[0].vars.get(&*self.global_name(k)).copied(),
             At::Elem(r, key) => {
                 let pos = self.find(r, key, self.hash_key(key))?;
                 self.array(r).entries[pos].map(|(_, s)| s)
@@ -620,15 +668,40 @@ impl Blocks {
     /// release.
     fn put_slot(&mut self, at: At, s: Slot, line: u32) -> Result<Option<Slot>, Refusal> {
         match at {
-            At::Var(d, name) => {
-                let vars = &mut self.list[d].vars;
-                let before = vars.allocation_size();
-                let old = vars.insert(name, s);
-                let after = vars.allocation_size();
-                self.resized(d, before, after);
-                Ok(old)
+            At::Var(d, name) => Ok(self.put_var(d, Name::Page(name), s)),
+            At::Global(Key::Str(Str::Page(name))) => Ok(self.put_var(0, Name::Page(name), s)),
+            At::Global(k) => {
+                let name = Name::Made(self.global_name(k).into_boxed_slice());
+                Ok(self.put_var(0, name, s))
             }
             At::Elem(r, key) => self.set_slot(r, key, s, line),
+        }
+    }
+
+    /// Puts `s` in the variable `name` of the scope at depth `d`, giving back what it held. A
+    /// name made at run time is kept, and counted, only where the variable is new.
+    fn put_var(&mut self, d: usize, name: Name, s: Slot) -> Option<Slot> {
+        let vars = &mut self.list[d].vars;
+        let before = vars.allocation_size();
+        let (old, kept) = match vars.get_mut(name.bytes()) {
+            Some(held) => (Some(std::mem::replace(held, s)), 0),
+            None => {
+                let kept = name.held();
+                vars.insert(name, s);
+                (None, kept)
+            }
+        };
+        let after = vars.allocation_size() + kept;
+        self.resized(d, before, after);
+        old
+    }
+
+    /// The name of the request's variable a key names, as `$GLOBALS[key]` names it: an int key
+    /// written out in decimal.
+    pub fn global_name(&self, k: Key) -> Vec<u8> {
+        match k {
+            Key::Int(i) => i.to_string().into_bytes(),
+            Key::Str(s) => self.bytes(s).to_vec(),
         }
     }
 
@@ -718,7 +791,12 @@ impl Blocks {
 
     /// Removes a variable, giving back its slot to release.
     pub fn remove_var(&mut self, d: usize, name: &[u8]) -> Option<Slot> {
-        self.list[d].vars.remove(name)
+        let (name, s) = self.list[d].vars.remove_entry(name)?;
+        let kept = name.held();
+        if kept > 0 {
+            self.resized(d, kept, 0);
+        }
+        Some(s)
     }
 
     /// Releases every variable of a returning call.
@@ -1178,6 +1256,7 @@ impl Blocks {
 fn slot_home(at: At) -> usize {
     match at {
         At::Var(d, _) => d,
+        At::Global(_) => 0,
         At::Elem(r, _) => r.block as usize,
     }
 }

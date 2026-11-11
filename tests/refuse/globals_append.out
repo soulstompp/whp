@@ -1,0 +1,4 @@
+
+Fatal error: Cannot append to $GLOBALS in /w/globals_append.php on line 3
+Stack trace:
+#0 {main}
