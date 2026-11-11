@@ -276,6 +276,43 @@ pub fn live_cells() -> usize {
 }
 
 #[cfg(feature = "count")]
+static ENDED_LEFT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(feature = "count")]
+static ENDED_MOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(feature = "count")]
+static ENDED_TABLE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// What the requests that ended since the last reading did with their cells, each read as its
+/// blocks went.
+#[cfg(feature = "count")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EndedCells {
+    /// The cells left: those a call's block swept while a slot still counted as holding them,
+    /// and those still live once the request let go of everything it held at its end (its own
+    /// variables, its functions' statics and what its arrays still held), read before its blocks
+    /// dropped. 0 where every holder was counted exactly.
+    pub left: usize,
+    /// The most cells any of them held live at once.
+    pub most: usize,
+    /// The longest any of their cell tables grew: the furthest place a cell took, plus one.
+    pub table: usize,
+}
+
+/// What the requests that ended since the last reading did with their cells; reading it starts
+/// the next reading from nothing. A request run alone reads its own.
+#[cfg(feature = "count")]
+pub fn take_ended_cells() -> EndedCells {
+    use std::sync::atomic::Ordering::Relaxed;
+    EndedCells {
+        left: ENDED_LEFT.swap(0, Relaxed),
+        most: ENDED_MOST.swap(0, Relaxed),
+        table: ENDED_TABLE.swap(0, Relaxed),
+    }
+}
+
+#[cfg(feature = "count")]
 impl Drop for Block {
     fn drop(&mut self) {
         LIVE.fetch_sub(self.held, std::sync::atomic::Ordering::Relaxed);
@@ -285,8 +322,24 @@ impl Drop for Block {
 #[cfg(feature = "count")]
 impl Drop for Blocks {
     fn drop(&mut self) {
+        use std::sync::atomic::Ordering::Relaxed;
+        // A request that ran to its end lets go of what it still holds, as a call's return does:
+        // its variables, its functions' statics, then what its arrays still hold. A cell live
+        // after that was held more often than counted.
+        if self.list.len() == 1 {
+            self.release_vars(0);
+            for c in std::mem::take(&mut self.statics) {
+                if self.live_cell(c).is_some() {
+                    self.release_cell(c);
+                }
+            }
+            self.release_arrays(0);
+        }
         let live = self.cells.len() - self.free.len();
-        LIVE_CELLS.fetch_sub(live, std::sync::atomic::Ordering::Relaxed);
+        ENDED_LEFT.fetch_add(live + self.swept_held, Relaxed);
+        ENDED_MOST.fetch_max(self.most_cells, Relaxed);
+        ENDED_TABLE.fetch_max(self.cells.len(), Relaxed);
+        LIVE_CELLS.fetch_sub(live, Relaxed);
     }
 }
 
@@ -302,6 +355,15 @@ pub struct Blocks {
     peak: usize,
     /// The bytes the largest block of a call held when it was let go.
     call_max: usize,
+    /// The most cells live at once.
+    #[cfg(feature = "count")]
+    most_cells: usize,
+    /// The cells a call's block freed while a slot still counted as holding them.
+    #[cfg(feature = "count")]
+    swept_held: usize,
+    /// The functions' statics, which the request's table of statics holds until it ends.
+    #[cfg(feature = "count")]
+    statics: Vec<CellRef>,
 }
 
 impl Blocks {
@@ -315,6 +377,12 @@ impl Blocks {
             live: 0,
             peak: 0,
             call_max: 0,
+            #[cfg(feature = "count")]
+            most_cells: 0,
+            #[cfg(feature = "count")]
+            swept_held: 0,
+            #[cfg(feature = "count")]
+            statics: Vec::new(),
         }
     }
 
@@ -376,6 +444,29 @@ impl Blocks {
     pub fn pop_call(&mut self, v: Value) -> Value {
         let d = self.depth();
         let v = self.settle(v, d - 1);
+        self.release_arrays(d);
+        let homed = std::mem::take(&mut self.list[d].homed);
+        for c in homed {
+            if self
+                .live_cell(c)
+                .is_some_and(|cell| cell.home as usize == d)
+            {
+                #[cfg(feature = "count")]
+                {
+                    self.swept_held += 1;
+                }
+                self.free_cell(c);
+            }
+        }
+        let left = self.list.pop().expect("a call's block");
+        self.live -= left.held;
+        self.call_max = self.call_max.max(left.held);
+        drop(left);
+        v
+    }
+
+    /// Each array of block `d` still counted as held gives up the references it holds.
+    fn release_arrays(&mut self, d: usize) {
         for slot in 0..self.list[d].arrays.len() {
             if self.list[d].arrays[slot].refs == 0 {
                 continue;
@@ -388,20 +479,6 @@ impl Blocks {
                 }
             }
         }
-        let homed = std::mem::take(&mut self.list[d].homed);
-        for c in homed {
-            if self
-                .live_cell(c)
-                .is_some_and(|cell| cell.home as usize == d)
-            {
-                self.free_cell(c);
-            }
-        }
-        let left = self.list.pop().expect("a call's block");
-        self.live -= left.held;
-        self.call_max = self.call_max.max(left.held);
-        drop(left);
-        v
     }
 
     // -----------------------------------------------------------------------------------------
@@ -547,7 +624,10 @@ impl Blocks {
         let after = self.table_bytes();
         self.resized(0, before, after);
         #[cfg(feature = "count")]
-        LIVE_CELLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        {
+            LIVE_CELLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.most_cells = self.most_cells.max(self.cells.len() - self.free.len());
+        }
         self.list_home(home, c);
         c
     }
@@ -592,7 +672,14 @@ impl Blocks {
     /// one holder of `v`.
     pub fn new_ref(&mut self, v: Value, home: usize) -> CellRef {
         let v = self.settle(v, home);
-        self.new_cell(v, home)
+        let c = self.new_cell(v, home);
+        // A cell a call makes for an older block is a function's static: the request's table of
+        // statics holds it until the request ends.
+        #[cfg(feature = "count")]
+        if home < self.depth() {
+            self.statics.push(c);
+        }
+        c
     }
 
     /// The depth of the block a cell lives as long as.

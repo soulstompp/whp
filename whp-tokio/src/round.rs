@@ -60,6 +60,12 @@ pub struct Row {
     pub calls: u64,
     pub call_block_max: u64,
     pub live_blocks_after: i64,
+    /// The cells the request left, read as its blocks went: 0 where every holder was counted.
+    pub live_cells_after: i64,
+    /// The most cells the request held live at once.
+    pub cells_most: u64,
+    /// How long the request's cell table grew.
+    pub cell_table: u64,
     pub rss_kb_after: i64,
     pub hwm_kb_after: i64,
     pub threads: i64,
@@ -121,6 +127,9 @@ async fn request(
             };
             let (rchar1, _) = if alone { rchar() } else { (0, 0) };
             let (reads1, bytes1) = store.reads();
+            // The request's blocks have gone: their cells were read as they went. A request among
+            // others reads what every request that ended meanwhile did.
+            let cells = whp::take_ended_cells();
             let row = Row {
                 request: n,
                 batch,
@@ -143,6 +152,9 @@ async fn request(
                 started_us: started,
                 ended_us: t0.elapsed().as_micros() as u64,
                 live_blocks_after: -1,
+                live_cells_after: cells.left as i64,
+                cells_most: cells.most as u64,
+                cell_table: cells.table as u64,
                 rss_kb_after: -1,
                 hwm_kb_after: -1,
                 ..Row::default()
@@ -317,7 +329,7 @@ fn write(file: &str, rows: &[Row]) -> std::io::Result<()> {
     for r in rows {
         let _ = writeln!(
             s,
-            "{{\"request\":{},\"batch\":{},\"polls\":{},\"moves\":{},\"waits\":{},\"page_reads\":{},\"page_bytes\":{},\"rchar\":{},\"peak_bytes\":{},\"block_bytes\":{},\"out_bytes\":{},\"calls\":{},\"call_block_max\":{},\"live_blocks_after\":{},\"rss_kb_after\":{},\"hwm_kb_after\":{},\"threads\":{},\"workers\":{},\"teardown_waits\":{},\"started_us\":{},\"ended_us\":{},\"refused\":{}}}",
+            "{{\"request\":{},\"batch\":{},\"polls\":{},\"moves\":{},\"waits\":{},\"page_reads\":{},\"page_bytes\":{},\"rchar\":{},\"peak_bytes\":{},\"block_bytes\":{},\"out_bytes\":{},\"calls\":{},\"call_block_max\":{},\"live_blocks_after\":{},\"live_cells_after\":{},\"cells_most\":{},\"cell_table\":{},\"rss_kb_after\":{},\"hwm_kb_after\":{},\"threads\":{},\"workers\":{},\"teardown_waits\":{},\"started_us\":{},\"ended_us\":{},\"refused\":{}}}",
             r.request,
             r.batch,
             r.polls,
@@ -332,6 +344,9 @@ fn write(file: &str, rows: &[Row]) -> std::io::Result<()> {
             r.calls,
             r.call_block_max,
             r.live_blocks_after,
+            r.live_cells_after,
+            r.cells_most,
+            r.cell_table,
             r.rss_kb_after,
             r.hwm_kb_after,
             r.threads,

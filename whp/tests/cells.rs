@@ -172,3 +172,116 @@ fn a_walk_by_reference_left_early_leaves_no_cell() {
     }
     assert!(left.is_empty(), "{}", left.join("\n"));
 }
+
+/// A call that returns while a walk by reference is on an outer array it took by reference
+/// frees the walk's hold, and leaves the elements' holders right: once the call has gone, an
+/// element nothing else holds prints without `&`, as PHP prints it, and the request leaves no
+/// cell, read as its blocks go. The expected bytes are PHP 8.5's for the same page.
+#[test]
+fn a_walk_left_by_return_frees_its_cell_and_leaves_the_holders_right() {
+    let _counted = COUNTED.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cells_walk_return");
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = dir.join("walk_return.php");
+    std::fs::write(
+        &page,
+        r#"<?php
+function f(&$arr) {
+    foreach ($arr as $k => &$v) {
+        if ($k == 1) {
+            return $v;
+        }
+        $v = $v * 10;
+    }
+    return -1;
+}
+function g(&$m) {
+    foreach ($m['x'] as &$w) {
+        foreach ($m['y'] as &$z) {
+            return $w + $z;
+        }
+    }
+    return 0;
+}
+function h(&$arr) {
+    foreach ($arr as &$v) {
+        $v++;
+    }
+    return count($arr);
+}
+$a = [1, 2, 3];
+echo f($a), "\n";
+var_dump($a);
+$b = ['x' => [1, 2], 'y' => [3, 4]];
+echo g($b), "\n";
+var_dump($b);
+$c = [5, 6];
+$r = &$c[0];
+echo f($c), "\n";
+var_dump($c);
+unset($r);
+var_dump($c);
+echo h($c), "\n";
+var_dump($c);
+"#,
+    )
+    .unwrap();
+    let php = r#"2
+array(3) {
+  [0]=>
+  int(10)
+  [1]=>
+  int(2)
+  [2]=>
+  int(3)
+}
+4
+array(2) {
+  ["x"]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    int(2)
+  }
+  ["y"]=>
+  array(2) {
+    [0]=>
+    int(3)
+    [1]=>
+    int(4)
+  }
+}
+6
+array(2) {
+  [0]=>
+  &int(50)
+  [1]=>
+  int(6)
+}
+array(2) {
+  [0]=>
+  int(50)
+  [1]=>
+  int(6)
+}
+2
+array(2) {
+  [0]=>
+  int(51)
+  [1]=>
+  int(7)
+}
+"#;
+    let dir = dir.canonicalize().unwrap();
+    let entry = Disk
+        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        .expect("the page compiles");
+    whp::take_ended_cells();
+    let mut out = Vec::new();
+    whp::run(&Disk, entry, &mut out).expect("the page runs");
+    assert_eq!(String::from_utf8_lossy(&out), php);
+    let ended = whp::take_ended_cells();
+    assert_eq!(ended.left, 0, "the request left {} cells", ended.left);
+    assert_eq!(whp::live_cells(), 0);
+}
