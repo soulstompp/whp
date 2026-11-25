@@ -58,6 +58,7 @@
 mod block;
 mod builtins;
 mod compile;
+mod family;
 pub mod lex;
 mod number;
 mod parse;

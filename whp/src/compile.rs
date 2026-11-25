@@ -28,8 +28,53 @@ const REJECTED: &str = "a class PHP rejects as it is declared";
 const CLASSES: &str = "classes";
 const OBJECTS: &str = "objects";
 const EXCEPTIONS: &str = "exceptions";
-/// What `$this` meets where no object is: at a page's top level, or in a function.
-const THIS_OUTSIDE: &str = "$this outside an object, an error PHP throws";
+/// What `$this` meets where no object is: at a page's top level, in a function, or in a static
+/// method.
+pub(crate) const THIS_OUTSIDE: &str = "$this outside an object, an error PHP throws";
+/// How deeply a constant expression may nest for whp to compute it.
+const CONST_DEPTH: u32 = 64;
+
+/// Where linking a class to its parent stands.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Linking {
+    Not,
+    Now,
+    Done,
+}
+
+/// How narrowly a visibility lets a member be reached: public, then protected, then private.
+fn rank(v: Visibility) -> u8 {
+    match v {
+        Visibility::Public => 0,
+        Visibility::Protected => 1,
+        Visibility::Private => 2,
+    }
+}
+
+/// A property's name as `(array)` writes it: as it is where public, `"\0*\0name"` where
+/// protected, `"\0Class\0name"` where private to `class`.
+fn mangled(vis: Visibility, class: &[u8], name: &[u8]) -> Box<[u8]> {
+    match vis {
+        Visibility::Public => name.into(),
+        Visibility::Protected => [b"\0*\0", name].concat().into(),
+        Visibility::Private => [b"\0", class, b"\0", name].concat().into(),
+    }
+}
+
+/// What a magic constant gives in the body `e` compiles: the class's name, the function's, or
+/// both as `C::m`; empty outside them.
+fn magic(e: &Emitter, m: crate::lex::Magic) -> Vec<u8> {
+    use crate::lex::Magic;
+    let class = e.class_name.as_deref().unwrap_or(b"");
+    let func = e.func.as_deref().unwrap_or(b"");
+    match m {
+        Magic::Class => class.to_vec(),
+        Magic::Function => func.to_vec(),
+        Magic::Method if class.is_empty() => func.to_vec(),
+        Magic::Method => [class, b"::", func].concat(),
+        _ => Vec::new(),
+    }
+}
 /// The names PHP keeps from classes, in lowercase.
 const RESERVED: &[&[u8]] = &[
     b"int",
@@ -106,38 +151,144 @@ pub struct Page {
     pub(crate) lits: Vec<Lit>,
 }
 
-/// A class as whp runs it: its name, its properties in the order it declares them, each with
-/// its default, its methods, and whether its objects take properties it does not declare without
-/// a word.
+/// A class as whp runs it: its name, its parent, its properties in their order (its parent's
+/// first, then its own), each with its default and who may reach it, its methods, its constants
+/// and static properties, and whether its objects take properties it does not declare without a
+/// word.
 #[derive(Debug)]
 pub struct Class {
     pub name: Box<[u8]>,
     /// The name, lowercased: classes are found without regard to case.
     pub key: Box<[u8]>,
+    /// The class it extends.
+    pub parent: Option<Parent>,
     pub props: Vec<Box<[u8]>>,
+    /// Beside each property: who may reach it, and who declares it.
+    pub info: Vec<PropInfo>,
     pub defaults: Vec<Konst>,
-    /// `stdClass`, or a class marked `#[AllowDynamicProperties]`.
+    /// `stdClass`, its subclasses, or a class marked `#[AllowDynamicProperties]`, or one whose
+    /// parent is.
     pub dynamic: bool,
-    /// Its methods in the order it declares them, each found by its lowercased name.
+    /// Its own methods in the order it declares them.
     pub methods: Vec<Function>,
-    /// The place of `__construct` among its methods.
-    pub ctor: Option<usize>,
-    /// The place of `__destruct` among its methods.
-    pub dtor: Option<usize>,
-    /// Whether it is declared with its page, before its statement: one at the page's top level.
-    /// Any other is declared when its statement runs.
+    /// Every method it has, by lowercased name, as PHP lists them: its own in the order it
+    /// declares them, then those it inherits in its parent's order.
+    pub table: Vec<MethodEntry>,
+    /// `__construct`, its own or inherited.
+    pub ctor: Option<MethodRef>,
+    /// `__destruct`, its own or inherited.
+    pub dtor: Option<MethodRef>,
+    /// Its own constants, in the order it declares them.
+    pub consts: Vec<ClassConst>,
+    /// Its own static properties, in the order it declares them.
+    pub statics: Vec<StaticProp>,
+    /// Whether it is declared with its page, before its statement: one at the page's top level
+    /// with no parent, or a parent declared with the page before it. Any other is declared when
+    /// its statement runs.
     pub hoisted: bool,
+    /// Whether it is declared `final`.
+    pub is_final: bool,
+}
+
+/// The class a class extends: by its lowercased name and as written, with its place among the
+/// page's classes where the page declares it.
+#[derive(Debug)]
+pub struct Parent {
+    pub key: Box<[u8]>,
+    pub name: Box<[u8]>,
+    pub on_page: Option<u32>,
+}
+
+/// Who may reach a property, and the classes it belongs to by lowercased name: the one that
+/// declares it, and the first of its line of declarations, which a protected one is reached
+/// through. Its key is its name as `(array)` writes it: `"\0*\0name"` for a protected property,
+/// `"\0Class\0name"` for a private one.
+#[derive(Debug, Clone)]
+pub struct PropInfo {
+    pub vis: Visibility,
+    pub owner: Box<[u8]>,
+    pub root: Box<[u8]>,
+    pub key: Box<[u8]>,
+}
+
+/// A method as a class has it: the class that declares it, by its place among the page's
+/// classes, and its place among that class's own methods.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MethodRef {
+    pub class: u32,
+    pub method: u32,
+}
+
+/// A method in a class's table: its lowercased name and its name as declared, who may call it,
+/// the classes it belongs to by lowercased name (as [`PropInfo`] has them), whether it is static,
+/// and where it is.
+#[derive(Debug, Clone)]
+pub struct MethodEntry {
+    pub key: Box<[u8]>,
+    pub name: Box<[u8]>,
+    pub vis: Visibility,
+    pub owner: Box<[u8]>,
+    pub root: Box<[u8]>,
+    pub is_static: bool,
+    pub at: MethodRef,
+}
+
+/// A class constant: its name, who may read it, whether it is `final`, its value as a constant
+/// expression, computed at its first use, and its line.
+#[derive(Debug)]
+pub struct ClassConst {
+    pub name: Box<[u8]>,
+    pub vis: Visibility,
+    pub is_final: bool,
+    pub value: CExpr,
+    pub line: u32,
+}
+
+/// A static property: its name, who may reach it, and its default, computed at the class's first
+/// use of its static properties.
+#[derive(Debug)]
+pub struct StaticProp {
+    pub name: Box<[u8]>,
+    pub vis: Visibility,
+    pub default: CExpr,
+    pub line: u32,
+}
+
+/// A constant expression, as a class constant, a static property's default or a property's
+/// default holds one: computed when it is first needed, in the class that declares it.
+#[derive(Debug, Clone)]
+pub enum CExpr {
+    Lit(Lit),
+    /// The items in order, each with its key where it names one.
+    Array(Vec<(Option<CExpr>, CExpr)>),
+    Unary(UnOp, Box<CExpr>),
+    Bin(BinOp, Box<CExpr>, Box<CExpr>),
+    Ternary(Box<CExpr>, Option<Box<CExpr>>, Box<CExpr>),
+    Coalesce(Box<CExpr>, Box<CExpr>),
+    Dim(Box<CExpr>, Box<CExpr>),
+    /// A class's constant: the class by its lowercased name, or, where `parent`, that class's
+    /// parent; the constant's name; and its line.
+    Const {
+        class: Box<[u8]>,
+        parent: bool,
+        name: Box<[u8]>,
+        line: u32,
+    },
 }
 
 impl Class {
-    /// The place among the declared properties of the one named `name`.
+    /// The place among the declared properties of the one named `name` that the class itself
+    /// sees: its own, or one it inherits that is not private.
     pub fn declared(&self, name: &[u8]) -> Option<usize> {
-        self.props.iter().position(|p| **p == *name)
+        self.props
+            .iter()
+            .zip(&self.info)
+            .rposition(|(p, i)| **p == *name && (i.vis != Visibility::Private || i.owner == self.key))
     }
 
-    /// The method `key`, lowercased, names.
-    pub fn method(&self, key: &[u8]) -> Option<&Function> {
-        self.methods.iter().find(|m| *m.key == *key)
+    /// The method `key`, lowercased, names in the class's table.
+    pub fn method(&self, key: &[u8]) -> Option<&MethodEntry> {
+        self.table.iter().find(|m| *m.key == *key)
     }
 }
 
@@ -145,21 +296,29 @@ impl Class {
 pub static STD_CLASS: std::sync::LazyLock<Class> = std::sync::LazyLock::new(|| Class {
     name: b"stdClass".as_slice().into(),
     key: b"stdclass".as_slice().into(),
+    parent: None,
     props: Vec::new(),
+    info: Vec::new(),
     defaults: Vec::new(),
     dynamic: true,
     methods: Vec::new(),
+    table: Vec::new(),
     ctor: None,
     dtor: None,
+    consts: Vec::new(),
+    statics: Vec::new(),
     hoisted: true,
+    is_final: false,
 });
 
-/// A property's default: a literal, or an array of them.
-#[derive(Debug)]
+/// A property's default: a literal, an array of them, or a constant expression computed when an
+/// object is made.
+#[derive(Debug, Clone)]
 pub enum Konst {
     Lit(Lit),
     /// The items in order, each with its key where it names one.
     Array(Vec<(Option<Lit>, Konst)>),
+    Expr(CExpr),
 }
 
 #[derive(Debug)]
@@ -169,6 +328,12 @@ pub struct Function {
     pub key: Box<[u8]>,
     /// The class a method is declared in, by its name as written; none for a function.
     pub class: Option<Box<[u8]>>,
+    /// That class's place among the page's classes.
+    pub class_at: Option<u32>,
+    /// Whether the method is static.
+    pub is_static: bool,
+    /// Who may call the method.
+    pub vis: Visibility,
     pub params: Vec<u32>,
     /// The line of each parameter, where PHP reports a call that leaves it out.
     pub lines: Vec<u32>,
@@ -423,11 +588,10 @@ pub enum Op {
     ListEnd {
         keep: bool,
     },
-    /// `new C`, the class by its lowercased name: an object of it, its properties at their
+    /// `new C`, `new self`, `new parent`, `new static`, or `new` of the class named by the value
+    /// it pops (a string, or an object of it): an object of it, its properties at their
     /// defaults, pushed, and its constructor found for the arguments after it.
-    New(u32),
-    /// As [`Op::New`], the class named by the value it pops: a string, or an object of it.
-    NewDynamic,
+    New(ClassSpec),
     /// Pops a method's name where none is given, and finds the method of the object on the
     /// stack it names, before the call's arguments run.
     FindMethod(Option<u32>),
@@ -437,9 +601,33 @@ pub enum Op {
         argc: u32,
         keep: bool,
     },
-    /// Pops a class, by its lowercased name where none is given, and the value under it, and
-    /// pushes whether the value is an object of that class.
-    InstanceOf(Option<u32>),
+    /// `C::name(…)`: finds the method the class has by the lowercased name given, or by the name
+    /// it pops, before the call's arguments run; a class named by a value is popped before the
+    /// name.
+    FindStatic {
+        class: ClassSpec,
+        name: Option<u32>,
+    },
+    /// Calls the method [`Op::FindStatic`] found with the `argc` arguments on the stack.
+    CallStatic(u32),
+    /// Pops a class where it is named by a value, and the value under it, and pushes whether the
+    /// value is an object of that class or of one that extends it.
+    InstanceOf(ClassSpec),
+    /// Pushes a class's constant, by the name given or by the one it pops.
+    ClassConst {
+        class: ClassSpec,
+        name: Option<u32>,
+    },
+    /// Pushes a class's name: `static::class`, `parent::class`, or `$o::class` of the object it
+    /// pops.
+    ClassName(ClassSpec),
+    /// Pushes a class's static property, by the name given or by the one it pops; where `quiet`,
+    /// as `??`, `isset` and `empty` read it, null where it is not there.
+    StaticProp {
+        class: ClassSpec,
+        name: Option<u32>,
+        quiet: bool,
+    },
     /// A constructor's promoted parameter: the variable written to the property of its name.
     Promote(u32),
     /// Jumps keeping the value when it is null: a `?->` on null.
@@ -484,6 +672,37 @@ pub enum Root {
     /// `$$name…` or `${expr}…`: the first key is the name of the running scope's variable it
     /// starts from, and `var` names nothing.
     Named,
+    /// `C::$name…`: the class's static property `var` names, or, where `named`, the one a key
+    /// names; a class named by a value is the first key, and the name the one after it.
+    Static { class: ClassSpec, named: bool },
+}
+
+/// The class an instruction names.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ClassSpec {
+    /// By its lowercased name.
+    Named(u32),
+    /// `self`: the class whose method runs.
+    Own,
+    /// `parent`: that class's parent.
+    Parent,
+    /// `static`: the class called.
+    Called,
+    /// By a value on the stack: a string, or an object of it.
+    Dynamic,
+}
+
+impl Root {
+    /// How many of a place's keys the root takes, before the place's own steps.
+    pub fn leading(self) -> u32 {
+        match self {
+            Root::Var => 0,
+            Root::Globals | Root::Named => 1,
+            Root::Static { class, named } => {
+                u32::from(class == ClassSpec::Dynamic) + u32::from(named)
+            }
+        }
+    }
 }
 
 impl Path {
@@ -593,6 +812,7 @@ fn compiled(
         functions: Vec::new(),
         classes: Vec::new(),
         class_at: HashMap::new(),
+        class_lines: Vec::new(),
         statics: 0,
     };
     let result = (|| {
@@ -615,6 +835,7 @@ fn compiled(
         let one = pc.lit(Lit::Int(1));
         main.emit(Op::Lit(one));
         main.emit(Op::Return);
+        pc.link()?;
         let mut named: Vec<&[u8]> = Vec::new();
         named_vars(&stmts, &mut named);
         let mut code = main.code;
@@ -648,8 +869,19 @@ struct PageCompiler {
     /// Each class statement compiled, by the place of its declaration in the page's tree, with
     /// its number among the page's classes.
     class_at: HashMap<usize, u32>,
+    /// Beside each class compiled, the lines of its declaration and its members.
+    class_lines: Vec<ClassLines>,
     /// The statics numbered so far, across the page's functions and its top level.
     statics: u32,
+}
+
+/// Where a class and its own members are declared, for the checks PHP makes as it links the
+/// class to its parent.
+struct ClassLines {
+    class: u32,
+    props: Vec<u32>,
+    methods: Vec<u32>,
+    consts: Vec<u32>,
 }
 
 /// One body's instructions as they are written, and the loops open around the next one.
@@ -667,6 +899,13 @@ struct Emitter {
     /// The class whose method the body is, by its lowercased name: `$this` and `self` are
     /// there.
     class: Option<Box<[u8]>>,
+    /// That class's name as declared, and its parent's as its declaration writes it.
+    class_name: Option<Box<[u8]>>,
+    parent_name: Option<Box<[u8]>>,
+    /// Whether the method is static: it has no `$this`.
+    is_static: bool,
+    /// The function's or the method's name as declared.
+    func: Option<Box<[u8]>>,
     /// The jumps of the `?->` met in the chain being compiled, to its end.
     null_jumps: Vec<usize>,
 }
@@ -813,48 +1052,121 @@ impl PageCompiler {
         Ok(self.name(name))
     }
 
-    /// `$this`, read: the variable a method's call binds to its object. Anywhere else PHP throws.
-    fn this(&mut self, e: &Emitter) -> Result<u32, Refusal> {
+    /// `$this`, read: the variable a method's call binds to its object. Anywhere else PHP throws:
+    /// outside a class as the page is compiled, and in a static method when the read is reached.
+    fn this(&mut self, e: &mut Emitter) -> Result<u32, Refusal> {
         match e.class {
+            Some(_) if e.is_static => {
+                e.emit(Op::Refuse(THIS_OUTSIDE));
+                Ok(self.name(b"this"))
+            }
             Some(_) => Ok(self.name(b"this")),
             None => self.refuse(e, THIS_OUTSIDE),
         }
     }
 
-    /// The class a `new` or an `instanceof` names, by its lowercased name: as written, or the
-    /// method's own for `self`. A class named by a value is none; `static` and `parent` are not
-    /// run yet.
-    fn class_key(&mut self, e: &Emitter, class: &ClassRef<'_>) -> Result<Option<u32>, Refusal> {
-        match class {
-            ClassRef::Named(n) => Ok(Some(self.name(&n.to_ascii_lowercase()))),
-            ClassRef::SelfClass => match e.class.clone() {
-                Some(k) => Ok(Some(self.name(&k))),
-                None => self.refuse(e, OBJECTS),
-            },
-            ClassRef::Static | ClassRef::Parent => self.refuse(e, OBJECTS),
-            ClassRef::Dynamic(_) => Ok(None),
-        }
+    /// The class a `new`, a `::` or an `instanceof` names: by its lowercased name as written, or
+    /// `self`, `parent` or `static` as the running method finds them, or by a value. Outside a
+    /// class, and `parent` in a class with none, PHP rejects as the page is compiled.
+    fn class_spec(&mut self, e: &Emitter, class: &ClassRef<'_>) -> Result<ClassSpec, Refusal> {
+        Ok(match class {
+            ClassRef::Named(n) => ClassSpec::Named(self.name(&n.to_ascii_lowercase())),
+            _ if e.class.is_none() && !matches!(class, ClassRef::Dynamic(_)) => {
+                return self.refuse(e, OBJECTS);
+            }
+            ClassRef::SelfClass => ClassSpec::Own,
+            ClassRef::Parent if e.parent_name.is_none() => return self.refuse(e, REJECTED),
+            ClassRef::Parent => ClassSpec::Parent,
+            ClassRef::Static => ClassSpec::Called,
+            ClassRef::Dynamic(_) => ClassSpec::Dynamic,
+        })
     }
 
-    /// A class, which [`first_unrun`] has let through: its properties in order with their
-    /// defaults, a constructor's promoted parameters among them where it declares it, and its
-    /// methods. One `hoisted` is declared with its page.
+    /// A class, which [`first_unrun`] has let through, with its own members only: its properties
+    /// in order with their defaults, a constructor's promoted parameters among them where it
+    /// declares it, its methods, constants and static properties. [`Self::link`] adds what it
+    /// inherits. One `hoisted` is declared with its page.
     fn class(&mut self, c: &crate::parse::Class<'_>, hoisted: bool) -> Result<(), Refusal> {
         let key: Box<[u8]> = c.name.to_ascii_lowercase().into();
+        let index = self.classes.len() as u32;
+        let parent = c.extends.first().map(|p| Parent {
+            key: p.to_ascii_lowercase().into(),
+            name: (*p).into(),
+            on_page: None,
+        });
+        let at_class = Emitter {
+            line: c.line,
+            class: Some(key.clone()),
+            class_name: Some(c.name.into()),
+            parent_name: parent.as_ref().map(|p| p.name.clone()),
+            ..Default::default()
+        };
+        let mut lines = ClassLines {
+            class: c.line,
+            props: Vec::new(),
+            methods: Vec::new(),
+            consts: Vec::new(),
+        };
         let mut props = Vec::new();
+        let mut info = Vec::new();
         let mut defaults = Vec::new();
         let mut methods = Vec::new();
+        let mut consts = Vec::new();
+        let mut statics = Vec::new();
         let mut ctor = None;
         let mut dtor = None;
+        let own = |vis: Visibility, name: &[u8]| PropInfo {
+            vis,
+            owner: key.clone(),
+            root: key.clone(),
+            key: mangled(vis, c.name, name),
+        };
         for m in &c.members {
             match m {
                 Member::Property(p) => {
+                    let vis = p.modifiers.visibility.unwrap_or(Visibility::Public);
                     for (name, default) in &p.items {
+                        if p.modifiers.is_static {
+                            let default = match default {
+                                Some(d) => self.cexpr(&at_class, d, 0)?,
+                                None => CExpr::Lit(Lit::Null),
+                            };
+                            statics.push(StaticProp {
+                                name: (*name).into(),
+                                vis,
+                                default,
+                                line: p.line,
+                            });
+                            continue;
+                        }
                         props.push((*name).into());
+                        info.push(own(vis, name));
+                        lines.props.push(p.line);
                         defaults.push(match default {
-                            Some(d) => konst(d).expect("a constant default"),
+                            Some(d) => match self.fold(&at_class, d) {
+                                Some(k) => k,
+                                None => Konst::Expr(self.cexpr(&at_class, d, 0)?),
+                            },
                             None => Konst::Lit(Lit::Null),
                         });
+                    }
+                }
+                Member::Const(k) => {
+                    let vis = k.modifiers.visibility.unwrap_or(Visibility::Public);
+                    for (name, value) in &k.items {
+                        if consts.iter().any(|c: &ClassConst| *c.name == **name) {
+                            let mut e = Emitter::default();
+                            e.at_line(k.line);
+                            return self.refuse(&e, REJECTED);
+                        }
+                        consts.push(ClassConst {
+                            name: (*name).into(),
+                            vis,
+                            is_final: k.modifiers.is_final,
+                            value: self.cexpr(&at_class, value, 0)?,
+                            line: k.line,
+                        });
+                        lines.consts.push(k.line);
                     }
                 }
                 Member::Method(m) => {
@@ -864,8 +1176,11 @@ impl PageCompiler {
                         .filter(|p| p.modifiers.any())
                         .map(|p| p.param.name)
                         .collect();
-                    for name in &promoted {
-                        props.push((*name).into());
+                    for p in m.params.iter().filter(|p| p.modifiers.any()) {
+                        let vis = p.modifiers.visibility.unwrap_or(Visibility::Public);
+                        props.push(p.param.name.into());
+                        info.push(own(vis, p.param.name));
+                        lines.props.push(p.param.line);
                         defaults.push(Konst::Lit(Lit::Null));
                     }
                     let mut e = Emitter {
@@ -873,37 +1188,384 @@ impl PageCompiler {
                         returns_ref: m.by_ref.is_some(),
                         in_function: true,
                         class: Some(key.clone()),
+                        class_name: Some(c.name.into()),
+                        parent_name: parent.as_ref().map(|p| p.name.clone()),
+                        is_static: m.modifiers.is_static,
+                        func: Some(m.name.into()),
                         ..Default::default()
                     };
                     let params: Vec<&Param<'_>> = m.params.iter().map(|p| &p.param).collect();
                     let body = m.body.as_deref().expect("a method with a body");
                     let mut f = self.routine(&mut e, m.name, &params, &promoted, body, m.end)?;
                     f.class = Some(c.name.into());
+                    f.class_at = Some(index);
+                    f.is_static = m.modifiers.is_static;
+                    f.vis = m.modifiers.visibility.unwrap_or(Visibility::Public);
                     if *f.key == *b"__construct" {
                         ctor = Some(methods.len());
                     }
                     if *f.key == *b"__destruct" {
                         dtor = Some(methods.len());
                     }
+                    lines.methods.push(m.line);
                     methods.push(f);
                 }
                 _ => unreachable!("a member whp runs"),
             }
         }
-        let at = std::ptr::from_ref(c) as usize;
-        self.class_at.insert(at, self.classes.len() as u32);
+        let at = |i: usize| MethodRef {
+            class: index,
+            method: i as u32,
+        };
+        let table = methods
+            .iter()
+            .enumerate()
+            .map(|(i, f)| MethodEntry {
+                key: f.key.clone(),
+                name: f.name.clone(),
+                vis: f.vis,
+                owner: key.clone(),
+                root: key.clone(),
+                is_static: f.is_static,
+                at: at(i),
+            })
+            .collect();
+        let place = std::ptr::from_ref(c) as usize;
+        self.class_at.insert(place, index);
+        self.class_lines.push(lines);
         self.classes.push(Class {
             name: c.name.into(),
             key,
+            parent,
             props,
+            info,
             defaults,
             dynamic: !c.attributes.is_empty(),
             methods,
-            ctor,
-            dtor,
+            table,
+            ctor: ctor.map(at),
+            dtor: dtor.map(at),
+            consts,
+            statics,
             hoisted,
+            is_final: c.modifiers.is_final,
         });
         Ok(())
+    }
+
+    /// Links each class the page declares to its parent, where the page declares the parent
+    /// too, parents first: what it inherits added to what it declares, and PHP's checks made as it
+    /// links them. A class whose parent the page does not declare is declared when its statement
+    /// runs, and finds its parent then.
+    fn link(&mut self) -> Result<(), Refusal> {
+        let mut state = vec![Linking::Not; self.classes.len()];
+        for i in 0..self.classes.len() {
+            self.link_one(i, &mut state)?;
+        }
+        Ok(())
+    }
+
+    fn link_one(&mut self, i: usize, state: &mut [Linking]) -> Result<(), Refusal> {
+        let at_line = |line: u32| {
+            let mut e = Emitter::default();
+            e.at_line(line);
+            e
+        };
+        let class_line = self.class_lines[i].class;
+        match state[i] {
+            Linking::Done => return Ok(()),
+            Linking::Now => return self.refuse(&at_line(class_line), REJECTED),
+            Linking::Not => state[i] = Linking::Now,
+        }
+        let Some(parent) = &self.classes[i].parent else {
+            state[i] = Linking::Done;
+            return Ok(());
+        };
+        let pkey = parent.key.clone();
+        if *pkey == *b"stdclass" {
+            self.classes[i].dynamic = true;
+            state[i] = Linking::Done;
+            return Ok(());
+        }
+        let found: Vec<usize> = (0..self.classes.len())
+            .filter(|&j| self.classes[j].key == pkey)
+            .collect();
+        let j = match found[..] {
+            [j] => j,
+            [] if builtins::php_has_class(&pkey) => {
+                return self.refuse(&at_line(class_line), CLASSES);
+            }
+            [] => {
+                // Its parent is found when its statement runs.
+                self.classes[i].hoisted = false;
+                state[i] = Linking::Done;
+                return Ok(());
+            }
+            _ => {
+                return self.refuse(
+                    &at_line(class_line),
+                    "a class whose parent the page declares more than once",
+                );
+            }
+        };
+        self.link_one(j, state)?;
+        let rejected = |this: &Self, line: u32| this.refuse::<()>(&at_line(line), REJECTED);
+        let (p, c) = (&self.classes[j], &self.classes[i]);
+        if p.is_final {
+            return rejected(self, class_line);
+        }
+        let lines = &self.class_lines[i];
+        // Properties: the parent's first; one redeclared takes the parent's place.
+        let mut props = p.props.clone();
+        let mut info = p.info.clone();
+        let mut defaults = p.defaults.clone();
+        for (n, name) in c.props.iter().enumerate() {
+            let mine = &c.info[n];
+            if self.static_in_line(j, name).is_some() {
+                return rejected(self, lines.props[n]);
+            }
+            match (0..props.len()).find(|&k| props[k] == *name && info[k].vis != Visibility::Private)
+            {
+                Some(k) => {
+                    if rank(mine.vis) > rank(info[k].vis) {
+                        return rejected(self, lines.props[n]);
+                    }
+                    info[k] = PropInfo {
+                        root: info[k].root.clone(),
+                        ..mine.clone()
+                    };
+                    defaults[k] = c.defaults[n].clone();
+                }
+                None => {
+                    props.push(name.clone());
+                    info.push(mine.clone());
+                    defaults.push(c.defaults[n].clone());
+                }
+            }
+        }
+        // Static properties: one redeclared keeps the parent's reach or widens it.
+        for s in &c.statics {
+            if p.declared(&s.name).is_some() {
+                return rejected(self, s.line);
+            }
+            if let Some((k, at)) = self.static_in_line(j, &s.name) {
+                let theirs = &self.classes[k].statics[at];
+                if theirs.vis != Visibility::Private && rank(s.vis) > rank(theirs.vis) {
+                    return rejected(self, s.line);
+                }
+            }
+        }
+        // Constants: a final one is never redeclared, and one redeclared keeps its reach.
+        for (n, k) in c.consts.iter().enumerate() {
+            if let Some(theirs) = self.const_in_line(j, &k.name)
+                && theirs.vis != Visibility::Private
+                && (theirs.is_final || rank(k.vis) > rank(theirs.vis))
+            {
+                return rejected(self, lines.consts[n]);
+            }
+        }
+        // Methods: its own first, then those it inherits in its parent's order.
+        let mut table = c.table.clone();
+        for (n, mine) in table.iter_mut().enumerate() {
+            let Some(theirs) = p.method(&mine.key) else {
+                continue;
+            };
+            if theirs.vis == Visibility::Private {
+                continue;
+            }
+            let f = &c.methods[n];
+            let g = &self.classes[theirs.at.class as usize].methods[theirs.at.method as usize];
+            let fits = f.params.len() >= g.params.len()
+                && f.required <= g.required
+                && g.by_ref.iter().zip(&f.by_ref).all(|(a, b)| a == b);
+            if theirs.is_static != mine.is_static
+                || rank(mine.vis) > rank(theirs.vis)
+                || (*mine.key != *b"__construct" && !fits)
+            {
+                return rejected(self, lines.methods[n]);
+            }
+            mine.root = theirs.root.clone();
+        }
+        for theirs in &p.table {
+            if !table.iter().any(|m| m.key == theirs.key) {
+                table.push(theirs.clone());
+            }
+        }
+        let ctor = c.ctor.or(p.ctor);
+        let dtor = c.dtor.or(p.dtor);
+        let dynamic = c.dynamic || p.dynamic;
+        let hoisted = c.hoisted && p.hoisted && j < i;
+        let c = &mut self.classes[i];
+        (c.props, c.info, c.defaults, c.table) = (props, info, defaults, table);
+        (c.ctor, c.dtor, c.dynamic, c.hoisted) = (ctor, dtor, dynamic, hoisted);
+        if let Some(parent) = &mut c.parent {
+            parent.on_page = Some(j as u32);
+        }
+        state[i] = Linking::Done;
+        Ok(())
+    }
+
+    /// The static property `name` of class `i` or of the nearest of its parents the page declares
+    /// that declares it: the class's place, and the property's among its own.
+    fn static_in_line(&self, i: usize, name: &[u8]) -> Option<(usize, usize)> {
+        let mut at = Some(i);
+        while let Some(k) = at {
+            let c = &self.classes[k];
+            if let Some(n) = c.statics.iter().position(|s| *s.name == *name) {
+                return Some((k, n));
+            }
+            at = c.parent.as_ref().and_then(|p| p.on_page).map(|p| p as usize);
+        }
+        None
+    }
+
+    /// The constant `name` of class `i` or of the nearest of its parents the page declares that
+    /// declares it.
+    fn const_in_line(&self, i: usize, name: &[u8]) -> Option<&ClassConst> {
+        let mut at = Some(i);
+        while let Some(k) = at {
+            let c = &self.classes[k];
+            if let Some(found) = c.consts.iter().find(|s| *s.name == *name) {
+                return Some(found);
+            }
+            at = c.parent.as_ref().and_then(|p| p.on_page).map(|p| p as usize);
+        }
+        None
+    }
+
+    /// A property's default as a literal or an array of them, with `C::class` and `self::class`
+    /// read as the names they give.
+    fn fold(&mut self, e: &Emitter, x: &Expr<'_>) -> Option<Konst> {
+        if let Expr::ClassName(c, _) = x {
+            return match self.cexpr(e, x, 0) {
+                Ok(CExpr::Lit(l)) if matches!(c, ClassRef::Named(_) | ClassRef::SelfClass) => {
+                    Some(Konst::Lit(l))
+                }
+                _ => None,
+            };
+        }
+        if let Expr::Array(items, _, _) = x {
+            let mut out = Vec::new();
+            for item in items {
+                if item.by_ref.is_some() {
+                    return None;
+                }
+                let key = match &item.key {
+                    None => None,
+                    Some(k) => match self.fold(e, k)? {
+                        Konst::Lit(l) => Some(l),
+                        _ => return None,
+                    },
+                };
+                out.push((key, self.fold(e, &item.value)?));
+            }
+            return Some(Konst::Array(out));
+        }
+        konst(x)
+    }
+
+    /// A constant expression, in the class `e` names: what PHP rejects in one is refused as it
+    /// rejects the class.
+    fn cexpr(&mut self, e: &Emitter, x: &Expr<'_>, depth: u32) -> Result<CExpr, Refusal> {
+        let mut at = Emitter::default();
+        at.at_line(e.line);
+        if depth > CONST_DEPTH {
+            return self.refuse(&at, "a constant expression nested deeper than whp computes");
+        }
+        let d = depth + 1;
+        let sub = |this: &mut Self, x: &Expr<'_>| this.cexpr(e, x, d).map(Box::new);
+        Ok(match x {
+            Expr::Null => CExpr::Lit(Lit::Null),
+            Expr::Bool(b) => CExpr::Lit(Lit::Bool(*b)),
+            Expr::Int(i) => CExpr::Lit(Lit::Int(*i)),
+            Expr::Float(f) => CExpr::Lit(Lit::Float(f.to_bits())),
+            Expr::Str(s) => CExpr::Lit(Lit::Str(s.as_slice().into())),
+            Expr::Interp(parts, _) if parts.iter().all(|p| matches!(p, Part::Text(_))) => {
+                let mut s = Vec::new();
+                for p in parts {
+                    if let Part::Text(t) = p {
+                        s.extend_from_slice(t);
+                    }
+                }
+                CExpr::Lit(Lit::Str(s.into()))
+            }
+            Expr::Dir => CExpr::Lit(Lit::Str(self.dir.as_slice().into())),
+            Expr::File => CExpr::Lit(Lit::Str(self.path.as_slice().into())),
+            Expr::Line(n) => CExpr::Lit(Lit::Int(*n as i64)),
+            Expr::Magic(m, _) => CExpr::Lit(Lit::Str(magic(e, *m).into())),
+            Expr::Constant(name, line) => {
+                at.at_line(*line);
+                return self.refuse(&at, format!("the constant {name}"));
+            }
+            Expr::Refused { what, line } => {
+                at.at_line(*line);
+                return self.refuse(&at, *what);
+            }
+            Expr::Unary(op, a, _) => CExpr::Unary(*op, sub(self, a)?),
+            Expr::Bin(op, a, b, _) => CExpr::Bin(*op, sub(self, a)?, sub(self, b)?),
+            Expr::Coalesce(a, b) => CExpr::Coalesce(sub(self, a)?, sub(self, b)?),
+            Expr::Dim(a, Some(b), _) => CExpr::Dim(sub(self, a)?, sub(self, b)?),
+            Expr::Ternary(c, t, o) => CExpr::Ternary(
+                sub(self, c)?,
+                match t {
+                    Some(t) => Some(sub(self, t)?),
+                    None => None,
+                },
+                sub(self, o)?,
+            ),
+            Expr::Array(items, _, _) => {
+                let mut out = Vec::new();
+                for item in items {
+                    if item.by_ref.is_some() {
+                        return self.refuse(&at, REJECTED);
+                    }
+                    let key = match &item.key {
+                        Some(k) => Some(self.cexpr(e, k, d)?),
+                        None => None,
+                    };
+                    out.push((key, self.cexpr(e, &item.value, d)?));
+                }
+                CExpr::Array(out)
+            }
+            Expr::ClassName(c, line) => {
+                at.at_line(*line);
+                CExpr::Lit(Lit::Str(match c {
+                    ClassRef::Named(n) => (*n).into(),
+                    ClassRef::SelfClass => match &e.class_name {
+                        Some(n) => n.clone(),
+                        None => return self.refuse(&at, REJECTED),
+                    },
+                    ClassRef::Parent => match &e.parent_name {
+                        Some(n) => n.clone(),
+                        None => return self.refuse(&at, REJECTED),
+                    },
+                    _ => return self.refuse(&at, REJECTED),
+                }))
+            }
+            Expr::ClassConst {
+                class,
+                name: MemberName::Named(name),
+                line,
+            } => {
+                at.at_line(*line);
+                let (class, parent) = match class {
+                    ClassRef::Named(n) => (n.to_ascii_lowercase().into(), false),
+                    ClassRef::SelfClass | ClassRef::Parent => match &e.class {
+                        Some(k) if *class == ClassRef::SelfClass => (k.clone(), false),
+                        Some(k) if e.parent_name.is_some() => (k.clone(), true),
+                        _ => return self.refuse(&at, REJECTED),
+                    },
+                    _ => return self.refuse(&at, REJECTED),
+                };
+                CExpr::Const {
+                    class,
+                    parent,
+                    name: (*name).into(),
+                    line: *line,
+                }
+            }
+            _ => return self.refuse(&at, REJECTED),
+        })
     }
 
     fn function(&mut self, f: &crate::parse::Function<'_>) -> Result<(), Refusal> {
@@ -911,6 +1573,7 @@ impl PageCompiler {
             line: f.line,
             returns_ref: f.by_ref.is_some(),
             in_function: true,
+            func: Some(f.name.into()),
             ..Default::default()
         };
         if let Some((what, line)) = f.refused {
@@ -958,7 +1621,7 @@ impl PageCompiler {
             }
             params.push(idx);
             match &p.default {
-                Some(d) if !constant(d) => {
+                Some(d) if !constant(d) && !new_default(d) => {
                     return self.refuse(e, "a parameter default that is not a constant expression");
                 }
                 Some(d) if object_cast_in(d).is_some() => {
@@ -1011,6 +1674,9 @@ impl PageCompiler {
             name: name.into(),
             key: name.to_ascii_lowercase().into(),
             class: None,
+            class_at: None,
+            is_static: false,
+            vis: Visibility::Public,
             params,
             lines: given.iter().map(|p| p.line).collect(),
             by_ref: given.iter().map(|p| p.by_ref.is_some()).collect(),
@@ -1479,6 +2145,35 @@ impl PageCompiler {
                         props: props << 1,
                     });
                 }
+                // The class, where a value names it, then the name, where one is computed.
+                Expr::StaticProp { class, name, line } => {
+                    e.at_line(*line);
+                    let spec = self.class_spec(e, class)?;
+                    if let ClassRef::Dynamic(c) = class {
+                        self.expr(e, c)?;
+                    }
+                    let (var, named) = match name {
+                        MemberName::Named(n) => (self.name(n), false),
+                        MemberName::Dynamic(n) => {
+                            self.expr(e, n)?;
+                            (0, true)
+                        }
+                    };
+                    e.at_line(*line);
+                    let root = Root::Static { class: spec, named };
+                    let lead = root.leading();
+                    let props = self.keys(e, &keys, append_ok)?;
+                    if lead > 0 && props >> (32 - lead) != 0 {
+                        return self.refuse(e, LONG_PLACE);
+                    }
+                    return Ok(Path {
+                        var,
+                        depth: keys.len() as u32 + lead,
+                        append,
+                        root,
+                        props: props << lead,
+                    });
+                }
                 Expr::Dim(base, key, line) => {
                     e.at_line(*line);
                     keys.push(Step::Key(key.as_deref()));
@@ -1536,6 +2231,37 @@ impl PageCompiler {
             }
             MemberName::Dynamic(x) => self.expr(e, x),
         }
+    }
+
+    /// `C::$name`, read: its class, where a value names it, then its name, where one is computed,
+    /// then the read; quietly as `quiet` says (as `isset` and `empty` read it where true).
+    fn static_prop(
+        &mut self,
+        e: &mut Emitter,
+        class: &ClassRef<'_>,
+        name: &MemberName<'_>,
+        line: u32,
+        quiet: Option<bool>,
+    ) -> Result<(), Refusal> {
+        e.at_line(line);
+        let spec = self.class_spec(e, class)?;
+        if let ClassRef::Dynamic(c) = class {
+            self.expr(e, c)?;
+        }
+        let name = match name {
+            MemberName::Named(n) => Some(self.name(n)),
+            MemberName::Dynamic(n) => {
+                self.expr(e, n)?;
+                None
+            }
+        };
+        e.at_line(line);
+        e.emit(Op::StaticProp {
+            class: spec,
+            name,
+            quiet: quiet.is_some(),
+        });
+        Ok(())
     }
 
     /// A place's keys, pushed in order, and the path naming it; `[]` may end it.
@@ -1842,7 +2568,7 @@ impl PageCompiler {
     /// PHP asks of it there; anything else is read as [`Self::quiet`] reads it.
     fn ask(&mut self, e: &mut Emitter, x: &Expr<'_>) -> Result<(), Refusal> {
         if let Expr::Var(b"this", line) = x
-            && e.class.is_none()
+            && (e.class.is_none() || e.is_static)
         {
             e.at_line(*line);
             let null = self.lit(Lit::Null);
@@ -1942,6 +2668,9 @@ impl PageCompiler {
                         self.expr(e, key)?;
                         e.at_line(*line);
                         e.emit(Op::Global { quiet: true });
+                    }
+                    Expr::StaticProp { class, name, line } => {
+                        self.static_prop(e, class, name, *line, Some(ask))?;
                     }
                     // Anything else is read as an expression reads it.
                     _ => {
@@ -2118,8 +2847,8 @@ impl PageCompiler {
                         self.expr(e, c)?;
                     }
                     e.at_line(line);
-                    let key = self.class_key(e, class)?;
-                    e.emit(Op::InstanceOf(key));
+                    let spec = self.class_spec(e, class)?;
+                    e.emit(Op::InstanceOf(spec));
                 }
             }
         }
@@ -2157,15 +2886,12 @@ impl PageCompiler {
             // The object is made before its arguments run; its constructor's value is let go.
             Expr::New { class, args, line } => {
                 e.at_line(*line);
-                let key = self.class_key(e, class)?;
+                let spec = self.class_spec(e, class)?;
                 if let ClassRef::Dynamic(c) = class {
                     self.expr(e, c)?;
                     e.at_line(*line);
                 }
-                e.emit(match key {
-                    Some(k) => Op::New(k),
-                    None => Op::NewDynamic,
-                });
+                e.emit(Op::New(spec));
                 self.args(e, args)?;
                 e.at_line(*line);
                 e.emit(Op::CallMethod {
@@ -2185,13 +2911,81 @@ impl PageCompiler {
             | Expr::Bin(..)
             | Expr::Ternary(..)
             | Expr::InstanceOf(..) => return self.chain(e, x, None),
-            Expr::StaticProp { .. }
-            | Expr::StaticCall { .. }
-            | Expr::ClassConst { .. }
-            | Expr::ClassName(..)
-            | Expr::Clone { .. }
-            | Expr::Throw(..)
-            | Expr::Magic(..) => {
+            Expr::StaticProp { class, name, line } => {
+                self.static_prop(e, class, name, *line, None)?;
+            }
+            // The class and the method are found before the arguments run.
+            Expr::StaticCall {
+                class,
+                name,
+                args,
+                line,
+            } => {
+                e.at_line(*line);
+                let spec = self.class_spec(e, class)?;
+                if let ClassRef::Dynamic(c) = class {
+                    self.expr(e, c)?;
+                }
+                let name = match name {
+                    MemberName::Named(n) => Some(self.name(&n.to_ascii_lowercase())),
+                    MemberName::Dynamic(n) => {
+                        self.expr(e, n)?;
+                        None
+                    }
+                };
+                e.at_line(*line);
+                e.emit(Op::FindStatic { class: spec, name });
+                self.args(e, args)?;
+                e.at_line(*line);
+                e.emit(Op::CallStatic(args.len() as u32));
+            }
+            Expr::ClassConst { class, name, line } => {
+                e.at_line(*line);
+                let spec = self.class_spec(e, class)?;
+                if let ClassRef::Dynamic(c) = class {
+                    self.expr(e, c)?;
+                }
+                let name = match name {
+                    MemberName::Named(n) => Some(self.name(n)),
+                    MemberName::Dynamic(n) => {
+                        self.expr(e, n)?;
+                        None
+                    }
+                };
+                e.at_line(*line);
+                e.emit(Op::ClassConst { class: spec, name });
+            }
+            // A class named as written, `self` and `parent` give their names as the page is
+            // compiled; `static` and a value give theirs as they run.
+            Expr::ClassName(class, line) => {
+                e.at_line(*line);
+                let spec = self.class_spec(e, class)?;
+                let written = match class {
+                    ClassRef::Named(n) => Some(n.to_vec()),
+                    ClassRef::SelfClass => e.class_name.as_deref().map(<[u8]>::to_vec),
+                    ClassRef::Parent => e.parent_name.as_deref().map(<[u8]>::to_vec),
+                    ClassRef::Static | ClassRef::Dynamic(_) => None,
+                };
+                match written {
+                    Some(n) => {
+                        let l = self.lit(Lit::Str(n.into()));
+                        e.emit(Op::Lit(l));
+                    }
+                    None => {
+                        if let ClassRef::Dynamic(c) = class {
+                            self.expr(e, c)?;
+                            e.at_line(*line);
+                        }
+                        e.emit(Op::ClassName(spec));
+                    }
+                }
+            }
+            Expr::Magic(m, line) => {
+                e.at_line(*line);
+                let l = self.lit(Lit::Str(magic(e, *m).into()));
+                e.emit(Op::Lit(l));
+            }
+            Expr::Clone { .. } | Expr::Throw(..) => {
                 let (what, line) = unrun_expr(x).unwrap_or((OBJECTS, e.line));
                 e.at_line(line);
                 return self.refuse(e, what);
@@ -2451,6 +3245,7 @@ impl PageCompiler {
                             | Expr::VarVar(..)
                             | Expr::Dim(_, Some(_), _)
                             | Expr::Prop { .. }
+                            | Expr::StaticProp { .. }
                     ) {
                         return self.refuse(
                             e,
@@ -2674,7 +3469,7 @@ fn konst(x: &Expr<'_>) -> Option<Konst> {
                     None => None,
                     Some(k) => match konst(k)? {
                         Konst::Lit(l) => Some(l),
-                        Konst::Array(_) => return None,
+                        _ => return None,
                     },
                 };
                 out.push((key, konst(&item.value)?));
@@ -2822,7 +3617,11 @@ fn unrun_stmt(s: &Stmt<'_>, ctx: Ctx) -> Option<(&'static str, u32)> {
                 .iter()
                 .find_map(|p| {
                     let d = p.default.as_ref()?;
-                    unrun_expr(d).or_else(|| new_line(d).map(|line| (OBJECTS, line)))
+                    unrun_expr(d).or_else(|| {
+                        new_line(d)
+                            .filter(|_| !new_default(d))
+                            .map(|line| (OBJECTS, line))
+                    })
                 })
                 .or_else(|| {
                     unrun_body(
@@ -2854,10 +3653,11 @@ fn allows_dynamic(a: &Attribute<'_>) -> bool {
     a.name.eq_ignore_ascii_case(b"AllowDynamicProperties") && a.args.is_empty()
 }
 
-/// A class declaration whp does not run: what it is, and its line. whp runs a class with no
-/// parent and no interfaces, marked by no attribute but `#[AllowDynamicProperties]`, whose
-/// members are public properties with no type and constant defaults, and public methods with
-/// untyped parameters, the constructor's promoted ones public too, the magic methods but
+/// A class declaration whp does not run: what it is, and its line. whp runs a class that
+/// implements no interface and uses no trait, `final` or not, marked by no attribute but
+/// `#[AllowDynamicProperties]`, whose members are properties and constants with no type, static
+/// or not, and methods with untyped parameters and no return type, static or not, of any
+/// visibility, the constructor's promoted parameters among them; the magic methods but
 /// `__construct` and `__destruct` left out. Then its methods' bodies, in order.
 fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
     if let Some(a) = c.attributes.first()
@@ -2875,50 +3675,75 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
         is_final: c.modifiers.is_final,
         ..Modifiers::default()
     };
+    // A parent of PHP's own whp runs only where it is `stdClass`.
+    let php_parent = c.extends.iter().any(|p| {
+        let key = p.to_ascii_lowercase();
+        key != b"stdclass" && builtins::php_has_class(&key)
+    });
     if c.kind != ClassKind::Class
-        || !c.extends.is_empty()
+        || c.extends.len() > 1
+        || php_parent
         || !c.implements.is_empty()
         || c.backing.is_some()
         || c.modifiers != plain
     {
         return Some((CLASSES, c.line));
     }
-    let public = Modifiers {
-        visibility: Some(Visibility::Public),
-        ..Modifiers::default()
+    // What a member may carry beyond its visibility and `static`.
+    let bare = |m: &Modifiers| {
+        Modifiers {
+            visibility: None,
+            is_static: false,
+            ..*m
+        } == Modifiers::default()
     };
     let mut names: Vec<&[u8]> = Vec::new();
+    let mut statics: Vec<&[u8]> = Vec::new();
     let mut methods: Vec<Vec<u8>> = Vec::new();
     for m in &c.members {
         match m {
             Member::Property(p) => {
-                if !p.attributes.is_empty() || p.ty.is_some() || p.modifiers != public {
+                if !p.attributes.is_empty() || p.ty.is_some() || !bare(&p.modifiers) {
                     return Some((CLASSES, c.line));
                 }
                 for (name, default) in &p.items {
-                    if names.contains(name) {
+                    let seen = match p.modifiers.is_static {
+                        true => &mut statics,
+                        false => &mut names,
+                    };
+                    if seen.contains(name) {
                         return Some((REJECTED, p.line));
                     }
-                    names.push(name);
-                    match default {
-                        Some(d) if new_line(d).is_some() => return Some((REJECTED, p.line)),
-                        Some(d) if konst(d).is_none() => return Some((CLASSES, c.line)),
-                        _ => {}
+                    seen.push(name);
+                    if let Some(d) = default
+                        && new_line(d).is_some()
+                    {
+                        return Some((REJECTED, p.line));
+                    }
+                }
+            }
+            Member::Const(k) => {
+                let plain = Modifiers {
+                    visibility: None,
+                    is_final: false,
+                    ..k.modifiers
+                };
+                if !k.attributes.is_empty() || k.ty.is_some() || plain != Modifiers::default() {
+                    return Some((CLASSES, c.line));
+                }
+                for (_, value) in &k.items {
+                    if new_line(value).is_some() {
+                        return Some((REJECTED, k.line));
                     }
                 }
             }
             Member::Method(m) => {
                 let key = m.name.to_ascii_lowercase();
-                let modifiers = Modifiers {
-                    visibility: None,
-                    ..m.modifiers
-                };
                 if !m.attributes.is_empty()
                     || m.refused.is_some()
                     || m.returns.is_some()
                     || m.body.is_none()
-                    || !matches!(m.modifiers.visibility, None | Some(Visibility::Public))
-                    || modifiers != Modifiers::default()
+                    || !bare(&m.modifiers)
                     || MAGIC.contains(&key.as_slice())
                 {
                     return Some((CLASSES, c.line));
@@ -2926,8 +3751,12 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                 if methods.contains(&key) {
                     return Some((REJECTED, m.line));
                 }
-                // PHP rejects a destructor that takes arguments.
-                if key == b"__destruct" && !m.params.is_empty() {
+                // PHP rejects a destructor that takes arguments, and a static constructor or
+                // destructor.
+                let special = key == b"__construct" || key == b"__destruct";
+                if (key == b"__destruct" && !m.params.is_empty())
+                    || (special && m.modifiers.is_static)
+                {
                     return Some((REJECTED, m.line));
                 }
                 for p in &m.params {
@@ -2940,7 +3769,11 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                     if key != b"__construct" {
                         return Some((REJECTED, p.param.line));
                     }
-                    if p.modifiers != public
+                    let vis = Modifiers {
+                        visibility: p.modifiers.visibility,
+                        ..Modifiers::default()
+                    };
+                    if p.modifiers != vis
                         || p.ty.is_some()
                         || !p.attributes.is_empty()
                         || p.param.by_ref.is_some()
@@ -2966,7 +3799,11 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                 .iter()
                 .find_map(|p| {
                     let d = p.param.default.as_ref()?;
-                    unrun_expr(d).or_else(|| new_line(d).map(|line| (OBJECTS, line)))
+                    unrun_expr(d).or_else(|| {
+                        new_line(d)
+                            .filter(|_| !new_default(d))
+                            .map(|line| (OBJECTS, line))
+                    })
                 })
                 .or_else(|| {
                     let ctx = Ctx {
@@ -3025,6 +3862,16 @@ fn unrun(first: Look<'_, '_>) -> Option<(&'static str, u32)> {
     fn class<'a, 's>(left: &mut Vec<Look<'a, 's>>, class: &'a ClassRef<'s>) {
         if let ClassRef::Dynamic(x) = class {
             left.push(Look::Expr(x));
+        }
+    }
+    // A class a `::` or an `instanceof` names: `self`, `parent` and `static` are run only in a
+    // method.
+    fn outside_method<'a, 's>(left: &mut Vec<Look<'a, 's>>, c: &'a ClassRef<'s>, line: u32) {
+        match c {
+            ClassRef::Static | ClassRef::Parent | ClassRef::SelfClass if !in_method() => {
+                left.push(Look::Found(OBJECTS, line));
+            }
+            _ => class(left, c),
         }
     }
     while let Some(look) = left.pop() {
@@ -3142,10 +3989,11 @@ fn unrun(first: Look<'_, '_>) -> Option<(&'static str, u32)> {
                 }
                 left.push(Look::Expr(subject));
             }
-            // `static` and `parent` are not run yet, nor `self` outside a method.
+            // `self`, `parent` and `static` are run only in a method.
             Expr::New { class: c, args, line } => match c {
-                ClassRef::Static | ClassRef::Parent => return Some((OBJECTS, *line)),
-                ClassRef::SelfClass if !in_method() => return Some((OBJECTS, *line)),
+                ClassRef::Static | ClassRef::Parent | ClassRef::SelfClass if !in_method() => {
+                    return Some((OBJECTS, *line));
+                }
                 _ => {
                     exprs(&mut left, args);
                     class(&mut left, c);
@@ -3153,7 +4001,7 @@ fn unrun(first: Look<'_, '_>) -> Option<(&'static str, u32)> {
             },
             Expr::Clone { line, .. } => return Some((OBJECTS, *line)),
             Expr::Throw(_, line) => return Some((EXCEPTIONS, *line)),
-            Expr::Magic(_, line) => return Some(("magic constants", *line)),
+            Expr::Magic(..) => {}
             Expr::Prop { base, name, .. } => {
                 member(&mut left, name);
                 left.push(Look::Expr(base));
@@ -3165,19 +4013,32 @@ fn unrun(first: Look<'_, '_>) -> Option<(&'static str, u32)> {
                 member(&mut left, name);
                 left.push(Look::Expr(base));
             }
-            Expr::StaticProp { class: c, line, .. }
-            | Expr::StaticCall { class: c, line, .. }
-            | Expr::ClassConst { class: c, line, .. }
-            | Expr::ClassName(c, line) => {
-                left.push(Look::Found(CLASSES, *line));
-                class(&mut left, c);
+            Expr::StaticCall {
+                class: c,
+                name,
+                args,
+                line,
+            } => {
+                exprs(&mut left, args);
+                member(&mut left, name);
+                outside_method(&mut left, c, *line);
             }
+            Expr::StaticProp {
+                class: c,
+                name,
+                line,
+            }
+            | Expr::ClassConst {
+                class: c,
+                name,
+                line,
+            } => {
+                member(&mut left, name);
+                outside_method(&mut left, c, *line);
+            }
+            Expr::ClassName(c, line) => outside_method(&mut left, c, *line),
             Expr::InstanceOf(a, c, line) => {
-                match c {
-                    ClassRef::Static | ClassRef::Parent => left.push(Look::Found(OBJECTS, *line)),
-                    ClassRef::SelfClass if !in_method() => left.push(Look::Found(OBJECTS, *line)),
-                    _ => class(&mut left, c),
-                }
+                outside_method(&mut left, c, *line);
                 left.push(Look::Expr(a));
             }
         }
@@ -3214,7 +4075,7 @@ fn write<'a, 's>(left: &mut Vec<Look<'a, 's>>, x: &'a Expr<'s>) {
     }
     let rooted = match at {
         Expr::Var(name, _) => (*name != b"this" || in_method()) && *name != GLOBALS,
-        Expr::VarVar(..) => true,
+        Expr::VarVar(..) | Expr::StaticProp { .. } => true,
         _ => false,
     };
     // `$GLOBALS[k]` starts the place where its first step is a key.
@@ -3231,8 +4092,8 @@ fn write<'a, 's>(left: &mut Vec<Look<'a, 's>>, x: &'a Expr<'s>) {
             _ => {}
         }
     }
-    if let Expr::VarVar(name, _) = at {
-        left.push(Look::Expr(name));
+    if let Expr::VarVar(..) | Expr::StaticProp { .. } = at {
+        left.push(Look::Expr(at));
     }
 }
 
@@ -3514,4 +4375,10 @@ fn vars<'a, 's>(first: Names<'a, 's>, out: &mut Vec<&'s [u8]>) {
             }
         }
     }
+}
+
+/// Whether a parameter's default is a `new` of a class named as written, with constant
+/// arguments, which PHP makes each time the default is taken.
+fn new_default(x: &Expr<'_>) -> bool {
+    matches!(x, Expr::New { class: ClassRef::Named(_), args, .. } if args.iter().all(constant))
 }

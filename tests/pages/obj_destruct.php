@@ -17,7 +17,7 @@ echo "14: "; echo (new D(14))->n, " after\n";
 // 15: in obj_destruct_later.php
 echo "16: "; foreach ([1, 2] as $i) { $loop = new D("16.$i"); } echo "after "; unset($loop); echo "\n";
 echo "17: "; $p = new D(17); $p->__destruct(); echo "manual "; unset($p); echo "after\n";
-// 18: at 5a3
+echo "18: "; class DE extends D { function __destruct() { echo "DE "; parent::__destruct(); } } $de = new DE(18); unset($de); echo "after\n";
 // 19: at 5b1
 echo "20: "; $r = new D(20); $ref = &$r; unset($r); echo "mid "; unset($ref); echo "after\n";
 // 21: in obj_destruct_later.php

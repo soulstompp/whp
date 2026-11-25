@@ -609,7 +609,7 @@ impl<'s> Lexer<'s> {
         Ok(())
     }
 
-    /// A keyword after `->`, `?->` or `::` is a name.
+    /// A keyword after `->` or `?->` is a name; after `::` it stays a keyword, as PHP lexes it.
     fn after_member_operator(&self) -> bool {
         let last = self
             .out
@@ -618,7 +618,7 @@ impl<'s> Lexer<'s> {
             .find(|t| !matches!(t.kind, Kind::Whitespace | Kind::Comment | Kind::DocComment));
         matches!(
             last.map(|t| t.kind),
-            Some(Kind::Op(Op::Arrow | Op::NullsafeArrow | Op::DoubleColon))
+            Some(Kind::Op(Op::Arrow | Op::NullsafeArrow))
         )
     }
 

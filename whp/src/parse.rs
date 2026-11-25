@@ -1941,7 +1941,7 @@ fn static_member<'s>(i: &mut In<'_, 's>, class: ClassRef<'s>) -> PResult<Expr<'s
             let name = static_prop_name(i)?;
             return Ok(Expr::StaticProp { class, name, line });
         }
-        Kind::String => {
+        Kind::String | Kind::Keyword(_) => {
             any.parse_next(i)?;
             if t.text.eq_ignore_ascii_case(b"class")
                 && !i.first().is_some_and(|n| n.kind == Kind::Char(b'('))
@@ -3797,11 +3797,11 @@ mod tests {
     #[test]
     fn the_compiler_refuses_each_new_node_where_the_parser_did() {
         assert_eq!(
-            refusal("<?php\n\nclass A { private function f() {} }"),
+            refusal("<?php\n\nclass A { abstract function f(); }"),
             ("classes".into(), 3)
         );
         assert_eq!(
-            refusal("<?php\nfinal\nclass A extends B {}"),
+            refusal("<?php\nfinal\nclass A implements B {}"),
             ("classes".into(), 2)
         );
         assert_eq!(
@@ -3809,7 +3809,7 @@ mod tests {
             ("a class PHP rejects as it is declared".into(), 3)
         );
         assert_eq!(
-            refusal("<?php\nif (1) {\n class A extends B {} }"),
+            refusal("<?php\nif (1) {\n class A implements B {} }"),
             ("classes".into(), 3)
         );
         assert_eq!(refusal("<?php\nenum E { case A; }"), ("enums".into(), 2));
@@ -3831,7 +3831,10 @@ mod tests {
             ("a ?-> chain in parentheses with more after it".into(), 3)
         );
         assert_eq!(refusal("<?php\n$a = &$b\n->c;"), ("objects".into(), 3));
-        assert_eq!(refusal("<?php\necho C::X;"), ("classes".into(), 2));
+        assert_eq!(
+            refusal("<?php\nclass C { const int X = 1; }"),
+            ("classes".into(), 2)
+        );
         assert_eq!(
             refusal("<?php\ntry { } finally { }"),
             ("exceptions".into(), 2)

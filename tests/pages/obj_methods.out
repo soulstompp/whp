@@ -1,8 +1,27 @@
+1: 5
+2: 1
+3: y
+4: sss
+5: 55
 12: c7
 13: plain
+14: 1
+15: 11
+16: 1
+17: 1
+18: M1
+19: M1
+20: M1
+23: M8::m|m|M8|M8
+24: y
+25: 5s
 27: ctor 
+29: 3
 30: NULL
 31: NULL
 34: 2
+36: get,set,s
+37: pub,all|priv,prot,pub,all
 39: string(2) "MI"
+40: bool(true)
 41: MJ

@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Non-static method A::m() cannot be called statically in /w/e_nonstatic_called_statically.php:3
+Stack trace:
+#0 {main}
+  thrown in /w/e_nonstatic_called_statically.php on line 3

@@ -91,7 +91,10 @@ pub enum At {
     Var(usize, &'static [u8]),
     Named(usize, Key),
     Elem(ArrayRef, Key),
+    /// A property made on an object, not one its class declares.
     Prop(ObjRef, Str),
+    /// A property the object's class declares, by its place among them.
+    Declared(ObjRef, u32),
 }
 
 /// A variable's name: one a page writes, or one made while the request ran, which the request's
@@ -1339,15 +1342,15 @@ impl Blocks {
     }
 
     /// Every property an object holds, in order: its declared ones still set, then those made on
-    /// it, each by its name.
+    /// it, each by its name as `(array)` keys it, which marks a protected or a private one.
     pub fn object_props(&self, o: ObjRef) -> Vec<(Key, Slot)> {
         let obj = self.object(o);
         let class: &'static Class = obj.class;
         let mut out: Vec<(Key, Slot)> = obj
             .props
             .iter()
-            .zip(&class.props)
-            .filter_map(|(s, name)| s.map(|s| (Key::Str(Str::Page(&name[..])), s)))
+            .zip(&class.info)
+            .filter_map(|(s, info)| s.map(|s| (Key::Str(Str::Page(&info.key[..])), s)))
             .collect();
         if let Some(d) = obj.dynamic {
             out.extend(self.slots(d));
@@ -1411,9 +1414,6 @@ impl Blocks {
     ) -> Result<Option<Slot>, Refusal> {
         let obj = self.object(o);
         let (class, home, held) = (obj.class, obj.home as usize, obj.dynamic);
-        if let Some(i) = class.declared(self.bytes(name)) {
-            return Ok(self.object_mut(o).props[i].replace(s));
-        }
         let key = Key::Str(name);
         if let Some(d) = held
             && self.find(d, key, self.hash_key(key)).is_some()
@@ -1438,16 +1438,16 @@ impl Blocks {
         self.set_slot(d, key, s, line)
     }
 
-    /// Removes the property `name` of object `o`, as `unset` does, giving back its slot to
+    /// Removes the property at `at` of an object, as `unset` does, giving back its slot to
     /// release. A declared one is left unset in its place.
-    pub fn unset_prop(&mut self, o: ObjRef, name: Str) -> Option<Slot> {
-        let obj = self.object(o);
-        match obj.class.declared(self.bytes(name)) {
-            Some(i) => self.object_mut(o).props[i].take(),
-            None => {
-                let d = obj.dynamic?;
+    pub fn unset_prop(&mut self, at: At) -> Option<Slot> {
+        match at {
+            At::Declared(o, i) => self.object_mut(o).props[i as usize].take(),
+            At::Prop(o, name) => {
+                let d = self.object(o).dynamic?;
                 self.remove(d, Key::Str(name))
             }
+            _ => unreachable!("a property"),
         }
     }
 
@@ -1455,8 +1455,44 @@ impl Blocks {
     /// a name written as a whole decimal int becomes that int. Values are shared, and references
     /// as [`Blocks::copy`] shares them.
     pub fn object_to_array(&mut self, o: ObjRef, d: usize, line: u32) -> Result<ArrayRef, Refusal> {
+        let props = self.object_props(o);
+        self.props_to_array(props, d, line)
+    }
+
+    /// As [`Blocks::object_to_array`], of the properties `get_object_vars` gives: those the
+    /// calling code may reach, by the places `reached` says yes to, keyed by their names alone,
+    /// and those made on the object.
+    pub fn reached_to_array(
+        &mut self,
+        o: ObjRef,
+        reached: &dyn Fn(usize) -> bool,
+        d: usize,
+        line: u32,
+    ) -> Result<ArrayRef, Refusal> {
+        let obj = self.object(o);
+        let class: &'static Class = obj.class;
+        let mut props: Vec<(Key, Slot)> = obj
+            .props
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| reached(i))
+            .filter_map(|(i, s)| s.map(|s| (Key::Str(Str::Page(&class.props[i][..])), s)))
+            .collect();
+        if let Some(made) = obj.dynamic {
+            props.extend(self.slots(made));
+        }
+        self.props_to_array(props, d, line)
+    }
+
+    /// An array in block `d` of properties by their names, as `(array)` keys them.
+    fn props_to_array(
+        &mut self,
+        props: Vec<(Key, Slot)>,
+        d: usize,
+        line: u32,
+    ) -> Result<ArrayRef, Refusal> {
         let a = self.new_array(d);
-        for (k, s) in self.object_props(o) {
+        for (k, s) in props {
             let k = match k {
                 Key::Str(name) => match crate::value::int_key(self.bytes(name)) {
                     Some(i) => Key::Int(i),
@@ -1720,13 +1756,8 @@ impl Blocks {
                 let pos = self.find(r, key, self.hash_key(key))?;
                 self.array(r).entries[pos].map(|(_, s)| s)
             }
-            At::Prop(o, name) => {
-                let obj = self.object(o);
-                match obj.class.declared(self.bytes(name)) {
-                    Some(i) => obj.props[i],
-                    None => self.slot(At::Elem(obj.dynamic?, Key::Str(name))),
-                }
-            }
+            At::Prop(o, name) => self.slot(At::Elem(self.object(o).dynamic?, Key::Str(name))),
+            At::Declared(o, i) => self.object(o).props[i as usize],
         }
     }
 
@@ -1745,7 +1776,7 @@ impl Blocks {
             At::Var(d, _) => d,
             At::Named(d, _) => d,
             At::Elem(r, _) => r.block as usize,
-            At::Prop(o, _) => self.object(o).home as usize,
+            At::Prop(o, _) | At::Declared(o, _) => self.object(o).home as usize,
         }
     }
 
@@ -1775,6 +1806,7 @@ impl Blocks {
             }
             At::Elem(r, key) => self.set_slot(r, key, s, line),
             At::Prop(o, name) => self.put_prop(o, name, s, line),
+            At::Declared(o, i) => Ok(self.object_mut(o).props[i as usize].replace(s)),
         }
     }
 
@@ -2349,7 +2381,8 @@ impl Blocks {
     }
 
     /// Puts `s` under `key` as it is; the slot it replaces is given back to release. A new key
-    /// past the elements PHP holds in one array is refused.
+    /// is settled into the array's block first. A new key past the elements PHP holds in one
+    /// array is refused.
     fn set_slot(
         &mut self,
         r: ArrayRef,
@@ -2359,6 +2392,10 @@ impl Blocks {
     ) -> Result<Option<Slot>, Refusal> {
         let hash = self.hash_key(key);
         let found = self.find(r, key, hash);
+        let key = match (found, key) {
+            (None, Key::Str(k)) => Key::Str(self.settle_str(k, r.block as usize)),
+            (_, key) => key,
+        };
         let a = self.array_mut(r);
         if found.is_none() && a.len >= ARRAY_LIMIT {
             return Err(Refusal::at(
@@ -3168,13 +3205,27 @@ mod tests {
         Box::leak(Box::new(Class {
             name: b"Node".as_slice().into(),
             key: b"node".as_slice().into(),
+            parent: None,
             props: vec![b"next".as_slice().into()],
+            info: vec![crate::compile::PropInfo {
+                vis: crate::parse::Visibility::Public,
+                owner: b"node".as_slice().into(),
+                root: b"node".as_slice().into(),
+                key: b"next".as_slice().into(),
+            }],
             defaults: Vec::new(),
             dynamic: false,
             methods: Vec::new(),
+            table: Vec::new(),
             ctor: None,
-            dtor: dtor.then_some(0),
+            dtor: dtor.then_some(crate::compile::MethodRef {
+                class: 0,
+                method: 0,
+            }),
+            consts: Vec::new(),
+            statics: Vec::new(),
             hoisted: true,
+            is_final: false,
         }))
     }
 

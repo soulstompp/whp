@@ -103,6 +103,35 @@ object(stdClass)#4 (3) {
    '1x' => 'b',
    'quo\'te' => 'c',
 )
+17:
+object(F)#5 (5) {
+  ["a"]=>
+  int(1)
+  ["p":"E":private]=>
+  string(1) "E"
+  ["b"]=>
+  int(2)
+  ["p":"F":private]=>
+  string(1) "F"
+  ["q":protected]=>
+  int(3)
+}
+F Object
+(
+    [a] => 1
+    [p:E:private] => E
+    [b] => 2
+    [p:F:private] => F
+    [q:protected] => 3
+)
+
+\F::__set_state(array(
+   'a' => 1,
+   'p' => 'E',
+   'b' => 2,
+   'p' => 'F',
+   'q' => 3,
+))
 18:
 object(G)#5 (3) {
   ["z"]=>

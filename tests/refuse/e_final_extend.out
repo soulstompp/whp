@@ -1,0 +1,4 @@
+
+Fatal error: Class B cannot extend final class A in /w/e_final_extend.php on line 3
+Stack trace:
+#0 {main}

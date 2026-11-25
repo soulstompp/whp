@@ -143,7 +143,6 @@ pub fn find(name: &[u8]) -> Option<Builtin> {
         b"gc_disable" => gc_disable,
         b"gc_enabled" => gc_enabled,
         b"get_class" => get_class,
-        b"get_object_vars" => get_object_vars,
         b"array_search" => array_search,
         _ => return None,
     })
@@ -738,6 +737,42 @@ fn key_text(b: &Blocks, k: Key, out: &mut Vec<u8>) {
     }
 }
 
+/// An object's property, by the name its walk gives it: the name without its mark, and the mark,
+/// none for a public property, `*` for a protected one, and its class for a private one.
+fn unmarked(name: &[u8]) -> (&[u8], Option<&[u8]>) {
+    if name.first() == Some(&0)
+        && let Some(end) = name[1..].iter().position(|&c| c == 0)
+    {
+        return (&name[end + 2..], Some(&name[1..end + 1]));
+    }
+    (name, None)
+}
+
+/// A property's key as `var_dump` (`"b":protected`, `"c":"D":private`) or, where `quoted` is
+/// false, `print_r` (`b:protected`, `c:D:private`) writes it.
+fn prop_label(b: &Blocks, k: Key, quoted: bool, out: &mut Vec<u8>) {
+    let Key::Str(s) = k else {
+        key_text(b, k, out);
+        return;
+    };
+    let q: &[u8] = if quoted { b"\"" } else { b"" };
+    let (name, mark) = unmarked(b.bytes(s));
+    out.extend_from_slice(q);
+    out.extend_from_slice(name);
+    out.extend_from_slice(q);
+    match mark {
+        None => {}
+        Some(b"*") => out.extend_from_slice(b":protected"),
+        Some(class) => {
+            out.push(b':');
+            out.extend_from_slice(q);
+            out.extend_from_slice(class);
+            out.extend_from_slice(q);
+            out.extend_from_slice(b":private");
+        }
+    }
+}
+
 /// The array `a`, entered by a walk that keeps the arrays on its path: one already on it holds
 /// itself, which the walk refuses as `what`.
 fn enter(a: ArrayRef, path: &mut HashSet<ArrayRef>, what: &str, line: u32) -> Result<(), Refusal> {
@@ -874,12 +909,14 @@ fn dump(b: &Blocks, v: Value, out: &mut Vec<u8>, line: u32) -> Result<(), Refusa
                 let pad = top.pad;
                 spaces(out, pad + 2);
                 out.push(b'[');
-                if matches!(k, Key::Str(_)) {
-                    out.push(b'"');
-                    key_text(b, k, out);
-                    out.push(b'"');
-                } else {
-                    key_text(b, k, out);
+                match (top.of, k) {
+                    (Of::Object(_), Key::Str(_)) => prop_label(b, k, true, out),
+                    (_, Key::Str(_)) => {
+                        out.push(b'"');
+                        key_text(b, k, out);
+                        out.push(b'"');
+                    }
+                    _ => key_text(b, k, out),
                 }
                 out.extend_from_slice(b"]=>\n");
                 spaces(out, pad + 2);
@@ -1009,7 +1046,7 @@ fn export(b: &Blocks, v: Value, out: &mut Vec<u8>, line: u32) -> Result<(), Refu
                         spaces(out, pad + 3);
                         let mut name = Vec::new();
                         key_text(b, k, &mut name);
-                        quoted(&name, out);
+                        quoted(unmarked(&name).0, out);
                     }
                     Of::Array(_) => {
                         spaces(out, pad + 2);
@@ -1131,7 +1168,10 @@ fn print_r_text(b: &Blocks, v: Value, out: &mut Vec<u8>, line: u32) -> Result<()
                 let pad = top.pad;
                 spaces(out, pad + 4);
                 out.push(b'[');
-                key_text(b, k, out);
+                match top.of {
+                    Of::Object(_) => prop_label(b, k, false, out),
+                    Of::Array(_) => key_text(b, k, out),
+                }
                 out.extend_from_slice(b"] => ");
                 if !print_r_one(b, e, pad + 8, out, &mut inside, &mut walk, line)? {
                     out.push(b'\n');
@@ -3090,13 +3130,34 @@ fn json_last_error_msg(
 // ---------------------------------------------------------------------------------------------
 // Objects
 
+pub use crate::family::Classes;
+
 /// What a built-in that may name a class by a string finds classes through: the class a
-/// lowercased name names, where the request has declared it or it is `stdClass`.
-pub type Classes<'a> = &'a dyn Fn(&[u8]) -> Option<&'static Class>;
+/// lowercased name names, where the request has declared it or it is `stdClass`; the class whose
+/// code calls it; and the classes the request has declared, in the order declared.
+pub struct ClassesAt<'a> {
+    pub find: Classes<'a>,
+    pub scope: Option<&'static Class>,
+    pub declared: &'a [&'static Class],
+}
 
 /// A built-in that may name a class by a string: its blocks, the classes, its arguments and its
 /// line.
-pub type ClassBuiltin = fn(&mut Blocks, Classes<'_>, &[Value], u32) -> Result<Value, Refusal>;
+pub type ClassBuiltin = fn(&mut Blocks, &ClassesAt<'_>, &[Value], u32) -> Result<Value, Refusal>;
+
+/// The classes PHP has declared when a page begins, in its order (`declared.txt`).
+static PHP_DECLARED: LazyLock<Vec<&'static [u8]>> = LazyLock::new(|| {
+    include_str!("declared.txt")
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .map(str::as_bytes)
+        .collect()
+});
+
+/// Whether one of PHP's own lowercased names is a class, rather than an interface or a trait.
+fn php_class(key: &[u8]) -> bool {
+    PHP_DECLARED.iter().any(|c| c.eq_ignore_ascii_case(key))
+}
 
 /// The function PHP calls by this lowercased name that may name a class by a string, if whp runs
 /// it.
@@ -3105,6 +3166,15 @@ pub fn find_by_class(name: &[u8]) -> Option<ClassBuiltin> {
         b"property_exists" => property_exists,
         b"method_exists" => method_exists,
         b"get_class_methods" => get_class_methods,
+        b"get_object_vars" => get_object_vars,
+        b"get_parent_class" => get_parent_class,
+        b"is_a" => is_a,
+        b"is_subclass_of" => is_subclass_of,
+        b"class_parents" => class_parents,
+        b"class_exists" => class_exists,
+        b"interface_exists" => interface_exists,
+        b"trait_exists" => trait_exists,
+        b"get_declared_classes" => get_declared_classes,
         _ => return None,
     })
 }
@@ -3248,28 +3318,35 @@ fn get_class(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Resu
     Ok(Value::Str(Str::Page(&b.class_of(o).name)))
 }
 
-/// `get_object_vars($o)`: the object's properties as an array, keyed as `(array)` keys them.
+/// `get_object_vars($o)`: the properties the calling code may reach, by name, in the object's
+/// order.
 fn get_object_vars(
     b: &mut Blocks,
+    at: &ClassesAt<'_>,
     args: &[Value],
-    _: &mut Vec<u8>,
     line: u32,
 ) -> Result<Value, Refusal> {
     arity(args, 1, 1, "get_object_vars", line)?;
     let o = object_arg(args[0], "get_object_vars", line)?;
-    Ok(Value::Array(b.object_to_array(o, b.depth(), line)?))
+    let class = b.class_of(o);
+    let reached = |i: usize| {
+        crate::family::find_prop(at.find, at.scope, class, &class.props[i])
+            == crate::family::Prop::Declared(i)
+    };
+    Ok(Value::Array(b.reached_to_array(o, &reached, b.depth(), line)?))
 }
 
-/// `property_exists($object_or_class, $name)`: whether the class declares the property, set on
-/// the object or not, or the object has one made by that name; false for a name no class has.
+/// `property_exists($object_or_class, $name)`: whether the class declares the property or inherits
+/// one not private, static or not, set on the object or not, or the object has one made by that
+/// name; false for a name no class has.
 fn property_exists(
     b: &mut Blocks,
-    classes: Classes<'_>,
+    at: &ClassesAt<'_>,
     args: &[Value],
     line: u32,
 ) -> Result<Value, Refusal> {
     arity(args, 2, 2, "property_exists", line)?;
-    let class = class_arg(b, classes, args[0], "property_exists", line)?;
+    let class = class_arg(b, at.find, args[0], "property_exists", line)?;
     let name = string_arg(b, args[1], line)?;
     let Some(class) = class else {
         return Ok(Value::Bool(false));
@@ -3278,45 +3355,264 @@ fn property_exists(
         Value::Object(o) => b.has_made_prop(o, &name),
         _ => false,
     };
-    Ok(Value::Bool(class.declared(&name).is_some() || made))
+    let declared = class.declared(&name).is_some()
+        || crate::family::static_of(at.find, class, &name).is_some_and(|(decl, i)| {
+            std::ptr::eq(decl, class) || decl.statics[i].vis != crate::parse::Visibility::Private
+        });
+    Ok(Value::Bool(declared || made))
 }
 
-/// `method_exists($object_or_class, $name)`: whether the class has the method, its name read
-/// without regard to case; false for a name no class has.
+/// `method_exists($object_or_class, $name)`: whether the class has the method, its own or
+/// inherited, its name read without regard to case; false for a name no class has.
 fn method_exists(
     b: &mut Blocks,
-    classes: Classes<'_>,
+    at: &ClassesAt<'_>,
     args: &[Value],
     line: u32,
 ) -> Result<Value, Refusal> {
     arity(args, 2, 2, "method_exists", line)?;
-    let class = class_arg(b, classes, args[0], "method_exists", line)?;
+    let class = class_arg(b, at.find, args[0], "method_exists", line)?;
     let name = string_arg(b, args[1], line)?.to_ascii_lowercase();
     Ok(Value::Bool(
         class.is_some_and(|c| c.method(&name).is_some()),
     ))
 }
 
-/// `get_class_methods($object_or_class)`: the names of the class's methods, as declared, in the
-/// order declared. A name no class has PHP throws for, so it is refused.
+/// `get_class_methods($object_or_class)`: the names of the class's methods the calling code may
+/// call, as declared, its own in the order declared, then those it inherits. A name no class has
+/// PHP throws for, so it is refused.
 fn get_class_methods(
     b: &mut Blocks,
-    classes: Classes<'_>,
+    at: &ClassesAt<'_>,
     args: &[Value],
     line: u32,
 ) -> Result<Value, Refusal> {
     arity(args, 1, 1, "get_class_methods", line)?;
-    let Some(class) = class_arg(b, classes, args[0], "get_class_methods", line)? else {
+    let Some(class) = class_arg(b, at.find, args[0], "get_class_methods", line)? else {
         return Err(Refusal::at(
             "get_class_methods() given a name no class has, an error PHP throws",
             line,
         ));
     };
     let names = b.new_array(b.depth());
-    for m in &class.methods {
-        b.push(names, Value::Str(Str::Page(&m.name)), line)?;
+    for m in &class.table {
+        let found = crate::family::find_method(at.find, at.scope, class, &m.key);
+        if matches!(found, crate::family::Method::Found(f) if f.at == m.at) {
+            b.push(names, Value::Str(Str::Page(&m.name)), line)?;
+        }
     }
     Ok(Value::Array(names))
+}
+
+/// The class an argument a family's built-in takes names: as [`class_arg`] finds it, a name no
+/// class has thrown for as PHP throws, under `name`.
+fn family_arg(
+    b: &Blocks,
+    at: &ClassesAt<'_>,
+    v: Value,
+    name: &str,
+    line: u32,
+) -> Result<&'static Class, Refusal> {
+    class_arg(b, at.find, v, name, line)?.ok_or_else(|| {
+        Refusal::at(
+            format!("{name}() given a name no class has, an error PHP throws"),
+            line,
+        )
+    })
+}
+
+/// `get_parent_class($object_or_class)`: the name of the class's parent, as declared, or false.
+/// With no argument PHP deprecates it.
+fn get_parent_class(
+    b: &mut Blocks,
+    at: &ClassesAt<'_>,
+    args: &[Value],
+    line: u32,
+) -> Result<Value, Refusal> {
+    if args.is_empty() {
+        return Err(Refusal::at(
+            "get_parent_class() with no argument, a deprecation PHP prints",
+            line,
+        ));
+    }
+    arity(args, 1, 1, "get_parent_class", line)?;
+    let class = family_arg(b, at, args[0], "get_parent_class", line)?;
+    Ok(match crate::family::parent_of(at.find, class) {
+        Some(p) => Value::Str(Str::Page(&p.name)),
+        None => Value::Bool(false),
+    })
+}
+
+/// The class named by the second argument of `is_a` or `is_subclass_of`, by its lowercased name:
+/// any string is taken as a name, whether a class has it or not.
+fn named_key(b: &Blocks, v: Value, name: &str, line: u32) -> Result<Vec<u8>, Refusal> {
+    let Value::Str(s) = v else {
+        return Err(Refusal::at(
+            format!("{name}() given a class name that is not a string, an error PHP throws"),
+            line,
+        ));
+    };
+    let written = b.bytes(s);
+    Ok(written
+        .strip_prefix(b"\\")
+        .unwrap_or(written)
+        .to_ascii_lowercase())
+}
+
+/// The class `is_a` or `is_subclass_of` asks about: an object's, or, where `strings`, the one a
+/// string names; none for a string otherwise, or a name no class has.
+fn asked(
+    b: &Blocks,
+    at: &ClassesAt<'_>,
+    v: Value,
+    strings: bool,
+    name: &str,
+    line: u32,
+) -> Result<Option<&'static Class>, Refusal> {
+    match v {
+        Value::Object(o) => Ok(Some(b.class_of(o))),
+        Value::Str(_) if strings => class_arg(b, at.find, v, name, line),
+        _ => Ok(None),
+    }
+}
+
+/// Whether a third argument of `is_a` or `is_subclass_of`, given, is true.
+fn flag(b: &Blocks, args: &[Value], default: bool, line: u32) -> Result<bool, Refusal> {
+    match args.get(2) {
+        None => Ok(default),
+        Some(Value::Bool(x)) => Ok(*x),
+        Some(v) => truthy(b, *v, line),
+    }
+}
+
+/// `is_a($value, $class, $allow_string = false)`: whether the value is an object of the class,
+/// or of one that extends it; a string is asked about only where allowed.
+fn is_a(b: &mut Blocks, at: &ClassesAt<'_>, args: &[Value], line: u32) -> Result<Value, Refusal> {
+    arity(args, 2, 3, "is_a", line)?;
+    let key = named_key(b, args[1], "is_a", line)?;
+    let strings = flag(b, args, false, line)?;
+    let class = asked(b, at, args[0], strings, "is_a", line)?;
+    Ok(Value::Bool(
+        class.is_some_and(|c| crate::family::is_a(at.find, c, &key)),
+    ))
+}
+
+/// `is_subclass_of($value, $class, $allow_string = true)`: whether the value's class extends
+/// the class, at any distance, and is not that class itself.
+fn is_subclass_of(
+    b: &mut Blocks,
+    at: &ClassesAt<'_>,
+    args: &[Value],
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 2, 3, "is_subclass_of", line)?;
+    let key = named_key(b, args[1], "is_subclass_of", line)?;
+    let strings = flag(b, args, true, line)?;
+    let class = asked(b, at, args[0], strings, "is_subclass_of", line)?;
+    Ok(Value::Bool(class.is_some_and(|c| {
+        *c.key != *key && crate::family::is_a(at.find, c, &key)
+    })))
+}
+
+/// `class_parents($object_or_class)`: the class's parents, nearest first, each keyed by its
+/// name. A name no class has PHP warns for.
+fn class_parents(
+    b: &mut Blocks,
+    at: &ClassesAt<'_>,
+    args: &[Value],
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 1, 2, "class_parents", line)?;
+    let Some(class) = class_arg(b, at.find, args[0], "class_parents", line)? else {
+        return Err(Refusal::at(
+            "class_parents() given a name no class has, a warning PHP prints",
+            line,
+        ));
+    };
+    let a = b.new_array(b.depth());
+    let mut p = crate::family::parent_of(at.find, class);
+    while let Some(c) = p {
+        let name = Value::Str(Str::Page(&c.name));
+        b.set(a, Key::Str(Str::Page(&c.name)), name, line)?;
+        p = crate::family::parent_of(at.find, c);
+    }
+    Ok(Value::Array(a))
+}
+
+/// The lowercased name `class_exists` and its kin are asked about: a string, its leading `\`
+/// left aside.
+fn asked_name(b: &Blocks, args: &[Value], name: &str, line: u32) -> Result<Vec<u8>, Refusal> {
+    arity(args, 1, 2, name, line)?;
+    let Value::Str(s) = args[0] else {
+        return Err(Refusal::at(
+            format!("{name}() given something other than a string, an error PHP throws"),
+            line,
+        ));
+    };
+    let written = b.bytes(s);
+    Ok(written
+        .strip_prefix(b"\\")
+        .unwrap_or(written)
+        .to_ascii_lowercase())
+}
+
+/// `class_exists($name)`: whether a class of that name is declared, the request's or PHP's own.
+fn class_exists(
+    b: &mut Blocks,
+    at: &ClassesAt<'_>,
+    args: &[Value],
+    line: u32,
+) -> Result<Value, Refusal> {
+    let key = asked_name(b, args, "class_exists", line)?;
+    Ok(Value::Bool((at.find)(&key).is_some() || php_class(&key)))
+}
+
+/// `interface_exists($name)`: no interface of the request's is declared, as whp runs none; one of
+/// PHP's own names is refused, as whp does not know which of them are interfaces.
+fn interface_exists(
+    b: &mut Blocks,
+    _: &ClassesAt<'_>,
+    args: &[Value],
+    line: u32,
+) -> Result<Value, Refusal> {
+    let key = asked_name(b, args, "interface_exists", line)?;
+    if php_has_class(&key) && !php_class(&key) {
+        return Err(Refusal::at("interface_exists() of one of PHP's own", line));
+    }
+    Ok(Value::Bool(false))
+}
+
+/// `trait_exists($name)`: as [`interface_exists`], for traits.
+fn trait_exists(
+    b: &mut Blocks,
+    _: &ClassesAt<'_>,
+    args: &[Value],
+    line: u32,
+) -> Result<Value, Refusal> {
+    let key = asked_name(b, args, "trait_exists", line)?;
+    if php_has_class(&key) && !php_class(&key) {
+        return Err(Refusal::at("trait_exists() of one of PHP's own", line));
+    }
+    Ok(Value::Bool(false))
+}
+
+/// `get_declared_classes()`: PHP's own classes, in its order, then the request's, in the order
+/// declared.
+fn get_declared_classes(
+    b: &mut Blocks,
+    at: &ClassesAt<'_>,
+    args: &[Value],
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 0, 0, "get_declared_classes", line)?;
+    let a = b.new_array(b.depth());
+    for c in PHP_DECLARED.iter() {
+        b.push(a, Value::Str(Str::Page(c)), line)?;
+    }
+    for c in at.declared {
+        b.push(a, Value::Str(Str::Page(&c.name)), line)?;
+    }
+    Ok(Value::Array(a))
 }
 
 /// `array_search($needle, $haystack, $strict)`: the key of the first element equal to the

@@ -16,7 +16,7 @@ echo "12:\n"; echo print_r(new stdClass, true), "|\n";
 echo "14:\n"; var_dump((object) ['x' => 1.0, 'y' => null, 'z' => false, 'w' => -0.0, 'v' => 1e100]);
 echo "15:\n"; $q = new stdClass; $q->{'0'} = 'a'; $q->{'1x'} = 'b'; $q->{"quo'te"} = 'c'; var_dump($q); var_export($q); echo "\n";
 // 16: at 5a4
-// 17: at 5a3
+echo "17:\n"; class E { public $a = 1; private $p = 'E'; } class F extends E { public $b = 2; private $p = 'F'; protected $q = 3; } var_dump(new F); print_r(new F); echo "\n"; var_export(new F); echo "\n";
 echo "18:\n"; #[AllowDynamicProperties] class G { public $z = 1; public $a = 2; } $g = new G; $g->dyn = 3; unset($g->z); $g->z = 4; var_dump($g);
 // 19: at 5a4
 // 20: in obj_dump_later.php

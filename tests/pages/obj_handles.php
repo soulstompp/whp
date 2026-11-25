@@ -34,5 +34,5 @@ echo "30: "; var_dump(new H <=> new H2, new H < new H2, new H > new H2);
 echo "32: "; var_dump(new H == "str", new H == []);
 // 33: in obj_handles_later.php
 // 34: in obj_handles_later.php
-// 35: at 5a3
+echo "35: "; class H3 { public $v = 0; private $p = 1; function setp($v) { $this->p = $v; } } $h3a = new H3; $h3b = new H3; $h3b->setp(2); var_dump($h3a == $h3b);
 echo "36: "; $sw = new H; $sw2 = $sw; $sw = new H; $sw->v = 3; echo $sw2->v, "\n";

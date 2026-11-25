@@ -1,0 +1,10 @@
+
+Notice: Accessing static property S::$n as non static in /w/e_static_as_instance.php on line 4
+
+Warning: Undefined property: S::$n in /w/e_static_as_instance.php on line 4
+NULL
+
+Notice: Accessing static property S::$n as non static in /w/e_static_as_instance.php on line 5
+
+Deprecated: Creation of dynamic property S::$n is deprecated in /w/e_static_as_instance.php on line 5
+1

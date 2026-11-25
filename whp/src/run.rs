@@ -11,6 +11,8 @@
 //! its host what it waits on, and resumes there. The machine owns everything the request made,
 //! and nothing in it borrows anything of the request's, so a request moves between threads whole.
 
+mod members;
+
 use std::io::Write;
 use std::time::Duration;
 
@@ -20,7 +22,8 @@ use crate::Refusal;
 use crate::block::{At, Blocks, CYCLE_COLLECTION, Held, Owed};
 use crate::builtins;
 use crate::compile::{
-    ArrayLit, Class, Code, Function, Konst, Lit, Op, PREDEFINED, Page, Path, Root, STD_CLASS,
+    ArrayLit, Class, ClassSpec, Code, Function, Konst, Lit, Op, PREDEFINED, Page, Path, Root,
+    STD_CLASS,
 };
 use crate::parse::{BinOp, CastTo, IncludeKind, UnOp};
 use crate::store::Store;
@@ -230,6 +233,10 @@ struct Frame {
     /// Whether `exit` is unwinding the frame, and whether what it holds has been let go.
     unwinding: bool,
     unwound: bool,
+    /// The class whose method the frame runs, which `self` names and whose members it reaches,
+    /// and the class called, which `static` names.
+    class: Option<&'static Class>,
+    called: Option<&'static Class>,
 }
 
 /// A `foreach` walking an array or an object: by value, the array or the object it holds; by
@@ -284,6 +291,20 @@ enum Callee {
     ByRef(builtins::ByRef),
     /// One of PHP's that may name a class by a string.
     Classes(builtins::ClassBuiltin),
+    /// A method called as `C::m()`: with the running method's `$this` where it is not static
+    /// and that object is of the class named, and the class `static` names in it.
+    Static {
+        page: &'static Page,
+        func: &'static Function,
+        this: Option<ObjRef>,
+        called: &'static Class,
+    },
+    /// `get_called_class()`.
+    CalledClass,
+    /// `constant()`, or, where true, `defined()`.
+    Constant(bool),
+    /// `function_exists()`.
+    FunctionExists,
     /// The constructor of a class that declares none: its arguments run and are let go.
     NoCtor,
     /// `gc_collect_cycles()`, whose collection may run destructors.
@@ -337,6 +358,15 @@ struct Machine<'s, S: Store + ?Sized> {
     /// The classes declared, by lowercased name, each with the run of a page that declared it and
     /// that page, whose names its methods' code reads.
     classes: HashMap<&'static [u8], (&'static Class, u32, &'static Page)>,
+    /// The classes declared, in the order declared.
+    declared: Vec<&'static Class>,
+    /// Each class's static properties, made at their first use, by the class's place: an array in
+    /// the request's block the machine holds one holder of.
+    static_props: HashMap<usize, ArrayRef>,
+    /// The class constants computed, by their class's place and their own among its constants,
+    /// one holder of each; and those being computed, the innermost last.
+    consts: HashMap<(usize, u32), Value>,
+    const_busy: Vec<(usize, u32)>,
     /// The runs of a page begun: the entry page's, then one for each include.
     runs: u32,
     included: HashSet<&'static [u8]>,
@@ -549,6 +579,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             printed: Vec::new(),
             functions: HashMap::new(),
             classes: HashMap::new(),
+            declared: Vec::new(),
+            static_props: HashMap::new(),
+            consts: HashMap::new(),
+            const_busy: Vec::new(),
             runs: 0,
             included: HashSet::new(),
             started: false,
@@ -587,11 +621,40 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             self.functions.insert(&f.key, (page, f));
         }
         for c in page.classes.iter().filter(|c| c.hoisted) {
-            if !self.classes.contains_key(&*c.key) && !builtins::php_has_class(&c.key) {
+            if !self.classes.contains_key(&*c.key)
+                && !builtins::php_has_class(&c.key)
+                && self.parent_found(page, c, line).is_ok()
+            {
                 self.classes.insert(&c.key, (c, run, page));
+                self.declared.push(c);
             }
         }
         Ok(())
+    }
+
+    /// Whether the parent of class `c` of `page` is declared as the class's declaration needs:
+    /// `stdClass`, or the class the page declares by that name. A parent not declared PHP throws
+    /// for; one another page declares, whp did not link the class to.
+    fn parent_found(&self, page: &'static Page, c: &Class, line: u32) -> Result<(), Refusal> {
+        let Some(p) = &c.parent else {
+            return Ok(());
+        };
+        if *p.key == *b"stdclass" {
+            return Ok(());
+        }
+        match (self.classes.get(&*p.key), p.on_page) {
+            (Some(&(found, _, _)), Some(at)) if std::ptr::eq(found, &page.classes[at as usize]) => {
+                Ok(())
+            }
+            (Some(_), _) => Err(Refusal::at(
+                "a class whose parent another page declares",
+                line,
+            )),
+            (None, _) => Err(Refusal::at(
+                "a class whose parent is not declared, an error PHP throws",
+                line,
+            )),
+        }
     }
 
     /// The class `key`, lowercased, names: one the request declared, or `stdClass`.
@@ -644,6 +707,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             kept: None,
             unwinding: false,
             unwound: false,
+            class: None,
+            called: None,
         });
         self.page_statics.push(Vec::new());
         // The request's variables are walked at its end in the order the entry page's code first
@@ -687,6 +752,16 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             self.statics
                 .values()
                 .map(|&c| (Slot::Ref(c), "a function's static")),
+        );
+        roots.extend(
+            self.static_props
+                .values()
+                .map(|&a| (Slot::Val(Value::Array(a)), "a class's static properties")),
+        );
+        roots.extend(
+            self.consts
+                .values()
+                .map(|&v| (Slot::Val(v), "a class constant")),
         );
         for run in &self.page_statics {
             roots.extend(run.iter().map(|&(_, c)| (Slot::Ref(c), "a page's static")));
@@ -795,8 +870,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         // is no index, and the page may record no name at all.
         let var = |p: Path| -> &'static [u8] {
             match p.root {
-                Root::Var => name(p.var),
-                Root::Globals | Root::Named => b"",
+                Root::Var | Root::Static { named: false, .. } => name(p.var),
+                Root::Globals | Root::Named | Root::Static { .. } => b"",
             }
         };
         match op {
@@ -1055,31 +1130,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Op::Unary(op) => {
                 let a = self.pop();
-                let r = match op {
-                    UnOp::Not => Value::Bool(!truthy(&self.blocks, a, line)?),
-                    UnOp::Neg => match to_number(&self.blocks, a, line)? {
-                        Num::Int(i) => i
-                            .checked_neg()
-                            .map_or(Value::Float(-(i as f64)), Value::Int),
-                        Num::Float(x) => Value::Float(-x),
-                    },
-                    UnOp::Plus => to_number(&self.blocks, a, line)?.value(),
-                    UnOp::BitNot => match a {
-                        Value::Str(s) => {
-                            let bytes = self.blocks.bytes(s).iter().map(|b| !b).collect();
-                            Value::Str(self.blocks.adopt(self.blocks.depth(), bytes))
-                        }
-                        Value::Int(_) | Value::Float(_) => {
-                            Value::Int(!to_int_operand(&self.blocks, a, line)?)
-                        }
-                        v => {
-                            return Err(Refusal::at(
-                                format!("~ on {}, which PHP throws for", type_name(v)),
-                                line,
-                            ));
-                        }
-                    },
-                };
+                let r = self.unary(op, a, line)?;
                 self.blocks.release_temp(a);
                 self.stack.push(r);
             }
@@ -1694,6 +1745,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         kept: None,
                         unwinding: false,
                         unwound: false,
+                        class: f.class,
+                        called: f.called,
                     });
                     self.page_statics.push(Vec::new());
                     // At the top level the included page's names join the request's, after those
@@ -1748,30 +1801,19 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Some(&(declared, run, _))
                         if c.hoisted && std::ptr::eq(declared, c) && run == f.run => {}
                     None if !c.hoisted && !builtins::php_has_class(&c.key) => {
+                        self.parent_found(f.page, c, line)?;
                         self.classes.insert(&c.key, (c, f.run, f.page));
+                        self.declared.push(c);
                     }
                     _ => return Err(Refusal::at(REJECTED, line)),
                 }
             }
-            Op::New(key) => {
-                let class = self.class(name(key), line)?;
-                self.make(class, line)?;
-            }
-            Op::NewDynamic => {
-                let named = self.pop();
-                let class = match named {
-                    Value::Str(s) => {
-                        let bytes = self.blocks.bytes(s);
-                        let key = bytes
-                            .strip_prefix(b"\\")
-                            .unwrap_or(bytes)
-                            .to_ascii_lowercase();
-                        self.class(&key, line)
-                    }
-                    Value::Object(o) => Ok(self.blocks.class_of(o)),
-                    _ => Err(Refusal::at(NOT_A_CLASS_NAME, line)),
-                };
-                self.blocks.release_temp(named);
+            Op::New(spec) => {
+                let named = (spec == ClassSpec::Dynamic).then(|| self.pop());
+                let class = self.spec_class(&f, spec, named, line);
+                if let Some(v) = named {
+                    self.blocks.release_temp(v);
+                }
                 self.make(class?, line)?;
             }
             Op::FindMethod(n) => {
@@ -1792,30 +1834,144 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     return Ok(Flow::Wait(w));
                 }
             }
-            Op::InstanceOf(n) => {
-                let key: Vec<u8> = match n {
-                    Some(n) => name(n).to_vec(),
-                    None => {
-                        let c = self.pop();
-                        let key = match c {
-                            Value::Str(s) => {
-                                let bytes = self.blocks.bytes(s);
-                                Ok(bytes
-                                    .strip_prefix(b"\\")
-                                    .unwrap_or(bytes)
-                                    .to_ascii_lowercase())
-                            }
-                            Value::Object(o) => Ok(self.blocks.class_of(o).key.to_vec()),
-                            _ => Err(Refusal::at(NOT_A_CLASS_NAME, line)),
-                        };
-                        self.blocks.release_temp(c);
-                        key?
+            Op::FindStatic { class, name: n } => {
+                let named = match n {
+                    Some(_) => None,
+                    None => Some(self.pop()),
+                };
+                let by = (class == ClassSpec::Dynamic).then(|| self.pop());
+                let found = (|| {
+                    let c = self.spec_class(&f, class, by, line)?;
+                    let key = match (n, named) {
+                        (Some(n), _) => name(n).to_vec(),
+                        (None, Some(Value::Str(s))) => self.blocks.bytes(s).to_ascii_lowercase(),
+                        _ => {
+                            return Err(Refusal::at(
+                                "a method's name that is not a string, an error PHP throws",
+                                line,
+                            ));
+                        }
+                    };
+                    self.static_method(&f, class, c, &key, line)
+                })();
+                for v in [named, by].into_iter().flatten() {
+                    self.blocks.release_temp(v);
+                }
+                self.pending.push(Pending {
+                    callee: found?,
+                    cells: Vec::new(),
+                });
+            }
+            Op::CallStatic(argc) => {
+                if let Some(w) = self.call(b"", argc as usize, false, false, line)? {
+                    return Ok(Flow::Wait(w));
+                }
+            }
+            Op::InstanceOf(spec) => {
+                let by = (spec == ClassSpec::Dynamic).then(|| self.pop());
+                let key: Option<Vec<u8>> = match (spec, by) {
+                    (ClassSpec::Named(n), _) => Some(name(n).to_vec()),
+                    (ClassSpec::Dynamic, Some(Value::Str(s))) => {
+                        let bytes = self.blocks.bytes(s);
+                        Some(
+                            bytes
+                                .strip_prefix(b"\\")
+                                .unwrap_or(bytes)
+                                .to_ascii_lowercase(),
+                        )
                     }
+                    (ClassSpec::Dynamic, Some(Value::Object(o))) => {
+                        Some(self.blocks.class_of(o).key.to_vec())
+                    }
+                    (ClassSpec::Dynamic, _) => None,
+                    (spec, _) => Some(self.spec_class(&f, spec, None, line)?.key.to_vec()),
+                };
+                if let Some(v) = by {
+                    self.blocks.release_temp(v);
+                }
+                let Some(key) = key else {
+                    return Err(Refusal::at(NOT_A_CLASS_NAME, line));
                 };
                 let v = self.pop();
-                let is = matches!(v, Value::Object(o) if *self.blocks.class_of(o).key == *key);
+                let find = |k: &[u8]| self.declared_class(k);
+                let is = matches!(v, Value::Object(o)
+                    if crate::family::is_a(&find, self.blocks.class_of(o), &key));
                 self.blocks.release_temp(v);
                 self.stack.push(Value::Bool(is));
+            }
+            Op::ClassConst { class, name: n } => {
+                let named = match n {
+                    Some(_) => None,
+                    None => Some(self.pop()),
+                };
+                let by = (class == ClassSpec::Dynamic).then(|| self.pop());
+                let found = (|| {
+                    let c = self.spec_class(&f, class, by, line)?;
+                    let key = match (n, named) {
+                        (Some(n), _) => name(n).to_vec(),
+                        (None, Some(Value::Str(s))) => self.blocks.bytes(s).to_vec(),
+                        _ => {
+                            return Err(Refusal::at(
+                                "a constant's name that is not a string, an error PHP throws",
+                                line,
+                            ));
+                        }
+                    };
+                    self.class_const(c, &key, f.class, line)
+                })();
+                for v in [named, by].into_iter().flatten() {
+                    self.blocks.release_temp(v);
+                }
+                self.stack.push(found?);
+            }
+            Op::ClassName(spec) => {
+                let v = match spec {
+                    ClassSpec::Dynamic => {
+                        let v = self.pop();
+                        self.blocks.release_temp(v);
+                        match v {
+                            Value::Object(o) => Value::Str(Str::Page(&self.blocks.class_of(o).name)),
+                            v => {
+                                return Err(Refusal::at(
+                                    format!(
+                                        "::class on {}, an error PHP throws",
+                                        type_name(v)
+                                    ),
+                                    line,
+                                ));
+                            }
+                        }
+                    }
+                    spec => Value::Str(Str::Page(&self.spec_class(&f, spec, None, line)?.name)),
+                };
+                self.stack.push(v);
+            }
+            Op::StaticProp {
+                class,
+                name: n,
+                quiet,
+            } => {
+                let named = match n {
+                    Some(_) => None,
+                    None => Some(self.pop()),
+                };
+                let by = (class == ClassSpec::Dynamic).then(|| self.pop());
+                let found = (|| {
+                    let c = self.spec_class(&f, class, by, line)?;
+                    let key: Vec<u8> = match (n, named) {
+                        (Some(n), _) => name(n).to_vec(),
+                        (None, Some(v)) => self.prop_name(v, line).map(|s| self.blocks.bytes(s).to_vec())?,
+                        _ => unreachable!("a static property's name"),
+                    };
+                    let at = self.static_place(c, &key, quiet, line)?;
+                    Ok(at.and_then(|at| self.value_at(at)).unwrap_or(Value::Null))
+                })();
+                for v in [named, by].into_iter().flatten() {
+                    self.blocks.release_temp(v);
+                }
+                let v = found?;
+                self.blocks.share(v);
+                self.stack.push(v);
             }
             Op::Promote(n) => {
                 let Some(Value::Object(o)) = self.blocks.var(f.scope, b"this") else {
@@ -1823,8 +1979,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 };
                 let v = self.blocks.var(f.scope, name(n)).expect("a parameter");
                 self.blocks.share(v);
-                self.blocks
-                    .write(At::Prop(o, Str::Page(name(n))), v, line)?;
+                let at = self
+                    .prop_place(o, Str::Page(name(n)), false, line)?
+                    .expect("a promoted property");
+                self.blocks.write(at, v, line)?;
             }
             Op::JumpIfNull(t) => {
                 if matches!(self.top(), Value::Null) {
@@ -1856,10 +2014,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     fn make(&mut self, class: &'static Class, line: u32) -> Result<(), Refusal> {
         let o = self.instantiate(class, line)?;
         self.stack.push(Value::Object(o));
-        let callee = match class.ctor {
-            Some(i) => Callee::Method(self.page_of(class), &class.methods[i]),
-            None => Callee::NoCtor,
-        };
+        let callee = self.constructor(class, line)?;
         self.pending.push(Pending {
             callee,
             cells: Vec::new(),
@@ -1909,21 +2064,22 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
         };
         let class = self.blocks.class_of(o);
-        match class.method(key) {
-            Some(m) => Ok(Callee::Method(self.page_of(class), m)),
-            None => Err(Refusal::at(
-                "a call to a method its class does not have, an error PHP throws",
-                line,
-            )),
-        }
+        self.instance_method(class, key, line)
     }
 
     /// An object of `class`, made in the running call's block, its properties at their defaults.
     fn instantiate(&mut self, class: &'static Class, line: u32) -> Result<ObjRef, Refusal> {
         let d = self.blocks.depth();
         let mut props = Vec::with_capacity(class.defaults.len());
-        for k in &class.defaults {
-            props.push(Some(Slot::Val(self.konst(k, d, line)?)));
+        for (k, info) in class.defaults.iter().zip(&class.info) {
+            let v = match k {
+                Konst::Expr(x) => {
+                    let owner = self.declared_class(&info.owner).unwrap_or(class);
+                    self.eval(x, owner, line)?
+                }
+                k => self.konst(k, d, line)?,
+            };
+            props.push(Some(Slot::Val(v)));
         }
         Ok(self.blocks.new_object(class, props, d))
     }
@@ -1932,6 +2088,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     fn konst(&mut self, k: &'static Konst, d: usize, line: u32) -> Result<Value, Refusal> {
         Ok(match k {
             Konst::Lit(l) => lit(l),
+            Konst::Expr(_) => unreachable!("a default computed in its class"),
             Konst::Array(items) => {
                 let a = self.blocks.new_array(d);
                 for (key, v) in items {
@@ -2014,7 +2171,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             };
         };
         let name = self.prop_name(name, line)?;
-        match self.blocks.slot(At::Prop(o, name)) {
+        let Some(at) = self.prop_place(o, name, read != Read::Loud, line)? else {
+            return Ok(Value::Null);
+        };
+        match self.blocks.slot(at) {
             Some(s) => Ok(self.blocks.deref(s)),
             None if read == Read::Loud => Err(Refusal::at(
                 "reading a property that is not set, a warning PHP prints",
@@ -2057,7 +2217,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if prop {
             let o = self.object_in(at, why, line)?;
             let name = self.prop_name(k, line)?;
-            return Ok(At::Prop(o, name));
+            return Ok(self
+                .prop_place(o, name, false, line)?
+                .expect("a property reached"));
         }
         let arr = self.container(at, why, line)?;
         Ok(At::Elem(arr, to_key(&self.blocks, k, line)?))
@@ -2197,6 +2359,21 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Root::Var => (At::Var(scope, var), keys),
             Root::Globals => (self.global_at(keys[0], line)?, &keys[1..]),
             Root::Named => (self.named_at(scope, keys[0], line)?, &keys[1..]),
+            Root::Static { class, named } => {
+                let f = *self.frames.last().expect("a frame");
+                let lead = path.root.leading() as usize;
+                let by = (class == ClassSpec::Dynamic).then(|| keys[0]);
+                let c = self.spec_class(&f, class, by, line)?;
+                let prop: Vec<u8> = match named {
+                    true => {
+                        let s = self.prop_name(keys[lead - 1], line)?;
+                        self.blocks.bytes(s).to_vec()
+                    }
+                    false => var.to_vec(),
+                };
+                let at = self.static_place(c, &prop, false, line)?;
+                (at.expect("a static property reached"), &keys[lead..])
+            }
         })
     }
 
@@ -2251,7 +2428,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let name = match at {
             At::Var(_, name) => name.to_vec(),
             At::Named(_, k) => self.blocks.global_name(k),
-            At::Elem(..) | At::Prop(..) => unreachable!("a root is a variable"),
+            At::Elem(..) | At::Prop(..) | At::Declared(..) => {
+                return "a static property".to_string();
+            }
         };
         format!("${}", String::from_utf8_lossy(&name))
     }
@@ -2575,7 +2754,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let w = self.walks.len() - 1;
         let On::Array(array) = self.walks[w].on else {
             let found = self.step_object(w, line)?;
-            return Ok(found.map(|(k, s)| (k, self.blocks.deref(s))));
+            return Ok(found.map(|(k, s, _)| (k, self.blocks.deref(s))));
         };
         let walk = &mut self.walks[w];
         loop {
@@ -2590,10 +2769,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
     }
 
-    /// One step of walk `w` over an object: the next property set on it, by its name, with its
-    /// slot. Its properties are read as they stand, so one set since the walk began is met and
-    /// one unset since is not.
-    fn step_object(&mut self, w: usize, line: u32) -> Result<Option<(Key, Slot)>, Refusal> {
+    /// One step of walk `w` over an object: the next property set on it that the running code
+    /// reaches, by its name, with its slot and where it is. Its properties are read as they stand,
+    /// so one set since the walk began is met and one unset since is not.
+    fn step_object(&mut self, w: usize, line: u32) -> Result<Option<(Key, Slot, At)>, Refusal> {
         let On::Object(o, seen) = self.walks[w].on else {
             unreachable!("a walk over an object")
         };
@@ -2609,9 +2788,20 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 return Ok(None);
             }
             self.walks[w].pos += 1;
-            if entry.is_some() {
-                return Ok(entry);
+            let declared = self.blocks.class_of(o).props.len();
+            let Some((k, s)) = entry else {
+                continue;
+            };
+            if pos < declared {
+                if self.reaches_prop(o, pos) {
+                    return Ok(Some((k, s, At::Declared(o, pos as u32))));
+                }
+                continue;
             }
+            let Key::Str(name) = k else {
+                unreachable!("a property's name")
+            };
+            return Ok(Some((k, s, At::Prop(o, name))));
         }
     }
 
@@ -2645,13 +2835,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             if !matches!(self.blocks.cell_value(c), Value::Object(now) if now == o) {
                 return Err(Refusal::at(OBJECT_REPLACED, line));
             }
-            let Some((k, _)) = self.step_object(w, line)? else {
+            let Some((k, _, at)) = self.step_object(w, line)? else {
                 return Ok(None);
             };
-            let Key::Str(name) = k else {
-                unreachable!("a property's name")
-            };
-            let element = self.blocks.cell_at(At::Prop(o, name), line)?;
+            let element = self.blocks.cell_at(at, line)?;
             return Ok(Some((k, element)));
         }
         let Value::Array(now) = self.blocks.cell_value(c) else {
@@ -2795,7 +2982,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     let name = self.blocks.global_name(k);
                     self.blocks.remove_var(d, &name)
                 }
-                At::Elem(..) | At::Prop(..) => unreachable!("a root is a variable"),
+                At::Elem(..) | At::Prop(..) | At::Declared(..) => {
+                    return Err(Refusal::at(
+                        "unset of a static property, an error PHP throws",
+                        line,
+                    ));
+                }
             };
             if let Some(old) = old {
                 self.blocks.release_slot_held(old);
@@ -2861,13 +3053,16 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     return Ok(());
                 };
                 let name = self.prop_name(k, line)?;
+                let place = self
+                    .prop_place(o, name, false, line)?
+                    .expect("a property reached");
                 if last {
-                    if let Some(old) = self.blocks.unset_prop(o, name) {
+                    if let Some(old) = self.blocks.unset_prop(place) {
                         self.blocks.release_slot_held(old);
                     }
                     return Ok(());
                 }
-                at = At::Prop(o, name);
+                at = place;
                 if self.blocks.slot(at).is_none() {
                     return self.blocks.write(at, Value::Null, line);
                 }
@@ -2899,6 +3094,34 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             at = At::Elem(arr, key);
         }
         Ok(())
+    }
+
+    fn unary(&mut self, op: UnOp, a: Value, line: u32) -> Result<Value, Refusal> {
+        Ok(match op {
+            UnOp::Not => Value::Bool(!truthy(&self.blocks, a, line)?),
+            UnOp::Neg => match to_number(&self.blocks, a, line)? {
+                Num::Int(i) => i
+                    .checked_neg()
+                    .map_or(Value::Float(-(i as f64)), Value::Int),
+                Num::Float(x) => Value::Float(-x),
+            },
+            UnOp::Plus => to_number(&self.blocks, a, line)?.value(),
+            UnOp::BitNot => match a {
+                Value::Str(s) => {
+                    let bytes = self.blocks.bytes(s).iter().map(|b| !b).collect();
+                    Value::Str(self.blocks.adopt(self.blocks.depth(), bytes))
+                }
+                Value::Int(_) | Value::Float(_) => {
+                    Value::Int(!to_int_operand(&self.blocks, a, line)?)
+                }
+                v => {
+                    return Err(Refusal::at(
+                        format!("~ on {}, which PHP throws for", type_name(v)),
+                        line,
+                    ));
+                }
+            },
+        })
     }
 
     fn binary(&mut self, op: BinOp, a: Value, b: Value, line: u32) -> Result<Value, Refusal> {
@@ -3025,6 +3248,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if key == b"gc_collect_cycles" {
             return Ok(Callee::Collect);
         }
+        match key {
+            b"get_called_class" => return Ok(Callee::CalledClass),
+            b"constant" => return Ok(Callee::Constant(false)),
+            b"defined" => return Ok(Callee::Constant(true)),
+            b"function_exists" => return Ok(Callee::FunctionExists),
+            _ => {}
+        }
         if let Some(b) = builtins::find_by_ref(key) {
             return Ok(Callee::ByRef(b));
         }
@@ -3055,7 +3285,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// Whether the function the innermost running call found takes position `n` by reference.
     fn takes_ref(&self, n: u32) -> bool {
         match self.pending.last().expect("a found call").callee {
-            Callee::Own(_, func) | Callee::Method(_, func) => {
+            Callee::Own(_, func) | Callee::Method(_, func) | Callee::Static { func, .. } => {
                 func.by_ref.get(n as usize).copied().unwrap_or(false)
             }
             Callee::ByRef(_) => n == 0,
@@ -3099,7 +3329,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
 
     /// Pushes the frame of a call of `func`, its arguments on the stack from `at`, each bound to
     /// its parameter, by reference where `cells` holds its cell; a method's `$this` is bound to
-    /// `this`, which the frame holds.
+    /// `this`, which the frame holds, and `called` is the class `static` names in it.
     #[allow(clippy::too_many_arguments)]
     fn enter(
         &mut self,
@@ -3108,7 +3338,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         at: usize,
         cells: Vec<(u32, CellRef)>,
         want_ref: bool,
-        this: Option<ObjRef>,
+        (this, called): (Option<ObjRef>, Option<&'static Class>),
         line: u32,
     ) -> Result<(), Refusal> {
         let argc = self.stack.len() - at;
@@ -3166,6 +3396,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             kept: None,
             unwinding: false,
             unwound: false,
+            class: func.class_at.map(|i| &page.classes[i as usize]),
+            called,
         });
         Ok(())
     }
@@ -3186,14 +3418,73 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let Pending { callee, cells } = self.pending.pop().expect("a found call");
         match callee {
             Callee::Own(page, func) => {
-                self.enter(page, func, at, cells, want_ref, None, line)?;
+                self.enter(page, func, at, cells, want_ref, (None, None), line)?;
+                Ok(None)
+            }
+            Callee::Static {
+                page,
+                func,
+                this,
+                called,
+            } => {
+                self.enter(page, func, at, cells, want_ref, (this, Some(called)), line)?;
+                Ok(None)
+            }
+            Callee::CalledClass => {
+                if argc != 0 {
+                    return Err(Refusal::at(
+                        format!("get_called_class() with {argc} arguments, an error PHP throws"),
+                        line,
+                    ));
+                }
+                let Some(c) = self.frames.last().and_then(|f| f.called) else {
+                    return Err(Refusal::at(
+                        "get_called_class() outside a class, an error PHP throws",
+                        line,
+                    ));
+                };
+                self.stack.push(Value::Str(Str::Page(&c.name)));
+                Ok(None)
+            }
+            Callee::FunctionExists => {
+                let args: Vec<Value> = self.stack[at..].to_vec();
+                self.stack.truncate(at);
+                let r = match args[..] {
+                    [Value::Str(s)] => {
+                        let bytes = self.blocks.bytes(s);
+                        let key = bytes
+                            .strip_prefix(b"\\")
+                            .unwrap_or(bytes)
+                            .to_ascii_lowercase();
+                        Ok(Value::Bool(
+                            self.functions.contains_key(&key[..]) || builtins::php_has(&key),
+                        ))
+                    }
+                    _ => Err(Refusal::at("function_exists() given other than one string", line)),
+                };
+                for a in args {
+                    self.blocks.release_temp(a);
+                }
+                self.stack.push(r?);
+                Ok(None)
+            }
+            Callee::Constant(defined) => {
+                let args: Vec<Value> = self.stack[at..].to_vec();
+                self.stack.truncate(at);
+                let r = self.constant_named(&args, defined, line);
+                for a in args {
+                    self.blocks.release_temp(a);
+                }
+                self.stack.push(r?);
                 Ok(None)
             }
             Callee::Method(page, func) => {
                 let Value::Object(o) = self.stack[at - 1] else {
                     unreachable!("a method's object")
                 };
-                self.enter(page, func, at, cells, want_ref, Some(o), line)?;
+                let class = self.blocks.class_of(o);
+                let this = (!func.is_static).then_some(o);
+                self.enter(page, func, at, cells, want_ref, (this, Some(class)), line)?;
                 if !keep {
                     // The call's frame holds the object now; the stack lets go of it.
                     let base = self.stack.remove(at - 1);
@@ -3247,7 +3538,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         None => None,
                     }
                 };
-                let r = builtin(&mut self.blocks, &find, &args, line)?;
+                let scope = self.frames.last().and_then(|f| f.class);
+                let at = builtins::ClassesAt {
+                    find: &find,
+                    scope,
+                    declared: &self.declared,
+                };
+                let r = builtin(&mut self.blocks, &at, &args, line)?;
                 self.unsure_if_empty(r, &args);
                 for a in args {
                     self.blocks.release_temp(a);
@@ -3450,8 +3747,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if let Some(&o) = c.dtors.get(c.next) {
             c.next += 1;
             let class = self.blocks.class_of(o);
-            let func = &class.methods[class.dtor.expect("a class with a destructor")];
-            let page = self.page_of(class);
+            let (page, func) = self.func_at(class, class.dtor.expect("a class with a destructor"));
             self.blocks.collection_destructor_begins();
             self.enter(
                 page,
@@ -3459,7 +3755,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.len(),
                 Vec::new(),
                 false,
-                Some(o),
+                (Some(o), Some(class)),
                 line,
             )?;
             self.frame().kind = FrameKind::Collected;
@@ -3481,8 +3777,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// and `owed`, the releases owed after it, until the call has gone.
     fn destruct(&mut self, o: ObjRef, owed: Owed, line: u32) -> Result<(), Refusal> {
         let class = self.blocks.class_of(o);
-        let func = &class.methods[class.dtor.expect("a class with a destructor")];
-        let page = self.page_of(class);
+        let (page, func) = self.func_at(class, class.dtor.expect("a class with a destructor"));
         self.dying.push((o, owed));
         self.enter(
             page,
@@ -3490,7 +3785,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             self.stack.len(),
             Vec::new(),
             false,
-            Some(o),
+            (Some(o), Some(class)),
             line,
         )?;
         self.frame().kind = FrameKind::Destructor;
