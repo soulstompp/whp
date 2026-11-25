@@ -1,0 +1,5 @@
+caught after-catch ~arg unset-e
+#0 @@WHP_CORPUS@@/tracehold.php(7): g('abcz')
+#1 {main}
+#0 @@WHP_CORPUS@@/tracehold.php(9): h('changed')
+#1 {main}

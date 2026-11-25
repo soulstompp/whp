@@ -17,6 +17,7 @@ mod enums;
 mod magic;
 mod members;
 mod throwing;
+mod traces;
 mod typed;
 
 use drive::{Drive, Inner, Puts};
@@ -54,6 +55,10 @@ const OBJECT_AS_ARRAY: &str = "an object used as an array, an error PHP throws";
 /// What a call meets returning with a variable whose place in PHP's order of release whp does
 /// not know, holding an object.
 const UNKNOWN_ORDER: &str = "a call's variables released in an order whp does not know";
+
+/// What a destructor meets throwing while `exit` or a throwable no frame caught leaves the frames
+/// under it.
+const THROW_WHILE_ENDING: &str = "a throw out of a destructor while the request leaves its frames";
 
 /// What a `new` or an `instanceof` meets naming its class by a value that is neither a string nor
 /// an object.
@@ -150,6 +155,7 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
     /// that server may give in another order is refused where the page prints it.
     pub fn served(&mut self) {
         self.machine.blocks.serve();
+        self.machine.html_errors = true;
     }
 
     /// Hands the request the page it waited on, which its include runs when it resumes. The
@@ -484,8 +490,11 @@ struct Machine<'s, S: Store + ?Sized> {
     end_at: Option<(&'static Page, u32)>,
     /// The status the request ends with, as `exit` gave it.
     status: u8,
-    /// Whether an `exit` came once the request's end had begun: no destructor runs after it.
+    /// Whether an `exit` came once the request's end had begun, or a throwable went uncaught
+    /// there: no destructor runs after it.
     stopped: bool,
+    /// Whether what PHP prints of an error is HTML, as its server prints it.
+    html_errors: bool,
     /// A cycle collection running its destructors.
     collection: Option<Collection>,
     /// The calls of the methods of PHP's interfaces the machine is making for instructions, the
@@ -706,6 +715,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             end_at: None,
             status: 0,
             stopped: false,
+            html_errors: false,
             collection: None,
             drives: Vec::new(),
             array_access: false,
@@ -1003,19 +1013,24 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 (self.begin_collection(false, here), here)
             } else if let Some(f) = top {
                 if f.unwinding {
-                    (self.unwind(), f.code.lines[f.pc.saturating_sub(1)])
+                    let line = f.code.lines[f.pc.saturating_sub(1)];
+                    if self.throw_here() {
+                        (Err(Refusal::at(THROW_WHILE_ENDING, line)), line)
+                    } else {
+                        (self.unwind(), line)
+                    }
                 } else if f.leaving {
                     (self.leave(), f.code.lines[f.pc - 1])
                 } else if self.throw_here() {
                     let line = f.code.lines[f.pc.saturating_sub(1)];
-                    (self.catch_step(line), line)
+                    (self.catch_step(line, sink), line)
                 } else if let Some(d) = self.drives.last()
                     && d.base == self.frames.len()
                 {
                     // A call the machine made for the instruction has returned: the instruction
                     // goes on.
                     let line = d.line;
-                    (self.drive_step(), line)
+                    (self.drive_step(sink), line)
                 } else {
                     let op = f.code.ops[f.pc];
                     let line = f.code.lines[f.pc];
@@ -1023,7 +1038,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     (self.step(op, f, line, sink), line)
                 }
             } else if self.throw_here() {
-                (self.catch_step(end_line), end_line)
+                (self.catch_step(end_line, sink), end_line)
+            } else if let Some(d) = self.drives.last()
+                && d.base == 0
+            {
+                // A call the machine made once no frame was left has returned.
+                let line = d.line;
+                (self.drive_step(sink), line)
             } else {
                 (self.end_step(end_line), end_line)
             };

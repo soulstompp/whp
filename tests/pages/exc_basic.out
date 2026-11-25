@@ -1,0 +1,61 @@
+1: m1
+2: logic InvalidArgumentException
+3: error
+4: RangeException
+5: novar
+6: Exception
+7: outer inner
+8: ba
+9: re same line 10
+10: my:q42x
+11: default msg7
+12: string(0) ""
+int(0)
+NULL
+13: 14 @@WHP_CORPUS@@/exc_basic.php
+14: deep15
+15: #0 @@WHP_CORPUS@@/exc_basic.php(15): thr()
+#1 @@WHP_CORPUS@@/exc_basic.php(15): mid()
+#2 {main}
+16: int(2)
+string(3) "thr"
+int(15)
+array(4) {
+  [0]=>
+  string(4) "file"
+  [1]=>
+  string(4) "line"
+  [2]=>
+  string(8) "function"
+  [3]=>
+  string(4) "args"
+}
+18: elvis
+19: 299file.php
+20: Exception: str in @@WHP_CORPUS@@/exc_basic.php:21
+Stack trace:
+#0 {main}
+21: custom!
+23: 1.s3.
+24: TypeError<Error ValueError<Error ArithmeticError<Error DivisionByZeroError<ArithmeticError ArgumentCountError<TypeError ErrorException<Exception JsonException<Exception UnexpectedValueException<RuntimeException UnhandledMatchError<Error OutOfRangeException<LogicException LengthException<LogicException DomainException<LogicException BadFunctionCallException<LogicException BadMethodCallException<BadFunctionCallException OverflowException<RuntimeException UnderflowException<RuntimeException
+25: set
+26: Exception: p0 in @@WHP_CORPUS@@/exc_basic.php:27
+Stack trace:
+#0 {main}
+
+Next Exception: p1 in @@WHP_CORPUS@@/exc_basic.php:27
+Stack trace:
+#0 {main}
+27: skipped-undefined
+28: before caught
+29: 30
+30: int(3)
+31: with
+newline|
+32: Exception
+33: in ctor __constructCtor->
+34: Errorplain error9
+37: string(0) ""
+int(38)
+38: string(0) ""
+40: c1 two

@@ -1,0 +1,8 @@
+end of script
+dtor
+
+Fatal error: Uncaught Exception: from destructor in @@WHP_CORPUS@@/e_uncaught_from_dtor_shutdown.php:2
+Stack trace:
+#0 [internal function]: T->__destruct()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/e_uncaught_from_dtor_shutdown.php on line 2

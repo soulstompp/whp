@@ -526,3 +526,70 @@ fn an_id_a_return_freed_is_refused_only_where_the_request_is_served() {
     assert_eq!(err.line, 6);
     assert_eq!(got, b"f1:\n");
 }
+
+/// A throwable no frame caught, under `whp serve`, is printed in the HTML form of PHP's server:
+/// the output before it first, its text escaped but for the path and line it was thrown at, and
+/// the request's end after it. On the command line the plain form, and the status 255 either way.
+#[test]
+fn an_uncaught_throwable_is_printed_as_phps_server_prints_it_where_served() {
+    let src = concat!(
+        "<?php\n",
+        "// served\n",
+        "class D { function __construct(public $n) {} function __destruct() { echo \"~\", $this->n, \"\\n\"; } }\n",
+        "class M { function go($s) { throw new LogicException(\"msg <b>&amp;</b> 'q' \\\"dq\\\"\\nline2\", 0, new Exception(\"inner <i>\")); } }\n",
+        "$a = new D('a');\n",
+        "echo \"before\\n\";\n",
+        "(new M)->go(\"<arg>&\");\n",
+    );
+    let trace = "Stack trace:\n#0 /w/u.php(7): M->go('<arg>&')\n#1 {main}";
+    let served = format!(
+        "before\n<br />\n<b>Fatal error</b>:  Uncaught Exception: inner &lt;i&gt; in /w/u.php:4\n{h}\n\nNext LogicException: msg &lt;b&gt;&amp;amp;&lt;/b&gt; 'q' &quot;dq&quot;\nline2 in /w/u.php:4\n{h}\n  thrown in <b>/w/u.php</b> on line <b>4</b><br />\n~a\n",
+        h = trace.replace("->", "-&gt;").replace("<arg>&", "&lt;arg&gt;&amp;"),
+    );
+    let plain = format!(
+        "before\n\nFatal error: Uncaught Exception: inner <i> in /w/u.php:4\n{trace}\n\nNext LogicException: msg <b>&amp;</b> 'q' \"dq\"\nline2 in /w/u.php:4\n{trace}\n  thrown in /w/u.php on line 4\n~a\n",
+    );
+    let page: &'static Page = Box::leak(Box::new(compile_page(b"/w/u.php", src.as_bytes()).unwrap()));
+    let store = Files::default();
+    for (serve, want) in [(true, served), (false, plain)] {
+        let mut got = Vec::new();
+        let mut request = whp::Request::new(&store, page);
+        if serve {
+            request.served();
+        }
+        let whp::Step::Done(outcome) = request.resume(&mut got).unwrap() else {
+            panic!("a page that waits")
+        };
+        assert_eq!(String::from_utf8_lossy(&got), want);
+        assert_eq!(outcome.status, 255);
+    }
+}
+
+/// Under `whp serve`, a message that is not UTF-8 is printed with U+FFFD for each piece that is
+/// not, as PHP's server prints it.
+#[test]
+fn an_uncaught_message_not_utf8_is_printed_as_phps_server_prints_it() {
+    let cases = [
+        "\\xC3", "\\xE2\\x82", "\\xF0\\x9F\\x98", "\\x80", "\\xC0\\xAF", "\\xED\\xA0\\x80",
+        "\\xF4\\x90\\x80\\x80", "\\xFF", "\\xE2\\x82\\xAC", "\\xC3\\xC3\\xA9", "\\xE2\\x28\\xA1",
+        "\\xF0\\x28\\x8C\\xBC", "\\xC1\\xBF", "\\xE0\\x80\\xAF", "\\xF8\\x88\\x80\\x80\\x80",
+        "\\xEF\\xBF\\xBF", "\\xF0\\x90\\x80",
+    ];
+    let message: Vec<String> = cases
+        .iter()
+        .enumerate()
+        .map(|(i, c)| format!("[{i}:\" . \"{c}\" . \"]"))
+        .collect();
+    let src = format!("<?php\nthrow new Exception(\"{}\");\n", message.join(""));
+    let page: &'static Page = Box::leak(Box::new(compile_page(b"/w/u.php", src.as_bytes()).unwrap()));
+    let store = Files::default();
+    let mut got = Vec::new();
+    let mut request = whp::Request::new(&store, page);
+    request.served();
+    while !matches!(request.resume(&mut got).unwrap(), whp::Step::Done(_)) {}
+    let r = "\u{fffd}";
+    let want = format!(
+        "<br />\n<b>Fatal error</b>:  Uncaught Exception: [0:{r}][1:{r}][2:{r}][3:{r}][4:{r}{r}][5:{r}][6:{r}][7:{r}][8:\u{20ac}][9:{r}\u{e9}][10:{r}({r}][11:{r}({r}{r}][12:{r}{r}][13:{r}][14:{r}{r}{r}{r}{r}][15:\u{ffff}][16:{r}] in /w/u.php:2\nStack trace:\n#0 {{main}}\n  thrown in <b>/w/u.php</b> on line <b>2</b><br />\n"
+    );
+    assert_eq!(String::from_utf8_lossy(&got), want);
+}

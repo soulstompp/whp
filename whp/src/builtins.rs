@@ -1138,12 +1138,12 @@ fn dump_one(
 }
 
 /// Whether an object is an enum's case.
-fn is_enum(b: &Blocks, o: ObjRef) -> bool {
+pub(crate) fn is_enum(b: &Blocks, o: ObjRef) -> bool {
     b.class_of(o).kin.kind == crate::parse::ClassKind::Enum
 }
 
 /// The name of an enum's case.
-fn case_name(b: &Blocks, o: ObjRef) -> &[u8] {
+pub(crate) fn case_name(b: &Blocks, o: ObjRef) -> &[u8] {
     match b.object_props(o).first() {
         Some(&(_, Slot::Val(Value::Str(s)))) => b.bytes(s),
         _ => b"",

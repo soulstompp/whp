@@ -37,14 +37,14 @@ class Exception implements Throwable {
         }
     }
     public function __wakeup() {}
-    final public function getMessage() { return $this->message; }
+    final public function getMessage() { return __whp_message(); }
     final public function getCode() { return $this->code; }
     final public function getFile() { return $this->file; }
     final public function getLine() { return $this->line; }
     final public function getTrace() { return $this->trace; }
     final public function getPrevious() { return $this->previous; }
     final public function getTraceAsString() { return __whp_trace_text(); }
-    public function __toString() { return __whp_trace_text(); }
+    public function __toString() { return __whp_text(); }
 }
 class Error implements Throwable {
     protected $message = "";
@@ -70,14 +70,14 @@ class Error implements Throwable {
         }
     }
     public function __wakeup() {}
-    final public function getMessage() { return $this->message; }
+    final public function getMessage() { return __whp_message(); }
     final public function getCode() { return $this->code; }
     final public function getFile() { return $this->file; }
     final public function getLine() { return $this->line; }
     final public function getTrace() { return $this->trace; }
     final public function getPrevious() { return $this->previous; }
     final public function getTraceAsString() { return __whp_trace_text(); }
-    public function __toString() { return __whp_trace_text(); }
+    public function __toString() { return __whp_text(); }
 }
 class ErrorException extends Exception {
     protected int $severity = 1;
@@ -144,8 +144,12 @@ pub enum Intrinsic {
     NullableInt,
     /// A `?Throwable` parameter's.
     Previous,
-    /// A throwable as text, with its trace.
+    /// A throwable's trace as text.
     TraceText,
+    /// A throwable as text, with its trace and the throwables before it.
+    Text,
+    /// A throwable's message, as text.
+    Message,
     /// How many arguments the call running was given.
     Argc,
     /// The previous throwable of the running method's object set: one of the root's own
@@ -163,6 +167,8 @@ impl Intrinsic {
             b"__whp_nullable_int" => Intrinsic::NullableInt,
             b"__whp_previous" => Intrinsic::Previous,
             b"__whp_trace_text" => Intrinsic::TraceText,
+            b"__whp_text" => Intrinsic::Text,
+            b"__whp_message" => Intrinsic::Message,
             b"__whp_argc" => Intrinsic::Argc,
             b"__whp_set_previous" => Intrinsic::SetPrevious,
             _ => return None,
@@ -172,7 +178,7 @@ impl Intrinsic {
     /// How many arguments it takes.
     pub fn argc(self) -> usize {
         match self {
-            Intrinsic::TraceText | Intrinsic::Argc => 0,
+            Intrinsic::TraceText | Intrinsic::Text | Intrinsic::Message | Intrinsic::Argc => 0,
             _ => 1,
         }
     }
@@ -207,8 +213,12 @@ pub fn is_throwable(class: &Class) -> bool {
     class.kin.interfaces.iter().any(|(k, _)| **k == *b"throwable")
 }
 
-/// The places of a throwable's properties PHP fills itself: its file, its line, its trace and the
-/// throwable before it. Every throwable has its root's properties first, in this order.
+/// The places of a throwable's message, and of the properties PHP fills itself: its file, its
+/// line, its trace and the throwable before it. Every throwable has its root's properties first,
+/// in this order.
+pub const MESSAGE: u32 = 0;
+/// The place of the text PHP's own `__toString` keeps of the throwable it last wrote.
+pub const STRING: u32 = 1;
 pub const FILE: u32 = 3;
 pub const LINE: u32 = 4;
 pub const TRACE: u32 = 5;

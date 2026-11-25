@@ -1,0 +1,42 @@
+1: ~1 caught
+2: ~2b ~2 caught
+3: caught after ~3 
+4: caught dtor-ex
+5: inner-caught outer out
+6: dtor-ex prev=orig
+7: 4
+#0 @@WHP_CORPUS@@/exc_cross.php(10): rec(0)
+#1 @@WHP_CORPUS@@/exc_cross.php(10): rec(1)
+#2 @@WHP_CORPUS@@/exc_cross.php(10): rec(2)
+#3 @@WHP_CORPUS@@/exc_cross.php(10): rec(3)
+#4 {main}
+8: #0 @@WHP_CORPUS@@/exc_cross.php(11): M->m(Array)
+#1 @@WHP_CORPUS@@/exc_cross.php(11): M::s()
+#2 {main}
+10: #0 @@WHP_CORPUS@@/exc_cross.php(13): args('a long string b...', 1, 1.5, true, NULL, Array, Object(stdClass), 'short', -2, 1.0)
+#1 {main}
+12: caught unset
+13: caught kept 
+~13 14: fin2 top d3
+15: #0 @@WHP_CORPUS@@/exc_cross.php(18): St::go()
+#1 {main}
+17: #0 @@WHP_CORPUS@@/exc_cross.php(20): Ctor->__construct()
+#1 {main}
+19: #0 @@WHP_CORPUS@@/exc_cross.php(22): Mag->__call('ghost', Array)
+#1 {main}
+21: pre | caught tostring
+22: 2
+23: 1 in loop v=2
+24: #0 @@WHP_CORPUS@@/exc_cross.php(27): strargs('exactly15chars!')
+#1 {main}
+#0 @@WHP_CORPUS@@/exc_cross.php(27): strargs('sixteen chars!!...')
+#1 {main}
+25: #0 @@WHP_CORPUS@@/exc_cross.php(28): strargs('multi\nline')
+#1 {main}
+26: #0 @@WHP_CORPUS@@/exc_cross.php(29): strargs(9223372036854775807)
+#1 {main}
+#0 @@WHP_CORPUS@@/exc_cross.php(29): strargs(0.1)
+#1 {main}
+#0 @@WHP_CORPUS@@/exc_cross.php(29): strargs(Suit::A)
+#1 {main}
+end

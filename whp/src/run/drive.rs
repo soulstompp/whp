@@ -38,6 +38,11 @@ impl Drive {
     pub(super) fn debugging(&self) -> bool {
         matches!(self.then, Then::Debug)
     }
+
+    /// Whether the call it waits on is the `__toString` of a throwable no frame caught.
+    pub(super) fn uncaught(&self) -> bool {
+        matches!(self.then, Then::Uncaught)
+    }
 }
 
 /// Where a `foreach` over an `Iterator` puts what each step finds: its variables, by name, or
@@ -119,6 +124,8 @@ enum Then {
     /// `__toString`'s answer, which takes the place of its object under `key` in the array at
     /// `at` on the stack: the instruction then runs again.
     TextElem { at: usize, key: Key },
+    /// The `__toString` answer of the throwable under it, which no frame caught: PHP prints it.
+    Uncaught,
 }
 
 /// Where `iterator_to_array()` and `iterator_count()` stand: `getIterator`, `rewind` or `next`,
@@ -199,6 +206,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             None => Then::Cloned { with },
         };
         self.after(then, line);
+    }
+
+    /// Leaves what follows the `__toString` of a throwable no frame caught.
+    pub(super) fn after_uncaught(&mut self, line: u32) {
+        self.after(Then::Uncaught, line);
     }
 
     /// Leaves what follows a `__debugInfo` for a printer's argument.
@@ -590,7 +602,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// The next part of the instruction whose call has just returned.
-    pub(super) fn drive_step(&mut self) -> Result<Flow, Refusal> {
+    pub(super) fn drive_step(&mut self, sink: &mut dyn Write) -> Result<Flow, Refusal> {
         let Drive { line, then, .. } = self.drives.pop().expect("a drive");
         match then {
             Then::Exists { get, hook: true } => {
@@ -748,6 +760,18 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     unreachable!("an array whose elements are written as text")
                 };
                 self.blocks.set(a, key, s, line)?;
+            }
+            Then::Uncaught => {
+                let s = self.text_returned(line)?;
+                let Value::Object(o) = self.pop() else {
+                    unreachable!("a throwable no frame caught")
+                };
+                let Value::Str(text) = s else {
+                    unreachable!("a string")
+                };
+                let text = self.blocks.bytes(text).to_vec();
+                self.blocks.release_temp(s);
+                return self.uncaught_printed(o, &text, line, sink);
             }
         }
         Ok(Flow::Go)

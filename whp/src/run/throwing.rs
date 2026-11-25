@@ -10,8 +10,8 @@ use crate::compile::{PRELUDE_CLASS, PropType, TypeOf};
 use crate::family;
 use crate::throwables::{self, Intrinsic};
 
-/// What a throw uncaught to the end meets: whp does not print it yet.
-pub(super) const UNCAUGHT: &str = "an uncaught throwable";
+/// The status PHP's process ends with once a throwable went uncaught.
+const UNCAUGHT_STATUS: u8 = 255;
 
 /// A throwable thrown and not caught yet, which the machine holds one holder of: the depth of
 /// the frames it is at, and where it lands in the innermost frame once what that frame held
@@ -173,10 +173,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let key = |k: &'static [u8]| Key::Str(Str::Page(k));
         for i in (0..=top).rev() {
             let fr = self.frames[i];
-            if fr.kind == FrameKind::Main || fr.leaving {
+            if fr.kind == FrameKind::Main || fr.leaving || fr.unwound {
                 continue;
             }
-            let caller = (0..i).rev().map(|c| self.frames[c]).find(|c| !c.leaving);
+            let caller = (0..i)
+                .rev()
+                .map(|c| self.frames[c])
+                .find(|c| !c.leaving && !(c.unwound && c.kind != FrameKind::Main));
             let entry = self.blocks.new_array(d);
             if let Some(c) = caller {
                 let at = c.code.lines[c.pc.saturating_sub(1)];
@@ -255,7 +258,32 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let (at, file) = self.caller_at(line);
         let refuse = |what: &str| Err(Refusal::at(what, at).in_file(file));
         let (of, nullable, shown): (TypeOf, bool, &[u8]) = match step {
-            Intrinsic::TraceText => return refuse("a throwable's trace as text"),
+            Intrinsic::TraceText | Intrinsic::Text | Intrinsic::Message => {
+                let scope = self.frames.last().expect("a frame").scope;
+                let Some(Value::Object(this)) = self.blocks.var(scope, b"this") else {
+                    unreachable!("a throwable's method")
+                };
+                let mut out = Vec::new();
+                let made = match step {
+                    Intrinsic::TraceText => {
+                        self.trace_text(this, &mut out);
+                        Ok(())
+                    }
+                    Intrinsic::Text => self.throwable_text(this, &mut out, at),
+                    _ => self.message_text(this, at).map(|m| out = m),
+                };
+                if let Err(r) = made {
+                    return Err(r.in_file(file));
+                }
+                let d = self.blocks.depth();
+                let s = self.blocks.adopt(d, out);
+                if step == Intrinsic::Text {
+                    self.blocks
+                        .write(At::Declared(this, throwables::STRING), Value::Str(s), line)?;
+                }
+                self.stack.push(Value::Str(s));
+                return Ok(());
+            }
             Intrinsic::Argc => {
                 let given = self.frames.last().and_then(|f| f.func).map_or(0, |(_, n)| n);
                 self.stack.push(Value::Int(given as i64));
@@ -389,13 +417,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// the instruction that threw, what the frame holds above the statement is let go and the
     /// throw lands at its catches or its `finally`; where it has none, the frame is unwound and
     /// left, its variables let go in the order a return lets them go.
-    pub(super) fn catch_step(&mut self, line: u32) -> Result<Flow, Refusal> {
+    pub(super) fn catch_step(&mut self, line: u32, sink: &mut dyn Write) -> Result<Flow, Refusal> {
         self.merge_throws(line)?;
         let Some(fi) = self.frames.len().checked_sub(1) else {
-            return Err(self.uncaught());
+            return self.uncaught(line, sink);
         };
         let f = self.frames[fi];
         if f.unwound {
+            if f.kind == FrameKind::Main {
+                return self.uncaught(line, sink);
+            }
             return self.throw_out(line);
         }
         let landing = self.throws.last().expect("a throw").landing;
@@ -472,7 +503,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     fn unwind_for_throw(&mut self, fi: usize, line: u32) -> Result<Flow, Refusal> {
         let f = self.frames[fi];
         match f.kind {
-            FrameKind::Main => return Err(self.uncaught()),
+            FrameKind::Main => {
+                // What the page's own run holds above its variables goes before PHP prints the
+                // throwable.
+                self.frame().unwound = true;
+                self.cut_frame(&f, 0, 0);
+                return Ok(Flow::Go);
+            }
             FrameKind::Collected => {
                 return Err(Refusal::at("a cycle collection PHP runs on its own", line));
             }
@@ -592,20 +629,53 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.throw_left(line)
     }
 
-    /// A throw that no frame took: whp does not print it yet, and refuses it at the line PHP
-    /// names, where it was made.
-    fn uncaught(&self) -> Refusal {
-        let t = self.throws.last().expect("a throw");
-        let at = |i: u32| self.blocks.slot(At::Declared(t.obj, i)).map(|s| self.blocks.deref(s));
-        let line = match at(throwables::LINE) {
-            Some(Value::Int(n)) => n as u32,
-            _ => 0,
-        };
-        let r = Refusal::at(UNCAUGHT, line);
-        match at(throwables::FILE) {
-            Some(Value::Str(s)) => r.in_file(self.blocks.bytes(s)),
-            _ => r,
+    /// A throw that no frame took, every frame it passed left: PHP prints it, as its own
+    /// `__toString` writes it where its class has one, called first. Then the request goes on to
+    /// its end with status 255; thrown once that end had begun, no destructor runs after it.
+    fn uncaught(&mut self, line: u32, sink: &mut dyn Write) -> Result<Flow, Refusal> {
+        if self.drives.last().is_some_and(|d| d.uncaught()) {
+            return Err(Refusal::at(
+                "a throw out of the __toString of a throwable no frame caught",
+                line,
+            ));
         }
+        let o = self.throws.pop().expect("a throw").obj;
+        let class = self.blocks.class_of(o);
+        let m = class.method(b"__tostring").expect("a throwable's __toString");
+        let (page, _) = self.func_at(class, m.at);
+        if std::ptr::eq(page, throwables::page()) {
+            let mut text = Vec::new();
+            self.throwable_text(o, &mut text, line)?;
+            return self.uncaught_printed(o, &text, line, sink);
+        }
+        self.stack.push(Value::Object(o));
+        self.dup(Value::Object(o));
+        self.after_uncaught(line);
+        self.call_own(b"__tostring", 0, true, line)?;
+        Ok(Flow::Go)
+    }
+
+    /// Throwable `o`, uncaught, printed as PHP prints it with `text` as its text, and the holder
+    /// its throw kept let go. The page's own run then goes, and the request's end follows; where
+    /// that end had begun, its last phase.
+    pub(super) fn uncaught_printed(
+        &mut self,
+        o: ObjRef,
+        text: &[u8],
+        line: u32,
+        sink: &mut dyn Write,
+    ) -> Result<Flow, Refusal> {
+        let out = self.uncaught_text(o, text);
+        self.out_bytes += out.len() as u64;
+        sink.write_all(&out)
+            .map_err(|e| Refusal::at(format!("writing the page out: {e}"), line))?;
+        self.status = UNCAUGHT_STATUS;
+        self.blocks.release(Value::Object(o));
+        match self.frames.first_mut() {
+            Some(main) => main.unwinding = true,
+            None => self.stopped = true,
+        }
+        Ok(Flow::Go)
     }
 
     /// `exit` lets go of every throw and every `finally` under way: none of them runs.
