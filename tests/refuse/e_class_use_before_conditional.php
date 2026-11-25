@@ -1,5 +1,5 @@
 <?php
 echo "before\n";
-$x = new Later; // refused here
+$x = new Later;
 class Later extends Base {}
 class Base {}

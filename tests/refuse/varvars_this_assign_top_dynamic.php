@@ -1,6 +1,6 @@
 <?php
 echo "a\n";
 $n = "this";
-$$n = 1; // refused here
+$$n = 1;
 var_dump($$n);
 echo "b\n";

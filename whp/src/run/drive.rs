@@ -145,8 +145,8 @@ pub(super) const THROUGH: &str = "an element reached through an element of an Ar
 /// What an element of an `ArrayAccess` object meets where whp does not call its methods: taken
 /// by reference, or stepped by `++` or `--`, as PHP notices.
 const OWN_ELEMENT: &str = "an element of an ArrayAccess object where whp does not call its methods";
-/// What `foreach` by reference over an iterator meets.
-const ITERATOR_BY_REF: &str = "foreach by reference over an iterator, an error PHP throws";
+/// What `foreach` by reference over a `Traversable` object that is not an `Iterator` meets.
+const ITERATOR_BY_REF: &str = "foreach by reference over an IteratorAggregate";
 /// What a `getIterator` that gives back no `Traversable` meets.
 const NOT_TRAVERSABLE: &str =
     "a getIterator() that returns something not Traversable, an exception PHP throws";
@@ -422,6 +422,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// What `foreach` by reference over `v` meets where it is a `Traversable` object.
     pub(super) fn own_walk_by_ref(&self, v: Value, line: u32) -> Result<(), Refusal> {
+        if self.own_object(v, b"iterator").is_some() {
+            return Err(Refusal::throws(
+                ERROR,
+                "An iterator cannot be used with foreach by reference",
+                line,
+            ));
+        }
         match self.own_object(v, b"traversable") {
             Some(_) => Err(Refusal::at(ITERATOR_BY_REF, line)),
             None => Ok(()),
@@ -1069,7 +1076,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     pub(super) fn as_array(&self, o: ObjRef, line: u32) -> Refusal {
         match self.own_object(Value::Object(o), b"arrayaccess") {
             Some(_) => Refusal::at(OWN_ELEMENT, line),
-            None => Refusal::at(OBJECT_AS_ARRAY, line),
+            None => {
+                let mut m = b"Cannot use object of type ".to_vec();
+                m.extend_from_slice(&self.blocks.class_of(o).name);
+                m.extend_from_slice(b" as array");
+                Refusal::throws(ERROR, m, line)
+            }
         }
     }
 

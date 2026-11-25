@@ -10,17 +10,21 @@ use super::magic::Hook;
 use super::*;
 use crate::family::{self, Method};
 
-/// What `clone` of a value that is not an object meets.
-const NOT_AN_OBJECT: &str = "clone() of a value that is not an object, an error PHP throws";
-
-/// What `clone` of an enum's case meets.
-const ENUM_CLONED: &str = "an enum's case cloned, an error PHP throws";
-
-/// What `clone($o, $props)` meets where `$props` is not an array.
-const NOT_AN_ARRAY: &str = "clone() given properties that are not an array, an error PHP throws";
-
 /// What `clone($o, $props)` meets where a key of `$props` is an int.
 const INT_NAMED: &str = "clone() given a property named by an int key";
+
+/// What PHP throws where `clone()` is given, as argument `n` named `param`, `v`, not of type
+/// `ty`.
+fn not_of_type(b: &Blocks, n: u32, param: &[u8], ty: &[u8], v: Value, line: u32) -> Refusal {
+    let mut m = format!("clone(): Argument #{n} ($").into_bytes();
+    m.extend_from_slice(param);
+    m.extend_from_slice(b") must be of type ");
+    m.extend_from_slice(ty);
+    m.extend_from_slice(b", ");
+    m.extend_from_slice(&type_shown(b, v));
+    m.extend_from_slice(b" given");
+    Refusal::throws(TYPE_ERROR, m, line)
+}
 
 impl<S: Store + ?Sized> Machine<'_, S> {
     /// `clone`: pops the properties to set where `with`, and the value under them, and pushes
@@ -28,22 +32,31 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     pub(super) fn clone_op(&mut self, with: bool, line: u32) -> Result<(), Refusal> {
         let props = with.then(|| self.pop());
         let v = self.pop();
-        let refused = match (v, props) {
+        let thrown = match (v, props) {
             (Value::Object(o), _)
                 if self.blocks.class_of(o).kin.kind == ClassKind::Enum =>
             {
-                Some(ENUM_CLONED)
+                let mut m = b"Trying to clone an uncloneable object of class ".to_vec();
+                m.extend_from_slice(&self.blocks.class_of(o).name);
+                Some(Refusal::throws(ERROR, m, line))
             }
             (Value::Object(_), None | Some(Value::Array(_))) => None,
-            (Value::Object(_), Some(_)) => Some(NOT_AN_ARRAY),
-            _ => Some(NOT_AN_OBJECT),
+            (Value::Object(_), Some(p)) => Some(not_of_type(
+                &self.blocks,
+                2,
+                b"withProperties",
+                b"array",
+                p,
+                line,
+            )),
+            _ => Some(not_of_type(&self.blocks, 1, b"object", b"object", v, line)),
         };
-        if let Some(what) = refused {
+        if let Some(r) = thrown {
             self.blocks.release_temp(v);
             if let Some(p) = props {
                 self.blocks.release_temp(p);
             }
-            return Err(Refusal::at(what, line));
+            return Err(r);
         }
         let Value::Object(o) = v else {
             unreachable!("an object")
@@ -52,23 +65,15 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let hook = class.method(b"__clone").is_some();
         if hook {
             let find = |k: &[u8]| self.declared_class(k);
-            if let Method::Hidden(private) =
+            if let Method::Hidden(m) =
                 family::find_method(&find, self.scope_class(), class, b"__clone")
             {
+                let r = self.hidden_method(m, &m.name, line);
                 self.blocks.release_temp(v);
                 if let Some(p) = props {
                     self.blocks.release_temp(p);
                 }
-                return Err(Refusal::at(
-                    format!(
-                        "a {} __clone called from outside its reach, an error PHP throws",
-                        match private {
-                            true => "private",
-                            false => "protected",
-                        }
-                    ),
-                    line,
-                ));
+                return Err(r);
             }
         }
         let d = self.blocks.depth();

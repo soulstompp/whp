@@ -1,2 +1,2 @@
 <?php
-$x = new Missing(); // refused here
+$x = new Missing();

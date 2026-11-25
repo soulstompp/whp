@@ -1,7 +1,7 @@
 <?php
 echo "before\n";
 interface I {}
-class C // refused here
+class C
 {
     use I;
 }

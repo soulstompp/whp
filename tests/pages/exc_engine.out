@@ -7,16 +7,35 @@
 7: no error: int(0)
 8: ArithmeticError: Bit shift by negative number
 9: ArithmeticError: Bit shift by negative number
+14: Error: Call to undefined function undefined_fn()
+15: Error: Call to undefined method stdClass::nomethod()
+16: Error: Class "NoClass" not found
+17: Error: Class "NoClass" not found
 21: UnhandledMatchError: Unhandled match case 5
 22: UnhandledMatchError: Unhandled match case 'str'
+23: Error: Call to a member function m() on null
+24: Error: Call to a member function m() on string
 26: TypeError: Unsupported operand types: array + int
 27: TypeError: Unsupported operand types: string * int
 28: TypeError: Cannot access offset of type array on array
+30: Error: Cannot instantiate abstract class AbsE
+31: Error: Cannot instantiate interface IfE
+34: Error: Call to private method PrivE::p() from global scope
+35: Error: Cannot access private property PrivP::$p
+36: Error: Non-static method StatE::m() cannot be called statically
 38: no error: float(9.223372036854776E+18)
 39: no error: float(0.5)
+45: Error: Call to protected ProtC::__construct() from global scope
+47: Error: Cannot use object of type stdClass as array
 49: TypeError: Cannot access offset of type stdClass on array
 51: DivisionByZeroError: Division by zero
 52: DivisionByZeroError: Modulo by zero
 53: no error: int(0)
 54: no error: int(0)
+62: Error: Class "NoClass" not found
+63: Error: Undefined constant stdClass::NOPE
+64: Error: Access to undeclared static property stdClass::$nope
+65: Error: Cannot call abstract method AbsS::m()
+66: Error: Cannot instantiate trait TrI
+67: Error: Cannot instantiate enum EnI
 70: OutOfRangeException: idx

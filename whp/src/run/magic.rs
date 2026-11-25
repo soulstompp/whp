@@ -120,7 +120,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if class.method(b"__get").is_none() && class.method(b"__isset").is_none() {
             return Ok(false);
         }
-        let n = self.prop_name(name, line)?;
+        let n = match asking {
+            Asking::Loud => self.prop_name(name, line)?,
+            _ => self.prop_name(name, line).map_err(Refusal::unthrown)?,
+        };
         let hook = match asking {
             Asking::Loud => Hook::Get,
             Asking::Quiet if !self.hooked(o, n, Hook::Isset) => Hook::Get,
@@ -201,7 +204,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             let Value::Object(o) = v else {
                 return Ok(None);
             };
-            let name = self.prop_name(k, line)?;
+            let name = match quietly {
+                true => self.prop_name(k, line).map_err(Refusal::unthrown)?,
+                false => self.prop_name(k, line)?,
+            };
             if last {
                 // Quietly, `__get` is called where there is no `__isset`.
                 let hooked = self.hooked(o, name, hook)

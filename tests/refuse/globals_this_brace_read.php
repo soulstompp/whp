@@ -1,4 +1,4 @@
 <?php
 echo "a\n";
-echo ${"this"}; // refused here
+echo ${"this"};
 echo "b\n";

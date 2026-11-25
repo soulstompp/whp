@@ -1,4 +1,4 @@
 <?php
 echo "before\n";
-class A extends Missing {} // refused here
+class A extends Missing {}
 echo "after\n";

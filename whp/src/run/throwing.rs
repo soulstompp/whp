@@ -10,6 +10,10 @@ use crate::compile::{PRELUDE_CLASS, PropType, TypeOf};
 use crate::family;
 use crate::throwables::{self, Intrinsic};
 
+/// A built-in call a throwable is made inside: the class of a static method PHP gives it, where
+/// it is one, the function's name, and its arguments.
+pub(super) type Inside<'a> = (Option<&'static [u8]>, &'static [u8], &'a [Value]);
+
 /// The status PHP's process ends with once a throwable went uncaught.
 const UNCAUGHT_STATUS: u8 = 255;
 
@@ -165,11 +169,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// A throwable made: its file and line, where `new` ran, and its trace, the calls in progress
     /// with their arguments as they stand, the innermost first. Where `call` names a built-in
-    /// function and its arguments, it was made inside that call, the trace's first entry.
+    /// function, or a class and a static method PHP gives it, and its arguments, it was made
+    /// inside that call, the trace's first entry.
     pub(super) fn made_throwable(
         &mut self,
         o: ObjRef,
-        call: Option<(&'static [u8], &[Value])>,
+        call: Option<Inside<'_>>,
         line: u32,
     ) -> Result<(), Refusal> {
         let top = self.frames.len() - 1;
@@ -177,13 +182,19 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let d = self.blocks.depth();
         let trace = self.blocks.new_array(d);
         let key = |k: &'static [u8]| Key::Str(Str::Page(k));
-        if let Some((name, given)) = call {
+        if let Some((class, name, given)) = call {
             let entry = self.blocks.new_array(d);
             self.blocks
                 .set(entry, key(b"file"), Value::Str(Str::Page(&page.path)), line)?;
             self.blocks.set(entry, key(b"line"), Value::Int(line as i64), line)?;
             self.blocks
                 .set(entry, key(b"function"), Value::Str(Str::Page(name)), line)?;
+            if let Some(class) = class {
+                self.blocks
+                    .set(entry, key(b"class"), Value::Str(Str::Page(class)), line)?;
+                self.blocks
+                    .set(entry, key(b"type"), Value::Str(Str::Page(b"::")), line)?;
+            }
             let args = self.blocks.new_array(d);
             for &v in given {
                 self.blocks.share(v);
@@ -262,12 +273,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// What PHP's own code throws on `line`, which refusal `r` names: an object of its class, made
-    /// where the innermost frame is (inside the built-in function `call` names, given its
-    /// arguments, where it names one), its message set, thrown there.
+    /// where the innermost frame is (inside the built-in call `call` names, given its arguments,
+    /// where it names one), its message set, thrown there.
     pub(super) fn throw_named(
         &mut self,
         r: Refusal,
-        call: Option<(&'static [u8], &[Value])>,
+        call: Option<Inside<'_>>,
         line: u32,
     ) -> Result<(), Refusal> {
         let t = r.thrown.as_deref().expect("a throw");
@@ -376,10 +387,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             v => {
                 self.blocks.release_temp(v);
-                Err(Refusal::at(
-                    "a throw of something that is not a throwable, an error PHP throws",
-                    line,
-                ))
+                let m: &[u8] = match v {
+                    Value::Object(_) => b"Cannot throw objects that do not implement Throwable",
+                    _ => b"Can only throw objects",
+                };
+                Err(Refusal::throws(ERROR, m, line))
             }
         }
     }

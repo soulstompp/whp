@@ -24,7 +24,7 @@ use drive::{Drive, Inner, Puts};
 use throwing::{Fast, Thrown};
 use magic::{Asking, Hook};
 
-pub(crate) use typed::fit_value;
+pub(crate) use typed::{fit_value, ref_misfit};
 
 use std::io::Write;
 use std::time::Duration;
@@ -49,9 +49,6 @@ use crate::value::{
 /// What a class declared where another of its name is already declared meets.
 const REJECTED: &str = "a class PHP rejects as it is declared";
 
-/// What an object read or written as an array meets.
-const OBJECT_AS_ARRAY: &str = "an object used as an array, an error PHP throws";
-
 /// What a call meets returning with a variable whose place in PHP's order of release whp does
 /// not know, holding an object.
 const UNKNOWN_ORDER: &str = "a call's variables released in an order whp does not know";
@@ -60,10 +57,12 @@ const UNKNOWN_ORDER: &str = "a call's variables released in an order whp does no
 /// under it.
 const THROW_WHILE_ENDING: &str = "a throw out of a destructor while the request leaves its frames";
 
-/// What a `new` or an `instanceof` meets naming its class by a value that is neither a string nor
-/// an object.
-const NOT_A_CLASS_NAME: &str =
-    "a class named by a value that is neither a string nor an object, an error PHP throws";
+/// What PHP throws where a method is named by a value that is not a string.
+const METHOD_NAME: &[u8] = b"Method name must be a string";
+
+/// What PHP throws where a `new`, an `instanceof` or a `::` names its class by a value that is
+/// neither a string nor an object.
+const NOT_A_CLASS_NAME: &[u8] = b"Class name must be a valid object or a string";
 
 /// The bits of a path's `props` for the keys after its root, `rest`, the tail of `keys`.
 fn rest_props(path: Path, keys: &[Value], rest: &[Value]) -> u32 {
@@ -934,45 +933,67 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 "a class whose parent another page declares",
                 line,
             )),
-            (None, _) => Err(Refusal::at(
-                "a class whose parent is not declared, an error PHP throws",
+            (None, _) if builtins::php_has_class(&p.key) => Err(Refusal::at(
+                format!(
+                    "the class {}, which whp does not have",
+                    String::from_utf8_lossy(&p.key)
+                ),
                 line,
             )),
+            (None, _) => Err(Refusal::throws(ERROR, not_found(b"Class", &p.name), line)),
         }
     }
 
-    /// Whether the interfaces and traits class `c` of `page` needs are declared as its
-    /// declaration needs them: each the class the page declares by that name. One not declared
-    /// PHP throws for; one another page declares, whp did not link the class to.
+    /// Whether the traits and interfaces class `c` of `page` needs are declared as its
+    /// declaration needs them, its traits first: each the class the page declares by that name.
+    /// One not declared, or a class or an interface used as a trait, PHP throws for; one another
+    /// page declares, whp did not link the class to.
     fn needs_found(&self, page: &'static Page, c: &Class, line: u32) -> Result<(), Refusal> {
-        for n in &c.kin.needs {
+        let traits = c.kin.needs.iter().filter(|n| n.kind == ClassKind::Trait);
+        let others = c.kin.needs.iter().filter(|n| n.kind != ClassKind::Trait);
+        for n in traits.chain(others) {
             match (self.classes.get(&*n.key), n.on_page) {
                 (Some(&(found, _, _)), Some(at))
-                    if std::ptr::eq(found, &page.classes[at as usize]) => {}
+                    if std::ptr::eq(found, &page.classes[at as usize]) =>
+                {
+                    if n.kind == ClassKind::Trait && found.kin.kind != ClassKind::Trait {
+                        let mut m = c.name.to_vec();
+                        m.extend_from_slice(b" cannot use ");
+                        m.extend_from_slice(&found.name);
+                        m.extend_from_slice(b" - it is not a trait");
+                        return Err(Refusal::throws(ERROR, m, line));
+                    }
+                }
                 (Some(_), _) => {
                     return Err(Refusal::at(
                         "a class whose interface or trait another page declares",
                         line,
                     ));
                 }
-                (None, _) => {
+                (None, _) if builtins::php_has_class(&n.key) => {
                     return Err(Refusal::at(
-                        match n.kind {
-                            ClassKind::Trait => {
-                                "a class whose trait is not declared, an error PHP throws"
-                            }
-                            _ => "a class whose interface is not declared, an error PHP throws",
-                        },
+                        format!(
+                            "the class {}, which whp does not have",
+                            String::from_utf8_lossy(&n.key)
+                        ),
                         line,
                     ));
+                }
+                (None, _) => {
+                    let kind: &[u8] = match n.kind {
+                        ClassKind::Trait => b"Trait",
+                        _ => b"Interface",
+                    };
+                    return Err(Refusal::throws(ERROR, not_found(kind, &n.name), line));
                 }
             }
         }
         Ok(())
     }
 
-    /// The class `key`, lowercased, names: one the request declared, or `stdClass`.
-    fn class(&self, key: &[u8], line: u32) -> Result<&'static Class, Refusal> {
+    /// The class `key`, lowercased, names: one the request declared, or `stdClass`. One no one
+    /// declared PHP throws for, by its name as `spelled`.
+    fn class(&self, key: &[u8], spelled: &[u8], line: u32) -> Result<&'static Class, Refusal> {
         if let Some(&(c, _, _)) = self.classes.get(key) {
             return Ok(c);
         }
@@ -982,17 +1003,16 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if let Some(c) = crate::throwables::class(key) {
             return Ok(c);
         }
-        Err(Refusal::at(
-            if builtins::php_has_class(key) {
+        if builtins::php_has_class(key) {
+            return Err(Refusal::at(
                 format!(
                     "the class {}, which whp does not have",
                     String::from_utf8_lossy(key)
-                )
-            } else {
-                "a class that is not declared, an error PHP throws".to_string()
-            },
-            line,
-        ))
+                ),
+                line,
+            ));
+        }
+        Err(Refusal::throws(ERROR, not_found(b"Class", spelled), line))
     }
 
     fn pop(&mut self) -> Value {
@@ -1001,6 +1021,20 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
 
     fn top(&self) -> Value {
         *self.stack.last().expect("an operand")
+    }
+
+    /// `v` as `echo` and `print` write it: an object of a class with no `__toString` PHP throws
+    /// for, once `v` is let go.
+    fn echoed(&mut self, v: Value, line: u32) -> Result<Piece, Refusal> {
+        match (v, text_piece(&self.blocks, v, line)) {
+            (Value::Object(o), Err(_)) if !crate::value::stringable(&self.blocks, o) => {
+                let mut m = b"Object of class ".to_vec();
+                m.extend_from_slice(&self.blocks.class_of(o).name);
+                m.extend_from_slice(b" could not be converted to string");
+                Err(self.held_for_throw(Refusal::throws(ERROR, m, line), &[v]))
+            }
+            (_, piece) => piece,
+        }
     }
 
     /// `r`, with what the instruction took off the stack, `held`, let go in that order where `r`
@@ -1359,7 +1393,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Op::Store(n) => {
                 // Through a typed property's reference, the assignment gives the value converted.
                 let v = self.pop();
-                let v = self.blocks.fit_for(At::Var(f.scope, name(n)), v, line)?;
+                let v = match self.blocks.fit_for(At::Var(f.scope, name(n)), v, line) {
+                    Ok(v) => v,
+                    Err(r) => return Err(self.held_for_throw(r, &[v])),
+                };
                 self.stack.push(v);
                 self.blocks.share(v);
                 self.blocks.write(At::Var(f.scope, name(n)), v, line)?;
@@ -1393,7 +1430,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.truncate(at);
                 let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
                 let props = rest_props(place, &keys, rest);
-                if let Some((o, key)) = self.own_container(root, rest, props, place.append, line)? {
+                if let Some((o, key)) = self
+                    .own_container(root, rest, props, place.append, line)
+                    .map_err(|r| self.held_for_throw(r, &Self::assigned_order(&keys, v)))?
+                {
                     let set = self.own_set(o, key, v, line);
                     for k in keys {
                         self.blocks.release_temp(k);
@@ -1401,7 +1441,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     return set.map(|()| Flow::Go);
                 }
                 if let Some((o, n)) =
-                    self.hook_target(root, rest, props, place.append, Hook::Set, line)?
+                    self
+                        .hook_target(root, rest, props, place.append, Hook::Set, line)
+                        .map_err(|r| self.held_for_throw(r, &Self::assigned_order(&keys, v)))?
                 {
                     let set = self.hook_set(o, n, v, line);
                     for k in keys {
@@ -1429,7 +1471,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     ));
                 };
                 let new = stepped(&self.blocks, old, inc, line)?;
-                let new = self.blocks.fit_for(At::Var(f.scope, name(var)), new, line)?;
+                // An int stepped past its range through a typed property's reference PHP throws
+                // for in words of its own.
+                let new = self
+                    .blocks
+                    .fit_for(At::Var(f.scope, name(var)), new, line)
+                    .map_err(Refusal::unthrown)?;
                 self.blocks.write(At::Var(f.scope, name(var)), new, line)?;
                 self.stack.push(if pre { new } else { old });
             }
@@ -1439,14 +1486,19 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.truncate(at);
                 let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
                 let props = rest_props(place, &keys, rest);
-                if self.own_container(root, rest, props, place.append, line)?.is_some() {
+                if self
+                    .own_container(root, rest, props, place.append, line)
+                    .map_err(|r| self.held_for_throw(r, &keys))?
+                    .is_some()
+                {
                     return Err(Refusal::at(
                         "++ or -- on an element of an ArrayAccess object, a notice PHP prints",
                         line,
                     ));
                 }
                 if let Some(target) =
-                    self.hook_target(root, rest, props, place.append, Hook::Get, line)?
+                    self.hook_target(root, rest, props, place.append, Hook::Get, line)
+                        .map_err(|r| self.held_for_throw(r, &keys))?
                 {
                     let step = self.hook_step(target, (pre, inc), line);
                     for k in keys {
@@ -1466,7 +1518,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Ok(n) => n,
                     Err(r) => return Err(self.held_for_throw(r, &keys)),
                 };
-                let new = self.fit_at(slot, new, line)?;
+                let new = match self.fit_step(slot, old, new, inc, line) {
+                    Ok(n) => n,
+                    Err(r) => return Err(self.held_for_throw(r, &keys)),
+                };
                 self.blocks.write(slot, new, line)?;
                 for k in keys {
                     self.blocks.release_temp(k);
@@ -1517,9 +1572,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.truncate(at);
                 let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
                 let props = rest_props(place, &keys, rest);
-                let unset = match self.own_container(root, rest, props, place.append, line)? {
+                let own = self
+                    .own_container(root, rest, props, place.append, line)
+                    .map_err(|r| self.held_for_throw(r, &keys))?;
+                let unset = match own {
                     Some((o, key)) => self.own_unset(o, key, line),
-                    None => match self.hook_target(root, rest, props, false, Hook::Unset, line)? {
+                    None => match self
+                        .hook_target(root, rest, props, false, Hook::Unset, line)
+                        .map_err(|r| self.held_for_throw(r, &keys))?
+                    {
                         Some((o, n)) => self.hook_unset(o, n, line),
                         None => self.unset(root, rest, props, line),
                     },
@@ -1534,24 +1595,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Op::Print if self.own_text(0, line)? => {}
             Op::Echo => {
                 let v = self.pop();
-                emit(
-                    &self.blocks,
-                    &mut self.out_bytes,
-                    sink,
-                    text_piece(&self.blocks, v, line)?,
-                    line,
-                )?;
+                let piece = self.echoed(v, line)?;
+                emit(&self.blocks, &mut self.out_bytes, sink, piece, line)?;
                 self.blocks.release_temp(v);
             }
             Op::Print => {
                 let v = self.pop();
-                emit(
-                    &self.blocks,
-                    &mut self.out_bytes,
-                    sink,
-                    text_piece(&self.blocks, v, line)?,
-                    line,
-                )?;
+                let piece = self.echoed(v, line)?;
+                emit(&self.blocks, &mut self.out_bytes, sink, piece, line)?;
                 self.blocks.release_temp(v);
                 self.stack.push(Value::Int(1));
             }
@@ -1722,7 +1773,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     },
                 };
                 self.blocks.release_temp(b);
-                let r = self.blocks.fit_for(At::Var(f.scope, name(var)), r, line)?;
+                let r = match self.blocks.fit_for(At::Var(f.scope, name(var)), r, line) {
+                    Ok(v) => v,
+                    Err(e) => return Err(self.held_for_throw(e, &[r])),
+                };
                 if keep {
                     self.blocks.share(r);
                     self.stack.push(r);
@@ -1736,7 +1790,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.truncate(at);
                 let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
                 let props = rest_props(place, &keys, rest);
-                if let Some(own) = self.own_container(root, rest, props, place.append, line)? {
+                if let Some(own) = self.own_container(root, rest, props, place.append, line)
+                    .map_err(|r| self.held_for_throw(r, &Self::assigned_order(&keys, b)))?
+                {
                     let done = self.own_compound(own, b, (op, keep), line);
                     for k in keys {
                         self.blocks.release_temp(k);
@@ -1744,7 +1800,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     return done.map(|()| Flow::Go);
                 }
                 if let Some(target) =
-                    self.hook_target(root, rest, props, place.append, Hook::Get, line)?
+                    self.hook_target(root, rest, props, place.append, Hook::Get, line)
+                        .map_err(|r| self.held_for_throw(r, &Self::assigned_order(&keys, b)))?
                 {
                     let done = self.hook_compound(target, b, (op, keep), line);
                     for k in keys {
@@ -1794,7 +1851,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         }
                     },
                 };
-                let r = self.fit_at(slot, r, line)?;
+                let r = match self.fit_at(slot, r, line) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        self.blocks.release_temp(r);
+                        return Err(self.held_for_throw(e, &Self::assigned_order(&keys, b)));
+                    }
+                };
                 self.blocks.release_temp(b);
                 if keep {
                     self.blocks.share(r);
@@ -1840,8 +1903,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.frame().pc = t as usize;
                 }
             }
-            Op::Find(n) => {
-                let callee = self.find(name(n), line)?;
+            Op::Find { key, spelled } => {
+                let callee = self.find(name(key), name(spelled), line)?;
                 self.pending.push(Pending {
                     callee,
                     cells: Vec::new(),
@@ -1938,6 +2001,19 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.push(v);
             }
             Op::Refuse(what) => return Err(Refusal::at(what, line)),
+            Op::NoThis => {
+                return Err(Refusal::throws(
+                    ERROR,
+                    "Using $this when not in object context",
+                    line,
+                ));
+            }
+            Op::UndefinedConstant(n) => {
+                let mut m = b"Undefined constant \"".to_vec();
+                m.extend_from_slice(name(n));
+                m.push(b'"');
+                return Err(Refusal::throws(ERROR, m, line));
+            }
             Op::Throw => self.throw_op(line)?,
             Op::Intrinsic(step) => self.intrinsic(step, line)?,
             Op::Catch { class, to } => {
@@ -2393,10 +2469,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Op::PropEmpty => Asking::Empty,
                     _ => Asking::Quiet,
                 };
-                if self.hook_read(base, n, asking, line)? {
-                    return Ok(Flow::Go);
+                match self.hook_read(base, n, asking, line) {
+                    Ok(true) => return Ok(Flow::Go),
+                    Ok(false) => {}
+                    Err(r) => return Err(self.held_for_throw(r, &[n, base])),
                 }
-                let v = self.property(base, n, read, line)?;
+                let v = match self.property(base, n, read, line) {
+                    Ok(v) => v,
+                    Err(r) => return Err(self.held_for_throw(r, &[n, base])),
+                };
                 self.blocks.share(v);
                 self.blocks.release_temp(base);
                 self.blocks.release_temp(n);
@@ -2457,7 +2538,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     _ => Str::Page(name(spelled)),
                 };
                 let found = self
-                    .method(named, n.map(name), line)
+                    .method(named, n.map(name), spelled, line)
                     .or_else(|e| self.missing_method(spelled).ok_or(e));
                 self.blocks.release_temp(named);
                 let callee = found?;
@@ -2489,13 +2570,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                             (self.blocks.bytes(s).to_ascii_lowercase(), s)
                         }
                         _ => {
-                            return Err(Refusal::at(
-                                "a method's name that is not a string, an error PHP throws",
-                                line,
-                            ));
+                            return Err(Refusal::throws(ERROR, METHOD_NAME, line));
                         }
                     };
-                    self.static_method(&f, class, c, &key, line)
+                    self.static_method(&f, class, c, &key, self.blocks.bytes(spelled), line)
                         .or_else(|e| self.missing_static(&f, c, &key, spelled).ok_or(e))
                 })();
                 for v in [named, by].into_iter().flatten() {
@@ -2514,7 +2592,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Op::InstanceOf(spec) => {
                 let by = (spec == ClassSpec::Dynamic).then(|| self.pop());
                 let key: Option<Vec<u8>> = match (spec, by) {
-                    (ClassSpec::Named(n), _) => Some(name(n).to_vec()),
+                    (ClassSpec::Named(n, _), _) => Some(name(n).to_vec()),
                     (ClassSpec::Dynamic, Some(Value::Str(s))) => {
                         let bytes = self.blocks.bytes(s);
                         Some(
@@ -2534,7 +2612,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.blocks.release_temp(v);
                 }
                 let Some(key) = key else {
-                    return Err(Refusal::at(NOT_A_CLASS_NAME, line));
+                    return Err(Refusal::throws(ERROR, NOT_A_CLASS_NAME, line));
                 };
                 let v = self.pop();
                 let find = |k: &[u8]| self.declared_class(k);
@@ -2554,6 +2632,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     let key = match (n, named) {
                         (Some(n), _) => name(n).to_vec(),
                         (None, Some(Value::Str(s))) => self.blocks.bytes(s).to_vec(),
+                        (None, Some(v)) if !matches!(v, Value::Object(_) | Value::Bool(_)) => {
+                            let mut m = b"Cannot use value of type ".to_vec();
+                            m.extend_from_slice(type_name(v).as_bytes());
+                            m.extend_from_slice(b" as class constant name");
+                            return Err(Refusal::throws(TYPE_ERROR, m, line));
+                        }
                         _ => {
                             return Err(Refusal::at(
                                 "a constant's name that is not a string, an error PHP throws",
@@ -2575,14 +2659,16 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         self.blocks.release_temp(v);
                         match v {
                             Value::Object(o) => Value::Str(Str::Page(&self.blocks.class_of(o).name)),
-                            v => {
+                            Value::Bool(_) => {
                                 return Err(Refusal::at(
-                                    format!(
-                                        "::class on {}, an error PHP throws",
-                                        type_name(v)
-                                    ),
+                                    "::class on a bool, an error PHP throws",
                                     line,
                                 ));
+                            }
+                            v => {
+                                let mut m = b"Cannot use \"::class\" on ".to_vec();
+                                m.extend_from_slice(type_name(v).as_bytes());
+                                return Err(Refusal::throws(TYPE_ERROR, m, line));
                             }
                         }
                     }
@@ -2613,7 +2699,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         && self.blocks.slot(at).is_none()
                         && self.guard(at).is_some()
                     {
-                        return Err(Refusal::at(typed::NOT_INITIALIZED, line));
+                        return Err(self.not_initialized(at, line));
                     }
                     Ok(at.and_then(|at| self.value_at(at)).unwrap_or(Value::Null))
                 })();
@@ -2675,25 +2761,27 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// `new`: an object of `class` pushed, and its constructor found for the arguments that come
     /// next.
     fn make(&mut self, class: &'static Class, line: u32) -> Result<(), Refusal> {
-        let made = match class.kin.kind {
-            ClassKind::Class if class.kin.is_abstract => Some("an abstract class"),
+        let made: Option<&[u8]> = match class.kin.kind {
+            ClassKind::Class if class.kin.is_abstract => Some(b"abstract class"),
             ClassKind::Class => None,
-            ClassKind::Interface => Some("an interface"),
-            ClassKind::Trait => Some("a trait"),
-            ClassKind::Enum => Some("an enum"),
+            ClassKind::Interface => Some(b"interface"),
+            ClassKind::Trait => Some(b"trait"),
+            ClassKind::Enum => Some(b"enum"),
         };
         if let Some(what) = made {
-            return Err(Refusal::at(
-                format!("{what} instantiated, an error PHP throws"),
-                line,
-            ));
+            let mut m = b"Cannot instantiate ".to_vec();
+            m.extend_from_slice(what);
+            m.push(b' ');
+            m.extend_from_slice(&class.name);
+            return Err(Refusal::throws(ERROR, m, line));
         }
+        // A constructor the running code may not reach PHP throws for before the object is made.
+        let callee = self.constructor(class, line)?;
         let o = self.instantiate(class, line)?;
         if crate::throwables::is_throwable(class) {
             self.made_throwable(o, None, line)?;
         }
         self.stack.push(Value::Object(o));
-        let callee = self.constructor(class, line)?;
         self.pending.push(Pending {
             callee,
             cells: Vec::new(),
@@ -2717,17 +2805,24 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         &self,
         named: Value,
         key: Option<&'static [u8]>,
+        spelled: Str,
         line: u32,
     ) -> Result<Callee, Refusal> {
         let base = self.top();
         let Value::Object(o) = base else {
-            return Err(Refusal::at(
-                format!(
-                    "a call to a method on {}, an error PHP throws",
-                    type_name(base)
+            return Err(match named {
+                Value::Null | Value::Str(_) => {
+                    let mut m = b"Call to a member function ".to_vec();
+                    m.extend_from_slice(self.blocks.bytes(spelled));
+                    m.extend_from_slice(b"() on ");
+                    m.extend_from_slice(&value_shown(&self.blocks, base));
+                    Refusal::throws(ERROR, m, line)
+                }
+                _ => Refusal::at(
+                    "a method's name that is not a string on something not an object",
+                    line,
                 ),
-                line,
-            ));
+            });
         };
         let lower;
         let key = match (key, named) {
@@ -2737,21 +2832,18 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 &lower[..]
             }
             _ => {
-                return Err(Refusal::at(
-                    "a method's name that is not a string, an error PHP throws",
-                    line,
-                ));
+                return Err(Refusal::throws(ERROR, METHOD_NAME, line));
             }
         };
         let class = self.blocks.class_of(o);
-        self.instance_method(class, key, line)
+        self.instance_method(class, key, spelled, line)
     }
 
     /// An object of `class`, made in the running call's block, its properties at their defaults.
     fn instantiate(&mut self, class: &'static Class, line: u32) -> Result<ObjRef, Refusal> {
         let d = self.blocks.depth();
         let mut props = Vec::with_capacity(class.defaults.len());
-        for (k, info) in class.defaults.iter().zip(&class.info) {
+        for (i, (k, info)) in class.defaults.iter().zip(&class.info).enumerate() {
             let v = match k {
                 Konst::Unset => {
                     props.push(None);
@@ -2761,7 +2853,23 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     let owner = self.declared_class(&info.owner).unwrap_or(class);
                     let v = self.eval(x, owner, line)?;
                     match &info.ty {
-                        Some(t) => self.fit(t, v, d, line)?,
+                        Some(t) => match self.fit(t, v, d, line) {
+                            Ok(v) => v,
+                            // A default PHP finds its property's type does not take it throws
+                            // for where `new` runs, the defaults made before it let go.
+                            Err(r) if r.what == typed::NOT_ITS_TYPE => {
+                                let named =
+                                    members::member(&info.owner_name, b"::$", &class.props[i]);
+                                let r =
+                                    typed::misfit(&self.blocks, b"property", &named, t, v, line);
+                                self.blocks.release_temp(v);
+                                for s in props.into_iter().flatten() {
+                                    self.blocks.release_slot(s);
+                                }
+                                return Err(r);
+                            }
+                            Err(r) => return Err(r),
+                        },
                         None => v,
                     }
                 }
@@ -2829,8 +2937,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             },
         };
         if self.blocks.bytes(s).first() == Some(&0) {
-            return Err(Refusal::at(
-                "a property's name starting with a NUL byte, an error PHP throws",
+            return Err(Refusal::throws(
+                ERROR,
+                "Cannot access property starting with \"\\0\"",
                 line,
             ));
         }
@@ -2858,14 +2967,17 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 _ => Ok(Value::Null),
             };
         };
-        let name = self.prop_name(name, line)?;
+        let name = match read {
+            Read::Loud => self.prop_name(name, line)?,
+            _ => self.prop_name(name, line).map_err(Refusal::unthrown)?,
+        };
         let Some(at) = self.prop_place(o, name, read != Read::Loud, line)? else {
             return Ok(Value::Null);
         };
         match self.blocks.slot(at) {
             Some(s) => Ok(self.blocks.deref(s)),
             None if read == Read::Loud && self.guard(at).is_some_and(|g| g.ty.is_some()) => {
-                Err(Refusal::at(typed::NOT_INITIALIZED, line))
+                Err(self.not_initialized(at, line))
             }
             None if read == Read::Loud => Err(Refusal::at(
                 "reading a property that is not set, a warning PHP prints",
@@ -2875,22 +2987,32 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
     }
 
-    /// The object the slot at `at` holds, whose property a write of kind `why` reaches. Anything
-    /// else PHP throws for.
-    fn object_in(&self, at: At, why: Writing, line: u32) -> Result<ObjRef, Refusal> {
+    /// The object the slot at `at` holds, whose property `name` a write of kind `why` reaches,
+    /// the place written where `last`. Anything else PHP throws for.
+    fn object_in(
+        &self,
+        at: At,
+        name: Str,
+        (why, last): (Writing, bool),
+        line: u32,
+    ) -> Result<ObjRef, Refusal> {
         match self.value_at(at) {
             Some(Value::Object(o)) => Ok(o),
-            v => Err(Refusal::at(
-                format!(
-                    "{} a property of {}, an error PHP throws",
-                    match why {
-                        Writing::Step => "++ or -- on",
-                        _ => "writing",
-                    },
-                    type_name(v.unwrap_or(Value::Null))
-                ),
-                line,
-            )),
+            v => {
+                let what: &[u8] = match why {
+                    _ if !last => b"modify",
+                    Writing::Value | Writing::Compound => b"assign",
+                    Writing::Ref => b"modify",
+                    Writing::Step => b"increment/decrement",
+                };
+                let mut m = b"Attempt to ".to_vec();
+                m.extend_from_slice(what);
+                m.extend_from_slice(b" property \"");
+                m.extend_from_slice(self.blocks.bytes(name));
+                m.extend_from_slice(b"\" on ");
+                m.extend_from_slice(&value_shown(&self.blocks, v.unwrap_or(Value::Null)));
+                Err(Refusal::throws(ERROR, m, line))
+            }
         }
     }
 
@@ -2906,8 +3028,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         line: u32,
     ) -> Result<At, Refusal> {
         if prop {
-            let o = self.object_in(at, why, line)?;
             let name = self.prop_name(k, line)?;
+            let o = self.object_in(at, name, (why, last), line)?;
             return Ok(self
                 .prop_place(o, name, false, line)?
                 .expect("a property reached"));
@@ -3052,7 +3174,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             )),
             None | Some(Value::Null) => {
                 let a = self.blocks.new_array(home);
-                self.blocks.hold(at, Value::Array(a), line)?;
+                if let Err(r) = self.blocks.hold(at, Value::Array(a), line) {
+                    // What PHP throws as the slot is written lets go of the array made for it.
+                    if r.thrown.is_some() {
+                        self.blocks.release_temp(Value::Array(a));
+                    }
+                    return Err(r);
+                }
                 Ok(a)
             }
             Some(Value::Array(a)) if self.blocks.refs(a) <= 1 && a.block as usize == home => {
@@ -3280,7 +3408,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if keys.is_empty() && !append {
             let v = self.fit_at(root, v, line)?;
             self.blocks.share(v);
-            self.blocks.write(root, v, line)?;
+            if let Err(r) = self.blocks.write(root, v, line) {
+                if r.thrown.is_some() {
+                    self.blocks.release_temp(v);
+                }
+                return Err(r);
+            }
             return Ok(v);
         }
         let walk = if append {
@@ -3297,7 +3430,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.step_into(at, keys[keys.len() - 1], true, (Writing::Value, true), line)?;
             let v = self.fit_at(place, v, line)?;
             self.blocks.share(v);
-            self.blocks.write(place, v, line)?;
+            if let Err(r) = self.blocks.write(place, v, line) {
+                // What PHP throws as the property is made lets go of the holder shared for it.
+                if r.thrown.is_some() {
+                    self.blocks.release_temp(v);
+                }
+                return Err(r);
+            }
             return Ok(v);
         }
         if let Some(Value::Str(s)) = self.blocks.slot(at).map(|s| self.blocks.deref(s)) {
@@ -3409,10 +3548,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             let var = self.root_name(root);
             // `$this` by a name made at run time is never set; writing it is what PHP throws for.
             if var == "$this" {
-                return Err(Refusal::at(
-                    "re-assigning $this, which PHP throws for",
-                    line,
-                ));
+                return Err(Refusal::throws(ERROR, "Cannot re-assign $this", line));
             }
             return Err(Refusal::at(
                 match why {
@@ -3430,11 +3566,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             let last = n + 1 == keys.len() && !append;
             at = self.step_into(at, *k, prop, (why, last), line)?;
             if self.blocks.slot(at).is_none() {
+                if prop && self.guard(at).is_some_and(|g| g.ty.is_some()) {
+                    return Err(self.not_initialized(at, line));
+                }
                 return Err(Refusal::at(
                     match why {
-                        _ if prop && self.guard(at).is_some_and(|g| g.ty.is_some()) => {
-                            typed::NOT_INITIALIZED
-                        }
                         _ if prop => "reading a property that is not set, a warning PHP prints",
                         Writing::Step => "++ or -- on an array key that is not set",
                         _ => "reading an array key that is not set",
@@ -3592,6 +3728,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             let Some((k, _, at)) = self.step_object(w, line)? else {
                 return Ok(None);
             };
+            if self.guard(at).is_some_and(|g| g.readonly) {
+                let mut m = b"Cannot acquire reference to readonly property ".to_vec();
+                m.extend_from_slice(&self.prop_shown(at));
+                return Err(Refusal::throws(ERROR, m, line));
+            }
             let element = self.blocks.cell_at(at, line)?;
             return Ok(Some((k, element)));
         }
@@ -3856,7 +3997,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 at = place;
                 if self.blocks.slot(at).is_none() {
                     if self.guard(at).is_some() {
-                        return Err(Refusal::at(typed::NOT_INITIALIZED, line));
+                        return Err(self.not_initialized(at, line));
                     }
                     return self.blocks.write(at, Value::Null, line);
                 }
@@ -4036,8 +4177,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
 
     /// The function `key` names, found before its call's arguments run: the page's own, or one of
     /// PHP's whp has. The built-ins that take a variable by reference that whp does not run are
-    /// refused here.
-    fn find(&self, key: &'static [u8], line: u32) -> Result<Callee, Refusal> {
+    /// refused here. A name no function has PHP throws for, by its name as `spelled`.
+    fn find(
+        &self,
+        key: &'static [u8],
+        spelled: &[u8],
+        line: u32,
+    ) -> Result<Callee, Refusal> {
         if let Some(&(page, func)) = self.functions.get(key) {
             return Ok(Callee::Own(page, func));
         }
@@ -4073,6 +4219,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
         match builtins::find(key) {
             Some(b) => Ok(Callee::Builtin(b)),
+            None if !builtins::php_has(key) => {
+                let mut m = b"Call to undefined function ".to_vec();
+                m.extend_from_slice(spelled.strip_prefix(b"\\").unwrap_or(spelled));
+                m.extend_from_slice(b"()");
+                Err(Refusal::throws(ERROR, m, line))
+            }
             None => Err(Refusal::at(
                 format!(
                     "a call to {}(), which whp does not have",
@@ -4373,7 +4525,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let r = match builtin(&mut self.blocks, &args, &mut self.printed, line) {
                     Ok(r) => r,
                     Err(r) if r.thrown.is_some() => {
-                        self.throw_named(r, Some((key, &args)), line)?;
+                        self.throw_named(r, Some((None, key, &args)), line)?;
                         for a in args {
                             self.blocks.release_temp(a);
                         }
@@ -4409,7 +4561,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let r = match builtin(&mut self.blocks, &at, &args, line) {
                     Ok(r) => r,
                     Err(r) if r.thrown.is_some() => {
-                        self.throw_named(r, Some((key, &args)), line)?;
+                        self.throw_named(r, Some((None, key, &args)), line)?;
                         for a in args {
                             self.blocks.release_temp(a);
                         }
@@ -4455,7 +4607,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         if let Some(s) = shown.first_mut() {
                             *s = self.blocks.cell_value(c);
                         }
-                        self.throw_named(r, Some((key, &shown)), line)?;
+                        self.throw_named(r, Some((None, key, &shown)), line)?;
                         self.blocks.release_cell_temp(c);
                         for a in args {
                             self.blocks.release_temp(a);
@@ -4899,4 +5051,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         self.blocks.release_at_the_end();
         Flow::Done
     }
+}
+
+/// What PHP throws for a class, an interface or a trait, `kind`, that no one declared, by its
+/// name as written: `Class "C" not found`.
+fn not_found(kind: &[u8], spelled: &[u8]) -> Vec<u8> {
+    let mut m = kind.to_vec();
+    m.extend_from_slice(b" \"");
+    m.extend_from_slice(spelled);
+    m.extend_from_slice(b"\" not found");
+    m
 }

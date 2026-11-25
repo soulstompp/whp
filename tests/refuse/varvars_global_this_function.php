@@ -1,5 +1,5 @@
 <?php
-function f() { $n = "this"; global $$n; } // refused here
+function f() { $n = "this"; global $$n; }
 echo "a\n";
 f();
 echo "b\n";

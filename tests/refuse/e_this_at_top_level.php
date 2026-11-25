@@ -1,3 +1,3 @@
 <?php
 echo "before\n";
-echo $this->x; // refused here
+echo $this->x;

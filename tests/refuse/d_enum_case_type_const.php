@@ -6,5 +6,5 @@ enum E: int
     case A = self::K;
 }
 echo "middle\n";
-echo E::A->value, "\n"; // refused here
+echo E::A->value, "\n";
 echo "after\n";

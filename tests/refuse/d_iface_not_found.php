@@ -1,6 +1,6 @@
 <?php
 echo "before\n";
-class C implements Nope // refused here
+class C implements Nope
 {
 }
 echo "after\n";

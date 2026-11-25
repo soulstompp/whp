@@ -139,8 +139,8 @@ pub fn const_of(find: Classes<'_>, c: &'static Class, name: &[u8]) -> Option<(&'
 /// What a method's lowercased name finds on class `c` from code running in `scope`.
 pub enum Method<'c> {
     Found(&'c MethodEntry),
-    /// One the class has that the running code may not reach, private where true.
-    Hidden(bool),
+    /// One the class has that the running code may not reach.
+    Hidden(&'c MethodEntry),
     Missing,
 }
 
@@ -162,7 +162,7 @@ pub fn find_method(
     }
     match c.method(key) {
         Some(m) if reaches(find, scope, m.vis, &m.owner, &m.root) => Method::Found(m),
-        Some(m) => Method::Hidden(m.vis == Visibility::Private),
+        Some(m) => Method::Hidden(m),
         None => Method::Missing,
     }
 }

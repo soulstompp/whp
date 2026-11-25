@@ -7,8 +7,8 @@ echo "4: "; class Deep { public $o; function __construct() { $this->o = new stdC
 echo "5: "; var_dump($x == $y, $x === $y, $y === $y);
 echo "6: "; class C2 { public $n = 0; function __clone() { $this->n++; } } $c = new C2; $c2 = clone $c; $c3 = clone $c2; echo $c->n, $c2->n, $c3->n, "\n";
 echo "7: "; class C3 { private function __clone() {} static function dup($o) { return clone $o; } } $p = new C3; echo get_class(C3::dup($p)), "\n";
-// 8: at 5b2
-// 9: at 5b2
+echo "8: "; try { clone new C3; } catch (Error $e) { echo $e->getMessage(), "\n"; }
+echo "9: "; try { $z = 5; clone $z; } catch (Error $e) { echo get_class($e), ": ", $e->getMessage(), "\n"; }
 echo "10: "; $r = 1; $h = new stdClass; $h->r = &$r; $k = clone $h; $k->r = 2; echo $r, "\n";
 echo "11: "; $s = new stdClass; $s->a = 1; $t = clone $s; $t->b = 2; var_dump(isset($s->b));
 echo "12: "; $u = clone(new Cl); echo $u->a, "\n";

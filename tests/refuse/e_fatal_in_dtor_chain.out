@@ -1,0 +1,8 @@
+end
+A dtor
+
+Fatal error: Uncaught Error: Call to undefined function undefined_call() in @@WHP_CORPUS@@/e_fatal_in_dtor_chain.php:2
+Stack trace:
+#0 [internal function]: A->__destruct()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/e_fatal_in_dtor_chain.php on line 2

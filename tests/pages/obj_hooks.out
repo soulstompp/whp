@@ -1,3 +1,5 @@
 3: 1
+4: Error: Cannot modify private(set) property V::$n from global scope
 9: 1
+10: Cannot indirectly modify protected(set) property X::$items from global scope
 14: z

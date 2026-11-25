@@ -1,4 +1,4 @@
 <?php
 echo "a\n";
-function g(&$x) {} g($GLOBALS["this"]); // refused here
+function g(&$x) {} g($GLOBALS["this"]);
 echo "b\n";

@@ -1,6 +1,6 @@
 <?php
 echo "before\n";
-interface J extends Nope // refused here
+interface J extends Nope
 {
 }
 echo "after\n";

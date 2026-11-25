@@ -1,7 +1,7 @@
 <?php
 echo "before\n";
 class A {}
-class C // refused here
+class C
 {
     use A;
 }

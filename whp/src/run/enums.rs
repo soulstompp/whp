@@ -9,11 +9,13 @@
 use super::*;
 use crate::compile::{Backing, EnumCase};
 
-/// What a backed enum meets at its first use where a case's value is not of its backing type.
-const CASE_TYPE: &str = "an enum case whose value is not of its enum's type, an error PHP throws";
-
-/// What a backed enum meets at its first use where two cases share a value.
-const DUPLICATE: &str = "an enum whose cases share a value, an error PHP throws";
+/// A backing type as PHP's messages name it.
+fn backing_word(b: Backing) -> &'static [u8] {
+    match b {
+        Backing::Int => b"int",
+        Backing::Str => b"string",
+    }
+}
 
 /// One of the methods PHP gives every enum, or every backed one.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -24,6 +26,15 @@ pub(super) enum EnumCall {
 }
 
 impl EnumCall {
+    /// Its name, as PHP writes it.
+    pub(super) fn name(self) -> &'static [u8] {
+        match self {
+            EnumCall::Cases => b"cases",
+            EnumCall::From => b"from",
+            EnumCall::TryFrom => b"tryFrom",
+        }
+    }
+
     /// The method lowercased `key` names on `class`, where it is one PHP gives it.
     pub(super) fn of(class: &Class, key: &[u8]) -> Option<EnumCall> {
         if class.kin.kind != ClassKind::Enum {
@@ -107,8 +118,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             (Backing::Int, Value::Int(_)) | (Backing::Str, Value::Str(_))
         );
         if !fits {
+            let mut m = b"Enum case type ".to_vec();
+            m.extend_from_slice(type_name(v).as_bytes());
+            m.extend_from_slice(b" does not match enum backing type ");
+            m.extend_from_slice(backing_word(backing));
             self.blocks.release_temp(v);
-            return Err(Refusal::at(CASE_TYPE, line));
+            return Err(Refusal::throws(TYPE_ERROR, m, line));
         }
         let v = self.blocks.settle(v, 0);
         self.enum_values.insert(id, v);
@@ -122,11 +137,17 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let mut values: Vec<Value> = Vec::with_capacity(class.cases.len());
         for case in &class.cases {
             let v = self.case_value(class, case, line)?;
-            if values
+            if let Some(j) = values
                 .iter()
-                .any(|&w| identical(&self.blocks, v, w, line).unwrap_or(false))
+                .position(|&w| identical(&self.blocks, v, w, line).unwrap_or(false))
             {
-                return Err(Refusal::at(DUPLICATE, line));
+                let mut m = b"Duplicate value in enum ".to_vec();
+                m.extend_from_slice(&class.name);
+                m.extend_from_slice(b" for cases ");
+                m.extend_from_slice(&class.cases[j].name);
+                m.extend_from_slice(b" and ");
+                m.extend_from_slice(&case.name);
+                return Err(Refusal::throws(ERROR, m, line));
             }
             values.push(v);
         }
@@ -148,6 +169,18 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     ) -> Result<(), Refusal> {
         let args: Vec<Value> = self.stack.split_off(at);
         let r = self.enum_answer(call, class, &args, line);
+        // What PHP throws in the call it throws inside it, the call the trace's first entry.
+        let r = match r {
+            Err(r) if r.thrown.is_some() => {
+                let inside = (Some(&class.name[..]), call.name(), &args[..]);
+                let thrown = self.throw_named(r, Some(inside), line);
+                for a in args {
+                    self.blocks.release_temp(a);
+                }
+                return thrown;
+            }
+            r => r,
+        };
         for a in args {
             self.blocks.release_temp(a);
         }
@@ -163,11 +196,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         line: u32,
     ) -> Result<Value, Refusal> {
         let name = String::from_utf8_lossy(&class.name).into_owned();
-        let shown = match call {
-            EnumCall::Cases => "cases",
-            EnumCall::From => "from",
-            EnumCall::TryFrom => "tryFrom",
-        };
+        let shown = String::from_utf8_lossy(call.name());
         let want = usize::from(call != EnumCall::Cases);
         if args.len() != want {
             return Err(Refusal::at(
@@ -193,11 +222,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             return Ok(Value::Array(a));
         }
         let backing = class.kin.backing.expect("a backed enum");
-        let wrong = || {
-            Refusal::at(
-                format!("{name}::{shown}() given a value its enum's type does not take, an error PHP throws"),
-                line,
-            )
+        let wrong = |b: &Blocks, v: Value| {
+            let ty = match backing {
+                Backing::Int => "int",
+                Backing::Str => "string|int",
+            };
+            let mut m = format!("{name}::{shown}(): Argument #1 ($value) must be of type {ty}, ")
+                .into_bytes();
+            m.extend_from_slice(&type_shown(b, v));
+            m.extend_from_slice(b" given");
+            Refusal::throws(TYPE_ERROR, m, line)
         };
         // The argument is taken as an `int|string` parameter takes it, then as the enum's type.
         let key = match (backing, args[0]) {
@@ -207,7 +241,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             (Backing::Int, Value::Str(s)) => match numeric(self.blocks.bytes(s)) {
                 Numeric::Int(i) => Value::Int(i),
                 Numeric::Float(x) => super::typed::whole(x, true, line)?,
-                _ => return Err(wrong()),
+                _ => return Err(wrong(&self.blocks, args[0])),
             },
             (Backing::Str, Value::Str(s)) => Value::Str(s),
             (Backing::Str, Value::Int(i)) => {
@@ -219,7 +253,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     line,
                 ));
             }
-            _ => return Err(wrong()),
+            (Backing::Str, Value::Bool(_) | Value::Float(_)) => {
+                return Err(Refusal::at(
+                    format!("{name}::{shown}() given a scalar a string enum converts as PHP does"),
+                    line,
+                ));
+            }
+            (_, v) => return Err(wrong(&self.blocks, v)),
         };
         let place = std::ptr::from_ref(class) as usize;
         if !self.enums_made.contains(&place) {
@@ -235,10 +275,23 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         match call {
             EnumCall::TryFrom => Ok(Value::Null),
-            _ => Err(Refusal::at(
-                format!("{name}::from() given a value no case has, an error PHP throws"),
-                line,
-            )),
+            _ => {
+                let mut m = match key {
+                    Value::Int(i) => i.to_string().into_bytes(),
+                    _ => {
+                        let mut q = b"\"".to_vec();
+                        q.extend_from_slice(self.blocks.bytes(match key {
+                            Value::Str(s) => s,
+                            _ => unreachable!("an int or a string"),
+                        }));
+                        q.push(b'"');
+                        q
+                    }
+                };
+                m.extend_from_slice(b" is not a valid backing value for enum ");
+                m.extend_from_slice(&class.name);
+                Err(Refusal::throws(b"ValueError", m, line))
+            }
         }
     }
 }

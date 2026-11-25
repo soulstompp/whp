@@ -6,5 +6,5 @@ enum E: string
     case B = "x";
 }
 echo "middle\n";
-echo E::B->value, "\n"; // refused here
+echo E::B->value, "\n";
 echo "after\n";

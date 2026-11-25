@@ -1,6 +1,6 @@
 <?php
 echo "before\n";
-interface I extends I // refused here
+interface I extends I
 {
 }
 echo "after\n";

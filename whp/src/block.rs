@@ -1534,10 +1534,11 @@ impl Blocks {
             return self.set_slot(d, key, s, line);
         }
         if class.kin.is_readonly || class.kin.kind == crate::parse::ClassKind::Enum {
-            return Err(Refusal::at(
-                "a property made on an object of a readonly class or an enum, an error PHP throws",
-                line,
-            ));
+            let mut m = b"Cannot create dynamic property ".to_vec();
+            m.extend_from_slice(&class.name);
+            m.extend_from_slice(b"::$");
+            m.extend_from_slice(self.bytes(name));
+            return Err(Refusal::throws(b"Error", m, line));
         }
         if !class.dynamic {
             return Err(Refusal::at(
@@ -1915,10 +1916,9 @@ impl Blocks {
             At::Var(d, name) => Ok(self.put_var(d, Name::Page(name), s)),
             // A variable named `this` by a name made at run time is `$this`, which PHP refuses to
             // write; whp never sets one, so a slot made for it is always a write.
-            At::Named(_, Key::Str(n)) if self.bytes(n) == b"this" => Err(Refusal::at(
-                "re-assigning $this, which PHP throws for",
-                line,
-            )),
+            At::Named(_, Key::Str(n)) if self.bytes(n) == b"this" => {
+                Err(Refusal::throws(b"Error", "Cannot re-assign $this", line))
+            }
             At::Named(d, k) => {
                 let bytes = self.global_name(k).into_boxed_slice();
                 let old = match k {
@@ -1950,8 +1950,8 @@ impl Blocks {
         }
     }
 
-    /// The types of the typed properties that hold cell `c` now.
-    fn ref_types(&self, c: CellRef) -> Vec<&'static crate::compile::PropType> {
+    /// The typed properties that hold cell `c` now: each object, the property's place, its type.
+    fn ref_types(&self, c: CellRef) -> Vec<(ObjRef, u32, &'static crate::compile::PropType)> {
         self.typed_refs
             .iter()
             .filter(|&&(held, o, i)| {
@@ -1962,7 +1962,7 @@ impl Blocks {
             })
             .filter_map(|&(_, o, i)| {
                 let class: &'static Class = self.object(o).class;
-                class.info[i as usize].ty.as_ref()
+                class.info[i as usize].ty.as_ref().map(|t| (o, i, t))
             })
             .collect()
     }
@@ -1988,8 +1988,9 @@ impl Blocks {
         let types = self.ref_types(c);
         let home = self.cell(c).home as usize;
         let mut fitted = v;
-        for t in types {
-            fitted = crate::run::fit_value(self, t, fitted, home, line, &|_, _, _| false)?;
+        for (o, i, t) in types {
+            fitted = crate::run::fit_value(self, t, fitted, home, line, &|_, _, _| false)
+                .map_err(|r| crate::run::ref_misfit(self, (o, i), fitted, r))?;
         }
         Ok(fitted)
     }
@@ -3476,6 +3477,7 @@ mod tests {
             info: vec![crate::compile::PropInfo {
                 vis: crate::parse::Visibility::Public,
                 owner: b"node".as_slice().into(),
+                owner_name: b"Node".as_slice().into(),
                 root: b"node".as_slice().into(),
                 key: b"next".as_slice().into(),
                 ty: None,

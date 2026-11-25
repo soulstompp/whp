@@ -70,6 +70,7 @@ fn node_weight(n: Node<'_, '_>) -> u64 {
         | Expr::Line(_)
         | Expr::Refused { .. }
         | Expr::Constant(..)
+        | Expr::Undefined(..)
         | Expr::Magic(..) => 0,
         Expr::Bin(BinOp::And | BinOp::Or, ..) => weight(longest::AND),
         Expr::Bin(BinOp::Concat, ..) => weight(longest::CONCAT),
@@ -154,6 +155,7 @@ fn expr_parts<'a, 's>(x: &'a Expr<'s>, f: &mut impl FnMut(&'a Expr<'s>)) {
         | Expr::Line(_)
         | Expr::Refused { .. }
         | Expr::Constant(..)
+        | Expr::Undefined(..)
         | Expr::Magic(..) => {}
         Expr::Interp(parts, _) => {
             for p in parts {
@@ -440,6 +442,7 @@ fn take_parts<'s>(x: &mut Expr<'s>, out: &mut Vec<Expr<'s>>) {
         | Expr::Line(_)
         | Expr::Refused { .. }
         | Expr::Constant(..)
+        | Expr::Undefined(..)
         | Expr::Magic(..) => {}
         Expr::Interp(parts, _) => {
             for p in parts.drain(..) {

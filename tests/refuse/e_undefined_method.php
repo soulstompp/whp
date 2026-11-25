@@ -1,3 +1,3 @@
 <?php
 class A {}
-(new A)->missing(); // refused here
+(new A)->missing();

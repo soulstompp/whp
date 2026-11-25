@@ -6,22 +6,39 @@
 //! properties, and class constants computed at their first use.
 
 use super::*;
-use crate::compile::{CExpr, ClassSpec, MethodRef};
+use crate::compile::{CExpr, ClassSpec, MethodEntry, MethodRef};
 use crate::family::{self, Method, Prop};
 use crate::parse::{ClassKind, Visibility};
 
 /// How many constants may wait on one another's values at once for whp to compute them.
 const CONST_CHAIN: usize = 64;
 
-/// What reaching a member the running code may not reach meets.
-fn hidden(what: &str, private: bool) -> String {
-    format!(
-        "{what} {} from outside its reach, an error PHP throws",
-        match private {
-            true => "private",
-            false => "protected",
-        }
-    )
+/// What PHP throws reaching a property, a static property or a constant, `what`, that the running
+/// code may not reach, named `named` (`C::$p`, `C::X`).
+fn hidden(what: &[u8], private: bool, named: &[u8], line: u32) -> Refusal {
+    let mut m = b"Cannot access ".to_vec();
+    m.extend_from_slice(vis_word(private));
+    m.push(b' ');
+    m.extend_from_slice(what);
+    m.push(b' ');
+    m.extend_from_slice(named);
+    Refusal::throws(ERROR, m, line)
+}
+
+/// A member's visibility, as PHP's messages name it.
+fn vis_word(private: bool) -> &'static [u8] {
+    match private {
+        true => b"private",
+        false => b"protected",
+    }
+}
+
+/// A member of class `class` by name, as PHP's messages write it: `sep` is `::` or `::$`.
+pub(super) fn member(class: &[u8], sep: &[u8], name: &[u8]) -> Vec<u8> {
+    let mut m = class.to_vec();
+    m.extend_from_slice(sep);
+    m.extend_from_slice(name);
+    m
 }
 
 impl<S: Store + ?Sized> Machine<'_, S> {
@@ -50,7 +67,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     ) -> Result<&'static Class, Refusal> {
         let outside = || Refusal::at("self, parent or static outside a class", line);
         match spec {
-            ClassSpec::Named(n) => self.class(&f.page.names[n as usize], line),
+            ClassSpec::Named(n, spelled) => self.class(
+                &f.page.names[n as usize],
+                &f.page.names[spelled as usize],
+                line,
+            ),
             ClassSpec::Own => f.class.ok_or_else(outside),
             ClassSpec::Called => f.called.ok_or_else(outside),
             ClassSpec::Parent => {
@@ -61,14 +82,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             ClassSpec::Dynamic => match named.expect("a class named by a value") {
                 Value::Str(s) => {
                     let bytes = self.blocks.bytes(s);
-                    let key = bytes
-                        .strip_prefix(b"\\")
-                        .unwrap_or(bytes)
-                        .to_ascii_lowercase();
-                    self.class(&key, line)
+                    let spelled = bytes.strip_prefix(b"\\").unwrap_or(bytes).to_vec();
+                    self.class(&spelled.to_ascii_lowercase(), &spelled, line)
                 }
                 Value::Object(o) => Ok(self.blocks.class_of(o)),
-                _ => Err(Refusal::at(NOT_A_CLASS_NAME, line)),
+                _ => Err(Refusal::throws(ERROR, NOT_A_CLASS_NAME, line)),
             },
         }
     }
@@ -105,7 +123,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Prop::Declared(i) => Ok(Some(At::Declared(o, i as u32))),
             Prop::Made => Ok(Some(At::Prop(o, name))),
             Prop::Hidden(_) | Prop::Static if quiet => Ok(None),
-            Prop::Hidden(private) => Err(Refusal::at(hidden("a property", private), line)),
+            Prop::Hidden(private) => Err(hidden(
+                b"property",
+                private,
+                &member(&class.name, b"::$", self.blocks.bytes(name)),
+                line,
+            )),
             Prop::Static => Err(Refusal::at(
                 "a static property reached as an object's, a notice PHP prints",
                 line,
@@ -122,11 +145,56 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             == Prop::Declared(pos)
     }
 
-    /// The method lowercased `key` names on an object of `class`, called through `->`.
+    /// Where the running code is, as PHP's messages name it: `global scope`, or `scope C`.
+    pub(super) fn scope_words(&self) -> Vec<u8> {
+        match self.scope_class() {
+            Some(c) => member(b"scope ", b"", &c.name),
+            None => b"global scope".to_vec(),
+        }
+    }
+
+    /// What PHP throws calling method `m`, which the running code may not reach, by the name
+    /// `spelled`; a constructor by its own name.
+    pub(super) fn hidden_method(&self, m: &MethodEntry, spelled: &[u8], line: u32) -> Refusal {
+        let owner = self.declared_class(&m.owner).map_or(&m.owner, |c| &c.name);
+        let private = m.vis == Visibility::Private;
+        let mut s = b"Call to ".to_vec();
+        s.extend_from_slice(vis_word(private));
+        let name = match &*m.key {
+            b"__construct" => &m.name[..],
+            _ => {
+                s.extend_from_slice(b" method");
+                spelled
+            }
+        };
+        s.push(b' ');
+        s.extend_from_slice(&member(owner, b"::", name));
+        s.extend_from_slice(b"() from ");
+        s.extend_from_slice(&self.scope_words());
+        Refusal::throws(ERROR, s, line)
+    }
+
+    /// Method `m` by its declaring class's name and its own, as PHP's messages write it: `C::m`.
+    fn declared_name(&self, m: &MethodEntry) -> Vec<u8> {
+        let owner = self.declared_class(&m.owner).map_or(&m.owner, |c| &c.name);
+        member(owner, b"::", &m.name)
+    }
+
+    /// What PHP throws calling a method `class` does not have, by the name `spelled`.
+    pub(super) fn undefined_method(&self, class: &Class, spelled: &[u8], line: u32) -> Refusal {
+        let mut s = b"Call to undefined method ".to_vec();
+        s.extend_from_slice(&member(&class.name, b"::", spelled));
+        s.extend_from_slice(b"()");
+        Refusal::throws(ERROR, s, line)
+    }
+
+    /// The method lowercased `key` names on an object of `class`, called through `->` by the
+    /// name `spelled`.
     pub(super) fn instance_method(
         &self,
         class: &'static Class,
         key: &[u8],
+        spelled: Str,
         line: u32,
     ) -> Result<Callee, Refusal> {
         let find = |k: &[u8]| self.declared_class(k);
@@ -135,11 +203,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 let (page, f) = self.func_at(class, m.at);
                 Ok(Callee::Method(page, f))
             }
-            Method::Hidden(private) => Err(Refusal::at(hidden("a method", private), line)),
-            Method::Missing => Err(Refusal::at(
-                "a call to a method its class does not have, an error PHP throws",
-                line,
-            )),
+            Method::Hidden(m) => Err(self.hidden_method(m, self.blocks.bytes(spelled), line)),
+            Method::Missing => Err(self.undefined_method(class, self.blocks.bytes(spelled), line)),
         }
     }
 
@@ -152,7 +217,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if class.ctor.is_none() {
             return Ok(Callee::NoCtor);
         }
-        self.instance_method(class, b"__construct", line)
+        self.instance_method(class, b"__construct", Str::Page(b"__construct"), line)
     }
 
     /// The method lowercased `key` names on `class`, called through `::` in frame `f` as `spec`
@@ -165,6 +230,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         spec: ClassSpec,
         class: &'static Class,
         key: &[u8],
+        spelled: &[u8],
         line: u32,
     ) -> Result<Callee, Refusal> {
         if class.kin.kind == ClassKind::Trait {
@@ -179,21 +245,14 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let find = |k: &[u8]| self.declared_class(k);
         let m = match family::find_method(&find, f.class, class, key) {
             Method::Found(m) if m.is_abstract => {
-                return Err(Refusal::at(
-                    "an abstract method called, an error PHP throws",
-                    line,
-                ));
+                let mut s = b"Cannot call abstract method ".to_vec();
+                s.extend_from_slice(&self.declared_name(m));
+                s.extend_from_slice(b"()");
+                return Err(Refusal::throws(ERROR, s, line));
             }
             Method::Found(m) => m,
-            Method::Hidden(private) => {
-                return Err(Refusal::at(hidden("a method", private), line));
-            }
-            Method::Missing => {
-                return Err(Refusal::at(
-                    "a call to a static method its class does not have, an error PHP throws",
-                    line,
-                ));
-            }
+            Method::Hidden(m) => return Err(self.hidden_method(m, spelled, line)),
+            Method::Missing => return Err(self.undefined_method(class, spelled, line)),
         };
         let (page, func) = self.func_at(class, m.at);
         if m.is_static {
@@ -221,10 +280,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     called: self.blocks.class_of(o),
                 })
             }
-            _ => Err(Refusal::at(
-                "a method that is not static called statically, an error PHP throws",
-                line,
-            )),
+            _ => {
+                let mut s = b"Non-static method ".to_vec();
+                s.extend_from_slice(&self.declared_name(m));
+                s.extend_from_slice(b"() cannot be called statically");
+                Err(Refusal::throws(ERROR, s, line))
+            }
         }
     }
 
@@ -249,10 +310,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let Some((decl, i)) = family::static_of(&find, class, name) else {
             return match quiet {
                 true => Ok(None),
-                false => Err(Refusal::at(
-                    "a static property its class does not declare, an error PHP throws",
-                    line,
-                )),
+                false => {
+                    let mut s = b"Access to undeclared static property ".to_vec();
+                    s.extend_from_slice(&member(&class.name, b"::$", name));
+                    Err(Refusal::throws(ERROR, s, line))
+                }
             };
         };
         let s = &decl.statics[i];
@@ -266,8 +328,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if !family::reaches(&find, scope, s.vis, &decl.key, &root.key) {
             return match quiet {
                 true => Ok(None),
-                false => Err(Refusal::at(
-                    hidden("a static property", s.vis == Visibility::Private),
+                false => Err(hidden(
+                    b"property",
+                    s.vis == Visibility::Private,
+                    &member(&class.name, b"::$", name),
                     line,
                 )),
             };
@@ -329,22 +393,23 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         line: u32,
     ) -> Result<Value, Refusal> {
         if class.kin.kind == ClassKind::Trait {
-            return Err(Refusal::at(
-                "a trait's constant read on the trait, an error PHP throws",
-                line,
-            ));
+            let mut s = b"Cannot access trait constant ".to_vec();
+            s.extend_from_slice(&member(&class.name, b"::", name));
+            s.extend_from_slice(b" directly");
+            return Err(Refusal::throws(ERROR, s, line));
         }
         let find = |k: &[u8]| self.declared_class(k);
         let Some((decl, i)) = family::const_of(&find, class, name) else {
-            return Err(Refusal::at(
-                "a class constant that is not declared, an error PHP throws",
-                line,
-            ));
+            let mut s = b"Undefined constant ".to_vec();
+            s.extend_from_slice(&member(&class.name, b"::", name));
+            return Err(Refusal::throws(ERROR, s, line));
         };
         let k = &decl.consts[i];
         if !family::reaches(&find, scope, k.vis, &decl.key, &decl.key) {
-            return Err(Refusal::at(
-                hidden("a class constant", k.vis == Visibility::Private),
+            return Err(hidden(
+                b"constant",
+                k.vis == Visibility::Private,
+                &member(&class.name, b"::", name),
                 line,
             ));
         }
@@ -372,7 +437,14 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let v = self.eval(&k.value, decl, k.line);
         self.const_busy.pop();
         let v = match (v, &k.ty) {
-            (Ok(v), Some(t)) => self.fit_const(t, v, line),
+            (Ok(v), Some(t)) => {
+                let named = member(&decl.name, b"::", &k.name);
+                let fitted = self.fit_const(&named, t, v, line);
+                if fitted.is_err() {
+                    self.blocks.release_temp(v);
+                }
+                fitted
+            }
             (v, _) => v,
         };
         let v = self.blocks.settle(v?, 0);
@@ -507,7 +579,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 name,
                 line,
             } => {
-                let mut c = self.class(class, *line)?;
+                let mut c = self.class(class, class, *line)?;
                 if *parent {
                     let find = |k: &[u8]| self.declared_class(k);
                     c = family::parent_of(&find, c).ok_or_else(|| Refusal::at(REJECTED, *line))?;
@@ -574,7 +646,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             });
             return Ok(Value::Bool(found));
         }
-        let c = self.class(&key, line)?;
+        let c = self.class(&key, class.strip_prefix(b"\\").unwrap_or(class), line)?;
         self.class_const(c, name, scope, line)
     }
 }

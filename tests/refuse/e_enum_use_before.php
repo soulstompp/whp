@@ -1,4 +1,4 @@
 <?php
 echo "before\n";
-echo E::A->name, "\n"; // refused here
+echo E::A->name, "\n";
 enum E { case A; }

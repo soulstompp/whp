@@ -1,4 +1,4 @@
 <?php
 echo "a\n";
-$n = "this"; $$n .= "x"; // refused here
+$n = "this"; $$n .= "x";
 echo "b\n";

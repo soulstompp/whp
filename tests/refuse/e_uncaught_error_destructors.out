@@ -1,0 +1,8 @@
+~local
+
+Fatal error: Uncaught Error: Call to undefined function undefined_fn() in @@WHP_CORPUS@@/e_uncaught_error_destructors.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/e_uncaught_error_destructors.php(5): f()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/e_uncaught_error_destructors.php on line 3
+~global

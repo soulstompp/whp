@@ -1,3 +1,3 @@
 <?php
-class A { static function s() { return $this->x; } } // refused here
+class A { static function s() { return $this->x; } }
 echo A::s();

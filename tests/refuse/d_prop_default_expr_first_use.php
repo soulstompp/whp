@@ -6,5 +6,5 @@ class A
     const Y = "a";
 }
 echo "middle\n";
-$a = new A; // refused here
+$a = new A;
 echo "after\n";

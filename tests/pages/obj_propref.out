@@ -8,7 +8,9 @@
   [0]=>
   int(1)
 }
-10: 7
+8: Cannot assign string to reference held by property P::$t of type int
+9: int(42)
+10: 43
 11: 3
 12: n
 13: {"a":{"b":2,"c":3}}
@@ -42,9 +44,11 @@
 26: {"1":2}
 27: abcabc
 28: 36
+29: Cannot assign string to property P::$t of type int
 30: 12
 31: nested
 32: 2
+34: Cannot assign null to reference held by property P::$t of type int
 35: int(2)
 36: {"list":[1,2],"n":2}
 37: 9

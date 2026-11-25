@@ -1,3 +1,3 @@
 <?php
 $x = 5;
-$y = clone $x; // refused here
+$y = clone $x;

@@ -1,3 +1,3 @@
 <?php
 class A {}
-echo A::NOPE; // refused here
+echo A::NOPE;

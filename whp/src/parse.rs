@@ -538,6 +538,8 @@ pub enum Expr<'s> {
     },
     /// A constant PHP has and whp does not, by its name, and its line.
     Constant(&'static str, u32),
+    /// A constant no one has, by its name, and its line.
+    Undefined(&'s [u8], u32),
     /// `new C(args)`, and the line of `new`.
     New {
         class: ClassRef<'s>,
@@ -2758,6 +2760,7 @@ fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             b"JSON_ERROR_UTF16" => Expr::Int(10),
             _ => match crate::builtins::php_constant(text) {
                 Some(name) => Expr::Constant(name, t.line),
+                None if !text.contains(&b'\\') => Expr::Undefined(text, t.line),
                 None => Expr::Refused {
                     what: "constants",
                     line: t.line,
@@ -3865,10 +3868,9 @@ mod tests {
             refusal("<?php echo 1;\n$a = new static(1);"),
             ("objects".into(), 2)
         );
-        assert_eq!(
-            refusal("<?php\nfunction f() {\n return $this\n->b(); }"),
-            ("$this outside an object, an error PHP throws".into(), 3)
-        );
+        // `$this` outside an object compiles: PHP throws where it is read.
+        let src = b"<?php\nfunction f() {\n return $this\n->b(); }";
+        assert!(crate::compile::compile_page(b"/t.php", src).is_ok());
         assert_eq!(
             refusal("<?php\necho 1;\necho new C\n->m();"),
             ("cannot parse at `->`".into(), 4)
@@ -3889,9 +3891,9 @@ mod tests {
                 3
             )
         );
-        // `instanceof` runs; a constant is refused where it is compiled.
+        // `instanceof` runs; a constant in a namespace is refused where it is compiled.
         assert_eq!(
-            refusal("<?php\n$a instanceof B;\nfunction f() { return FOO; }"),
+            refusal("<?php\n$a instanceof B;\nfunction f() { return \\A\\FOO; }"),
             ("constants".into(), 3)
         );
         // A constant PHP has and whp does not is refused by its name.

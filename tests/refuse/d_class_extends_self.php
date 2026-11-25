@@ -1,6 +1,6 @@
 <?php
 echo "before\n";
-class A extends A // refused here
+class A extends A
 {
 }
 echo "after\n";

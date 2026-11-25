@@ -4,5 +4,5 @@ interface I
 {
     static function m();
 }
-echo I::m(), "\n"; // refused here
+echo I::m(), "\n";
 echo "after\n";

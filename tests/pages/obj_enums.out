@@ -16,6 +16,8 @@ bool(false)
   enum(Num::Ten)
 }
 6: TwonullTen
+7: ValueError: 3 is not a valid backing value for enum Num
+8: "z" is not a valid backing value for enum Str
 9: b10
 10: enum(Str::A)
 11: Suit Enum
@@ -36,6 +38,9 @@ bool(true)
 16: h
 17: objectSuit
 18: y1
+19: Cannot instantiate enum Suit
+20: Trying to clone an uncloneable object of class Suit
+21: Cannot create dynamic property Suit::$x
 22: Spades
 23: array(2) {
   ["name"]=>
@@ -52,6 +57,7 @@ enum(Str::A)
 28: UnitEnum,BackedEnum|UnitEnum
 29: int(2)
 30: bool(true)
+31: Cannot modify readonly property Suit::$name
 32: bool(true)
 bool(false)
 bool(true)

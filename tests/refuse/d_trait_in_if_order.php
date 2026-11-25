@@ -1,6 +1,6 @@
 <?php
 echo "before\n";
-class C // refused here
+class C
 {
     use T;
 }

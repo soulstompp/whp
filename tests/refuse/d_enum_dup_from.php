@@ -6,5 +6,5 @@ enum E: int
     case B = 1;
 }
 echo "middle\n";
-var_dump(E::tryFrom(1)); // refused here
+var_dump(E::tryFrom(1));
 echo "after\n";

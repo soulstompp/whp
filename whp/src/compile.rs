@@ -34,9 +34,6 @@ const OBJECTS: &str = "objects";
 /// or none from one of any other type.
 const RETURN_REJECTED: &str =
     "a return its return type rejects, which PHP rejects as it compiles the page";
-/// What `$this` meets where no object is: at a page's top level, in a function, or in a static
-/// method.
-pub(crate) const THIS_OUTSIDE: &str = "$this outside an object, an error PHP throws";
 /// How deeply a constant expression may nest for whp to compute it.
 const CONST_DEPTH: u32 = 64;
 
@@ -237,11 +234,13 @@ pub struct Kin {
 /// A class by its lowercased name and as declared.
 pub type Named = (Box<[u8]>, Box<[u8]>);
 
-/// An interface or a trait a class's statement must find declared: by lowercased name, the kind
-/// it must be, and its place among the page's classes where the page declares it once.
+/// An interface or a trait a class's statement must find declared: by lowercased name and as
+/// written, the kind it must be, and its place among the page's classes where the page declares
+/// it once.
 #[derive(Debug)]
 pub struct Need {
     pub key: Box<[u8]>,
+    pub name: Box<[u8]>,
     pub kind: ClassKind,
     pub on_page: Option<u32>,
 }
@@ -263,6 +262,8 @@ pub struct Parent {
 pub struct PropInfo {
     pub vis: Visibility,
     pub owner: Box<[u8]>,
+    /// The class that declares it, by its name as declared.
+    pub owner_name: Box<[u8]>,
     pub root: Box<[u8]>,
     pub key: Box<[u8]>,
     /// Its declared type, if any.
@@ -705,8 +706,13 @@ pub enum Op {
     JumpIfNotNullKeep(u32),
     /// Jumps when the parameter was given; its default is computed otherwise.
     JumpIfBound(u32, u32),
-    /// Finds the function a call names, before its arguments run, as PHP finds it.
-    Find(u32),
+    /// `$this` read where there is none, which PHP throws for.
+    NoThis,
+    /// A constant no one has, by its name, which PHP throws for.
+    UndefinedConstant(u32),
+    /// Finds the function a call names, by its lowercased name, before its arguments run, as PHP
+    /// finds it; `spelled` is its name as the page writes it.
+    Find { key: u32, spelled: u32 },
     /// The argument at position `n` that is a place, its keys on the stack: its slot made for a
     /// write and passed as its cell where the function found takes `n` by reference, and its
     /// value read otherwise.
@@ -963,8 +969,8 @@ pub enum Root {
 /// The class an instruction names.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ClassSpec {
-    /// By its lowercased name.
-    Named(u32),
+    /// By its lowercased name, and its name as the page writes it.
+    Named(u32, u32),
     /// `self`: the class whose method runs.
     Own,
     /// `parent`: that class's parent.
@@ -1525,17 +1531,13 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         Ok(self.name(name))
     }
 
-    /// `$this`, read: the variable a method's call binds to its object. Anywhere else PHP throws:
-    /// outside a class as the page is compiled, and in a static method when the read is reached.
+    /// `$this`, read: the variable a method's call binds to its object. Anywhere else, outside a
+    /// class or in a static method, PHP throws when the read is reached.
     fn this(&mut self, e: &mut Emitter) -> Result<u32, Refusal> {
-        match e.class {
-            Some(_) if e.is_static => {
-                e.emit(Op::Refuse(THIS_OUTSIDE));
-                Ok(self.name(b"this"))
-            }
-            Some(_) => Ok(self.name(b"this")),
-            None => self.refuse(e, THIS_OUTSIDE),
+        if e.class.is_none() || e.is_static {
+            e.emit(Op::NoThis);
         }
+        Ok(self.name(b"this"))
     }
 
     /// The class a `new`, a `::` or an `instanceof` names: by its lowercased name as written, or
@@ -1543,7 +1545,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
     /// class, and `parent` in a class with none, PHP rejects as the page is compiled.
     fn class_spec(&mut self, e: &Emitter, class: &ClassRef<'_>) -> Result<ClassSpec, Refusal> {
         Ok(match class {
-            ClassRef::Named(n) => ClassSpec::Named(self.name(&n.to_ascii_lowercase())),
+            ClassRef::Named(n) => {
+                let spelled = self.name(n.strip_prefix(b"\\").unwrap_or(n));
+                ClassSpec::Named(self.name(&n.to_ascii_lowercase()), spelled)
+            }
             _ if e.class.is_none() && !matches!(class, ClassRef::Dynamic(_)) => {
                 return self.refuse(e, OBJECTS);
             }
@@ -1583,6 +1588,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             .iter()
             .map(|n| Need {
                 key: n.to_ascii_lowercase().into(),
+                name: (*n).into(),
                 kind: ClassKind::Interface,
                 on_page: None,
             })
@@ -1626,6 +1632,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 if !needs.iter().any(|n| *n.key == *k) {
                     needs.push(Need {
                         key: k.into(),
+                        name: (*t).into(),
                         kind: ClassKind::Trait,
                         on_page: None,
                     });
@@ -1655,6 +1662,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             PropInfo {
                 vis,
                 owner: key.clone(),
+                owner_name: c.name.into(),
                 root: key.clone(),
                 key: mangled(vis, c.name, name),
                 ty: ty.and_then(|t| prop_type(t, c.name).ok()),
@@ -1907,6 +1915,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 info.push(PropInfo {
                     vis: Visibility::Public,
                     owner: key.clone(),
+                    owner_name: c.name.into(),
                     root: key.clone(),
                     key: name.into(),
                     ty: Some(PropType {
@@ -2699,6 +2708,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             Expr::Constant(name, line) => {
                 at.at_line(*line);
                 return self.refuse(&at, format!("the constant {name}"));
+            }
+            Expr::Undefined(_, line) => {
+                at.at_line(*line);
+                return self.refuse(&at, "constants");
             }
             Expr::Refused { what, line } => {
                 at.at_line(*line);
@@ -3763,7 +3776,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 ));
                 Ok(())
             }
-            Expr::Refused { .. } | Expr::Constant(..) => self.expr(e, value),
+            Expr::Refused { .. } | Expr::Constant(..) | Expr::Undefined(..) => self.expr(e, value),
             _ => self.refuse(
                 e,
                 "a list bound by reference to a value that is not a place, which PHP refuses",
@@ -3923,7 +3936,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         }
         e.at_line(line);
         let n = self.name(&name.to_ascii_lowercase());
-        e.emit(Op::Find(n));
+        let spelled = self.name(name);
+        e.emit(Op::Find { key: n, spelled });
         self.args(e, args)?;
         e.at_line(line);
         e.emit(Op::Call {
@@ -4799,6 +4813,11 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 e.at_line(*line);
                 return self.refuse(e, format!("the constant {name}"));
             }
+            Expr::Undefined(name, line) => {
+                e.at_line(*line);
+                let n = self.name(name);
+                e.emit(Op::UndefinedConstant(n));
+            }
         }
         Ok(())
     }
@@ -4820,6 +4839,7 @@ fn constant(x: &Expr<'_>) -> bool {
             | Expr::Line(_)
             | Expr::Refused { .. }
             | Expr::Constant(..)
+            | Expr::Undefined(..)
             | Expr::InstanceOf(..)
             | Expr::ObjectCast(..) => {}
             Expr::Interp(text, _) if text.iter().all(|p| matches!(p, Part::Text(_))) => {}
@@ -6114,7 +6134,6 @@ fn unrun(first: Look<'_, '_>) -> Option<(&'static str, u32)> {
             }
         };
         match x {
-            Expr::Var(b"this", line) if !in_method() => return Some((THIS_OUTSIDE, *line)),
             Expr::Null
             | Expr::Bool(_)
             | Expr::Int(_)
@@ -6125,7 +6144,8 @@ fn unrun(first: Look<'_, '_>) -> Option<(&'static str, u32)> {
             | Expr::File
             | Expr::Line(_)
             | Expr::Refused { .. }
-            | Expr::Constant(..) => {}
+            | Expr::Constant(..)
+            | Expr::Undefined(..) => {}
             Expr::VarVar(name, _) => left.push(Look::Expr(name)),
             Expr::Interp(parts, _) => {
                 for p in parts.iter().rev() {
@@ -6531,7 +6551,8 @@ fn vars<'a, 's>(first: Names<'a, 's>, out: &mut Vec<&'s [u8]>) {
             | Expr::Line(_)
             | Expr::Magic(..)
             | Expr::Refused { .. }
-            | Expr::Constant(..) => {}
+            | Expr::Constant(..)
+            | Expr::Undefined(..) => {}
             Expr::Var(n, _) => name_var(n, out),
             Expr::VarVar(a, _)
             | Expr::Unary(_, a, _)

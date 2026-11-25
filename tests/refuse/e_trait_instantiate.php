@@ -1,3 +1,3 @@
 <?php
 trait T {}
-new T; // refused here
+new T;

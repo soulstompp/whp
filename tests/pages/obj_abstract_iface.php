@@ -4,11 +4,11 @@ class AC extends AB { function f() { return "f"; } public function g($x, $y = 2)
 interface I1 { const C = 1; function a(); } interface I2 extends I1 { function b(); } interface I3 { function c(); }
 class IC implements I2, I3 { function a() { return "a"; } function b() { return "b"; } function c() { return "c" . self::C . static::C . I1::C; } }
 echo "1: "; echo (new AC)->h(), (new AC)->g(5), "\n";
-// 2: at 5b2
+echo "2: "; try { new AB; } catch (Error $e) { echo get_class($e), ": ", $e->getMessage(), "\n"; }
 echo "3: "; $o = new IC; echo $o->a(), $o->b(), $o->c(), "\n";
 echo "4: "; echo $o instanceof I1 ? "y" : "n", $o instanceof I3 ? "y" : "n", "\n";
 echo "5: "; echo implode(",", class_implements($o)), "|", implode(",", array_keys(class_implements('IC'))), "\n";
-// 6: at 5b2
+echo "6: "; try { new I1; } catch (Error $e) { echo $e->getMessage(), "\n"; }
 echo "7: "; abstract class AD implements I1 {} class AE extends AD { function a() { return "ae"; } } echo (new AE)->a(), "\n";
 // 8: in obj_abstract_iface_later.php
 echo "9: "; echo IC::C, I2::C, "\n";

@@ -6,5 +6,5 @@ class A
     const Y = "a";
 }
 echo "middle\n";
-echo A::X, "\n"; // refused here
+echo A::X, "\n";
 echo "after\n";

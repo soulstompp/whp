@@ -7,8 +7,8 @@ echo "4: "; $p->s .= "b"; $p->s .= 1; echo $p->s, "\n";
 echo "5: "; $p->arr[0] += 10; $p->arr['k']++; echo implode(",", $p->arr), "\n";
 echo "6: "; $p->t += 5; $p->t++; echo $p->t, "\n";
 echo "7: "; $p->na[] = 1; var_dump($p->na);
-// 8: at 5b2
-// 9: at 5b2
+echo "8: "; $rt = &$p->t; try { $rt = "x"; } catch (TypeError $e) { echo $e->getMessage(), "\n"; }
+echo "9: "; $rt = "42"; var_dump($p->t);
 echo "10: "; function addone(&$x) { $x++; } addone($p->t); echo $p->t, "\n";
 echo "11: "; $o = new P; foreach ([1, 2, 3] as $i) $o->arr[] = $i * 2; echo count($o->arr), "\n";
 echo "12: "; $o->arr[5][] = 'n'; echo $o->arr[5][0], "\n";
@@ -28,12 +28,12 @@ echo "25: "; $st = new P; $st->arr['x'] ??= 'def'; echo $st->arr['x'], "\n";
 echo "26: "; $u = new P; unset($u->arr[0]); $u->arr = [1, 2]; unset($u->arr[0]); echo json_encode($u->arr), "\n";
 echo "27: "; $w = new P; $w->v = 'abc'; $w->v .= $w->v; echo $w->v, "\n";
 echo "28: "; $x = new P; $x->t -= 3; $x->t *= 2; $x->t **= 2; echo $x->t, "\n";
-// 29: at 5b2
+echo "29: "; $y = new P; try { $y->t .= "x"; } catch (TypeError $e) { echo $e->getMessage(), "\n"; }
 echo "30: "; $z = new P; $z->arr = [1]; $copy = $z->arr; $z->arr[] = 2; echo count($copy), count($z->arr), "\n";
 echo "31: "; $aa = new P; $aa->arr[] = new P; $aa->arr[0]->arr[] = 'nested'; echo $aa->arr[0]->arr[0], "\n";
 echo "32: "; $bb = new P; $bb->arr = ['n' => 1]; $refn = &$bb->arr['n']; $cc = clone $bb; $cc->arr['n'] = 2; echo $bb->arr['n'], "\n";
 // 33: in obj_propref_later.php
-// 34: at 5b2
+echo "34: "; $ee = new P; $ee->t = 5; $tt = &$ee->t; try { $tt = null; } catch (TypeError $e) { echo $e->getMessage(), "\n"; }
 echo "35: "; $ff = new P; $ff->s = "1"; $ff->s += 1; var_dump($ff->s);
 echo "36: "; $gg = new P; $gg->arr['list'][] = 1; $gg->arr['list'][] = 2; $gg->arr['n'] = count($gg->arr['list']); echo json_encode($gg->arr), "\n";
 echo "37: "; $hh = new P; $hh->v = 1; $hh->v <<= 3; $hh->v |= 1; echo $hh->v, "\n";
