@@ -1,3 +1,3 @@
 
-Deprecated: f(): Implicitly marking parameter $a as nullable is deprecated, the explicit nullable type must be used instead in /w/e_implicit_nullable.php on line 3
+Deprecated: f(): Implicitly marking parameter $a as nullable is deprecated, the explicit nullable type must be used instead in @@WHP_CORPUS@@/e_implicit_nullable.php on line 3
 NULL

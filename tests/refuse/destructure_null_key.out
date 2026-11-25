@@ -1,5 +1,5 @@
 a
 
-Deprecated: Using null as an array offset is deprecated, use an empty string instead in /w/destructure_null_key.php on line 3
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/destructure_null_key.php on line 3
 int(1)
 b

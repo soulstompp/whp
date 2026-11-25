@@ -1,9 +1,9 @@
 a
 
-Deprecated: explode(): Passing null to parameter #1 ($separator) of type string is deprecated in /w/builtin_explode_null_separator.php on line 1
+Deprecated: explode(): Passing null to parameter #1 ($separator) of type string is deprecated in @@WHP_CORPUS@@/builtin_explode_null_separator.php on line 1
 
-Fatal error: Uncaught ValueError: explode(): Argument #1 ($separator) must not be empty in /w/builtin_explode_null_separator.php:1
+Fatal error: Uncaught ValueError: explode(): Argument #1 ($separator) must not be empty in @@WHP_CORPUS@@/builtin_explode_null_separator.php:1
 Stack trace:
-#0 /w/builtin_explode_null_separator.php(1): explode('', 'a,b')
+#0 @@WHP_CORPUS@@/builtin_explode_null_separator.php(1): explode('', 'a,b')
 #1 {main}
-  thrown in /w/builtin_explode_null_separator.php on line 1
+  thrown in @@WHP_CORPUS@@/builtin_explode_null_separator.php on line 1

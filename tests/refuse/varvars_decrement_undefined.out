@@ -1,7 +1,7 @@
 a
 
-Warning: Undefined variable $v in /w/varvars_decrement_undefined.php on line 4
+Warning: Undefined variable $v in @@WHP_CORPUS@@/varvars_decrement_undefined.php on line 4
 
-Warning: Decrement on type null has no effect, this will change in the next major version of PHP in /w/varvars_decrement_undefined.php on line 4
+Warning: Decrement on type null has no effect, this will change in the next major version of PHP in @@WHP_CORPUS@@/varvars_decrement_undefined.php on line 4
 NULL
 b

@@ -1,4 +1,4 @@
 
-Fatal error: Cannot use empty array entries in keyed array assignment in /w/destructure_keyed_trailing_skip.php on line 3
+Fatal error: Cannot use empty array entries in keyed array assignment in @@WHP_CORPUS@@/destructure_keyed_trailing_skip.php on line 3
 Stack trace:
 #0 {main}

@@ -1,5 +1,5 @@
 [set q]
-Deprecated: Creation of dynamic property M::$q is deprecated in /w/e_magic_set_recursion.php on line 2
+Deprecated: Creation of dynamic property M::$q is deprecated in @@WHP_CORPUS@@/e_magic_set_recursion.php on line 2
 object(M)#1 (1) {
   ["q"]=>
   int(1)

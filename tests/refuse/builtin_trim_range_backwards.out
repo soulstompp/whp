@@ -1,5 +1,5 @@
 a
 
-Warning: trim(): Invalid '..'-range, '..'-range needs to be incrementing in /w/builtin_trim_range_backwards.php on line 1
+Warning: trim(): Invalid '..'-range, '..'-range needs to be incrementing in @@WHP_CORPUS@@/builtin_trim_range_backwards.php on line 1
 string(2) "bc"
 b

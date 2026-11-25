@@ -1,5 +1,5 @@
 a
 
-Deprecated: Implicit conversion from float 1.5 to int loses precision in /w/builtin_json_encode_flags_float.php on line 1
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/builtin_json_encode_flags_float.php on line 1
 string(1) "1"
 b

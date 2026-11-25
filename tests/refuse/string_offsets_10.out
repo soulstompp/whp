@@ -1,5 +1,5 @@
 
-Fatal error: Uncaught TypeError: Cannot access offset of type string on string in /w/string_offsets_10.php:2
+Fatal error: Uncaught TypeError: Cannot access offset of type string on string in @@WHP_CORPUS@@/string_offsets_10.php:2
 Stack trace:
 #0 {main}
-  thrown in /w/string_offsets_10.php on line 2
+  thrown in @@WHP_CORPUS@@/string_offsets_10.php on line 2

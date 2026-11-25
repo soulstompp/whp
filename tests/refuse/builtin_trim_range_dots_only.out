@@ -1,5 +1,5 @@
 a
 
-Warning: trim(): Invalid '..'-range, no character to the left of '..' in /w/builtin_trim_range_dots_only.php on line 1
+Warning: trim(): Invalid '..'-range, no character to the left of '..' in @@WHP_CORPUS@@/builtin_trim_range_dots_only.php on line 1
 string(2) "ab"
 b

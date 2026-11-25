@@ -1,6 +1,6 @@
 before
 
-Fatal error: Uncaught Error: Class "P" not found in /w/d_class_parent_inc_later.php:3
+Fatal error: Uncaught Error: Class "P" not found in @@WHP_CORPUS@@/d_class_parent_inc_later.php:3
 Stack trace:
 #0 {main}
-  thrown in /w/d_class_parent_inc_later.php on line 3
+  thrown in @@WHP_CORPUS@@/d_class_parent_inc_later.php on line 3

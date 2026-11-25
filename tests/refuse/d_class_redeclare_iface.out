@@ -1,5 +1,5 @@
 before
 
-Fatal error: Cannot redeclare interface A (previously declared in /w/d_class_redeclare_iface.php:3) in /w/d_class_redeclare_iface.php on line 4
+Fatal error: Cannot redeclare interface A (previously declared in @@WHP_CORPUS@@/d_class_redeclare_iface.php:3) in @@WHP_CORPUS@@/d_class_redeclare_iface.php on line 4
 Stack trace:
 #0 {main}

@@ -1,6 +1,6 @@
 a
 
-Fatal error: Uncaught Error: Cannot assign an empty string to a string offset in /w/destructure_string_offset_empty.php:4
+Fatal error: Uncaught Error: Cannot assign an empty string to a string offset in @@WHP_CORPUS@@/destructure_string_offset_empty.php:4
 Stack trace:
 #0 {main}
-  thrown in /w/destructure_string_offset_empty.php on line 4
+  thrown in @@WHP_CORPUS@@/destructure_string_offset_empty.php on line 4

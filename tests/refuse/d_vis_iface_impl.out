@@ -1,5 +1,5 @@
 before
 
-Fatal error: Access level to C::m() must be public (as in class I) in /w/d_vis_iface_impl.php on line 9
+Fatal error: Access level to C::m() must be public (as in class I) in @@WHP_CORPUS@@/d_vis_iface_impl.php on line 9
 Stack trace:
 #0 {main}

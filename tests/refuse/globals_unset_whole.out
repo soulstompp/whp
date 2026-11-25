@@ -1,4 +1,4 @@
 
-Fatal error: $GLOBALS can only be modified using the $GLOBALS[$name] = $value syntax in /w/globals_unset_whole.php on line 3
+Fatal error: $GLOBALS can only be modified using the $GLOBALS[$name] = $value syntax in @@WHP_CORPUS@@/globals_unset_whole.php on line 3
 Stack trace:
 #0 {main}

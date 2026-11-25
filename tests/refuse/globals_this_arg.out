@@ -1,6 +1,6 @@
 a
 
-Fatal error: Uncaught Error: Cannot re-assign $this in /w/globals_this_arg.php:3
+Fatal error: Uncaught Error: Cannot re-assign $this in @@WHP_CORPUS@@/globals_this_arg.php:3
 Stack trace:
 #0 {main}
-  thrown in /w/globals_this_arg.php on line 3
+  thrown in @@WHP_CORPUS@@/globals_this_arg.php on line 3

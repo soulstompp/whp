@@ -1,5 +1,5 @@
 a
 
-Deprecated: Implicit conversion from float 1.5 to int loses precision in /w/builtin_substr_offset_float_fraction.php on line 1
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/builtin_substr_offset_float_fraction.php on line 1
 string(5) "bcdef"
 b

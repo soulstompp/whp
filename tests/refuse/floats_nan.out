@@ -1,9 +1,9 @@
 
-Warning: unexpected NAN value was coerced to string in /w/floats_nan.php on line 4
+Warning: unexpected NAN value was coerced to string in @@WHP_CORPUS@@/floats_nan.php on line 4
 float(NAN)
 NAN
 NAN
 
-Warning: unexpected NAN value was coerced to string in /w/floats_nan.php on line 3
+Warning: unexpected NAN value was coerced to string in @@WHP_CORPUS@@/floats_nan.php on line 3
 NAN
 xNAN

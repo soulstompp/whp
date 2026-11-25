@@ -1,4 +1,4 @@
 
-Fatal error: Only hooked properties may be declared abstract in /w/d_abstract_prop.php on line 5
+Fatal error: Only hooked properties may be declared abstract in @@WHP_CORPUS@@/d_abstract_prop.php on line 5
 Stack trace:
 #0 {main}

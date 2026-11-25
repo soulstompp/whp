@@ -1,5 +1,5 @@
 
-Fatal error: Uncaught Error: Call to undefined method A::missing() in /w/e_undefined_static_method.php:3
+Fatal error: Uncaught Error: Call to undefined method A::missing() in @@WHP_CORPUS@@/e_undefined_static_method.php:3
 Stack trace:
 #0 {main}
-  thrown in /w/e_undefined_static_method.php on line 3
+  thrown in @@WHP_CORPUS@@/e_undefined_static_method.php on line 3

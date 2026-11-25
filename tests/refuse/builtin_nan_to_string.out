@@ -1,18 +1,18 @@
 
-Warning: unexpected NAN value was coerced to string in /w/builtin_nan_to_string.php on line 1
+Warning: unexpected NAN value was coerced to string in @@WHP_CORPUS@@/builtin_nan_to_string.php on line 1
 a
 
-Warning: unexpected NAN value was coerced to string in /w/builtin_nan_to_string.php on line 1
+Warning: unexpected NAN value was coerced to string in @@WHP_CORPUS@@/builtin_nan_to_string.php on line 1
 NAN
 
-Warning: unexpected NAN value was coerced to string in /w/builtin_nan_to_string.php on line 1
+Warning: unexpected NAN value was coerced to string in @@WHP_CORPUS@@/builtin_nan_to_string.php on line 1
 NAN
 xNAN
 
-Warning: unexpected NAN value was coerced to string in /w/builtin_nan_to_string.php on line 1
+Warning: unexpected NAN value was coerced to string in @@WHP_CORPUS@@/builtin_nan_to_string.php on line 1
 string(3) "NAN"
 
-Warning: unexpected NAN value was coerced to string in /w/builtin_nan_to_string.php on line 1
+Warning: unexpected NAN value was coerced to string in @@WHP_CORPUS@@/builtin_nan_to_string.php on line 1
 string(3) "NAN"
 string(3) "INF"
 string(4) "-INF"

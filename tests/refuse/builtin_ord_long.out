@@ -1,5 +1,5 @@
 a
 
-Deprecated: ord(): Providing a string that is not one byte long is deprecated. Use ord($str[0]) instead in /w/builtin_ord_long.php on line 1
+Deprecated: ord(): Providing a string that is not one byte long is deprecated. Use ord($str[0]) instead in @@WHP_CORPUS@@/builtin_ord_long.php on line 1
 int(97)
 b

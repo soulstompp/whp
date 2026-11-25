@@ -1,5 +1,5 @@
 a
 
-Deprecated: strpos(): Passing null to parameter #2 ($needle) of type string is deprecated in /w/builtin_strpos_null_needle.php on line 1
+Deprecated: strpos(): Passing null to parameter #2 ($needle) of type string is deprecated in @@WHP_CORPUS@@/builtin_strpos_null_needle.php on line 1
 int(0)
 b

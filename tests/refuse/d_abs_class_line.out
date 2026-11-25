@@ -1,4 +1,4 @@
 
-Fatal error: Class C contains 1 abstract method and must therefore be declared abstract or implement the remaining method (A::m) in /w/d_abs_class_line.php on line 5
+Fatal error: Class C contains 1 abstract method and must therefore be declared abstract or implement the remaining method (A::m) in @@WHP_CORPUS@@/d_abs_class_line.php on line 5
 Stack trace:
 #0 {main}

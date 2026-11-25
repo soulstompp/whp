@@ -1,7 +1,7 @@
 
-Warning: The float NAN is not representable as an int, cast occurred in /w/floats_keys_nan.php on line 2
+Warning: The float NAN is not representable as an int, cast occurred in @@WHP_CORPUS@@/floats_keys_nan.php on line 2
 
-Deprecated: Implicit conversion from float NAN to int loses precision in /w/floats_keys_nan.php on line 2
+Deprecated: Implicit conversion from float NAN to int loses precision in @@WHP_CORPUS@@/floats_keys_nan.php on line 2
 array(1) {
   [0]=>
   string(1) "x"

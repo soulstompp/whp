@@ -1,4 +1,4 @@
 
-Fatal error: Cannot use empty list in /w/destructure_foreach_empty.php on line 3
+Fatal error: Cannot use empty list in @@WHP_CORPUS@@/destructure_foreach_empty.php on line 3
 Stack trace:
 #0 {main}

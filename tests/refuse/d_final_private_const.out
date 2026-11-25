@@ -1,4 +1,4 @@
 
-Fatal error: Private constant A::X cannot be final as it is not visible to other classes in /w/d_final_private_const.php on line 5
+Fatal error: Private constant A::X cannot be final as it is not visible to other classes in @@WHP_CORPUS@@/d_final_private_const.php on line 5
 Stack trace:
 #0 {main}

@@ -1,5 +1,5 @@
 a
 
-Warning: Undefined variable $_SERVER in /w/varvars_superglobal_in_function.php on line 2
+Warning: Undefined variable $_SERVER in @@WHP_CORPUS@@/varvars_superglobal_in_function.php on line 2
 NULL
 b

@@ -1,5 +1,5 @@
 
-Warning: var_export does not handle circular references in /w/e_var_export_recursion.php on line 3
+Warning: var_export does not handle circular references in @@WHP_CORPUS@@/e_var_export_recursion.php on line 3
 (object) array(
    'self' => NULL,
 )

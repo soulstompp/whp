@@ -1,7 +1,7 @@
 a
 
-Fatal error: Uncaught ArgumentCountError: substr() expects at least 2 arguments, 0 given in /w/builtin_substr_noargs.php:1
+Fatal error: Uncaught ArgumentCountError: substr() expects at least 2 arguments, 0 given in @@WHP_CORPUS@@/builtin_substr_noargs.php:1
 Stack trace:
-#0 /w/builtin_substr_noargs.php(1): substr()
+#0 @@WHP_CORPUS@@/builtin_substr_noargs.php(1): substr()
 #1 {main}
-  thrown in /w/builtin_substr_noargs.php on line 1
+  thrown in @@WHP_CORPUS@@/builtin_substr_noargs.php on line 1

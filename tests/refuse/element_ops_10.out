@@ -1,5 +1,5 @@
 
-Fatal error: Uncaught Error: Cannot use assign-op operators with string offsets in /w/element_ops_10.php:2
+Fatal error: Uncaught Error: Cannot use assign-op operators with string offsets in @@WHP_CORPUS@@/element_ops_10.php:2
 Stack trace:
 #0 {main}
-  thrown in /w/element_ops_10.php on line 2
+  thrown in @@WHP_CORPUS@@/element_ops_10.php on line 2

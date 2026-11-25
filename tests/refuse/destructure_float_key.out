@@ -1,5 +1,5 @@
 a
 
-Deprecated: Implicit conversion from float 1.5 to int loses precision in /w/destructure_float_key.php on line 3
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/destructure_float_key.php on line 3
 int(2)
 b

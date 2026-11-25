@@ -1,6 +1,6 @@
 a
 
-Deprecated: array_slice(): Passing null to parameter #4 ($preserve_keys) of type bool is deprecated in /w/builtin_array_slice_preserve_null.php on line 1
+Deprecated: array_slice(): Passing null to parameter #4 ($preserve_keys) of type bool is deprecated in @@WHP_CORPUS@@/builtin_array_slice_preserve_null.php on line 1
 array(1) {
   [0]=>
   int(1)

@@ -1,6 +1,6 @@
 before
 
-Fatal error: Uncaught Error: C cannot use I - it is not a trait in /w/d_trait_use_iface.php:4
+Fatal error: Uncaught Error: C cannot use I - it is not a trait in @@WHP_CORPUS@@/d_trait_use_iface.php:4
 Stack trace:
 #0 {main}
-  thrown in /w/d_trait_use_iface.php on line 4
+  thrown in @@WHP_CORPUS@@/d_trait_use_iface.php on line 4

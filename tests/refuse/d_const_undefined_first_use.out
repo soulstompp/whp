@@ -1,8 +1,8 @@
 before
 middle
 
-Fatal error: Uncaught Error: Class "B" not found in /w/d_const_undefined_first_use.php:5
+Fatal error: Uncaught Error: Class "B" not found in @@WHP_CORPUS@@/d_const_undefined_first_use.php:5
 Stack trace:
-#0 /w/d_const_undefined_first_use.php(8): [constant expression]()
+#0 @@WHP_CORPUS@@/d_const_undefined_first_use.php(8): [constant expression]()
 #1 {main}
-  thrown in /w/d_const_undefined_first_use.php on line 5
+  thrown in @@WHP_CORPUS@@/d_const_undefined_first_use.php on line 5

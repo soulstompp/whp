@@ -1,5 +1,5 @@
 a
 
-Deprecated: ord(): Providing an empty string is deprecated in /w/builtin_ord_empty.php on line 1
+Deprecated: ord(): Providing an empty string is deprecated in @@WHP_CORPUS@@/builtin_ord_empty.php on line 1
 int(0)
 b

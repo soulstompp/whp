@@ -1,5 +1,5 @@
 
-Fatal error: Uncaught Error: Call to private method A::p() from global scope in /w/e_private_method_call.php:3
+Fatal error: Uncaught Error: Call to private method A::p() from global scope in @@WHP_CORPUS@@/e_private_method_call.php:3
 Stack trace:
 #0 {main}
-  thrown in /w/e_private_method_call.php on line 3
+  thrown in @@WHP_CORPUS@@/e_private_method_call.php on line 3

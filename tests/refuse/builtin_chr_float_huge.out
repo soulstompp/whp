@@ -1,7 +1,7 @@
 a
 
-Fatal error: Uncaught TypeError: chr(): Argument #1 ($codepoint) must be of type int, float given in /w/builtin_chr_float_huge.php:1
+Fatal error: Uncaught TypeError: chr(): Argument #1 ($codepoint) must be of type int, float given in @@WHP_CORPUS@@/builtin_chr_float_huge.php:1
 Stack trace:
-#0 /w/builtin_chr_float_huge.php(1): chr(1.0E+20)
+#0 @@WHP_CORPUS@@/builtin_chr_float_huge.php(1): chr(1.0E+20)
 #1 {main}
-  thrown in /w/builtin_chr_float_huge.php on line 1
+  thrown in @@WHP_CORPUS@@/builtin_chr_float_huge.php on line 1

@@ -1,7 +1,7 @@
 a
 
-Fatal error: Uncaught TypeError: key(): Argument #1 ($array) must be of type array, int given in /w/pointer_key_int.php:1
+Fatal error: Uncaught TypeError: key(): Argument #1 ($array) must be of type array, int given in @@WHP_CORPUS@@/pointer_key_int.php:1
 Stack trace:
-#0 /w/pointer_key_int.php(1): key(5)
+#0 @@WHP_CORPUS@@/pointer_key_int.php(1): key(5)
 #1 {main}
-  thrown in /w/pointer_key_int.php on line 1
+  thrown in @@WHP_CORPUS@@/pointer_key_int.php on line 1

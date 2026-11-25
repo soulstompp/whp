@@ -1,4 +1,4 @@
 
-Fatal error: Readonly property A::$x must have type in /w/d_readonly_class_untyped.php on line 5
+Fatal error: Readonly property A::$x must have type in @@WHP_CORPUS@@/d_readonly_class_untyped.php on line 5
 Stack trace:
 #0 {main}

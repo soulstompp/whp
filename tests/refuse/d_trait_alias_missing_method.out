@@ -1,5 +1,5 @@
 before
 
-Fatal error: An alias (there) was defined for method nope(), but this method does not exist in /w/d_trait_alias_missing_method.php on line 4
+Fatal error: An alias (there) was defined for method nope(), but this method does not exist in @@WHP_CORPUS@@/d_trait_alias_missing_method.php on line 4
 Stack trace:
 #0 {main}

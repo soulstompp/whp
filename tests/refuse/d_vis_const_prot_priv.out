@@ -1,4 +1,4 @@
 
-Fatal error: Access level to B::X must be protected (as in class A) or weaker in /w/d_vis_const_prot_priv.php on line 7
+Fatal error: Access level to B::X must be protected (as in class A) or weaker in @@WHP_CORPUS@@/d_vis_const_prot_priv.php on line 7
 Stack trace:
 #0 {main}

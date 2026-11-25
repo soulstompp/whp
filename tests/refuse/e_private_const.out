@@ -1,5 +1,5 @@
 
-Fatal error: Uncaught Error: Cannot access private constant A::X in /w/e_private_const.php:3
+Fatal error: Uncaught Error: Cannot access private constant A::X in @@WHP_CORPUS@@/e_private_const.php:3
 Stack trace:
 #0 {main}
-  thrown in /w/e_private_const.php on line 3
+  thrown in @@WHP_CORPUS@@/e_private_const.php on line 3

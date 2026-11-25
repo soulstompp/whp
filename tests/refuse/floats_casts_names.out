@@ -1,11 +1,11 @@
 
-Deprecated: Non-canonical cast (integer) is deprecated, use the (int) cast instead in /w/floats_casts_names.php on line 2
+Deprecated: Non-canonical cast (integer) is deprecated, use the (int) cast instead in @@WHP_CORPUS@@/floats_casts_names.php on line 2
 
-Deprecated: Non-canonical cast (boolean) is deprecated, use the (bool) cast instead in /w/floats_casts_names.php on line 2
+Deprecated: Non-canonical cast (boolean) is deprecated, use the (bool) cast instead in @@WHP_CORPUS@@/floats_casts_names.php on line 2
 
-Deprecated: Non-canonical cast (double) is deprecated, use the (float) cast instead in /w/floats_casts_names.php on line 2
+Deprecated: Non-canonical cast (double) is deprecated, use the (float) cast instead in @@WHP_CORPUS@@/floats_casts_names.php on line 2
 
-Deprecated: Non-canonical cast (binary) is deprecated, use the (string) cast instead in /w/floats_casts_names.php on line 2
+Deprecated: Non-canonical cast (binary) is deprecated, use the (string) cast instead in @@WHP_CORPUS@@/floats_casts_names.php on line 2
 int(5)
 bool(true)
 float(1.5)

@@ -1,5 +1,5 @@
 
-Fatal error: Uncaught TypeError: Unsupported operand types: array + int in /w/array_union_1.php:2
+Fatal error: Uncaught TypeError: Unsupported operand types: array + int in @@WHP_CORPUS@@/array_union_1.php:2
 Stack trace:
 #0 {main}
-  thrown in /w/array_union_1.php on line 2
+  thrown in @@WHP_CORPUS@@/array_union_1.php on line 2

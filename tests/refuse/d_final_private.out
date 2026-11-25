@@ -1,4 +1,4 @@
 
-Warning: Private methods cannot be final as they are never overridden by other classes in /w/d_final_private.php on line 5
+Warning: Private methods cannot be final as they are never overridden by other classes in @@WHP_CORPUS@@/d_final_private.php on line 5
 before
 after

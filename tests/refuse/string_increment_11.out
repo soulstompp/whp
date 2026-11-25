@@ -1,4 +1,4 @@
 
-Deprecated: Decrement on non-numeric string has no effect and is deprecated in /w/string_increment_11.php on line 2
+Deprecated: Decrement on non-numeric string has no effect and is deprecated in @@WHP_CORPUS@@/string_increment_11.php on line 2
 string(1) "a"
 after

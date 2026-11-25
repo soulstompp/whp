@@ -1,6 +1,6 @@
 before
 
-Fatal error: Uncaught Error: Class "Later" not found in /w/e_class_use_before_conditional.php:3
+Fatal error: Uncaught Error: Class "Later" not found in @@WHP_CORPUS@@/e_class_use_before_conditional.php:3
 Stack trace:
 #0 {main}
-  thrown in /w/e_class_use_before_conditional.php on line 3
+  thrown in @@WHP_CORPUS@@/e_class_use_before_conditional.php on line 3

@@ -1,6 +1,6 @@
 before
 
-Fatal error: Uncaught Error: Interface "I" not found in /w/d_iface_extends_self.php:3
+Fatal error: Uncaught Error: Interface "I" not found in @@WHP_CORPUS@@/d_iface_extends_self.php:3
 Stack trace:
 #0 {main}
-  thrown in /w/d_iface_extends_self.php on line 3
+  thrown in @@WHP_CORPUS@@/d_iface_extends_self.php on line 3

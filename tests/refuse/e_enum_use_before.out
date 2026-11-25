@@ -1,6 +1,6 @@
 before
 
-Fatal error: Uncaught Error: Class "E" not found in /w/e_enum_use_before.php:3
+Fatal error: Uncaught Error: Class "E" not found in @@WHP_CORPUS@@/e_enum_use_before.php:3
 Stack trace:
 #0 {main}
-  thrown in /w/e_enum_use_before.php on line 3
+  thrown in @@WHP_CORPUS@@/e_enum_use_before.php on line 3

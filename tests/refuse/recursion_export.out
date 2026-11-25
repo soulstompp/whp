@@ -1,6 +1,6 @@
 a
 
-Warning: var_export does not handle circular references in /w/recursion_export.php on line 5
+Warning: var_export does not handle circular references in @@WHP_CORPUS@@/recursion_export.php on line 5
 array (
   0 => 1,
   1 => NULL,

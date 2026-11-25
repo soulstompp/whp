@@ -1,7 +1,7 @@
 a
 
-Fatal error: Uncaught TypeError: str_starts_with(): Argument #1 ($haystack) must be of type string, array given in /w/builtin_str_starts_with_array.php:1
+Fatal error: Uncaught TypeError: str_starts_with(): Argument #1 ($haystack) must be of type string, array given in @@WHP_CORPUS@@/builtin_str_starts_with_array.php:1
 Stack trace:
-#0 /w/builtin_str_starts_with_array.php(1): str_starts_with(Array, 'a')
+#0 @@WHP_CORPUS@@/builtin_str_starts_with_array.php(1): str_starts_with(Array, 'a')
 #1 {main}
-  thrown in /w/builtin_str_starts_with_array.php on line 1
+  thrown in @@WHP_CORPUS@@/builtin_str_starts_with_array.php on line 1

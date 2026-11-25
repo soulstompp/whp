@@ -1,5 +1,5 @@
 before
 
-Fatal error: Class C cannot implement previously implemented interface I in /w/d_iface_twice.php on line 4
+Fatal error: Class C cannot implement previously implemented interface I in @@WHP_CORPUS@@/d_iface_twice.php on line 4
 Stack trace:
 #0 {main}

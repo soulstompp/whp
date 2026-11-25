@@ -1,7 +1,7 @@
 a
 
-Fatal error: Uncaught TypeError: substr(): Argument #1 ($string) must be of type string, array given in /w/builtin_substr_array.php:1
+Fatal error: Uncaught TypeError: substr(): Argument #1 ($string) must be of type string, array given in @@WHP_CORPUS@@/builtin_substr_array.php:1
 Stack trace:
-#0 /w/builtin_substr_array.php(1): substr(Array, 1)
+#0 @@WHP_CORPUS@@/builtin_substr_array.php(1): substr(Array, 1)
 #1 {main}
-  thrown in /w/builtin_substr_array.php on line 1
+  thrown in @@WHP_CORPUS@@/builtin_substr_array.php on line 1

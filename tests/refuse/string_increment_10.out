@@ -1,4 +1,4 @@
 
-Deprecated: Increment on non-numeric string is deprecated, use str_increment() instead in /w/string_increment_10.php on line 2
+Deprecated: Increment on non-numeric string is deprecated, use str_increment() instead in @@WHP_CORPUS@@/string_increment_10.php on line 2
 string(3) "aaa"
 after

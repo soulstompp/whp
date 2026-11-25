@@ -1,4 +1,4 @@
 
-Fatal error: Cannot acquire reference to $GLOBALS in /w/globals_ref_take.php on line 3
+Fatal error: Cannot acquire reference to $GLOBALS in @@WHP_CORPUS@@/globals_ref_take.php on line 3
 Stack trace:
 #0 {main}

@@ -1,7 +1,7 @@
 a
 
-Fatal error: Uncaught ArgumentCountError: next() expects exactly 1 argument, 0 given in /w/pointer_next_noargs.php:1
+Fatal error: Uncaught ArgumentCountError: next() expects exactly 1 argument, 0 given in @@WHP_CORPUS@@/pointer_next_noargs.php:1
 Stack trace:
-#0 /w/pointer_next_noargs.php(1): next()
+#0 @@WHP_CORPUS@@/pointer_next_noargs.php(1): next()
 #1 {main}
-  thrown in /w/pointer_next_noargs.php on line 1
+  thrown in @@WHP_CORPUS@@/pointer_next_noargs.php on line 1

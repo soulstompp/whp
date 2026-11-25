@@ -1,6 +1,6 @@
 a
 
-Fatal error: Uncaught Error: Cannot use a scalar value as an array in /w/ref_scalar_dim.php:4
+Fatal error: Uncaught Error: Cannot use a scalar value as an array in @@WHP_CORPUS@@/ref_scalar_dim.php:4
 Stack trace:
 #0 {main}
-  thrown in /w/ref_scalar_dim.php on line 4
+  thrown in @@WHP_CORPUS@@/ref_scalar_dim.php on line 4

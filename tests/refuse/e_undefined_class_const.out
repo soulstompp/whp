@@ -1,5 +1,5 @@
 
-Fatal error: Uncaught Error: Undefined constant A::NOPE in /w/e_undefined_class_const.php:3
+Fatal error: Uncaught Error: Undefined constant A::NOPE in @@WHP_CORPUS@@/e_undefined_class_const.php:3
 Stack trace:
 #0 {main}
-  thrown in /w/e_undefined_class_const.php on line 3
+  thrown in @@WHP_CORPUS@@/e_undefined_class_const.php on line 3

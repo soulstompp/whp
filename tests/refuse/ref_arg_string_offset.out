@@ -1,6 +1,6 @@
 a
 
-Fatal error: Uncaught Error: Cannot create references to/from string offsets in /w/ref_arg_string_offset.php:5
+Fatal error: Uncaught Error: Cannot create references to/from string offsets in @@WHP_CORPUS@@/ref_arg_string_offset.php:5
 Stack trace:
 #0 {main}
-  thrown in /w/ref_arg_string_offset.php on line 5
+  thrown in @@WHP_CORPUS@@/ref_arg_string_offset.php on line 5

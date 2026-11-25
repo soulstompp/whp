@@ -1,5 +1,5 @@
 a
 
-Warning: unexpected NAN value was coerced to string in /w/builtin_strtolower_nan.php on line 1
+Warning: unexpected NAN value was coerced to string in @@WHP_CORPUS@@/builtin_strtolower_nan.php on line 1
 string(3) "nan"
 b

@@ -1,5 +1,5 @@
 
-Fatal error: Uncaught Error: Cannot access protected property A::$p in /w/e_protected_property_write.php:4
+Fatal error: Uncaught Error: Cannot access protected property A::$p in @@WHP_CORPUS@@/e_protected_property_write.php:4
 Stack trace:
 #0 {main}
-  thrown in /w/e_protected_property_write.php on line 4
+  thrown in @@WHP_CORPUS@@/e_protected_property_write.php on line 4

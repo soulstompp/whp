@@ -1,5 +1,5 @@
 
-Fatal error: Uncaught TypeError: Cannot increment array in /w/element_ops_23.php:2
+Fatal error: Uncaught TypeError: Cannot increment array in @@WHP_CORPUS@@/element_ops_23.php:2
 Stack trace:
 #0 {main}
-  thrown in /w/element_ops_23.php on line 2
+  thrown in @@WHP_CORPUS@@/element_ops_23.php on line 2

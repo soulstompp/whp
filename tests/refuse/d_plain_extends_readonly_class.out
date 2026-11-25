@@ -1,4 +1,4 @@
 
-Fatal error: Non-readonly class B cannot extend readonly class A in /w/d_plain_extends_readonly_class.php on line 6
+Fatal error: Non-readonly class B cannot extend readonly class A in @@WHP_CORPUS@@/d_plain_extends_readonly_class.php on line 6
 Stack trace:
 #0 {main}

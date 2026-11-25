@@ -1,7 +1,7 @@
 a
 
-Fatal error: Uncaught TypeError: str_contains(): Argument #2 ($needle) must be of type string, array given in /w/builtin_str_contains_array_needle.php:1
+Fatal error: Uncaught TypeError: str_contains(): Argument #2 ($needle) must be of type string, array given in @@WHP_CORPUS@@/builtin_str_contains_array_needle.php:1
 Stack trace:
-#0 /w/builtin_str_contains_array_needle.php(1): str_contains('a', Array)
+#0 @@WHP_CORPUS@@/builtin_str_contains_array_needle.php(1): str_contains('a', Array)
 #1 {main}
-  thrown in /w/builtin_str_contains_array_needle.php on line 1
+  thrown in @@WHP_CORPUS@@/builtin_str_contains_array_needle.php on line 1

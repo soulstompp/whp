@@ -1,6 +1,6 @@
 a
 
-Fatal error: Uncaught Error: end(): Argument #1 ($array) could not be passed by reference in /w/pointer_end_assign_expr.php:1
+Fatal error: Uncaught Error: end(): Argument #1 ($array) could not be passed by reference in @@WHP_CORPUS@@/pointer_end_assign_expr.php:1
 Stack trace:
 #0 {main}
-  thrown in /w/pointer_end_assign_expr.php on line 1
+  thrown in @@WHP_CORPUS@@/pointer_end_assign_expr.php on line 1

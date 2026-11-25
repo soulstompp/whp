@@ -1,5 +1,5 @@
 before
 
-Fatal error: Class C inherits both P::X and I::X, which is ambiguous in /w/d_iface_const_vs_parent.php on line 11
+Fatal error: Class C inherits both P::X and I::X, which is ambiguous in @@WHP_CORPUS@@/d_iface_const_vs_parent.php on line 11
 Stack trace:
 #0 {main}

@@ -1,6 +1,6 @@
 once
 
-Fatal error: Cannot redeclare class H8 (previously declared in /w/e_class_redeclare_runtime.php:2) in /w/e_class_redeclare_runtime.php on line 2
+Fatal error: Cannot redeclare class H8 (previously declared in @@WHP_CORPUS@@/e_class_redeclare_runtime.php:2) in @@WHP_CORPUS@@/e_class_redeclare_runtime.php on line 2
 Stack trace:
-#0 /w/e_class_redeclare_runtime.php(5): mk()
+#0 @@WHP_CORPUS@@/e_class_redeclare_runtime.php(5): mk()
 #1 {main}

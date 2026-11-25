@@ -1,5 +1,5 @@
 before
 
-Deprecated: Return type of C::count() should either be compatible with Countable::count(): int, or the #[\ReturnTypeWillChange] attribute should be used to temporarily suppress the notice in /w/d_sig_internal_ret.php on line 5
+Deprecated: Return type of C::count() should either be compatible with Countable::count(): int, or the #[\ReturnTypeWillChange] attribute should be used to temporarily suppress the notice in @@WHP_CORPUS@@/d_sig_internal_ret.php on line 5
 0
 after

@@ -1,5 +1,5 @@
 
-Fatal error: Uncaught TypeError: count(): Argument #1 ($value) must be of type Countable|array, null given in /w/builtin_count_null.php:2
+Fatal error: Uncaught TypeError: count(): Argument #1 ($value) must be of type Countable|array, null given in @@WHP_CORPUS@@/builtin_count_null.php:2
 Stack trace:
 #0 {main}
-  thrown in /w/builtin_count_null.php on line 2
+  thrown in @@WHP_CORPUS@@/builtin_count_null.php on line 2

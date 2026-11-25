@@ -1,5 +1,5 @@
 
-Fatal error: Uncaught Error: Typed property A::$x must not be accessed before initialization in /w/e_typed_uninit.php:3
+Fatal error: Uncaught Error: Typed property A::$x must not be accessed before initialization in @@WHP_CORPUS@@/e_typed_uninit.php:3
 Stack trace:
 #0 {main}
-  thrown in /w/e_typed_uninit.php on line 3
+  thrown in @@WHP_CORPUS@@/e_typed_uninit.php on line 3

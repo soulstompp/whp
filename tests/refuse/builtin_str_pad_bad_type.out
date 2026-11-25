@@ -1,7 +1,7 @@
 a
 
-Fatal error: Uncaught ValueError: str_pad(): Argument #4 ($pad_type) must be STR_PAD_LEFT, STR_PAD_RIGHT, or STR_PAD_BOTH in /w/builtin_str_pad_bad_type.php:1
+Fatal error: Uncaught ValueError: str_pad(): Argument #4 ($pad_type) must be STR_PAD_LEFT, STR_PAD_RIGHT, or STR_PAD_BOTH in @@WHP_CORPUS@@/builtin_str_pad_bad_type.php:1
 Stack trace:
-#0 /w/builtin_str_pad_bad_type.php(1): str_pad('a', 3, '-', 3)
+#0 @@WHP_CORPUS@@/builtin_str_pad_bad_type.php(1): str_pad('a', 3, '-', 3)
 #1 {main}
-  thrown in /w/builtin_str_pad_bad_type.php on line 1
+  thrown in @@WHP_CORPUS@@/builtin_str_pad_bad_type.php on line 1

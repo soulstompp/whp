@@ -1,5 +1,5 @@
 
-Fatal error: Uncaught TypeError: Cannot assign string to reference held by property A::$i of type int in /w/e_typed_ref_wrong.php:5
+Fatal error: Uncaught TypeError: Cannot assign string to reference held by property A::$i of type int in @@WHP_CORPUS@@/e_typed_ref_wrong.php:5
 Stack trace:
 #0 {main}
-  thrown in /w/e_typed_ref_wrong.php on line 5
+  thrown in @@WHP_CORPUS@@/e_typed_ref_wrong.php on line 5

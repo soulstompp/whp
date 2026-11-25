@@ -1,7 +1,7 @@
 a
 
-Fatal error: Uncaught TypeError: substr(): Argument #2 ($offset) must be of type int, float given in /w/builtin_substr_offset_nan.php:1
+Fatal error: Uncaught TypeError: substr(): Argument #2 ($offset) must be of type int, float given in @@WHP_CORPUS@@/builtin_substr_offset_nan.php:1
 Stack trace:
-#0 /w/builtin_substr_offset_nan.php(1): substr('abcdef', NAN)
+#0 @@WHP_CORPUS@@/builtin_substr_offset_nan.php(1): substr('abcdef', NAN)
 #1 {main}
-  thrown in /w/builtin_substr_offset_nan.php on line 1
+  thrown in @@WHP_CORPUS@@/builtin_substr_offset_nan.php on line 1

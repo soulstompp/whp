@@ -1,5 +1,5 @@
 before
 
-Fatal error: Declaration of C::m($a, $b) must be compatible with I::m($a) in /w/d_sig_iface.php on line 9
+Fatal error: Declaration of C::m($a, $b) must be compatible with I::m($a) in @@WHP_CORPUS@@/d_sig_iface.php on line 9
 Stack trace:
 #0 {main}

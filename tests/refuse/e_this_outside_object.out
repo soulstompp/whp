@@ -1,6 +1,6 @@
 
-Fatal error: Uncaught Error: Using $this when not in object context in /w/e_this_outside_object.php:2
+Fatal error: Uncaught Error: Using $this when not in object context in @@WHP_CORPUS@@/e_this_outside_object.php:2
 Stack trace:
-#0 /w/e_this_outside_object.php(3): A::s()
+#0 @@WHP_CORPUS@@/e_this_outside_object.php(3): A::s()
 #1 {main}
-  thrown in /w/e_this_outside_object.php on line 2
+  thrown in @@WHP_CORPUS@@/e_this_outside_object.php on line 2

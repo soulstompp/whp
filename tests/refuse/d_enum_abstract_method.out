@@ -1,4 +1,4 @@
 
-Fatal error: Enum method E::m() must not be abstract in /w/d_enum_abstract_method.php on line 6
+Fatal error: Enum method E::m() must not be abstract in @@WHP_CORPUS@@/d_enum_abstract_method.php on line 6
 Stack trace:
 #0 {main}

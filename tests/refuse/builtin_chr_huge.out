@@ -1,5 +1,5 @@
 a
 
-Deprecated: chr(): Providing a value not in-between 0 and 255 is deprecated, this is because a byte value must be in the [0, 255] interval. The value used will be constrained using % 256 in /w/builtin_chr_huge.php on line 1
+Deprecated: chr(): Providing a value not in-between 0 and 255 is deprecated, this is because a byte value must be in the [0, 255] interval. The value used will be constrained using % 256 in @@WHP_CORPUS@@/builtin_chr_huge.php on line 1
 string(1) "ÿ"
 b

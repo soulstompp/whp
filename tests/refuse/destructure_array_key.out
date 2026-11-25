@@ -1,6 +1,6 @@
 a
 
-Fatal error: Uncaught TypeError: Cannot access offset of type array on array in /w/destructure_array_key.php:3
+Fatal error: Uncaught TypeError: Cannot access offset of type array on array in @@WHP_CORPUS@@/destructure_array_key.php:3
 Stack trace:
 #0 {main}
-  thrown in /w/destructure_array_key.php on line 3
+  thrown in @@WHP_CORPUS@@/destructure_array_key.php on line 3

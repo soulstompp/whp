@@ -1,7 +1,7 @@
 a
 
-Fatal error: Uncaught TypeError: array_reverse(): Argument #1 ($array) must be of type array, string given in /w/builtin_array_reverse_string.php:1
+Fatal error: Uncaught TypeError: array_reverse(): Argument #1 ($array) must be of type array, string given in @@WHP_CORPUS@@/builtin_array_reverse_string.php:1
 Stack trace:
-#0 /w/builtin_array_reverse_string.php(1): array_reverse('abc')
+#0 @@WHP_CORPUS@@/builtin_array_reverse_string.php(1): array_reverse('abc')
 #1 {main}
-  thrown in /w/builtin_array_reverse_string.php on line 1
+  thrown in @@WHP_CORPUS@@/builtin_array_reverse_string.php on line 1

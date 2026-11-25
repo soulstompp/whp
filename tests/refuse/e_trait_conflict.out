@@ -1,5 +1,5 @@
 before
 
-Fatal error: Trait method T2::hi has not been applied as C::hi, because of collision with T1::hi in /w/e_trait_conflict.php on line 5
+Fatal error: Trait method T2::hi has not been applied as C::hi, because of collision with T1::hi in @@WHP_CORPUS@@/e_trait_conflict.php on line 5
 Stack trace:
 #0 {main}

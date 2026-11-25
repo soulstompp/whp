@@ -1,6 +1,6 @@
 before
 
-Fatal error: Uncaught Error: Duplicate value in enum E for cases A and B in /w/e_enum_duplicate_value.php:4
+Fatal error: Uncaught Error: Duplicate value in enum E for cases A and B in @@WHP_CORPUS@@/e_enum_duplicate_value.php:4
 Stack trace:
 #0 {main}
-  thrown in /w/e_enum_duplicate_value.php on line 4
+  thrown in @@WHP_CORPUS@@/e_enum_duplicate_value.php on line 4

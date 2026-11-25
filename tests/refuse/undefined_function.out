@@ -1,5 +1,5 @@
 
-Fatal error: Uncaught Error: Call to undefined function nope() in /w/undefined_function.php:2
+Fatal error: Uncaught Error: Call to undefined function nope() in @@WHP_CORPUS@@/undefined_function.php:2
 Stack trace:
 #0 {main}
-  thrown in /w/undefined_function.php on line 2
+  thrown in @@WHP_CORPUS@@/undefined_function.php on line 2

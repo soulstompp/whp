@@ -1,5 +1,5 @@
 
-Fatal error: Uncaught Error: Object of class E could not be converted to string in /w/e_enum_to_string.php:3
+Fatal error: Uncaught Error: Object of class E could not be converted to string in @@WHP_CORPUS@@/e_enum_to_string.php:3
 Stack trace:
 #0 {main}
-  thrown in /w/e_enum_to_string.php on line 3
+  thrown in @@WHP_CORPUS@@/e_enum_to_string.php on line 3

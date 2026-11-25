@@ -1,7 +1,7 @@
 a
 
-Fatal error: Uncaught TypeError: array_slice(): Argument #3 ($length) must be of type ?int, string given in /w/builtin_array_slice_length_string.php:1
+Fatal error: Uncaught TypeError: array_slice(): Argument #3 ($length) must be of type ?int, string given in @@WHP_CORPUS@@/builtin_array_slice_length_string.php:1
 Stack trace:
-#0 /w/builtin_array_slice_length_string.php(1): array_slice(Array, 0, 'one')
+#0 @@WHP_CORPUS@@/builtin_array_slice_length_string.php(1): array_slice(Array, 0, 'one')
 #1 {main}
-  thrown in /w/builtin_array_slice_length_string.php on line 1
+  thrown in @@WHP_CORPUS@@/builtin_array_slice_length_string.php on line 1

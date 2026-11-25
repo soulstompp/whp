@@ -1,4 +1,4 @@
 
-Fatal error: New expressions are not supported in this context in /w/e_const_expr_new_prop.php on line 2
+Fatal error: New expressions are not supported in this context in @@WHP_CORPUS@@/e_const_expr_new_prop.php on line 2
 Stack trace:
 #0 {main}

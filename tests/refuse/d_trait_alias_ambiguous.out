@@ -1,5 +1,5 @@
 before
 
-Fatal error: An alias was defined for method hi(), which exists in both T1 and T2. Use T1::hi or T2::hi to resolve the ambiguity in /w/d_trait_alias_ambiguous.php on line 5
+Fatal error: An alias was defined for method hi(), which exists in both T1 and T2. Use T1::hi or T2::hi to resolve the ambiguity in @@WHP_CORPUS@@/d_trait_alias_ambiguous.php on line 5
 Stack trace:
 #0 {main}

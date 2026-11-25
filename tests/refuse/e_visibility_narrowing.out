@@ -1,4 +1,4 @@
 
-Fatal error: Access level to B::m() must be public (as in class A) in /w/e_visibility_narrowing.php on line 3
+Fatal error: Access level to B::m() must be public (as in class A) in @@WHP_CORPUS@@/e_visibility_narrowing.php on line 3
 Stack trace:
 #0 {main}

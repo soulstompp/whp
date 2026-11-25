@@ -1,5 +1,5 @@
 a
 
-Deprecated: rtrim(): Passing null to parameter #2 ($characters) of type string is deprecated in /w/builtin_rtrim_null_chars.php on line 1
+Deprecated: rtrim(): Passing null to parameter #2 ($characters) of type string is deprecated in @@WHP_CORPUS@@/builtin_rtrim_null_chars.php on line 1
 string(3) " a "
 b

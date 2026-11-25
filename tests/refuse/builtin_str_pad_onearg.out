@@ -1,7 +1,7 @@
 a
 
-Fatal error: Uncaught ArgumentCountError: str_pad() expects at least 2 arguments, 1 given in /w/builtin_str_pad_onearg.php:1
+Fatal error: Uncaught ArgumentCountError: str_pad() expects at least 2 arguments, 1 given in @@WHP_CORPUS@@/builtin_str_pad_onearg.php:1
 Stack trace:
-#0 /w/builtin_str_pad_onearg.php(1): str_pad('a')
+#0 @@WHP_CORPUS@@/builtin_str_pad_onearg.php(1): str_pad('a')
 #1 {main}
-  thrown in /w/builtin_str_pad_onearg.php on line 1
+  thrown in @@WHP_CORPUS@@/builtin_str_pad_onearg.php on line 1

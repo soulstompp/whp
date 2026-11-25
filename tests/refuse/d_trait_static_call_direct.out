@@ -1,5 +1,5 @@
 before
 
-Deprecated: Calling static trait method T::sm is deprecated, it should only be called on a class using the trait in /w/d_trait_static_call_direct.php on line 7
+Deprecated: Calling static trait method T::sm is deprecated, it should only be called on a class using the trait in @@WHP_CORPUS@@/d_trait_static_call_direct.php on line 7
 sm
 after

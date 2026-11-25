@@ -1,5 +1,5 @@
 
-Fatal error: Uncaught TypeError: Cannot access offset of type E on array in /w/e_enum_as_key.php:3
+Fatal error: Uncaught TypeError: Cannot access offset of type E on array in @@WHP_CORPUS@@/e_enum_as_key.php:3
 Stack trace:
 #0 {main}
-  thrown in /w/e_enum_as_key.php on line 3
+  thrown in @@WHP_CORPUS@@/e_enum_as_key.php on line 3

@@ -1,5 +1,5 @@
 a
 
-Deprecated: trim(): Passing null to parameter #1 ($string) of type string is deprecated in /w/builtin_trim_null.php on line 1
+Deprecated: trim(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/builtin_trim_null.php on line 1
 string(0) ""
 b

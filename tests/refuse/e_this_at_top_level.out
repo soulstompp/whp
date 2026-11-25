@@ -1,6 +1,6 @@
 before
 
-Fatal error: Uncaught Error: Using $this when not in object context in /w/e_this_at_top_level.php:3
+Fatal error: Uncaught Error: Using $this when not in object context in @@WHP_CORPUS@@/e_this_at_top_level.php:3
 Stack trace:
 #0 {main}
-  thrown in /w/e_this_at_top_level.php on line 3
+  thrown in @@WHP_CORPUS@@/e_this_at_top_level.php on line 3

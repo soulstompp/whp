@@ -1,4 +1,4 @@
 
-Fatal error: Enum E cannot include properties in /w/d_enum_property.php on line 6
+Fatal error: Enum E cannot include properties in @@WHP_CORPUS@@/d_enum_property.php on line 6
 Stack trace:
 #0 {main}

@@ -1,7 +1,7 @@
 a
 
-Fatal error: Uncaught ArgumentCountError: substr() expects at most 3 arguments, 4 given in /w/builtin_substr_four_args.php:1
+Fatal error: Uncaught ArgumentCountError: substr() expects at most 3 arguments, 4 given in @@WHP_CORPUS@@/builtin_substr_four_args.php:1
 Stack trace:
-#0 /w/builtin_substr_four_args.php(1): substr('abc', 0, 1, 2)
+#0 @@WHP_CORPUS@@/builtin_substr_four_args.php(1): substr('abc', 0, 1, 2)
 #1 {main}
-  thrown in /w/builtin_substr_four_args.php on line 1
+  thrown in @@WHP_CORPUS@@/builtin_substr_four_args.php on line 1

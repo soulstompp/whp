@@ -1,5 +1,5 @@
 
-Fatal error: Uncaught TypeError: get_class(): Argument #1 ($object) must be of type object, int given in /w/e_get_class_on_nonobject.php:2
+Fatal error: Uncaught TypeError: get_class(): Argument #1 ($object) must be of type object, int given in @@WHP_CORPUS@@/e_get_class_on_nonobject.php:2
 Stack trace:
 #0 {main}
-  thrown in /w/e_get_class_on_nonobject.php on line 2
+  thrown in @@WHP_CORPUS@@/e_get_class_on_nonobject.php on line 2

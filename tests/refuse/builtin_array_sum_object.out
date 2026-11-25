@@ -1,5 +1,5 @@
 a
 
-Warning: array_sum(): Addition is not supported on type stdClass in /w/builtin_array_sum_object.php on line 1
+Warning: array_sum(): Addition is not supported on type stdClass in @@WHP_CORPUS@@/builtin_array_sum_object.php on line 1
 int(1)
 b

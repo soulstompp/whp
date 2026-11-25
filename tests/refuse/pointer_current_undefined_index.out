@@ -1,9 +1,9 @@
 a
 
-Warning: Undefined array key "k" in /w/pointer_current_undefined_index.php on line 1
+Warning: Undefined array key "k" in @@WHP_CORPUS@@/pointer_current_undefined_index.php on line 1
 
-Fatal error: Uncaught TypeError: current(): Argument #1 ($array) must be of type array, null given in /w/pointer_current_undefined_index.php:1
+Fatal error: Uncaught TypeError: current(): Argument #1 ($array) must be of type array, null given in @@WHP_CORPUS@@/pointer_current_undefined_index.php:1
 Stack trace:
-#0 /w/pointer_current_undefined_index.php(1): current(NULL)
+#0 @@WHP_CORPUS@@/pointer_current_undefined_index.php(1): current(NULL)
 #1 {main}
-  thrown in /w/pointer_current_undefined_index.php on line 1
+  thrown in @@WHP_CORPUS@@/pointer_current_undefined_index.php on line 1

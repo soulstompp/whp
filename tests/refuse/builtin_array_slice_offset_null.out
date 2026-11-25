@@ -1,6 +1,6 @@
 a
 
-Deprecated: array_slice(): Passing null to parameter #2 ($offset) of type int is deprecated in /w/builtin_array_slice_offset_null.php on line 1
+Deprecated: array_slice(): Passing null to parameter #2 ($offset) of type int is deprecated in @@WHP_CORPUS@@/builtin_array_slice_offset_null.php on line 1
 array(2) {
   [0]=>
   int(1)

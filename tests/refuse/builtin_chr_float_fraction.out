@@ -1,5 +1,5 @@
 a
 
-Deprecated: Implicit conversion from float 65.5 to int loses precision in /w/builtin_chr_float_fraction.php on line 1
+Deprecated: Implicit conversion from float 65.5 to int loses precision in @@WHP_CORPUS@@/builtin_chr_float_fraction.php on line 1
 string(1) "A"
 b

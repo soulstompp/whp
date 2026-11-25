@@ -1,7 +1,7 @@
 a
 
-Fatal error: Uncaught ValueError: str_pad(): Argument #3 ($pad_string) must not be empty in /w/builtin_str_pad_empty_pad.php:1
+Fatal error: Uncaught ValueError: str_pad(): Argument #3 ($pad_string) must not be empty in @@WHP_CORPUS@@/builtin_str_pad_empty_pad.php:1
 Stack trace:
-#0 /w/builtin_str_pad_empty_pad.php(1): str_pad('a', 3, '')
+#0 @@WHP_CORPUS@@/builtin_str_pad_empty_pad.php(1): str_pad('a', 3, '')
 #1 {main}
-  thrown in /w/builtin_str_pad_empty_pad.php on line 1
+  thrown in @@WHP_CORPUS@@/builtin_str_pad_empty_pad.php on line 1

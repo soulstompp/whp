@@ -1,5 +1,5 @@
 
-Fatal error: Uncaught DivisionByZeroError: Division by zero in /w/element_ops_26.php:2
+Fatal error: Uncaught DivisionByZeroError: Division by zero in @@WHP_CORPUS@@/element_ops_26.php:2
 Stack trace:
 #0 {main}
-  thrown in /w/element_ops_26.php on line 2
+  thrown in @@WHP_CORPUS@@/element_ops_26.php on line 2
