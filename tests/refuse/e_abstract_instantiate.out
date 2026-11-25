@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Cannot instantiate abstract class A in /w/e_abstract_instantiate.php:3
+Stack trace:
+#0 {main}
+  thrown in /w/e_abstract_instantiate.php on line 3

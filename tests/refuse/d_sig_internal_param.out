@@ -1,0 +1,5 @@
+before
+
+Fatal error: Declaration of C::count($x): int must be compatible with Countable::count(): int in /w/d_sig_internal_param.php on line 5
+Stack trace:
+#0 {main}

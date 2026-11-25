@@ -11,7 +11,10 @@
 //! its host what it waits on, and resumes there. The machine owns everything the request made,
 //! and nothing in it borrows anything of the request's, so a request moves between threads whole.
 
+mod drive;
 mod members;
+
+use drive::{Drive, Inner, Puts};
 
 use std::io::Write;
 use std::time::Duration;
@@ -29,8 +32,8 @@ use crate::parse::{BinOp, CastTo, ClassKind, IncludeKind, UnOp};
 use crate::store::Store;
 use crate::value::{
     ArrayRef, CellRef, Key, Num, Numeric, ObjRef, Piece, Slot, Str, Value, byte, compare,
-    identical, loose_equal, numeric, piece, spaceship, to_float, to_int, to_int_operand, to_key,
-    to_number, truthy, type_name,
+    identical, loose_equal, numeric, spaceship, text_piece, to_float, to_int, to_int_operand,
+    to_key, to_number, truthy, type_name,
 };
 
 /// What a class declared where another of its name is already declared meets.
@@ -237,6 +240,8 @@ struct Frame {
     /// and the class called, which `static` names.
     class: Option<&'static Class>,
     called: Option<&'static Class>,
+    /// What a call the machine makes for an instruction does with its value.
+    inner: Inner,
 }
 
 /// A `foreach` walking an array or an object: by value, the array or the object it holds; by
@@ -255,6 +260,8 @@ struct Walk {
 enum On {
     Array(ArrayRef),
     Object(ObjRef, Option<ArrayRef>),
+    /// An object of a class that implements `Iterator`, walked through its methods.
+    Iter(ObjRef),
 }
 
 const NOT_AN_ARRAY_BY_REF: &str = "foreach by reference over something other than an array";
@@ -309,6 +316,9 @@ enum Callee {
     NoCtor,
     /// `gc_collect_cycles()`, whose collection may run destructors.
     Collect,
+    /// `iterator_to_array()`, or, where false, `iterator_count()`, which may call an iterator's
+    /// methods.
+    Iterate(bool),
 }
 
 const REORDERING_A_WALK: &str = "reordering an array a foreach walks by reference";
@@ -411,6 +421,12 @@ struct Machine<'s, S: Store + ?Sized> {
     stopped: bool,
     /// A cycle collection running its destructors.
     collection: Option<Collection>,
+    /// The calls of the methods of PHP's interfaces the machine is making for instructions, the
+    /// innermost last.
+    drives: Vec<Drive>,
+    /// Whether a class declared implements `ArrayAccess`, so that a write through `[]` may call
+    /// its methods.
+    array_access: bool,
     /// Whether the holder counts are audited as the request runs, and the instructions it ran.
     #[cfg(feature = "count")]
     audits: bool,
@@ -606,6 +622,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             status: 0,
             stopped: false,
             collection: None,
+            drives: Vec::new(),
+            array_access: false,
             #[cfg(feature = "count")]
             audits: false,
             #[cfg(feature = "count")]
@@ -653,6 +671,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let n = self.declared_at.partition_point(|&p| p < at);
         self.declared_at.insert(n, at);
         self.declared.insert(n, c);
+        self.array_access |= c.kin.interfaces.iter().any(|(k, _)| &**k == b"arrayaccess");
     }
 
     /// Whether the parent of class `c` of `page` is declared as the class's declaration needs:
@@ -760,6 +779,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             kept: None,
             unwinding: false,
             unwound: false,
+            inner: Inner::No,
             class: None,
             called: None,
         });
@@ -785,7 +805,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             roots.push(match (w.cell, w.on) {
                 (Some(c), _) => (Slot::Ref(c), "a walk by reference"),
                 (None, On::Array(a)) => (Slot::Val(Value::Array(a)), "a walk by value"),
-                (None, On::Object(o, _)) => (Slot::Val(Value::Object(o)), "a walk by value"),
+                (None, On::Object(o, _) | On::Iter(o)) => {
+                    (Slot::Val(Value::Object(o)), "a walk by value")
+                }
             });
         }
         roots.extend(
@@ -875,6 +897,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     (self.unwind(), f.code.lines[f.pc.saturating_sub(1)])
                 } else if f.leaving {
                     (self.leave(), f.code.lines[f.pc - 1])
+                } else if let Some(d) = self.drives.last()
+                    && d.base == self.frames.len()
+                {
+                    // A call the machine made for the instruction has returned: the instruction
+                    // goes on.
+                    let line = d.line;
+                    (self.drive_step(), line)
                 } else {
                     let op = f.code.ops[f.pc];
                     let line = f.code.lines[f.pc];
@@ -1020,7 +1049,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.blocks.share(v);
                 self.blocks.set_var(f.scope, name(n), v);
             }
-            Op::Dim | Op::DimQuiet | Op::DimAsk => {
+            Op::Dim | Op::DimQuiet | Op::DimAsk | Op::DimIsset => {
                 let key = self.pop();
                 let container = self.pop();
                 let read = match op {
@@ -1028,6 +1057,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Op::DimQuiet => Read::Quiet,
                     _ => Read::Ask,
                 };
+                if self.own_dim(container, key, read, op == Op::DimIsset, line)? {
+                    return Ok(Flow::Go);
+                }
                 let v = self.element(container, key, read, line)?;
                 self.blocks.share(v);
                 self.blocks.release_temp(container);
@@ -1043,6 +1075,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.truncate(at);
                 let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
                 let props = rest_props(place, &keys, rest);
+                if let Some((o, key)) = self.own_container(root, rest, props, place.append, line)? {
+                    let set = self.own_set(o, key, v, line);
+                    for k in keys {
+                        self.blocks.release_temp(k);
+                    }
+                    return set.map(|()| Flow::Go);
+                }
                 let v = self.store_at(root, rest, props, place.append, v, line)?;
                 for k in keys {
                     self.blocks.release_temp(k);
@@ -1069,6 +1108,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.truncate(at);
                 let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
                 let props = rest_props(place, &keys, rest);
+                if self.own_container(root, rest, props, place.append, line)?.is_some() {
+                    return Err(Refusal::at(
+                        "++ or -- on an element of an ArrayAccess object, a notice PHP prints",
+                        line,
+                    ));
+                }
                 let slot = self.op_place(root, rest, props, place.append, Writing::Step, line)?;
                 let old = self
                     .blocks
@@ -1085,6 +1130,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
                 let props = rest_props(place, &keys, rest);
+                if let Some(own) = self.own_container(root, rest, props, place.append, line)? {
+                    return self
+                        .own_coalesce(own, (end, place.keys() as u32), line)
+                        .map(|()| Flow::Go);
+                }
                 let mut v = self.value_at(root).unwrap_or(Value::Null);
                 for (n, &k) in rest.iter().enumerate() {
                     v = match props >> n & 1 {
@@ -1112,18 +1162,25 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.truncate(at);
                 let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
                 let props = rest_props(place, &keys, rest);
-                self.unset(root, rest, props, line)?;
+                let unset = match self.own_container(root, rest, props, place.append, line)? {
+                    Some((o, key)) => self.own_unset(o, key, line),
+                    None => self.unset(root, rest, props, line),
+                };
                 for k in keys {
                     self.blocks.release_temp(k);
                 }
+                unset?;
             }
+            Op::CheckReturn(returns) => self.check_return(returns, line)?,
+            Op::Echo if self.own_text(0, line)? => {}
+            Op::Print if self.own_text(0, line)? => {}
             Op::Echo => {
                 let v = self.pop();
                 emit(
                     &self.blocks,
                     &mut self.out_bytes,
                     sink,
-                    piece(v, line)?,
+                    text_piece(&self.blocks, v, line)?,
                     line,
                 )?;
                 self.blocks.release_temp(v);
@@ -1134,7 +1191,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     &self.blocks,
                     &mut self.out_bytes,
                     sink,
-                    piece(v, line)?,
+                    text_piece(&self.blocks, v, line)?,
                     line,
                 )?;
                 self.blocks.release_temp(v);
@@ -1149,6 +1206,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.blocks.share(v);
                 self.stack.push(v);
             }
+            Op::Bin(BinOp::Concat) if self.own_text(1, line)? || self.own_text(0, line)? => {}
+            Op::Bin(op) if self.own_compared(op, line)? => {}
+            Op::Cast(CastTo::Str) if self.own_text(0, line)? => {}
+            Op::Concat(n) if self.own_text_among(n as usize, line)? => {}
             Op::Bin(op) => {
                 let b = self.pop();
                 let a = self.pop();
@@ -1202,7 +1263,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         Value::Str(_) => v,
                         v => Value::Str(self.blocks.concat(
                             self.blocks.depth(),
-                            &[piece(v, line)?],
+                            &[text_piece(&self.blocks, v, line)?],
                             false,
                             line,
                         )?),
@@ -1234,7 +1295,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let mut pieces = std::mem::take(&mut self.pieces);
                 pieces.clear();
                 for k in at..self.stack.len() {
-                    pieces.push(piece(self.stack[k], line)?);
+                    pieces.push(text_piece(&self.blocks, self.stack[k], line)?);
                 }
                 let joined = self
                     .blocks
@@ -1271,7 +1332,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
                 let r = match op {
                     BinOp::Concat => {
-                        let pieces = [piece(a, line)?, piece(b, line)?];
+                        let pieces = [
+                            text_piece(&self.blocks, a, line)?,
+                            text_piece(&self.blocks, b, line)?,
+                        ];
                         let home = self.blocks.value_home(At::Var(f.scope, name(var)));
                         Value::Str(self.blocks.concat(home, &pieces, true, line)?)
                     }
@@ -1291,6 +1355,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.truncate(at);
                 let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
                 let props = rest_props(place, &keys, rest);
+                if let Some(own) = self.own_container(root, rest, props, place.append, line)? {
+                    let done = self.own_compound(own, b, (op, keep), line);
+                    for k in keys {
+                        self.blocks.release_temp(k);
+                    }
+                    return done.map(|()| Flow::Go);
+                }
                 let slot =
                     self.op_place(root, rest, props, place.append, Writing::Compound, line)?;
                 let a = self
@@ -1314,7 +1385,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     // `.=` grows the string in the element's home, so a loop of them stays as long
                     // as the string it makes.
                     BinOp::Concat => {
-                        let pieces = [piece(a, line)?, piece(b, line)?];
+                        let pieces = [
+                            text_piece(&self.blocks, a, line)?,
+                            text_piece(&self.blocks, b, line)?,
+                        ];
                         let home = self.blocks.value_home(slot);
                         Value::Str(self.blocks.concat(home, &pieces, true, line)?)
                     }
@@ -1380,7 +1454,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 for k in keys {
                     self.blocks.release_temp(k);
                 }
-                self.stack.push(v?);
+                // An element of an `ArrayAccess` object is its `offsetGet`'s value, pushed when
+                // that call returns.
+                if let Some(v) = v? {
+                    self.stack.push(v);
+                }
             }
             Op::ArgValue(n) => {
                 if self.takes_ref(n) {
@@ -1490,6 +1568,17 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.blocks.share_cell(c);
                 self.blocks.bind(At::Var(f.scope, name(var)), c, line)?;
             }
+            // `strval()` and `strlen()` of an object with `__toString` take its string.
+            Op::Call { name: n, argc, .. }
+                if matches!(name(n), b"strval" | b"strlen")
+                    && matches!(
+                        self.pending.last(),
+                        Some(Pending {
+                            callee: Callee::Builtin(_),
+                            ..
+                        })
+                    )
+                    && self.own_text_among(argc as usize, line)? => {}
             Op::Call {
                 name: n,
                 argc,
@@ -1597,7 +1686,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
             }
             Op::IterInit => {
-                let on = match self.pop() {
+                let v = self.pop();
+                if self.own_walk(v, line)? {
+                    return Ok(Flow::Go);
+                }
+                let on = match v {
                     Value::Array(a) => On::Array(a),
                     // The stack's holder of the object is the walk's now.
                     Value::Object(o) => On::Object(o, self.blocks.object_dynamic(o)),
@@ -1637,6 +1730,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         self.blocks.new_ref(v, self.blocks.depth())
                     }
                 };
+                if let Err(r) = self.own_walk_by_ref(self.blocks.cell_value(c), line) {
+                    self.blocks.release_cell_temp(c);
+                    return Err(r);
+                }
                 let on = match self.blocks.cell_value(c) {
                     Value::Array(a) => On::Array(a),
                     Value::Object(o) => On::Object(o, self.blocks.object_dynamic(o)),
@@ -1647,6 +1744,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     pos: 0,
                     cell: Some(c),
                 });
+            }
+            Op::IterNext { key, value, end } if self.walked_iterator().is_some() => {
+                self.walk_step(Puts::Vars { key, value }, end, line)?;
+            }
+            Op::IterList { key, end } if self.walked_iterator().is_some() => {
+                self.walk_step(Puts::Push { key }, end, line)?;
             }
             Op::IterNext { key, value, end }
                 if self.walks.last().is_some_and(|w| w.cell.is_some()) =>
@@ -1696,6 +1799,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Op::ListGet => {
                 let key = self.pop();
+                if self.own_list_get(key, line)? {
+                    return Ok(Flow::Go);
+                }
                 let v = self.list_read(self.top(), key, line)?;
                 self.blocks.share(v);
                 self.blocks.release_temp(key);
@@ -1757,7 +1863,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.blocks.release_cell_temp(c);
             }
             Op::Include(kind) => {
-                let path: Vec<u8> = match piece(self.top(), line)? {
+                let path: Vec<u8> = match text_piece(&self.blocks, self.top(), line)? {
                     Piece::Str(s) => self.blocks.bytes(s).to_vec(),
                     Piece::Text(t) => t.bytes().to_vec(),
                 };
@@ -1798,6 +1904,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         kept: None,
                         unwinding: false,
                         unwound: false,
+                        inner: Inner::No,
                         class: f.class,
                         called: f.called,
                     });
@@ -2202,7 +2309,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     line,
                 ));
             }
-            v => match piece(v, line)? {
+            v => match text_piece(&self.blocks, v, line)? {
                 Piece::Str(s) => s,
                 Piece::Text(t) => {
                     let d = self.blocks.depth();
@@ -2355,7 +2462,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
             }
             // PHP throws for this however it is read, `isset` and `??` too.
-            Value::Object(_) => Err(Refusal::at(OBJECT_AS_ARRAY, line)),
+            Value::Object(o) => Err(self.as_array(o, line)),
             _ if quiet => Ok(Value::Null),
             _ => Err(Refusal::at(
                 "reading an offset of something other than an array or a string",
@@ -2402,7 +2509,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 },
                 line,
             )),
-            Some(Value::Object(_)) => Err(Refusal::at(OBJECT_AS_ARRAY, line)),
+            Some(Value::Object(o)) => Err(self.as_array(o, line)),
             Some(Value::Bool(false)) if why == Writing::Ref => Err(Refusal::at(
                 "a reference that turns false into an array",
                 line,
@@ -2469,7 +2576,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     line,
                 ));
             }
-            v => match piece(v, line)? {
+            v => match text_piece(&self.blocks, v, line)? {
                 Piece::Str(s) => Key::Str(s),
                 Piece::Text(t) => {
                     let depth = self.blocks.depth();
@@ -2679,7 +2786,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 ));
             }
             v => {
-                let p = piece(v, line)?;
+                let p = text_piece(&self.blocks, v, line)?;
                 let bytes = match &p {
                     Piece::Str(s) => self.blocks.bytes(*s),
                     Piece::Text(t) => t.bytes(),
@@ -2956,7 +3063,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 })
             }
             Value::Null => Ok(Value::Null),
-            Value::Object(_) => Err(Refusal::at(OBJECT_AS_ARRAY, line)),
+            Value::Object(o) => Err(self.as_array(o, line)),
             v => {
                 let a = if matches!(v, Value::Int(_)) {
                     "an"
@@ -2984,7 +3091,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 Ok(a)
             }
             Value::Str(_) => Err(Refusal::at("references to a string offset", line)),
-            Value::Object(_) => Err(Refusal::at(OBJECT_AS_ARRAY, line)),
+            Value::Object(o) => Err(self.as_array(o, line)),
             _ => Err(Refusal::at("a reference into a scalar", line)),
         }
     }
@@ -3034,7 +3141,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         match (w.cell, w.on) {
             (Some(c), _) => self.blocks.release_cell_temp(c),
             (None, On::Array(a)) => self.blocks.release_temp(Value::Array(a)),
-            (None, On::Object(o, _)) => self.blocks.release_temp(Value::Object(o)),
+            (None, On::Object(o, _) | On::Iter(o)) => self.blocks.release_temp(Value::Object(o)),
         }
     }
 
@@ -3080,7 +3187,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Some(Value::Null) => return Ok(()),
             Some(Value::Array(_)) => {}
-            Some(Value::Object(_)) => return Err(Refusal::at(OBJECT_AS_ARRAY, line)),
+            Some(Value::Object(o)) => return Err(self.as_array(o, line)),
             Some(v) => return Err(not_an_array(v)),
         }
         let mut at = root;
@@ -3096,7 +3203,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             match self.blocks.get(arr, key) {
                 None | Some(Value::Null) => return Ok(()),
                 Some(Value::Array(_)) => {}
-                Some(Value::Object(_)) => return Err(Refusal::at(OBJECT_AS_ARRAY, line)),
+                Some(Value::Object(o)) => return Err(self.as_array(o, line)),
                 Some(v) => return Err(not_an_array(v)),
             }
             at = At::Elem(arr, key);
@@ -3150,7 +3257,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
                 None | Some(Value::Null) => return Ok(()),
                 Some(Value::Array(_)) => {}
-                Some(Value::Object(_)) => return Err(Refusal::at(OBJECT_AS_ARRAY, line)),
+                Some(Value::Object(o)) => return Err(self.as_array(o, line)),
                 Some(v) => return Err(not_an_array(v)),
             }
             let arr = self.container(at, Writing::Value, line)?;
@@ -3218,7 +3325,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 Value::Int(x.wrapping_rem(y))
             }
             BinOp::Concat => {
-                let pieces = [piece(a, line)?, piece(b, line)?];
+                let pieces = [
+                    text_piece(&self.blocks, a, line)?,
+                    text_piece(&self.blocks, b, line)?,
+                ];
                 Value::Str(
                     self.blocks
                         .concat(self.blocks.depth(), &pieces, false, line)?,
@@ -3323,6 +3433,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             b"constant" => return Ok(Callee::Constant(false)),
             b"defined" => return Ok(Callee::Constant(true)),
             b"function_exists" => return Ok(Callee::FunctionExists),
+            b"iterator_to_array" => return Ok(Callee::Iterate(true)),
+            b"iterator_count" => return Ok(Callee::Iterate(false)),
             _ => {}
         }
         if let Some(b) = builtins::find_by_ref(key) {
@@ -3366,19 +3478,20 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// The argument at position `n` that is the place `$var[k1]…[kn]`: where the function takes
     /// it by reference, its path made for a write and its slot's cell kept for the call, a null
     /// standing in its place on the stack; otherwise its value, read as an expression reads it.
+    /// An element of an `ArrayAccess` object is none: its `offsetGet` is called for it.
     fn arg(
         &mut self,
         scope: usize,
         n: u32,
         (var, path, keys): (&'static [u8], Path, &[Value]),
         line: u32,
-    ) -> Result<Value, Refusal> {
+    ) -> Result<Option<Value>, Refusal> {
         if self.takes_ref(n) {
             let slot = self.place_of(scope, var, path, keys, Writing::Ref, line)?;
             let c = self.blocks.cell_at(slot, line)?;
             let call = self.pending.last_mut().expect("a found call");
             call.cells.push((n, c));
-            return Ok(Value::Null);
+            return Ok(Some(Value::Null));
         }
         if path.append {
             return Err(Refusal::at("[] outside an assignment", line));
@@ -3390,11 +3503,18 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 line,
             ));
         };
-        for &k in keys {
+        for (i, &k) in keys.iter().enumerate() {
+            if let Some(o) = self.own_object(v, b"arrayaccess") {
+                if i + 1 < keys.len() {
+                    return Err(Refusal::at(drive::THROUGH, line));
+                }
+                self.own_arg(o, k, line)?;
+                return Ok(None);
+            }
             v = self.element(v, k, Read::Loud, line)?;
         }
         self.blocks.share(v);
-        Ok(v)
+        Ok(Some(v))
     }
 
     /// Pushes the frame of a call of `func`, its arguments on the stack from `at`, each bound to
@@ -3466,6 +3586,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             kept: None,
             unwinding: false,
             unwound: false,
+            inner: Inner::No,
             class: func.class_at.map(|i| &page.classes[i as usize]),
             called,
         });
@@ -3582,6 +3703,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     ));
                 }
                 self.begin_collection(true, line)?;
+                Ok(None)
+            }
+            Callee::Iterate(to_array) => {
+                self.collect(to_array, at, line)?;
+                Ok(None)
+            }
+            // `count()` of a `Countable` object is its `count()`.
+            Callee::Builtin(_) if key == b"count" && argc > 0 && self.own_count(at, line)? => {
                 Ok(None)
             }
             Callee::Builtin(builtin) => {
@@ -3713,6 +3842,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         // A destructor the request's end runs has no caller.
         let caller = self.frames.len().checked_sub(2).map(|n| self.frames[n]);
         let v = if f.kind == FrameKind::Function
+            && f.inner == Inner::No
             && kept.is_none()
             && caller.is_some_and(|c| matches!(c.code.ops.get(c.pc), Some(Op::Pop)))
         {
@@ -3779,6 +3909,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 return Ok(Flow::Go);
             }
             _ => {}
+        }
+        if f.inner == Inner::Drop {
+            self.blocks.release_temp(v);
+            return Ok(Flow::Go);
         }
         self.returned = f.kept;
         self.stack.push(v);
@@ -3973,6 +4107,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             return Ok(Flow::Go);
         }
         self.frames.pop();
+        // The calls the machine was making for the frame's instructions go with it.
+        while self.drives.last().is_some_and(|d| d.base > self.frames.len()) {
+            self.drives.pop();
+        }
         match f.kind {
             FrameKind::Main => {}
             FrameKind::Include => self.include_ends(),

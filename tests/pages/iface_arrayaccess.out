@@ -1,0 +1,26 @@
+1: [set 'k'=1]
+2: [set NULL=2]
+3: [get 'k']1
+4: [exists 'k']bool(true)
+5: [exists 'zz']bool(false)
+6: [exists 'k'][get 'k']bool(false)
+7: [exists 'zz']bool(true)
+8: [exists 'k'][get 'k']int(1)
+9: [exists 'zz']string(4) "dflt"
+10: [unset 'k']
+11: [set 'n'=5][get 'n'][set 'n'=8]
+15: [set 's'='x'][get 's'][set 's'='xy']
+16: [exists 'q'][set 'q'='Q']
+17: [exists 'q'][get 'q']
+18: [set 'w'=9]int(9)
+20: [exists 'k']bool(false)
+21: [get 'n']8
+22: [get 'n']v=8
+23: [get 'n']8
+24: [exists 'n']bool(true)
+25: [set 'z'=3]
+26: [get 0][get 1]int(2)
+NULL
+27: [get 'n']int(8)
+28: [get 0]int(2)
+29: [get 'n']bool(true)

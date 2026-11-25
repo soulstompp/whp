@@ -3827,7 +3827,7 @@ mod tests {
             ("a class PHP rejects as it is declared".into(), 3)
         );
         assert_eq!(
-            refusal("<?php\nfinal\nclass A implements Countable {}"),
+            refusal("<?php\nfinal\nclass A implements JsonSerializable {}"),
             ("classes".into(), 2)
         );
         assert_eq!(
@@ -3835,7 +3835,7 @@ mod tests {
             ("a class PHP rejects as it is declared".into(), 3)
         );
         assert_eq!(
-            refusal("<?php\nif (1) {\n class A implements Countable {} }"),
+            refusal("<?php\nif (1) {\n class A implements JsonSerializable {} }"),
             ("classes".into(), 3)
         );
         assert_eq!(refusal("<?php\nenum E { case A; }"), ("enums".into(), 2));

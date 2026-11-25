@@ -219,8 +219,31 @@ pub fn type_name(v: Value) -> &'static str {
     }
 }
 
-/// A value as text: what `echo` prints.
-pub fn piece(v: Value, line: u32) -> Result<Piece, Refusal> {
+/// What an object with `__toString` meets where whp does not call it: written as text, or
+/// compared with a string.
+pub const UNCALLED_TO_STRING: &str = "an object with __toString where whp does not call it";
+
+/// Whether object `o`'s class has `__toString`, and so implements `Stringable`.
+pub fn stringable(b: &Blocks, o: ObjRef) -> bool {
+    b.class_of(o)
+        .kin
+        .interfaces
+        .iter()
+        .any(|(k, _)| **k == *b"stringable")
+}
+
+/// A value as text: what `echo` prints. An object with `__toString` is refused here; the machine
+/// calls it where it can before.
+pub fn text_piece(b: &Blocks, v: Value, line: u32) -> Result<Piece, Refusal> {
+    match v {
+        Value::Object(o) if stringable(b, o) => Err(Refusal::at(UNCALLED_TO_STRING, line)),
+        v => piece(v, line),
+    }
+}
+
+/// A value as text, as [`text_piece`] writes it, for a value that is no object of a class with
+/// `__toString`.
+fn piece(v: Value, line: u32) -> Result<Piece, Refusal> {
     Ok(match v {
         Value::Null | Value::Bool(false) => Piece::Str(Str::Page(b"")),
         Value::Bool(true) => Piece::Str(Str::Page(b"1")),
@@ -663,8 +686,12 @@ fn compare_on(
         (Bool(_) | Null, _) | (_, Bool(_) | Null) => {
             Some(truthy(b, x, line)?.cmp(&truthy(b, y, line)?))
         }
-        // An object of a class whp runs has no conversion to a string or an array, and stands
-        // above both.
+        // An object with `__toString` compares with a string as its string, which the machine
+        // calls for where it can before.
+        (Object(o), Str(_)) | (Str(_), Object(o)) if stringable(b, o) => {
+            return Err(Refusal::at(UNCALLED_TO_STRING, line));
+        }
+        // Any other object has no conversion to a string or an array, and stands above both.
         (Object(_), Str(_) | Array(_)) => Some(Ordering::Greater),
         (Str(_) | Array(_), Object(_)) => Some(Ordering::Less),
         (Int(_) | Float(_), Int(_) | Float(_)) => {

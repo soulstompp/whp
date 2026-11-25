@@ -16,7 +16,7 @@ use crate::parse::ClassKind;
 use crate::number::Mode;
 use crate::value::{
     ArrayRef, CellRef, Key, Num, Numeric, ObjRef, Piece, STRING_LIMIT, Slot, Str, Text, Value,
-    compare, float_to_int, holds_itself, identical, loose_equal, numeric, past_int, piece,
+    compare, float_to_int, holds_itself, identical, loose_equal, numeric, past_int, text_piece,
     string_fits, to_float, to_int, to_key, truthy, type_name, whole,
 };
 
@@ -137,6 +137,8 @@ pub fn find(name: &[u8]) -> Option<Builtin> {
         b"json_last_error" => json_last_error,
         b"json_last_error_msg" => json_last_error_msg,
         b"is_object" => is_object,
+        b"is_countable" => is_countable,
+        b"is_iterable" => is_iterable,
         b"spl_object_id" => spl_object_id,
         b"spl_object_hash" => spl_object_hash,
         b"gc_status" => gc_status,
@@ -271,7 +273,7 @@ fn string_arg(b: &Blocks, v: Value, line: u32) -> Result<Cow<'_, [u8]>, Refusal>
             "an array passed where a string is wanted",
             line,
         )),
-        v => Ok(text(b, piece(v, line)?)),
+        v => Ok(text(b, text_piece(b, v, line)?)),
     }
 }
 
@@ -390,7 +392,7 @@ fn implode(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result
             if n > 0 {
                 out.extend_from_slice(&sep);
             }
-            out.extend_from_slice(&text(b, piece(v, line)?));
+            out.extend_from_slice(&text(b, text_piece(b, v, line)?));
             string_fits(out.len(), line)?;
         }
         out
@@ -1229,7 +1231,7 @@ fn print_r_one(
             (Of::Object(o), entries)
         }
         v => {
-            out.extend_from_slice(&text(b, piece(v, line)?));
+            out.extend_from_slice(&text(b, text_piece(b, v, line)?));
             return Ok(false);
         }
     };
@@ -1371,7 +1373,7 @@ fn strval(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<
         Value::Str(_) => Ok(args[0]),
         v => Ok(Value::Str(b.concat(
             b.depth(),
-            &[piece(v, line)?],
+            &[text_piece(b, v, line)?],
             false,
             line,
         )?)),
@@ -1769,7 +1771,7 @@ fn formatted(b: &Blocks, args: &[Value], name: &str, line: u32) -> Result<Vec<u8
                 (x < 0.0, body.into_bytes(), true)
             }
             b's' => {
-                let mut s = text(b, piece(arg, line)?).into_owned();
+                let mut s = text(b, text_piece(b, arg, line)?).into_owned();
                 if let Some(p) = precision {
                     s.truncate(p);
                 }
@@ -1851,7 +1853,7 @@ fn settype(b: &mut Blocks, c: CellRef, args: &[Value], line: u32) -> Result<Valu
         b"null" => Value::Null,
         b"string" => match v {
             Value::Str(_) => return Ok(Value::Bool(true)),
-            v => Value::Str(b.concat(home, &[piece(v, line)?], false, line)?),
+            v => Value::Str(b.concat(home, &[text_piece(b, v, line)?], false, line)?),
         },
         b"array" => match v {
             Value::Array(_) => return Ok(Value::Bool(true)),
@@ -2072,7 +2074,7 @@ fn sorted(
                 .iter()
                 .map(|&v| match v {
                     Value::Array(_) => Err(Refusal::at(OWN_ALGORITHM, line)),
-                    v => Ok(text(b, piece(v, line)?).into_owned()),
+                    v => Ok(text(b, text_piece(b, v, line)?).into_owned()),
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             order.sort_by(|&i, &j| turn(texts[i].cmp(&texts[j])));
@@ -3235,6 +3237,38 @@ fn class_arg(
     }
 }
 
+/// Whether `v` is an array, or an object whose class implements the interface of PHP's
+/// lowercased `key` names.
+fn array_or(b: &Blocks, v: Value, key: &[u8]) -> bool {
+    match v {
+        Value::Array(_) => true,
+        Value::Object(o) => b.class_of(o).kin.interfaces.iter().any(|(k, _)| **k == *key),
+        _ => false,
+    }
+}
+
+/// `is_countable($v)`: an array, or a `Countable` object.
+fn is_countable(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "is_countable", line)?;
+    Ok(Value::Bool(array_or(b, args[0], b"countable")))
+}
+
+/// `is_iterable($v)`: an array, or a `Traversable` object.
+fn is_iterable(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 1, 1, "is_iterable", line)?;
+    Ok(Value::Bool(array_or(b, args[0], b"traversable")))
+}
+
 /// `is_object($v)`.
 fn is_object(_: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
     arity(args, 1, 1, "is_object", line)?;
@@ -3571,8 +3605,9 @@ fn class_exists(
     Ok(Value::Bool(declared || php_class(&key)))
 }
 
-/// `interface_exists($name)`: whether an interface of the request's of that name is declared;
-/// one of PHP's own names is refused, as whp does not know which of them are interfaces.
+/// `interface_exists($name)`: whether an interface of the request's of that name is declared, or
+/// is one of PHP's own whp runs; any other of PHP's own names is refused, as whp does not know
+/// which of them are interfaces.
 fn interface_exists(
     b: &mut Blocks,
     at: &ClassesAt<'_>,
@@ -3580,6 +3615,9 @@ fn interface_exists(
     line: u32,
 ) -> Result<Value, Refusal> {
     let key = asked_name(b, args, "interface_exists", line)?;
+    if crate::interfaces::own(&key).is_some() {
+        return Ok(Value::Bool(true));
+    }
     if php_has_class(&key) && !php_class(&key) {
         return Err(Refusal::at("interface_exists() of one of PHP's own", line));
     }

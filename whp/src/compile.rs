@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use crate::Refusal;
 use crate::builtins;
+use crate::interfaces::OWN;
 use crate::lex::lex;
 use crate::parse::{
     AsValue, Attribute, BinOp, CastTo, ClassKind, ClassRef, Expr, IncludeKind, Item, Member,
@@ -28,11 +29,26 @@ const REJECTED: &str = "a class PHP rejects as it is declared";
 const CLASSES: &str = "classes";
 const OBJECTS: &str = "objects";
 const EXCEPTIONS: &str = "exceptions";
+/// What a `return` meets where its method's return type rejects it: a value from a void method,
+/// or none from one of any other type.
+const RETURN_REJECTED: &str =
+    "a return its return type rejects, which PHP rejects as it compiles the page";
 /// What `$this` meets where no object is: at a page's top level, in a function, or in a static
 /// method.
 pub(crate) const THIS_OUTSIDE: &str = "$this outside an object, an error PHP throws";
 /// How deeply a constant expression may nest for whp to compute it.
 const CONST_DEPTH: u32 = 64;
+
+/// An interface a class names: one the page declares, by its place among the page's classes, or
+/// one of PHP's own, by its place in [`OWN`].
+#[derive(Clone, Copy)]
+enum Iface {
+    Page(usize),
+    Own(usize),
+}
+
+/// What a deprecation PHP prints as it declares a class is refused as.
+const DEPRECATED: &str = "a deprecation PHP prints";
 
 /// Where linking a class to its parent stands.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -94,7 +110,7 @@ const RESERVED: &[&[u8]] = &[
     b"self",
     b"parent",
 ];
-/// The magic methods whp does not run yet; `__construct` and `__destruct` it runs.
+/// The magic methods whp does not run yet; `__construct`, `__destruct` and `__toString` it runs.
 const MAGIC: &[&[u8]] = &[
     b"__call",
     b"__callstatic",
@@ -106,7 +122,6 @@ const MAGIC: &[&[u8]] = &[
     b"__wakeup",
     b"__serialize",
     b"__unserialize",
-    b"__tostring",
     b"__invoke",
     b"__set_state",
     b"__clone",
@@ -255,6 +270,11 @@ pub struct MethodRef {
     pub method: u32,
 }
 
+/// The class of a [`MethodRef`] to a method of one of PHP's own interfaces that a class leaves
+/// abstract: its method is the interface's place in [`OWN`] times 8, plus the method's among its
+/// own.
+pub const OWN_CLASS: u32 = u32::MAX;
+
 /// A method in a class's table: its lowercased name and its name as declared, who may call it,
 /// the classes it belongs to by lowercased name (as [`PropInfo`] has them), whether it is static,
 /// and where it is.
@@ -380,7 +400,25 @@ pub struct Function {
     pub required: usize,
     /// Whether it returns by reference.
     pub returns_ref: bool,
+    /// Its return type.
+    pub returns: Returns,
     pub code: Code,
+}
+
+/// A method's return type, of those whp runs: none, none under `#[\ReturnTypeWillChange]`,
+/// or one of the types a method of PHP's interfaces returns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Returns {
+    #[default]
+    Untyped,
+    WillChange,
+    Mixed,
+    Void,
+    Bool,
+    Int,
+    Str,
+    /// One of PHP's interfaces, by its lowercased name.
+    Iface(&'static [u8]),
 }
 
 impl Function {
@@ -458,6 +496,12 @@ pub enum Op {
     DimQuiet,
     /// As [`Op::DimQuiet`], for `isset` and `empty`, which ask without a word where `??` speaks.
     DimAsk,
+    /// As [`Op::DimAsk`], for the last element `isset` asks after: of an `ArrayAccess` object,
+    /// only whether it exists, true or null.
+    DimIsset,
+    /// Checks the value on top of the stack, about to be returned, against the method's return
+    /// type.
+    CheckReturn(Returns),
     /// Pops a value and the place's keys under it; writes the value into the place, and pushes
     /// it back.
     StoreDim(Path),
@@ -1011,6 +1055,8 @@ struct Emitter {
     func: Option<Box<[u8]>>,
     /// The jumps of the `?->` met in the chain being compiled, to its end.
     null_jumps: Vec<usize>,
+    /// The method's return type, which each of its returns is checked against.
+    returns: Returns,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1568,6 +1614,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             trait_name: taken.map(|t| t.from.into()),
             is_static: m.modifiers.is_static,
             func: Some(m.name.into()),
+            returns: method_returns(m),
             ..Default::default()
         };
         let params: Vec<&Param<'_>> = m.params.iter().map(|p| &p.param).collect();
@@ -1623,8 +1670,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             e.at_line(line);
             this.refuse::<()>(&e, what)
         };
-        // The interfaces and traits it needs, found on the page where it declares them once.
+        // The interfaces and traits it needs, found on the page where it declares them once, or
+        // among PHP's own interfaces whp runs, which every page has.
         let mut ifaces = Vec::new();
+        let mut own_needs = Vec::new();
         for n in 0..self.classes[i].kin.needs.len() {
             let need = &self.classes[i].kin.needs[n];
             let (k, kind) = (need.key.clone(), need.kind);
@@ -1635,8 +1684,13 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 self.link_one(j, state)?;
                 self.classes[i].kin.needs[n].on_page = Some(j as u32);
                 if kind == ClassKind::Interface {
-                    ifaces.push(j);
+                    ifaces.push(Iface::Page(j));
                 }
+            } else if kind == ClassKind::Interface
+                && let Some(o) = crate::interfaces::own_at(&k)
+            {
+                ifaces.push(Iface::Own(o));
+                own_needs.push(n);
             } else if kind == ClassKind::Interface && builtins::php_has_class(&k) {
                 return refuse_at(self, CLASSES, class_line);
             }
@@ -1678,12 +1732,20 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         if self.classes[i].parent.is_some() && parent.is_none() && *self.classes[i].parent.as_ref().map_or(&b""[..], |p| &p.key) != *b"stdclass" {
             self.classes[i].hoisted = false;
         }
+        // A class with `__toString` implements `Stringable`, and is declared at its statement as
+        // one that names an interface is.
+        let stringable = self.classes[i].methods.iter().any(|f| *f.key == *b"__tostring");
         let hoisted = self.classes[i].hoisted
             && parent.is_none_or(|j| self.classes[j].hoisted && j < i)
-            && self.classes[i].kin.needs.is_empty();
-        let checked = self.link_checks(i, parent, &ifaces);
+            && self.classes[i].kin.needs.is_empty()
+            && !stringable;
+        let checked = self.link_checks(i, parent, &ifaces, stringable);
         let c = &mut self.classes[i];
         c.hoisted = hoisted;
+        // PHP's own interfaces are there for every statement.
+        for &n in own_needs.iter().rev() {
+            c.kin.needs.remove(n);
+        }
         if let Some(j) = parent
             && let Some(p) = &mut c.parent
         {
@@ -1709,7 +1771,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         &mut self,
         i: usize,
         parent: Option<usize>,
-        ifaces: &[usize],
+        named: &[Iface],
+        stringable: bool,
     ) -> Result<(), (&'static str, u32)> {
         let lines = &self.class_lines[i];
         let class_line = lines.class;
@@ -1721,6 +1784,13 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         let method_line = |this: &Self, at: MethodRef| -> u32 {
             this.class_lines[at.class as usize].methods[at.method as usize]
         };
+        let ifaces: Vec<usize> = named
+            .iter()
+            .filter_map(|n| match n {
+                Iface::Page(j) => Some(*j),
+                Iface::Own(_) => None,
+            })
+            .collect();
         // What it extends and implements must be of the kind it names.
         if let Some(j) = parent {
             let p = &self.classes[j];
@@ -1728,7 +1798,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 return rejected(class_line);
             }
         }
-        for &j in ifaces {
+        for &j in &ifaces {
             if self.classes[j].kin.kind != ClassKind::Interface {
                 return rejected(class_line);
             }
@@ -1748,12 +1818,28 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 list.push((k.into(), n.into()));
             }
         };
-        for &j in ifaces {
-            add(&mut interfaces, &self.classes[j].key, &self.classes[j].name);
+        for n in named {
+            match *n {
+                Iface::Page(j) => add(&mut interfaces, &self.classes[j].key, &self.classes[j].name),
+                Iface::Own(o) => add(&mut interfaces, OWN[o].key, OWN[o].name),
+            }
         }
-        for &j in ifaces {
-            for (k, n) in self.classes[j].kin.interfaces.iter().rev() {
-                add(&mut interfaces, k, n);
+        if stringable {
+            add(&mut interfaces, b"stringable", b"Stringable");
+        }
+        for n in named {
+            match *n {
+                Iface::Page(j) => {
+                    for (k, n) in self.classes[j].kin.interfaces.iter().rev() {
+                        add(&mut interfaces, k, n);
+                    }
+                }
+                Iface::Own(o) => {
+                    for k in OWN[o].extends.iter().rev() {
+                        let e = crate::interfaces::own(k).expect("one of PHP's interfaces");
+                        add(&mut interfaces, e.key, e.name);
+                    }
+                }
             }
         }
         let iface_at: Vec<usize> = interfaces
@@ -1822,7 +1908,9 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             // Methods, in the parent's order: final, then static, then visibility, then the
             // signature. A trait's abstract method the parent has is the parent's.
             for theirs in &p.table {
-                if theirs.vis == Visibility::Private {
+                // A method of PHP's interfaces the parent leaves abstract is checked against the
+                // interface below.
+                if theirs.vis == Visibility::Private || theirs.at.class == OWN_CLASS {
                     continue;
                 }
                 let Some(n) = table
@@ -1899,6 +1987,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 }
             }
         }
+        self.own_checks(i, &interfaces, &mut table)?;
         // An abstract method left in a class not declared abstract.
         if c.kin.kind == ClassKind::Class
             && !c.kin.is_abstract
@@ -1915,6 +2004,89 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         (c.props, c.info, c.defaults, c.table) = (props, info, defaults, table);
         (c.ctor, c.dtor, c.dynamic) = (ctor, dtor, dynamic);
         c.kin.interfaces = interfaces;
+        Ok(())
+    }
+
+    /// PHP's checks of class `i` against those of PHP's own interfaces among its `interfaces`, in
+    /// their order: a class that is `Traversable` must be an `Iterator` or an
+    /// `IteratorAggregate`, and not both; each method of theirs it has is public, not static and
+    /// fits, and declares theirs return type or `#[\ReturnTypeWillChange]`; each it does not have
+    /// is left in its `table`, abstract. A method of its own that declares a return type and is
+    /// none of theirs whp does not run yet.
+    fn own_checks(
+        &self,
+        i: usize,
+        interfaces: &[Named],
+        table: &mut Vec<MethodEntry>,
+    ) -> Result<(), (&'static str, u32)> {
+        let c = &self.classes[i];
+        let class_line = self.class_lines[i].class;
+        let has = |k: &[u8]| interfaces.iter().any(|(have, _)| **have == *k);
+        if c.kin.kind == ClassKind::Class {
+            let (iterator, aggregate) = (has(b"iterator"), has(b"iteratoraggregate"));
+            if (iterator && aggregate)
+                || (!c.kin.is_abstract && has(b"traversable") && !iterator && !aggregate)
+            {
+                return Err((REJECTED, class_line));
+            }
+        }
+        let line_of =
+            |at: MethodRef| self.class_lines[at.class as usize].methods[at.method as usize];
+        for (key, _) in interfaces {
+            let Some(o) = crate::interfaces::own_at(key) else {
+                continue;
+            };
+            for (n, theirs) in OWN[o].methods.iter().enumerate() {
+                match table.iter().position(|m| *m.key == *theirs.key) {
+                    Some(at) if table[at].is_abstract => {}
+                    Some(at) => {
+                        let mine = &table[at];
+                        let f = &self.classes[mine.at.class as usize].methods
+                            [mine.at.method as usize];
+                        let line = line_of(mine.at);
+                        if mine.is_static
+                            || mine.vis != Visibility::Public
+                            || f.params.len() < theirs.params
+                            || f.required > theirs.params
+                            || f.by_ref.iter().take(theirs.params).any(|&r| r)
+                        {
+                            return Err((REJECTED, line));
+                        }
+                        if f.returns == Returns::Untyped {
+                            return Err((DEPRECATED, line));
+                        }
+                    }
+                    None => table.push(MethodEntry {
+                        key: theirs.key.into(),
+                        name: theirs.name.into(),
+                        vis: Visibility::Public,
+                        owner: OWN[o].key.into(),
+                        root: OWN[o].key.into(),
+                        is_static: false,
+                        is_abstract: true,
+                        is_final: false,
+                        at: MethodRef {
+                            class: OWN_CLASS,
+                            method: (o * 8 + n) as u32,
+                        },
+                    }),
+                }
+            }
+        }
+        let own_method = |key: &[u8]| {
+            interfaces.iter().any(|(k, _)| {
+                crate::interfaces::own(k).is_some_and(|o| o.methods.iter().any(|m| *m.key == *key))
+            })
+        };
+        if c.kin.kind == ClassKind::Trait {
+            return Ok(());
+        }
+        for f in &c.methods {
+            let typed = !matches!(f.returns, Returns::Untyped | Returns::WillChange);
+            if typed && !own_method(&f.key) {
+                return Err((CLASSES, class_line));
+            }
+        }
         Ok(())
     }
 
@@ -2191,6 +2363,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         } else {
             let null = self.lit(Lit::Null);
             e.emit(Op::Lit(null));
+            if !matches!(e.returns, Returns::Untyped | Returns::WillChange) {
+                e.at_line(end);
+            }
+            self.check_return(e);
             e.emit(Op::Return);
         }
         let mut named: Vec<&[u8]> = Vec::new();
@@ -2212,8 +2388,20 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             by_ref: given.iter().map(|p| p.by_ref.is_some()).collect(),
             required,
             returns_ref: e.returns_ref,
+            returns: e.returns,
             code,
         })
+    }
+
+    /// Before a return of the method `e` compiles: the value checked against its return type,
+    /// where that is one whp checks.
+    fn check_return(&mut self, e: &mut Emitter) {
+        if matches!(
+            e.returns,
+            Returns::Bool | Returns::Int | Returns::Str | Returns::Iface(_)
+        ) {
+            e.emit(Op::CheckReturn(e.returns));
+        }
     }
 
     fn body(&mut self, e: &mut Emitter, stmts: &[Stmt<'_>]) -> Result<(), Refusal> {
@@ -2467,6 +2655,12 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 }
             },
             StmtKind::Return(x) => {
+                // PHP rejects a value returned from a void method, and a bare `return` from one
+                // that declares any other type.
+                let typed = !matches!(e.returns, Returns::Untyped | Returns::WillChange);
+                if typed && x.is_some() == (e.returns == Returns::Void) {
+                    return self.refuse(e, RETURN_REJECTED);
+                }
                 match x {
                     Some(x) => self.expr(e, x)?,
                     None => {
@@ -2474,6 +2668,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                         e.emit(Op::Lit(null));
                     }
                 }
+                self.check_return(e);
                 e.emit(Op::Return);
             }
             StmtKind::Function(_) => return self.refuse(e, "a function declared inside a block"),
@@ -3784,6 +3979,13 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                         );
                     }
                     self.ask(e, p)?;
+                    // The last element asked after asks only whether it exists.
+                    if let Some(last) = e.code.ops.last_mut()
+                        && matches!(p, Expr::Dim(..))
+                        && *last == Op::DimAsk
+                    {
+                        *last = Op::DimIsset;
+                    }
                     e.emit(Op::NotNull);
                     if n + 1 < places.len() {
                         shorts.push(e.emit(Op::JumpIfFalse(0)));
@@ -4076,14 +4278,21 @@ fn walking<T>(method: bool, walk: impl FnOnce() -> T) -> T {
     found
 }
 
-/// Whether method `f` may stand where `g` stands, neither typed: as many parameters or more,
-/// no more of them required, each of `g`'s taken by reference where `g` takes it, and a
-/// reference returned where `g` returns one.
+/// Whether method `f` may stand where `g` stands, their parameters untyped: as many parameters
+/// or more, no more of them required, each of `g`'s taken by reference where `g` takes it, a
+/// reference returned where `g` returns one, and `g`'s return type declared where it declares
+/// one, `mixed` taking any but `void`.
 fn fits(f: &Function, g: &Function) -> bool {
+    let untyped = |r: Returns| matches!(r, Returns::Untyped | Returns::WillChange);
+    let returns = untyped(g.returns)
+        || f.returns == g.returns
+        || (g.returns == Returns::Mixed && !untyped(f.returns) && f.returns != Returns::Void)
+        || (g.returns == Returns::Iface(b"traversable") && matches!(f.returns, Returns::Iface(_)));
     f.params.len() >= g.params.len()
         && f.required <= g.required
         && g.by_ref.iter().zip(&f.by_ref).all(|(a, b)| a == b)
         && (!g.returns_ref || f.returns_ref)
+        && returns
 }
 
 /// What a class's traits give it: their methods, each with the name and visibility the class
@@ -4591,6 +4800,25 @@ fn unrun_stmt(s: &Stmt<'_>, ctx: Ctx) -> Option<(&'static str, u32)> {
     }
 }
 
+/// Whether an attribute is `#[\ReturnTypeWillChange]`.
+fn will_change(a: &Attribute<'_>) -> bool {
+    let name = a.name.strip_prefix(b"\\").unwrap_or(a.name);
+    name.eq_ignore_ascii_case(b"ReturnTypeWillChange") && a.args.is_empty()
+}
+
+/// A method's return type as whp runs it: the one it declares, which [`unrun_decl`] has let
+/// through; none, under `#[\ReturnTypeWillChange]` or not; and `string` for `__toString`, which
+/// PHP gives it where it declares none.
+fn method_returns(m: &crate::parse::Method<'_>) -> Returns {
+    match m.returns {
+        Some(t) if !t.nullable => crate::interfaces::returns_of(t.name).unwrap_or_default(),
+        Some(_) => Returns::Untyped,
+        None if m.name.eq_ignore_ascii_case(b"__toString") => Returns::Str,
+        None if m.attributes.iter().any(will_change) => Returns::WillChange,
+        None => Returns::Untyped,
+    }
+}
+
 /// Whether an attribute is `#[AllowDynamicProperties]`.
 fn allows_dynamic(a: &Attribute<'_>) -> bool {
     a.name.eq_ignore_ascii_case(b"AllowDynamicProperties") && a.args.is_empty()
@@ -4598,11 +4826,13 @@ fn allows_dynamic(a: &Attribute<'_>) -> bool {
 
 /// A class declaration whp does not run: what it is, and its line. whp runs a class, abstract or
 /// final or neither, an interface and a trait, marked by no attribute but
-/// `#[AllowDynamicProperties]`, extending and implementing none of PHP's own but `stdClass`,
-/// whose members are traits used, properties and constants with no type, static or not, and
-/// methods with untyped parameters and no return type, static, abstract or final or not, of any
-/// visibility, the constructor's promoted parameters among them; the magic methods but
-/// `__construct` and `__destruct` left out. Then its methods' bodies, in order.
+/// `#[AllowDynamicProperties]`, extending none of PHP's own but `stdClass` and implementing none
+/// of PHP's own but those [`crate::interfaces`] has, whose members are traits used, properties
+/// and constants with no type, static or not, and methods with untyped parameters, static,
+/// abstract or final or not, of any visibility, the constructor's promoted parameters among
+/// them; a method declares no return type but the one a method of PHP's interfaces of its name
+/// returns, and no attribute but `#[\ReturnTypeWillChange]`; the magic methods but
+/// `__construct`, `__destruct` and `__toString` left out. Then its methods' bodies, in order.
 fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
     if let Some(a) = c.attributes.first()
         && !c.attributes.iter().all(allows_dynamic)
@@ -4623,10 +4853,22 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
     if c.kind != ClassKind::Class && c.modifiers.any() {
         return Some((REJECTED, c.keyword));
     }
-    // A parent or an interface of PHP's own whp runs only where it is `stdClass`.
-    let php_parent = c.extends.iter().chain(&c.implements).any(|p| {
+    // A parent of PHP's own whp runs only where it is `stdClass`, and an interface of PHP's own
+    // only where it is one of those [`crate::interfaces`] has.
+    let interfaces = match c.kind {
+        ClassKind::Interface => &c.extends,
+        _ => &c.implements,
+    };
+    let parents = match c.kind {
+        ClassKind::Interface => &[][..],
+        _ => &c.extends[..],
+    };
+    let php_parent = parents.iter().any(|p| {
         let key = p.to_ascii_lowercase();
         key != b"stdclass" && builtins::php_has_class(&key)
+    }) || interfaces.iter().any(|p| {
+        let key = p.to_ascii_lowercase();
+        builtins::php_has_class(&key) && crate::interfaces::own(&key).is_none()
     });
     if (c.kind == ClassKind::Class && c.extends.len() > 1)
         || php_parent
@@ -4693,9 +4935,19 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
             }
             Member::Method(m) => {
                 let key = m.name.to_ascii_lowercase();
-                if !m.attributes.is_empty()
+                // A return type runs only where a method of PHP's interfaces of that name returns
+                // it, in a class that may implement that interface: `__toString`'s anywhere,
+                // the rest where the class names a parent or an interface.
+                let named = !c.extends.is_empty() || !c.implements.is_empty();
+                let returns = m.returns.is_some_and(|t| {
+                    t.nullable
+                        || (key != b"__tostring" && !named)
+                        || !crate::interfaces::returns_of(t.name)
+                            .is_some_and(|r| crate::interfaces::fits_own_return(&key, r))
+                });
+                if !m.attributes.iter().all(will_change)
                     || m.refused.is_some()
-                    || m.returns.is_some()
+                    || returns
                     || !method_bare(&m.modifiers)
                     || MAGIC.contains(&key.as_slice())
                 {

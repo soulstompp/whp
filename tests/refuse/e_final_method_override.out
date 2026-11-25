@@ -1,0 +1,4 @@
+
+Fatal error: Cannot override final method A::m() in /w/e_final_method_override.php on line 3
+Stack trace:
+#0 {main}

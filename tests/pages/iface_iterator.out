@@ -1,0 +1,35 @@
+1: [rew][valid][cur][key](0=0)[next][valid][cur][key](1=10)
+2: [rew][valid][cur][key](0=0)[next][valid][cur][key][next][valid][cur][key](2=20)[next][valid]
+3: [rewa][valida][cura][rewb][validb][curb](0,0)[nextb][validb][curb](0,10)[nextb][validb][nexta][valida][cura][rewb][validb][curb](10,0)[nextb][validb][curb](10,10)[nextb][validb][nexta][valida]
+4: [rew][valid][cur](0)[next][valid][cur](10)[next][valid][rew][valid][cur](0)[next][valid][cur](10)[next][valid]
+5: [rew][valid]
+6: [rew][valid][cur][rew][valid][cur](0,0)[next][valid][cur](0,10)[next][valid][next][valid]
+7: [getIt][rew][valid][cur][key](0=0)[next][valid][cur][key](1=10)[next][valid]
+8: [getIt][getIt][rew][valid][cur][key](0=0)[next][valid]
+10: double,NULL,array,object,boolean,string,
+11: [rew][valid][cur][key][next][valid][cur][key][next][valid]array(2) {
+  [0]=>
+  int(0)
+  [1]=>
+  int(10)
+}
+12: [rew][valid][cur][next][valid][cur][next][valid]array(2) {
+  [0]=>
+  int(0)
+  [1]=>
+  int(10)
+}
+13: [rew][valid][next][valid][next][valid][next][valid]int(3)
+14: [getIt][rew][valid][cur][key][next][valid]array(1) {
+  [0]=>
+  int(0)
+}
+15: array(2) {
+  [0]=>
+  int(1)
+  ["a"]=>
+  int(2)
+}
+int(2)
+16: [rew][valid][cur][next][valid][cur]int(10)
+17: [rew][valid][cur][key](0)[next][valid][cur][key](1)[next][valid]

@@ -1,0 +1,16 @@
+1: nn
+2: Stringable|Stringable
+3: Iterator,Traversable
+4: IteratorAggregate,Traversable
+5: Countable,ArrayAccess,IteratorAggregate,Stringable,Traversable
+6: Iterator,Traversable,Countable
+7: MyIt,Traversable,Iterator|Iterator,Traversable
+8: yyny
+9: yyyyy
+10: yynyynnn
+11: Stringable
+12: Countable,Stringable
+13: Stringable
+14: count,offsetExists,offsetGet,offsetSet,offsetUnset,getIterator,__toString
+15: current,next,key,valid,rewind
+16: y
