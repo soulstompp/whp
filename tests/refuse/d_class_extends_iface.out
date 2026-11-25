@@ -1,0 +1,4 @@
+
+Fatal error: Class C cannot extend interface I in /w/d_class_extends_iface.php on line 4
+Stack trace:
+#0 {main}

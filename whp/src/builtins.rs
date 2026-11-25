@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 use crate::Refusal;
 use crate::block::{At, Blocks, Move};
 use crate::compile::Class;
+use crate::parse::ClassKind;
 use crate::number::Mode;
 use crate::value::{
     ArrayRef, CellRef, Key, Num, Numeric, ObjRef, Piece, STRING_LIMIT, Slot, Str, Text, Value,
@@ -3171,6 +3172,8 @@ pub fn find_by_class(name: &[u8]) -> Option<ClassBuiltin> {
         b"is_a" => is_a,
         b"is_subclass_of" => is_subclass_of,
         b"class_parents" => class_parents,
+        b"class_implements" => class_implements,
+        b"class_uses" => class_uses,
         b"class_exists" => class_exists,
         b"interface_exists" => interface_exists,
         b"trait_exists" => trait_exists,
@@ -3564,14 +3567,15 @@ fn class_exists(
     line: u32,
 ) -> Result<Value, Refusal> {
     let key = asked_name(b, args, "class_exists", line)?;
-    Ok(Value::Bool((at.find)(&key).is_some() || php_class(&key)))
+    let declared = (at.find)(&key).is_some_and(|c| c.kin.kind == ClassKind::Class);
+    Ok(Value::Bool(declared || php_class(&key)))
 }
 
-/// `interface_exists($name)`: no interface of the request's is declared, as whp runs none; one of
-/// PHP's own names is refused, as whp does not know which of them are interfaces.
+/// `interface_exists($name)`: whether an interface of the request's of that name is declared;
+/// one of PHP's own names is refused, as whp does not know which of them are interfaces.
 fn interface_exists(
     b: &mut Blocks,
-    _: &ClassesAt<'_>,
+    at: &ClassesAt<'_>,
     args: &[Value],
     line: u32,
 ) -> Result<Value, Refusal> {
@@ -3579,13 +3583,14 @@ fn interface_exists(
     if php_has_class(&key) && !php_class(&key) {
         return Err(Refusal::at("interface_exists() of one of PHP's own", line));
     }
-    Ok(Value::Bool(false))
+    let declared = (at.find)(&key).is_some_and(|c| c.kin.kind == ClassKind::Interface);
+    Ok(Value::Bool(declared))
 }
 
 /// `trait_exists($name)`: as [`interface_exists`], for traits.
 fn trait_exists(
     b: &mut Blocks,
-    _: &ClassesAt<'_>,
+    at: &ClassesAt<'_>,
     args: &[Value],
     line: u32,
 ) -> Result<Value, Refusal> {
@@ -3593,7 +3598,68 @@ fn trait_exists(
     if php_has_class(&key) && !php_class(&key) {
         return Err(Refusal::at("trait_exists() of one of PHP's own", line));
     }
-    Ok(Value::Bool(false))
+    let declared = (at.find)(&key).is_some_and(|c| c.kin.kind == ClassKind::Trait);
+    Ok(Value::Bool(declared))
+}
+
+/// The class `class_implements` or `class_uses` asks about: an object's, or the one a string
+/// names. A name no class has PHP warns for.
+fn listed_class(
+    b: &Blocks,
+    at: &ClassesAt<'_>,
+    args: &[Value],
+    name: &str,
+    line: u32,
+) -> Result<&'static Class, Refusal> {
+    arity(args, 1, 2, name, line)?;
+    if !matches!(args[0], Value::Object(_) | Value::Str(_)) {
+        return Err(Refusal::at(
+            format!("{name}() given something other than an object or a string, an error PHP throws"),
+            line,
+        ));
+    }
+    class_arg(b, at.find, args[0], name, line)?.ok_or_else(|| {
+        Refusal::at(
+            format!("{name}() given a name no class has, a warning PHP prints"),
+            line,
+        )
+    })
+}
+
+/// An array of `names`, each keyed by itself.
+fn named_list(
+    b: &mut Blocks,
+    names: impl Iterator<Item = &'static [u8]>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    let a = b.new_array(b.depth());
+    for n in names {
+        b.set(a, Key::Str(Str::Page(n)), Value::Str(Str::Page(n)), line)?;
+    }
+    Ok(Value::Array(a))
+}
+
+/// `class_implements($object_or_class)`: every interface the class implements, those it
+/// inherits among them, each keyed by its name.
+fn class_implements(
+    b: &mut Blocks,
+    at: &ClassesAt<'_>,
+    args: &[Value],
+    line: u32,
+) -> Result<Value, Refusal> {
+    let class = listed_class(b, at, args, "class_implements", line)?;
+    named_list(b, class.kin.interfaces.iter().map(|(_, n)| &**n), line)
+}
+
+/// `class_uses($object_or_class)`: the traits the class uses itself, each keyed by its name.
+fn class_uses(
+    b: &mut Blocks,
+    at: &ClassesAt<'_>,
+    args: &[Value],
+    line: u32,
+) -> Result<Value, Refusal> {
+    let class = listed_class(b, at, args, "class_uses", line)?;
+    named_list(b, class.kin.traits.iter().map(|n| &**n), line)
 }
 
 /// `get_declared_classes()`: PHP's own classes, in its order, then the request's, in the order
@@ -3609,7 +3675,7 @@ fn get_declared_classes(
     for c in PHP_DECLARED.iter() {
         b.push(a, Value::Str(Str::Page(c)), line)?;
     }
-    for c in at.declared {
+    for c in at.declared.iter().filter(|c| c.kin.kind == ClassKind::Class) {
         b.push(a, Value::Str(Str::Page(&c.name)), line)?;
     }
     Ok(Value::Array(a))

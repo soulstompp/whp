@@ -1,0 +1,9 @@
+<?php
+echo "before\n";
+class A
+{
+    const X = B::Y; // refused here
+}
+echo "middle\n";
+echo A::X, "\n";
+echo "after\n";

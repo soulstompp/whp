@@ -1,0 +1,6 @@
+before
+
+Fatal error: Uncaught Error: Cannot access trait constant T::X directly in /w/d_trait_const_direct.php:7
+Stack trace:
+#0 {main}
+  thrown in /w/d_trait_const_direct.php on line 7

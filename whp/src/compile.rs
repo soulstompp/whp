@@ -67,11 +67,13 @@ fn magic(e: &Emitter, m: crate::lex::Magic) -> Vec<u8> {
     use crate::lex::Magic;
     let class = e.class_name.as_deref().unwrap_or(b"");
     let func = e.func.as_deref().unwrap_or(b"");
+    let written = e.trait_name.as_deref().unwrap_or(class);
     match m {
         Magic::Class => class.to_vec(),
+        Magic::Trait => e.trait_name.as_deref().unwrap_or(b"").to_vec(),
         Magic::Function => func.to_vec(),
-        Magic::Method if class.is_empty() => func.to_vec(),
-        Magic::Method => [class, b"::", func].concat(),
+        Magic::Method if written.is_empty() => func.to_vec(),
+        Magic::Method => [written, b"::", func].concat(),
         _ => Vec::new(),
     }
 }
@@ -188,6 +190,40 @@ pub struct Class {
     pub hoisted: bool,
     /// Whether it is declared `final`.
     pub is_final: bool,
+    /// Its kind, and what it is beside its members.
+    pub kin: Kin,
+}
+
+/// What a class is beside its members: its kind, whether it is abstract, the interfaces it
+/// implements and the traits it uses, and what its statement finds or rejects.
+#[derive(Debug, Default)]
+pub struct Kin {
+    pub kind: ClassKind,
+    pub is_abstract: bool,
+    /// Every interface it implements, those it inherits among them, by lowercased name and as
+    /// declared, in the order `class_implements` lists them. An interface's are those it extends.
+    pub interfaces: Vec<Named>,
+    /// The traits it uses itself, by name as declared, in the order it uses them.
+    pub traits: Vec<Box<[u8]>>,
+    /// The interfaces and traits its statement must find declared.
+    pub needs: Vec<Need>,
+    /// The first check PHP makes as it links the class that fails, and its line: made when the
+    /// class's statement runs, for a class not declared with its page.
+    pub rejected: Option<(&'static str, u32)>,
+    /// Its place among the page's class statements, in the order the page writes them.
+    pub order: u32,
+}
+
+/// A class by its lowercased name and as declared.
+pub type Named = (Box<[u8]>, Box<[u8]>);
+
+/// An interface or a trait a class's statement must find declared: by lowercased name, the kind
+/// it must be, and its place among the page's classes where the page declares it once.
+#[derive(Debug)]
+pub struct Need {
+    pub key: Box<[u8]>,
+    pub kind: ClassKind,
+    pub on_page: Option<u32>,
 }
 
 /// The class a class extends: by its lowercased name and as written, with its place among the
@@ -230,6 +266,8 @@ pub struct MethodEntry {
     pub owner: Box<[u8]>,
     pub root: Box<[u8]>,
     pub is_static: bool,
+    pub is_abstract: bool,
+    pub is_final: bool,
     pub at: MethodRef,
 }
 
@@ -251,7 +289,6 @@ pub struct StaticProp {
     pub name: Box<[u8]>,
     pub vis: Visibility,
     pub default: CExpr,
-    pub line: u32,
 }
 
 /// A constant expression, as a class constant, a static property's default or a property's
@@ -309,6 +346,7 @@ pub static STD_CLASS: std::sync::LazyLock<Class> = std::sync::LazyLock::new(|| C
     statics: Vec::new(),
     hoisted: true,
     is_final: false,
+    kin: Kin::default(),
 });
 
 /// A property's default: a literal, an array of them, or a constant expression computed when an
@@ -340,6 +378,8 @@ pub struct Function {
     /// Which parameters are taken by reference.
     pub by_ref: Vec<bool>,
     pub required: usize,
+    /// Whether it returns by reference.
+    pub returns_ref: bool,
     pub code: Code,
 }
 
@@ -786,10 +826,24 @@ fn compiled(
         file: String::from_utf8_lossy(path).into_owned(),
         line,
     };
+    // What PHP rejects as it reads the page comes first, then what it says as it compiles its
+    // classes by themselves, unless a class declared with the page fails as it is linked
+    // before that.
+    if let Some(line) = modifier_error(&stmts) {
+        return Err(refuse(REJECTED.to_string(), line));
+    }
+    if unparsed.is_none()
+        && let Some((what, line)) = declared_error(&stmts)
+    {
+        let early = linked_before(path, &stmts, line);
+        return Err(early.unwrap_or_else(|| refuse(what.to_string(), line)));
+    }
     // The first construct read and not run refuses the page ahead of everything else on it,
-    // a statement after it that does not parse included.
+    // a statement after it that does not parse included, unless a class declared with the page
+    // fails as it is linked before that.
     if let Some((what, line)) = first_unrun(&stmts) {
-        return Err(refuse(what.to_string(), line));
+        let early = linked_before(path, &stmts, line);
+        return Err(early.unwrap_or_else(|| refuse(what.to_string(), line)));
     }
     if let Some(e) = unparsed {
         return Err(refuse(e.what, e.line));
@@ -797,24 +851,8 @@ fn compiled(
     if let Some(line) = crate::tree::too_deep_to_compile(&stmts) {
         return Err(refuse(crate::tree::TOO_DEEP_TO_COMPILE.to_string(), line));
     }
-    let dir = match path.iter().rposition(|&b| b == b'/') {
-        Some(0) => b"/".to_vec(),
-        Some(p) => path[..p].to_vec(),
-        None => b".".to_vec(),
-    };
-    let mut pc = PageCompiler {
-        path: path.to_vec(),
-        dir: dir.clone(),
-        names: Vec::new(),
-        name_index: HashMap::new(),
-        lits: Vec::new(),
-        lit_index: HashMap::new(),
-        functions: Vec::new(),
-        classes: Vec::new(),
-        class_at: HashMap::new(),
-        class_lines: Vec::new(),
-        statics: 0,
-    };
+    let mut pc = page_compiler(path, &stmts);
+    let dir = pc.dir.clone();
     let result = (|| {
         let mut main = Emitter::default();
         let mut hoisted = Vec::new();
@@ -857,7 +895,66 @@ fn compiled(
     })
 }
 
-struct PageCompiler {
+/// A compiler for the page at `path` whose statements are `stmts`, nothing compiled yet.
+fn page_compiler<'d, 'w>(path: &[u8], stmts: &'d [Stmt<'w>]) -> PageCompiler<'d, 'w> {
+    let dir = match path.iter().rposition(|&b| b == b'/') {
+        Some(0) => b"/".to_vec(),
+        Some(p) => path[..p].to_vec(),
+        None => b".".to_vec(),
+    };
+    let mut asts: HashMap<Box<[u8]>, Vec<&'d crate::parse::Class<'w>>> = HashMap::new();
+    let mut order = HashMap::new();
+    for (n, c) in crate::tree::classes(stmts).into_iter().enumerate() {
+        order.insert(std::ptr::from_ref(c) as usize, n as u32);
+        asts.entry(c.name.to_ascii_lowercase().into())
+            .or_default()
+            .push(c);
+    }
+    PageCompiler {
+        asts,
+        order,
+        path: path.to_vec(),
+        dir,
+        names: Vec::new(),
+        name_index: HashMap::new(),
+        lits: Vec::new(),
+        lit_index: HashMap::new(),
+        functions: Vec::new(),
+        classes: Vec::new(),
+        class_at: HashMap::new(),
+        class_lines: Vec::new(),
+        statics: 0,
+    }
+}
+
+/// What PHP's linking of the classes declared with the page refuses it as before `line`, where
+/// one of those written before it, whp running all their code, fails a check as it is linked.
+fn linked_before(path: &[u8], stmts: &[Stmt<'_>], line: u32) -> Option<Refusal> {
+    let mut top = Vec::new();
+    top_classes(stmts, &mut top);
+    let mut pc = page_compiler(path, stmts);
+    for c in top {
+        if c.end >= line || c.kind == ClassKind::Enum || unrun_decl(c).is_some() {
+            continue;
+        }
+        pc.class(c, true).ok()?;
+    }
+    match pc.link() {
+        Err(r) if r.line < line => Some(Refusal {
+            file: String::from_utf8_lossy(path).into_owned(),
+            ..r
+        }),
+        _ => None,
+    }
+}
+
+struct PageCompiler<'d, 'w> {
+    /// Every class, interface and trait the page declares, wherever it stands, by lowercased
+    /// name: where a class takes a trait's members from.
+    asts: HashMap<Box<[u8]>, Vec<&'d crate::parse::Class<'w>>>,
+    /// The place of each class statement, by the place of its declaration in the page's tree,
+    /// in the order the page writes them.
+    order: HashMap<usize, u32>,
     path: Vec<u8>,
     dir: Vec<u8>,
     names: Vec<Box<[u8]>>,
@@ -878,9 +975,13 @@ struct PageCompiler {
 /// Where a class and its own members are declared, for the checks PHP makes as it links the
 /// class to its parent.
 struct ClassLines {
+    /// The line of its keyword.
     class: u32,
     props: Vec<u32>,
+    /// Beside each of its methods, its traits' among them: the line of its `function` keyword,
+    /// and whether a trait gave it.
     methods: Vec<u32>,
+    from_trait: Vec<bool>,
     consts: Vec<u32>,
 }
 
@@ -902,6 +1003,8 @@ struct Emitter {
     /// That class's name as declared, and its parent's as its declaration writes it.
     class_name: Option<Box<[u8]>>,
     parent_name: Option<Box<[u8]>>,
+    /// The trait the body was written in, as declared, where a trait gave its class the method.
+    trait_name: Option<Box<[u8]>>,
     /// Whether the method is static: it has no `$this`.
     is_static: bool,
     /// The function's or the method's name as declared.
@@ -1006,7 +1109,7 @@ impl Emitter {
     }
 }
 
-impl PageCompiler {
+impl<'d, 'w> PageCompiler<'d, 'w> {
     fn name(&mut self, n: &[u8]) -> u32 {
         if let Some(&i) = self.name_index.get(n) {
             return i;
@@ -1075,39 +1178,98 @@ impl PageCompiler {
                 return self.refuse(e, OBJECTS);
             }
             ClassRef::SelfClass => ClassSpec::Own,
-            ClassRef::Parent if e.parent_name.is_none() => return self.refuse(e, REJECTED),
+            ClassRef::Parent if e.parent_name.is_none() && e.trait_name.is_none() => {
+                return self.refuse(e, REJECTED);
+            }
             ClassRef::Parent => ClassSpec::Parent,
             ClassRef::Static => ClassSpec::Called,
             ClassRef::Dynamic(_) => ClassSpec::Dynamic,
         })
     }
 
-    /// A class, which [`first_unrun`] has let through, with its own members only: its properties
-    /// in order with their defaults, a constructor's promoted parameters among them where it
-    /// declares it, its methods, constants and static properties. [`Self::link`] adds what it
-    /// inherits. One `hoisted` is declared with its page.
+    /// A class, an interface or a trait, which [`first_unrun`] has let through, with its own
+    /// members and those its traits give it: its properties in order with their defaults, a
+    /// constructor's promoted parameters among them, then its traits'; its methods, its traits'
+    /// after its own; its constants and static properties. An interface's methods and an
+    /// abstract method are kept without a body. [`Self::link`] adds what it inherits. One
+    /// `hoisted` is declared with its page, where nothing but its parent is to be found first.
     fn class(&mut self, c: &crate::parse::Class<'_>, hoisted: bool) -> Result<(), Refusal> {
         let key: Box<[u8]> = c.name.to_ascii_lowercase().into();
         let index = self.classes.len() as u32;
-        let parent = c.extends.first().map(|p| Parent {
-            key: p.to_ascii_lowercase().into(),
-            name: (*p).into(),
-            on_page: None,
-        });
-        let at_class = Emitter {
-            line: c.line,
-            class: Some(key.clone()),
-            class_name: Some(c.name.into()),
-            parent_name: parent.as_ref().map(|p| p.name.clone()),
-            ..Default::default()
+        let is_interface = c.kind == ClassKind::Interface;
+        let parent = match is_interface {
+            true => None,
+            false => c.extends.first().map(|p| Parent {
+                key: p.to_ascii_lowercase().into(),
+                name: (*p).into(),
+                on_page: None,
+            }),
         };
+        let found = match is_interface {
+            true => &c.extends,
+            false => &c.implements,
+        };
+        let mut needs: Vec<Need> = found
+            .iter()
+            .map(|n| Need {
+                key: n.to_ascii_lowercase().into(),
+                kind: ClassKind::Interface,
+                on_page: None,
+            })
+            .collect();
+        let uses: Vec<&crate::parse::TraitUse<'_>> = c
+            .members
+            .iter()
+            .filter_map(|m| match m {
+                Member::Use(u) => Some(u),
+                _ => None,
+            })
+            .collect();
+        let mut rejected = None;
+        let mut traits = Vec::new();
+        let own_methods: Vec<&[u8]> = c
+            .members
+            .iter()
+            .filter_map(|m| match m {
+                Member::Method(m) => Some(m.name),
+                _ => None,
+            })
+            .collect();
+        let taken = match (c.kind, uses.is_empty()) {
+            (ClassKind::Trait, _) | (_, true) => Taken::default(),
+            _ => match compose(&self.asts, &uses, &own_methods, 0) {
+                Ok(t) => t,
+                Err(Composing::Missing) => Taken::default(),
+                Err(Composing::Rejected(what)) => {
+                    rejected = Some((what, c.keyword));
+                    Taken::default()
+                }
+            },
+        };
+        for u in &uses {
+            for t in &u.traits {
+                let k = t.to_ascii_lowercase();
+                match self.asts.get(k.as_slice()).map(|v| &v[..]) {
+                    Some([t]) => traits.push(t.name.into()),
+                    _ => traits.push((*t).into()),
+                }
+                if !needs.iter().any(|n| *n.key == *k) {
+                    needs.push(Need {
+                        key: k.into(),
+                        kind: ClassKind::Trait,
+                        on_page: None,
+                    });
+                }
+            }
+        }
         let mut lines = ClassLines {
-            class: c.line,
+            class: c.keyword,
             props: Vec::new(),
             methods: Vec::new(),
+            from_trait: Vec::new(),
             consts: Vec::new(),
         };
-        let mut props = Vec::new();
+        let mut props: Vec<Box<[u8]>> = Vec::new();
         let mut info = Vec::new();
         let mut defaults = Vec::new();
         let mut methods = Vec::new();
@@ -1121,21 +1283,69 @@ impl PageCompiler {
             root: key.clone(),
             key: mangled(vis, c.name, name),
         };
-        for m in &c.members {
+        // A trait's own members are copied into each class that uses it, and kept there.
+        let members: &[Member<'_>] = match c.kind {
+            ClassKind::Trait => &[],
+            _ => &c.members,
+        };
+        // The class's own members, then those its traits give it, each in the class's place.
+        let mut sources: Vec<(Option<&[u8]>, &Member<'_>)> =
+            members.iter().map(|m| (None, m)).collect();
+        let mut trait_methods = Vec::new();
+        for (from, m) in &taken.members {
+            match m {
+                Member::Method(_) => {}
+                _ => sources.push((Some(from), m)),
+            }
+        }
+        for t in &taken.methods {
+            let mine = c.members.iter().any(|m| {
+                matches!(m, Member::Method(own) if own.name.eq_ignore_ascii_case(&t.name))
+            });
+            if !mine {
+                trait_methods.push(t);
+            }
+        }
+        // Each property named so far, the trait that gave it, and whether it is static.
+        type Seen<'n> = (Box<[u8]>, Option<&'n [u8]>, bool);
+        let mut own_props: Vec<Seen<'_>> = Vec::new();
+        for (from, m) in sources {
+            let at_member = Emitter {
+                line: c.line,
+                class: Some(key.clone()),
+                class_name: Some(c.name.into()),
+                parent_name: parent.as_ref().map(|p| p.name.clone()),
+                trait_name: from.map(Into::into),
+                ..Default::default()
+            };
             match m {
                 Member::Property(p) => {
                     let vis = p.modifiers.visibility.unwrap_or(Visibility::Public);
                     for (name, default) in &p.items {
-                        if p.modifiers.is_static {
+                        let is_static = p.modifiers.is_static;
+                        if let Some(&(_, theirs, was_static)) =
+                            own_props.iter().find(|(n, _, _)| **n == **name)
+                        {
+                            // A property both a class and its trait, or two traits, declare must
+                            // be declared alike.
+                            let same = from.is_some()
+                                && was_static == is_static
+                                && self.declared_alike(c, theirs, from, name);
+                            if !same && rejected.is_none() {
+                                rejected = Some((REJECTED, c.keyword));
+                            }
+                            continue;
+                        }
+                        own_props.push(((*name).into(), from, is_static));
+                        if is_static {
                             let default = match default {
-                                Some(d) => self.cexpr(&at_class, d, 0)?,
+                                Some(d) => self.cexpr(&at_member, d, 0)?,
                                 None => CExpr::Lit(Lit::Null),
                             };
                             statics.push(StaticProp {
                                 name: (*name).into(),
                                 vis,
                                 default,
-                                line: p.line,
                             });
                             continue;
                         }
@@ -1143,9 +1353,9 @@ impl PageCompiler {
                         info.push(own(vis, name));
                         lines.props.push(p.line);
                         defaults.push(match default {
-                            Some(d) => match self.fold(&at_class, d) {
+                            Some(d) => match self.fold(&at_member, d) {
                                 Some(k) => k,
-                                None => Konst::Expr(self.cexpr(&at_class, d, 0)?),
+                                None => Konst::Expr(self.cexpr(&at_member, d, 0)?),
                             },
                             None => Konst::Lit(Lit::Null),
                         });
@@ -1154,64 +1364,82 @@ impl PageCompiler {
                 Member::Const(k) => {
                     let vis = k.modifiers.visibility.unwrap_or(Visibility::Public);
                     for (name, value) in &k.items {
-                        if consts.iter().any(|c: &ClassConst| *c.name == **name) {
-                            let mut e = Emitter::default();
-                            e.at_line(k.line);
-                            return self.refuse(&e, REJECTED);
+                        let value = self.cexpr(&at_member, value, 0)?;
+                        if let Some(n) = consts.iter().position(|c: &ClassConst| *c.name == **name)
+                        {
+                            let theirs: &ClassConst = &consts[n];
+                            let alike = from.is_some()
+                                && theirs.vis == vis
+                                && theirs.is_final == k.modifiers.is_final
+                                && matches!((&theirs.value, &value),
+                                    (CExpr::Lit(a), CExpr::Lit(b)) if a == b);
+                            if !alike {
+                                if from.is_none() {
+                                    let mut e = Emitter::default();
+                                    e.at_line(k.line);
+                                    return self.refuse(&e, REJECTED);
+                                }
+                                if rejected.is_none() {
+                                    rejected = Some((REJECTED, c.keyword));
+                                }
+                            }
+                            continue;
                         }
                         consts.push(ClassConst {
                             name: (*name).into(),
                             vis,
                             is_final: k.modifiers.is_final,
-                            value: self.cexpr(&at_class, value, 0)?,
+                            value,
                             line: k.line,
                         });
                         lines.consts.push(k.line);
                     }
                 }
                 Member::Method(m) => {
-                    let promoted: Vec<&[u8]> = m
-                        .params
-                        .iter()
-                        .filter(|p| p.modifiers.any())
-                        .map(|p| p.param.name)
-                        .collect();
-                    for p in m.params.iter().filter(|p| p.modifiers.any()) {
-                        let vis = p.modifiers.visibility.unwrap_or(Visibility::Public);
-                        props.push(p.param.name.into());
-                        info.push(own(vis, p.param.name));
-                        lines.props.push(p.param.line);
-                        defaults.push(Konst::Lit(Lit::Null));
-                    }
-                    let mut e = Emitter {
-                        line: m.line,
-                        returns_ref: m.by_ref.is_some(),
-                        in_function: true,
-                        class: Some(key.clone()),
-                        class_name: Some(c.name.into()),
-                        parent_name: parent.as_ref().map(|p| p.name.clone()),
-                        is_static: m.modifiers.is_static,
-                        func: Some(m.name.into()),
-                        ..Default::default()
-                    };
-                    let params: Vec<&Param<'_>> = m.params.iter().map(|p| &p.param).collect();
-                    let body = m.body.as_deref().expect("a method with a body");
-                    let mut f = self.routine(&mut e, m.name, &params, &promoted, body, m.end)?;
-                    f.class = Some(c.name.into());
-                    f.class_at = Some(index);
-                    f.is_static = m.modifiers.is_static;
-                    f.vis = m.modifiers.visibility.unwrap_or(Visibility::Public);
+                    let f = self.method(c, index, &key, m, None, parent.as_ref())?;
                     if *f.key == *b"__construct" {
                         ctor = Some(methods.len());
                     }
                     if *f.key == *b"__destruct" {
                         dtor = Some(methods.len());
                     }
-                    lines.methods.push(m.line);
-                    methods.push(f);
+                    for p in m.params.iter().filter(|p| p.modifiers.any()) {
+                        let vis = p.modifiers.visibility.unwrap_or(Visibility::Public);
+                        props.push(p.param.name.into());
+                        info.push(own(vis, p.param.name));
+                        lines.props.push(p.param.line);
+                        defaults.push(Konst::Lit(Lit::Null));
+                        own_props.push((p.param.name.into(), None, false));
+                    }
+                    lines.methods.push(m.keyword);
+                    lines.from_trait.push(false);
+                    methods.push((f, m.modifiers.is_final, m.modifiers.is_abstract || m.body.is_none()));
                 }
-                _ => unreachable!("a member whp runs"),
+                Member::Use(_) | Member::Case { .. } => {}
             }
+        }
+        for t in trait_methods {
+            let m = t.method;
+            let f = self.method(c, index, &key, m, Some(t), parent.as_ref())?;
+            if *f.key == *b"__construct" {
+                ctor = Some(methods.len());
+                for p in m.params.iter().filter(|p| p.modifiers.any()) {
+                    let vis = p.modifiers.visibility.unwrap_or(Visibility::Public);
+                    if own_props.iter().any(|(n, _, _)| **n == *p.param.name) {
+                        continue;
+                    }
+                    props.push(p.param.name.into());
+                    info.push(own(vis, p.param.name));
+                    lines.props.push(p.param.line);
+                    defaults.push(Konst::Lit(Lit::Null));
+                }
+            }
+            if *f.key == *b"__destruct" {
+                dtor = Some(methods.len());
+            }
+            lines.methods.push(m.keyword);
+            lines.from_trait.push(true);
+            methods.push((f, m.modifiers.is_final, m.modifiers.is_abstract || m.body.is_none()));
         }
         let at = |i: usize| MethodRef {
             class: index,
@@ -1220,16 +1448,19 @@ impl PageCompiler {
         let table = methods
             .iter()
             .enumerate()
-            .map(|(i, f)| MethodEntry {
+            .map(|(i, (f, is_final, is_abstract))| MethodEntry {
                 key: f.key.clone(),
                 name: f.name.clone(),
                 vis: f.vis,
                 owner: key.clone(),
                 root: key.clone(),
                 is_static: f.is_static,
+                is_abstract: *is_abstract,
+                is_final: *is_final,
                 at: at(i),
             })
             .collect();
+        let methods = methods.into_iter().map(|(f, _, _)| f).collect();
         let place = std::ptr::from_ref(c) as usize;
         self.class_at.insert(place, index);
         self.class_lines.push(lines);
@@ -1249,14 +1480,120 @@ impl PageCompiler {
             statics,
             hoisted,
             is_final: c.modifiers.is_final,
+            kin: Kin {
+                kind: c.kind,
+                is_abstract: c.modifiers.is_abstract,
+                interfaces: Vec::new(),
+                traits,
+                needs,
+                rejected,
+                order: self.order.get(&place).copied().unwrap_or(u32::MAX),
+            },
         });
         Ok(())
     }
 
-    /// Links each class the page declares to its parent, where the page declares the parent
-    /// too, parents first: what it inherits added to what it declares, and PHP's checks made as it
-    /// links them. A class whose parent the page does not declare is declared when its statement
-    /// runs, and finds its parent then.
+    /// Whether the property `name` the class `c` or the trait `theirs` declares (none for the
+    /// class) is declared as the trait `from` declares it: the same visibility and the same
+    /// default, neither typed.
+    fn declared_alike(
+        &mut self,
+        c: &crate::parse::Class<'_>,
+        theirs: Option<&[u8]>,
+        from: Option<&[u8]>,
+        name: &[u8],
+    ) -> bool {
+        let decl = |this: &Self, t: Option<&[u8]>| -> Option<(Modifiers, Option<Lit>, bool)> {
+            let members: Vec<&Member<'_>> = match t {
+                None => c.members.iter().collect(),
+                Some(t) => {
+                    let k = t.to_ascii_lowercase();
+                    let [found] = this.asts.get(k.as_slice()).map(|v| &v[..])? else {
+                        return None;
+                    };
+                    found.members.iter().collect()
+                }
+            };
+            members.into_iter().find_map(|m| match m {
+                Member::Property(p) => {
+                    let (_, d) = p.items.iter().find(|(n, _)| **n == *name)?;
+                    let lit = match d {
+                        None => Some(Lit::Null),
+                        Some(d) => match konst(d) {
+                            Some(Konst::Lit(l)) => Some(l),
+                            _ => None,
+                        },
+                    };
+                    Some((p.modifiers, lit, p.ty.is_some()))
+                }
+                _ => None,
+            })
+        };
+        let (Some(a), Some(b)) = (decl(self, theirs), decl(self, from)) else {
+            return false;
+        };
+        a.0.visibility.unwrap_or(Visibility::Public) == b.0.visibility.unwrap_or(Visibility::Public)
+            && a.0.is_static == b.0.is_static
+            && a.1.is_some()
+            && a.1 == b.1
+            && !a.2
+            && !b.2
+    }
+
+    /// One method of class `c`, numbered `index`, with its lowercased name `key`: its own, or one
+    /// a trait gives it, named as the class takes it, with the trait's name where its code says
+    /// `__TRAIT__` and `__METHOD__`. An abstract method or an interface's is kept without a body.
+    fn method(
+        &mut self,
+        c: &crate::parse::Class<'_>,
+        index: u32,
+        key: &[u8],
+        m: &crate::parse::Method<'_>,
+        taken: Option<&Took<'_, '_>>,
+        parent: Option<&Parent>,
+    ) -> Result<Function, Refusal> {
+        let promoted: Vec<&[u8]> = m
+            .params
+            .iter()
+            .filter(|p| p.modifiers.any())
+            .map(|p| p.param.name)
+            .collect();
+        let mut e = Emitter {
+            line: m.line,
+            returns_ref: m.by_ref.is_some(),
+            in_function: true,
+            class: Some(key.into()),
+            class_name: Some(c.name.into()),
+            parent_name: parent.map(|p| p.name.clone()),
+            trait_name: taken.map(|t| t.from.into()),
+            is_static: m.modifiers.is_static,
+            func: Some(m.name.into()),
+            ..Default::default()
+        };
+        let params: Vec<&Param<'_>> = m.params.iter().map(|p| &p.param).collect();
+        let body = m.body.as_deref().unwrap_or(&[]);
+        let promoted = match m.body {
+            Some(_) => promoted,
+            None => Vec::new(),
+        };
+        let mut f = self.routine(&mut e, m.name, &params, &promoted, body, m.end)?;
+        f.class = Some(c.name.into());
+        f.class_at = Some(index);
+        f.is_static = m.modifiers.is_static;
+        f.vis = m.modifiers.visibility.unwrap_or(Visibility::Public);
+        if let Some(t) = taken {
+            f.name = t.name.clone();
+            f.key = t.name.to_ascii_lowercase().into();
+            f.vis = t.vis;
+        }
+        Ok(f)
+    }
+
+    /// Links each class the page declares to its parent, the interfaces it implements and the
+    /// traits it uses, where the page declares them too, those first: what it inherits added to
+    /// what it declares, and PHP's checks made as it links them. A class declared with its page
+    /// that fails one is refused here, as PHP refuses the page as it compiles it; any other
+    /// fails when its statement runs.
     fn link(&mut self) -> Result<(), Refusal> {
         let mut state = vec![Linking::Not; self.classes.len()];
         for i in 0..self.classes.len() {
@@ -1265,143 +1602,319 @@ impl PageCompiler {
         Ok(())
     }
 
+    /// The one class the page declares by lowercased name `key`, by its place.
+    fn on_page(&self, key: &[u8]) -> Result<Option<usize>, ()> {
+        let mut found = (0..self.classes.len()).filter(|&j| *self.classes[j].key == *key);
+        match (found.next(), found.next()) {
+            (None, _) => Ok(None),
+            (Some(j), None) => Ok(Some(j)),
+            _ => Err(()),
+        }
+    }
+
     fn link_one(&mut self, i: usize, state: &mut [Linking]) -> Result<(), Refusal> {
-        let at_line = |line: u32| {
-            let mut e = Emitter::default();
-            e.at_line(line);
-            e
-        };
-        let class_line = self.class_lines[i].class;
         match state[i] {
-            Linking::Done => return Ok(()),
-            Linking::Now => return self.refuse(&at_line(class_line), REJECTED),
+            Linking::Done | Linking::Now => return Ok(()),
             Linking::Not => state[i] = Linking::Now,
         }
-        let Some(parent) = &self.classes[i].parent else {
-            state[i] = Linking::Done;
-            return Ok(());
+        let class_line = self.class_lines[i].class;
+        let refuse_at = |this: &Self, what: &str, line: u32| {
+            let mut e = Emitter::default();
+            e.at_line(line);
+            this.refuse::<()>(&e, what)
         };
-        let pkey = parent.key.clone();
-        if *pkey == *b"stdclass" {
-            self.classes[i].dynamic = true;
-            state[i] = Linking::Done;
-            return Ok(());
-        }
-        let found: Vec<usize> = (0..self.classes.len())
-            .filter(|&j| self.classes[j].key == pkey)
-            .collect();
-        let j = match found[..] {
-            [j] => j,
-            [] if builtins::php_has_class(&pkey) => {
-                return self.refuse(&at_line(class_line), CLASSES);
-            }
-            [] => {
-                // Its parent is found when its statement runs.
-                self.classes[i].hoisted = false;
-                state[i] = Linking::Done;
-                return Ok(());
-            }
-            _ => {
-                return self.refuse(
-                    &at_line(class_line),
-                    "a class whose parent the page declares more than once",
-                );
-            }
-        };
-        self.link_one(j, state)?;
-        let rejected = |this: &Self, line: u32| this.refuse::<()>(&at_line(line), REJECTED);
-        let (p, c) = (&self.classes[j], &self.classes[i]);
-        if p.is_final {
-            return rejected(self, class_line);
-        }
-        let lines = &self.class_lines[i];
-        // Properties: the parent's first; one redeclared takes the parent's place.
-        let mut props = p.props.clone();
-        let mut info = p.info.clone();
-        let mut defaults = p.defaults.clone();
-        for (n, name) in c.props.iter().enumerate() {
-            let mine = &c.info[n];
-            if self.static_in_line(j, name).is_some() {
-                return rejected(self, lines.props[n]);
-            }
-            match (0..props.len()).find(|&k| props[k] == *name && info[k].vis != Visibility::Private)
-            {
-                Some(k) => {
-                    if rank(mine.vis) > rank(info[k].vis) {
-                        return rejected(self, lines.props[n]);
-                    }
-                    info[k] = PropInfo {
-                        root: info[k].root.clone(),
-                        ..mine.clone()
-                    };
-                    defaults[k] = c.defaults[n].clone();
-                }
-                None => {
-                    props.push(name.clone());
-                    info.push(mine.clone());
-                    defaults.push(c.defaults[n].clone());
-                }
-            }
-        }
-        // Static properties: one redeclared keeps the parent's reach or widens it.
-        for s in &c.statics {
-            if p.declared(&s.name).is_some() {
-                return rejected(self, s.line);
-            }
-            if let Some((k, at)) = self.static_in_line(j, &s.name) {
-                let theirs = &self.classes[k].statics[at];
-                if theirs.vis != Visibility::Private && rank(s.vis) > rank(theirs.vis) {
-                    return rejected(self, s.line);
-                }
-            }
-        }
-        // Constants: a final one is never redeclared, and one redeclared keeps its reach.
-        for (n, k) in c.consts.iter().enumerate() {
-            if let Some(theirs) = self.const_in_line(j, &k.name)
-                && theirs.vis != Visibility::Private
-                && (theirs.is_final || rank(k.vis) > rank(theirs.vis))
-            {
-                return rejected(self, lines.consts[n]);
-            }
-        }
-        // Methods: its own first, then those it inherits in its parent's order.
-        let mut table = c.table.clone();
-        for (n, mine) in table.iter_mut().enumerate() {
-            let Some(theirs) = p.method(&mine.key) else {
-                continue;
+        // The interfaces and traits it needs, found on the page where it declares them once.
+        let mut ifaces = Vec::new();
+        for n in 0..self.classes[i].kin.needs.len() {
+            let need = &self.classes[i].kin.needs[n];
+            let (k, kind) = (need.key.clone(), need.kind);
+            let Ok(found) = self.on_page(&k) else {
+                return refuse_at(self, "a class whose interface or trait the page declares more than once", class_line);
             };
-            if theirs.vis == Visibility::Private {
-                continue;
-            }
-            let f = &c.methods[n];
-            let g = &self.classes[theirs.at.class as usize].methods[theirs.at.method as usize];
-            let fits = f.params.len() >= g.params.len()
-                && f.required <= g.required
-                && g.by_ref.iter().zip(&f.by_ref).all(|(a, b)| a == b);
-            if theirs.is_static != mine.is_static
-                || rank(mine.vis) > rank(theirs.vis)
-                || (*mine.key != *b"__construct" && !fits)
-            {
-                return rejected(self, lines.methods[n]);
-            }
-            mine.root = theirs.root.clone();
-        }
-        for theirs in &p.table {
-            if !table.iter().any(|m| m.key == theirs.key) {
-                table.push(theirs.clone());
+            if let Some(j) = found {
+                self.link_one(j, state)?;
+                self.classes[i].kin.needs[n].on_page = Some(j as u32);
+                if kind == ClassKind::Interface {
+                    ifaces.push(j);
+                }
+            } else if kind == ClassKind::Interface && builtins::php_has_class(&k) {
+                return refuse_at(self, CLASSES, class_line);
             }
         }
-        let ctor = c.ctor.or(p.ctor);
-        let dtor = c.dtor.or(p.dtor);
-        let dynamic = c.dynamic || p.dynamic;
-        let hoisted = c.hoisted && p.hoisted && j < i;
+        // Its parent, found on the page where it declares it once.
+        let parent = match &self.classes[i].parent {
+            None => None,
+            Some(p) if *p.key == *b"stdclass" => {
+                self.classes[i].dynamic = true;
+                None
+            }
+            Some(p) => {
+                let pkey = p.key.clone();
+                match self.on_page(&pkey) {
+                    Ok(Some(j)) => {
+                        self.link_one(j, state)?;
+                        // A parent still linking is one of a cycle, which PHP finds undeclared
+                        // when the statement runs.
+                        (state[j] == Linking::Done).then_some(j)
+                    }
+                    Ok(None) if builtins::php_has_class(&pkey) => {
+                        return refuse_at(self, CLASSES, class_line);
+                    }
+                    Ok(None) => {
+                        // Its parent is found when its statement runs.
+                        self.classes[i].hoisted = false;
+                        None
+                    }
+                    Err(()) => {
+                        return refuse_at(
+                            self,
+                            "a class whose parent the page declares more than once",
+                            class_line,
+                        );
+                    }
+                }
+            }
+        };
+        if self.classes[i].parent.is_some() && parent.is_none() && *self.classes[i].parent.as_ref().map_or(&b""[..], |p| &p.key) != *b"stdclass" {
+            self.classes[i].hoisted = false;
+        }
+        let hoisted = self.classes[i].hoisted
+            && parent.is_none_or(|j| self.classes[j].hoisted && j < i)
+            && self.classes[i].kin.needs.is_empty();
+        let checked = self.link_checks(i, parent, &ifaces);
         let c = &mut self.classes[i];
-        (c.props, c.info, c.defaults, c.table) = (props, info, defaults, table);
-        (c.ctor, c.dtor, c.dynamic, c.hoisted) = (ctor, dtor, dynamic, hoisted);
-        if let Some(parent) = &mut c.parent {
-            parent.on_page = Some(j as u32);
+        c.hoisted = hoisted;
+        if let Some(j) = parent
+            && let Some(p) = &mut c.parent
+        {
+            p.on_page = Some(j as u32);
+        }
+        match checked {
+            Ok(()) => {}
+            Err(what) if hoisted => return refuse_at(self, what.0, what.1),
+            Err(what) => {
+                if c.kin.rejected.is_none() {
+                    c.kin.rejected = Some(what);
+                }
+            }
         }
         state[i] = Linking::Done;
+        Ok(())
+    }
+
+    /// PHP's checks as class `i` is linked to its parent `parent` and the interfaces `ifaces`,
+    /// each on the page and linked, in PHP's order, and what it inherits added to what it
+    /// declares where they pass: the first that fails, and its line.
+    fn link_checks(
+        &mut self,
+        i: usize,
+        parent: Option<usize>,
+        ifaces: &[usize],
+    ) -> Result<(), (&'static str, u32)> {
+        let lines = &self.class_lines[i];
+        let class_line = lines.class;
+        let rejected = |line: u32| Err((REJECTED, line));
+        let c = &self.classes[i];
+        if let Some((what, line)) = c.kin.rejected {
+            return Err((what, line));
+        }
+        let method_line = |this: &Self, at: MethodRef| -> u32 {
+            this.class_lines[at.class as usize].methods[at.method as usize]
+        };
+        // What it extends and implements must be of the kind it names.
+        if let Some(j) = parent {
+            let p = &self.classes[j];
+            if p.kin.kind != ClassKind::Class || p.is_final {
+                return rejected(class_line);
+            }
+        }
+        for &j in ifaces {
+            if self.classes[j].kin.kind != ClassKind::Interface {
+                return rejected(class_line);
+            }
+        }
+        let declared: Vec<&[u8]> = c.kin.needs.iter().filter(|n| n.kind == ClassKind::Interface).map(|n| &*n.key).collect();
+        if (1..declared.len()).any(|n| declared[..n].contains(&declared[n])) {
+            return rejected(class_line);
+        }
+        // Its interfaces, in `class_implements`'s order: its parent's, then those it names, then
+        // what each of those extends, nearest last.
+        let mut interfaces: Vec<Named> = match parent {
+            Some(j) => self.classes[j].kin.interfaces.clone(),
+            None => Vec::new(),
+        };
+        let add = |list: &mut Vec<Named>, k: &[u8], n: &[u8]| {
+            if !list.iter().any(|(have, _)| **have == *k) {
+                list.push((k.into(), n.into()));
+            }
+        };
+        for &j in ifaces {
+            add(&mut interfaces, &self.classes[j].key, &self.classes[j].name);
+        }
+        for &j in ifaces {
+            for (k, n) in self.classes[j].kin.interfaces.iter().rev() {
+                add(&mut interfaces, k, n);
+            }
+        }
+        let iface_at: Vec<usize> = interfaces
+            .iter()
+            .filter_map(|(k, _)| self.on_page(k).ok().flatten())
+            .collect();
+        let (mut props, mut info, mut defaults) = match parent {
+            Some(j) => {
+                let p = &self.classes[j];
+                (p.props.clone(), p.info.clone(), p.defaults.clone())
+            }
+            None => (c.props.clone(), c.info.clone(), c.defaults.clone()),
+        };
+        let mut table = c.table.clone();
+        if let Some(j) = parent {
+            let p = &self.classes[j];
+            // Properties: the parent's first; one redeclared takes the parent's place.
+            for (n, name) in c.props.iter().enumerate() {
+                let mine = &c.info[n];
+                if let Some((k, at)) = self.static_in_line(j, name)
+                    && self.classes[k].statics[at].vis != Visibility::Private
+                {
+                    return rejected(class_line);
+                }
+                match (0..props.len())
+                    .find(|&k| props[k] == *name && info[k].vis != Visibility::Private)
+                {
+                    Some(k) => {
+                        if rank(mine.vis) > rank(info[k].vis) {
+                            return rejected(class_line);
+                        }
+                        info[k] = PropInfo {
+                            root: info[k].root.clone(),
+                            ..mine.clone()
+                        };
+                        defaults[k] = c.defaults[n].clone();
+                    }
+                    None => {
+                        props.push(name.clone());
+                        info.push(mine.clone());
+                        defaults.push(c.defaults[n].clone());
+                    }
+                }
+            }
+            // Static properties: one redeclared keeps the parent's reach or widens it.
+            for s in &c.statics {
+                if p.props.iter().zip(&p.info).any(|(n, i)| *n == s.name && i.vis != Visibility::Private) {
+                    return rejected(class_line);
+                }
+                if let Some((k, at)) = self.static_in_line(j, &s.name) {
+                    let theirs = &self.classes[k].statics[at];
+                    if theirs.vis != Visibility::Private && rank(s.vis) > rank(theirs.vis) {
+                        return rejected(class_line);
+                    }
+                }
+            }
+            // Constants: a final one is never redeclared, and one redeclared keeps its reach.
+            for k in &c.consts {
+                if let Some(theirs) = self.const_in_line(j, &k.name)
+                    && theirs.vis != Visibility::Private
+                    && (theirs.is_final || rank(k.vis) > rank(theirs.vis))
+                {
+                    return rejected(class_line);
+                }
+            }
+            // Methods, in the parent's order: final, then static, then visibility, then the
+            // signature. A trait's abstract method the parent has is the parent's.
+            for theirs in &p.table {
+                if theirs.vis == Visibility::Private {
+                    continue;
+                }
+                let Some(n) = table
+                    .iter()
+                    .position(|m| m.key == theirs.key && m.owner == c.key)
+                else {
+                    continue;
+                };
+                let mine = &table[n];
+                let traits = self.class_lines[i].from_trait[mine.at.method as usize];
+                if mine.is_abstract && traits && !theirs.is_abstract {
+                    table[n] = theirs.clone();
+                    continue;
+                }
+                let line = method_line(self, mine.at);
+                let f = &c.methods[mine.at.method as usize];
+                let g = &self.classes[theirs.at.class as usize].methods[theirs.at.method as usize];
+                if theirs.is_final
+                    || theirs.is_static != mine.is_static
+                    || rank(mine.vis) > rank(theirs.vis)
+                    || ((*mine.key != *b"__construct" || theirs.is_abstract) && !fits(f, g))
+                {
+                    return rejected(line);
+                }
+                table[n].root = theirs.root.clone();
+            }
+            for theirs in &p.table {
+                if !table.iter().any(|m| m.key == theirs.key) {
+                    table.push(theirs.clone());
+                }
+            }
+        }
+        // The interfaces' constants: one named by two of its lines is ambiguous, and a final one
+        // is never redeclared.
+        for &j in &iface_at {
+            for k in &self.classes[j].consts {
+                if let Some(mine) = c.consts.iter().find(|m| m.name == k.name) {
+                    if k.is_final || mine.vis != Visibility::Public {
+                        return rejected(class_line);
+                    }
+                    continue;
+                }
+                let from_parent = parent.and_then(|p| self.const_from(p, &k.name));
+                let from_ifaces = iface_at
+                    .iter()
+                    .filter(|&&o| self.classes[o].consts.iter().any(|o| o.name == k.name))
+                    .count();
+                if from_parent.is_some_and(|p| p != j) || from_ifaces > 1 {
+                    return rejected(class_line);
+                }
+            }
+        }
+        // The interfaces' methods: one it has must be public, of the same kind and fit; any
+        // other it inherits, without a body.
+        for &j in &iface_at {
+            for theirs in self.classes[j].table.iter().filter(|m| m.owner == self.classes[j].key) {
+                match table.iter().position(|m| m.key == theirs.key) {
+                    Some(n) => {
+                        let mine = &table[n];
+                        if mine.is_abstract {
+                            continue;
+                        }
+                        let line = method_line(self, mine.at);
+                        let f = &self.classes[mine.at.class as usize].methods[mine.at.method as usize];
+                        let g = &self.classes[j].methods[theirs.at.method as usize];
+                        if theirs.is_static != mine.is_static
+                            || mine.vis != Visibility::Public
+                            || !fits(f, g)
+                        {
+                            return rejected(line);
+                        }
+                    }
+                    None => table.push(theirs.clone()),
+                }
+            }
+        }
+        // An abstract method left in a class not declared abstract.
+        if c.kin.kind == ClassKind::Class
+            && !c.kin.is_abstract
+            && table.iter().any(|m| m.is_abstract)
+        {
+            return rejected(class_line);
+        }
+        let (ctor, dtor) = match parent {
+            Some(j) => (c.ctor.or(self.classes[j].ctor), c.dtor.or(self.classes[j].dtor)),
+            None => (c.ctor, c.dtor),
+        };
+        let dynamic = c.dynamic || parent.is_some_and(|j| self.classes[j].dynamic);
+        let c = &mut self.classes[i];
+        (c.props, c.info, c.defaults, c.table) = (props, info, defaults, table);
+        (c.ctor, c.dtor, c.dynamic) = (ctor, dtor, dynamic);
+        c.kin.interfaces = interfaces;
         Ok(())
     }
 
@@ -1431,6 +1944,23 @@ impl PageCompiler {
             at = c.parent.as_ref().and_then(|p| p.on_page).map(|p| p as usize);
         }
         None
+    }
+
+    /// The class that declares the constant `name` class `i`, linked, has: itself, a parent the
+    /// page declares (a private one not inherited), or an interface of its.
+    fn const_from(&self, i: usize, name: &[u8]) -> Option<usize> {
+        let c = &self.classes[i];
+        let mut at = Some(i);
+        while let Some(k) = at {
+            if let Some(found) = self.classes[k].consts.iter().find(|s| *s.name == *name) {
+                return (k == i || found.vis != Visibility::Private).then_some(k);
+            }
+            at = self.classes[k].parent.as_ref().and_then(|p| p.on_page).map(|p| p as usize);
+        }
+        c.kin.interfaces.iter().find_map(|(k, _)| {
+            let j = self.on_page(k).ok().flatten()?;
+            self.classes[j].consts.iter().any(|s| *s.name == *name).then_some(j)
+        })
     }
 
     /// A property's default as a literal or an array of them, with `C::class` and `self::class`
@@ -1681,6 +2211,7 @@ impl PageCompiler {
             lines: given.iter().map(|p| p.line).collect(),
             by_ref: given.iter().map(|p| p.by_ref.is_some()).collect(),
             required,
+            returns_ref: e.returns_ref,
             code,
         })
     }
@@ -1705,7 +2236,7 @@ impl PageCompiler {
                         self.classes.len() as u32 - 1
                     }
                 };
-                e.at_line(s.line);
+                e.at_line(c.keyword);
                 e.emit(Op::DeclareClass(n));
             }
             StmtKind::Try { .. } => {
@@ -3545,6 +4076,418 @@ fn walking<T>(method: bool, walk: impl FnOnce() -> T) -> T {
     found
 }
 
+/// Whether method `f` may stand where `g` stands, neither typed: as many parameters or more,
+/// no more of them required, each of `g`'s taken by reference where `g` takes it, and a
+/// reference returned where `g` returns one.
+fn fits(f: &Function, g: &Function) -> bool {
+    f.params.len() >= g.params.len()
+        && f.required <= g.required
+        && g.by_ref.iter().zip(&f.by_ref).all(|(a, b)| a == b)
+        && (!g.returns_ref || f.returns_ref)
+}
+
+/// What a class's traits give it: their methods, each with the name and visibility the class
+/// takes it by, and their properties and constants, each with the trait that declares it.
+#[derive(Default)]
+struct Taken<'d, 'w> {
+    methods: Vec<Took<'d, 'w>>,
+    members: Vec<(&'w [u8], &'d Member<'w>)>,
+}
+
+/// One method a trait gives a class: the trait that declares it, as declared, the method, and
+/// the name and visibility the class takes it by.
+#[derive(Clone)]
+struct Took<'d, 'w> {
+    from: &'w [u8],
+    method: &'d crate::parse::Method<'w>,
+    name: Box<[u8]>,
+    vis: Visibility,
+}
+
+/// Why a class's traits give it nothing.
+enum Composing {
+    /// A trait the page does not declare: PHP looks for it when the statement runs.
+    Missing,
+    /// One PHP rejects or throws for as it links the class.
+    Rejected(&'static str),
+}
+
+/// What a class is refused as when it uses a class or an interface as a trait.
+const NOT_A_TRAIT: &str = "a class or interface used as a trait, an error PHP throws";
+
+/// The methods, properties and constants the traits of `uses` give the class or trait that
+/// writes them, where it declares the methods named `own` itself: each trait's in the order
+/// used, its own before those its traits give it; an alias before the method it names; a method
+/// `insteadof` sets aside left out.
+fn compose<'d, 'w>(
+    asts: &HashMap<Box<[u8]>, Vec<&'d crate::parse::Class<'w>>>,
+    uses: &[&crate::parse::TraitUse<'_>],
+    own: &[&[u8]],
+    depth: u32,
+) -> Result<Taken<'d, 'w>, Composing> {
+    use crate::parse::TraitRule;
+    if depth > CONST_DEPTH {
+        return Err(Composing::Rejected(
+            "traits that use one another more deeply than whp composes",
+        ));
+    }
+    let mut traits: Vec<&'d crate::parse::Class<'w>> = Vec::new();
+    for u in uses {
+        for t in &u.traits {
+            match asts.get(t.to_ascii_lowercase().as_slice()).map(|v| &v[..]) {
+                Some([one]) if one.kind == ClassKind::Trait => traits.push(one),
+                Some([_]) => return Err(Composing::Rejected(NOT_A_TRAIT)),
+                Some(_) => {
+                    return Err(Composing::Rejected("a trait the page declares more than once"));
+                }
+                None => return Err(Composing::Missing),
+            }
+        }
+    }
+    let mut per: Vec<(&'d crate::parse::Class<'w>, Taken<'d, 'w>)> = Vec::new();
+    for t in traits {
+        let mut given = Taken::default();
+        let mut names: Vec<&[u8]> = Vec::new();
+        for m in &t.members {
+            match m {
+                Member::Method(x) => {
+                    names.push(x.name);
+                    given.methods.push(Took {
+                        from: t.name,
+                        method: x,
+                        name: x.name.into(),
+                        vis: x.modifiers.visibility.unwrap_or(Visibility::Public),
+                    });
+                }
+                Member::Property(_) | Member::Const(_) => given.members.push((t.name, m)),
+                _ => {}
+            }
+        }
+        let inner: Vec<&crate::parse::TraitUse<'_>> = t
+            .members
+            .iter()
+            .filter_map(|m| match m {
+                Member::Use(u) => Some(u),
+                _ => None,
+            })
+            .collect();
+        if !inner.is_empty() {
+            let sub = compose(asts, &inner, &names, depth + 1)?;
+            for x in sub.methods {
+                if !names.iter().any(|n| n.eq_ignore_ascii_case(&x.name)) {
+                    given.methods.push(x);
+                }
+            }
+            given.members.extend(sub.members);
+        }
+        per.push((t, given));
+    }
+    let rules: Vec<&TraitRule<'_>> = uses.iter().flat_map(|u| &u.rules).collect();
+    let used = |name: &[u8]| per.iter().position(|(t, _)| t.name.eq_ignore_ascii_case(name));
+    let has = |p: usize, m: &[u8]| per[p].1.methods.iter().any(|x| x.name.eq_ignore_ascii_case(m));
+    let rejected = || Composing::Rejected(REJECTED);
+    let mut excluded: Vec<(usize, Vec<u8>)> = Vec::new();
+    for r in &rules {
+        if let TraitRule::InsteadOf {
+            trait_name,
+            method,
+            instead_of,
+        } = r
+        {
+            let p = used(trait_name).ok_or_else(rejected)?;
+            if !has(p, method) {
+                return Err(rejected());
+            }
+            for o in instead_of {
+                let q = used(o).ok_or_else(rejected)?;
+                if q == p {
+                    return Err(rejected());
+                }
+                excluded.push((q, method.to_ascii_lowercase()));
+            }
+        }
+    }
+    for r in &rules {
+        if let TraitRule::Alias {
+            trait_name, method, ..
+        } = r
+        {
+            match trait_name {
+                Some(t) => {
+                    let p = used(t).ok_or_else(rejected)?;
+                    if !has(p, method) {
+                        return Err(rejected());
+                    }
+                }
+                None => {
+                    if (0..per.len()).filter(|&p| has(p, method)).count() != 1 {
+                        return Err(rejected());
+                    }
+                }
+            }
+        }
+    }
+    let mut out = Taken::default();
+    for (p, (t, given)) in per.iter().enumerate() {
+        for x in &given.methods {
+            let mut vis = x.vis;
+            for r in &rules {
+                let TraitRule::Alias {
+                    trait_name,
+                    method,
+                    visibility,
+                    alias,
+                } = r
+                else {
+                    continue;
+                };
+                if !method.eq_ignore_ascii_case(&x.name)
+                    || trait_name.is_some_and(|n| !n.eq_ignore_ascii_case(t.name))
+                {
+                    continue;
+                }
+                match alias {
+                    Some(a) => out.methods.push(Took {
+                        name: (*a).into(),
+                        vis: visibility.unwrap_or(x.vis),
+                        ..x.clone()
+                    }),
+                    None => vis = visibility.unwrap_or(vis),
+                }
+            }
+            let lower = x.name.to_ascii_lowercase();
+            if !excluded.iter().any(|(q, m)| *q == p && *m == lower) {
+                out.methods.push(Took { vis, ..x.clone() });
+            }
+        }
+        out.members.extend(given.members.iter().copied());
+    }
+    // Two traits' methods of one name the class does not declare itself collide, unless all but
+    // one are abstract: the first with a body is taken.
+    let mut kept: Vec<Took<'d, 'w>> = Vec::new();
+    for x in out.methods {
+        if own.iter().any(|n| n.eq_ignore_ascii_case(&x.name)) {
+            continue;
+        }
+        match kept.iter().position(|k| k.name.eq_ignore_ascii_case(&x.name)) {
+            None => kept.push(x),
+            Some(n) => match (kept[n].method.body.is_some(), x.method.body.is_some()) {
+                (true, true) => return Err(rejected()),
+                (false, true) => kept[n] = x,
+                _ => {}
+            },
+        }
+    }
+    out.methods = kept;
+    Ok(out)
+}
+
+/// The visibility a modifier gives, public where it gives none.
+fn vis_of(m: &Modifiers) -> Visibility {
+    m.visibility.unwrap_or(Visibility::Public)
+}
+
+/// The line of the first modifier PHP rejects as it reads the page, before it compiles any of
+/// it: one written twice or a second visibility, `static` or `abstract` on a constant, and
+/// `final` with `abstract` on a class or a method.
+fn modifier_error(stmts: &[Stmt<'_>]) -> Option<u32> {
+    crate::tree::classes(stmts).into_iter().find_map(|c| {
+        if let Some(line) = c.modifiers.repeated {
+            return Some(line);
+        }
+        if c.modifiers.is_final && c.modifiers.is_abstract {
+            return Some(c.keyword);
+        }
+        c.members.iter().find_map(|m| match m {
+            Member::Property(p) => p.modifiers.repeated,
+            Member::Const(k) => k.modifiers.repeated.or(
+                (k.modifiers.is_static || k.modifiers.is_abstract).then_some(k.line),
+            ),
+            Member::Method(m) => m.modifiers.repeated.or_else(|| {
+                if m.modifiers.is_final && m.modifiers.is_abstract {
+                    return Some(m.keyword);
+                }
+                m.params.iter().find_map(|p| p.modifiers.repeated)
+            }),
+            _ => None,
+        })
+    })
+}
+
+/// A magic method as PHP checks it as it compiles a class: by lowercased name, the number of
+/// parameters it takes, whether it must be static (`Some(true)`) or must not be (`Some(false)`),
+/// and the return type it may declare.
+type MagicShape = (&'static [u8], Option<usize>, Option<bool>, Option<&'static [u8]>);
+
+/// The magic methods PHP checks as it compiles a class.
+const MAGIC_SHAPES: &[MagicShape] = &[
+    (b"__get", Some(1), Some(false), None),
+    (b"__set", Some(2), Some(false), Some(b"void")),
+    (b"__isset", Some(1), Some(false), Some(b"bool")),
+    (b"__unset", Some(1), Some(false), Some(b"void")),
+    (b"__call", Some(2), Some(false), None),
+    (b"__callstatic", Some(2), Some(true), None),
+    (b"__tostring", Some(0), Some(false), Some(b"string")),
+    (b"__debuginfo", Some(0), Some(false), None),
+    (b"__serialize", Some(0), Some(false), Some(b"array")),
+    (b"__unserialize", Some(1), Some(false), Some(b"void")),
+    (b"__set_state", Some(1), Some(true), None),
+    (b"__sleep", Some(0), Some(false), Some(b"array")),
+    (b"__wakeup", Some(0), Some(false), Some(b"void")),
+    (b"__clone", Some(0), Some(false), Some(b"void")),
+    (b"__invoke", None, Some(false), None),
+];
+
+/// What PHP says first as it compiles class `c` by itself, needing no other class, and its
+/// line: a fatal error, a warning or a deprecation.
+fn own_error(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
+    const WARNING: &str = "a warning PHP prints";
+    const DEPRECATION: &str = "a deprecation PHP prints";
+    let rejected = |line: u32| Some((REJECTED, line));
+    let kind = c.kind;
+    if RESERVED.contains(&c.name.to_ascii_lowercase().as_slice()) {
+        return rejected(c.keyword);
+    }
+    if let Some(b) = c.backing
+        && !matches!(b.name.to_ascii_lowercase().as_slice(), b"int" | b"string")
+    {
+        return rejected(b.line);
+    }
+    let mut props: Vec<&[u8]> = Vec::new();
+    let mut consts: Vec<&[u8]> = Vec::new();
+    let mut methods: Vec<Vec<u8>> = Vec::new();
+    for m in &c.members {
+        match m {
+            Member::Property(p) => {
+                if matches!(kind, ClassKind::Interface | ClassKind::Enum) || p.modifiers.is_abstract
+                {
+                    return rejected(p.line);
+                }
+                for (name, default) in &p.items {
+                    if props.contains(name) {
+                        return rejected(p.line);
+                    }
+                    props.push(name);
+                    if default.as_ref().and_then(new_line).is_some() {
+                        return rejected(p.line);
+                    }
+                }
+            }
+            Member::Const(k) => {
+                let vis = vis_of(&k.modifiers);
+                if (kind == ClassKind::Interface && vis != Visibility::Public)
+                    || (k.modifiers.is_final && vis == Visibility::Private)
+                {
+                    return rejected(k.line);
+                }
+                for (name, value) in &k.items {
+                    if name.eq_ignore_ascii_case(b"class")
+                        || consts.contains(name)
+                        || new_line(value).is_some()
+                    {
+                        return rejected(k.line);
+                    }
+                    consts.push(name);
+                }
+            }
+            Member::Case { name, value, line } => {
+                if kind != ClassKind::Enum
+                    || c.backing.is_some() != value.is_some()
+                    || consts.contains(name)
+                {
+                    return rejected(*line);
+                }
+                consts.push(name);
+            }
+            Member::Use(u) => {
+                if kind == ClassKind::Interface {
+                    return rejected(u.line);
+                }
+            }
+            Member::Method(m) => {
+                let line = m.keyword;
+                let md = &m.modifiers;
+                let vis = vis_of(md);
+                let key = m.name.to_ascii_lowercase();
+                if kind == ClassKind::Interface {
+                    if md.is_abstract || md.is_final || vis != Visibility::Public || m.body.is_some()
+                    {
+                        return rejected(line);
+                    }
+                } else if md.is_abstract {
+                    if m.body.is_some()
+                        || kind == ClassKind::Enum
+                        || (vis == Visibility::Private && kind != ClassKind::Trait)
+                        || (kind == ClassKind::Class && !c.modifiers.is_abstract)
+                    {
+                        return rejected(line);
+                    }
+                } else if m.body.is_none() {
+                    return rejected(line);
+                }
+                if methods.contains(&key) {
+                    return rejected(line);
+                }
+                let special = key == b"__construct" || key == b"__destruct";
+                if special
+                    && (md.is_static
+                        || m.returns.is_some()
+                        || (key == b"__destruct" && !m.params.is_empty()))
+                {
+                    return rejected(line);
+                }
+                if let Some(&(_, count, must_static, returns)) =
+                    MAGIC_SHAPES.iter().find(|s| *s.0 == *key)
+                {
+                    let bad_return = m.returns.is_some_and(|t| {
+                        returns.is_some_and(|r| t.nullable || !t.name.eq_ignore_ascii_case(r))
+                    });
+                    if count.is_some_and(|n| n != m.params.len())
+                        || must_static.is_some_and(|s| s != md.is_static)
+                        || (count.is_some() && m.params.iter().any(|p| p.param.by_ref.is_some()))
+                        || bad_return
+                    {
+                        return rejected(line);
+                    }
+                }
+                // Promoted parameters belong to a constructor with a body.
+                let promoted = m.params.iter().find(|p| p.modifiers.any());
+                if let Some(p) = promoted
+                    && (key != b"__construct" || m.body.is_none())
+                {
+                    return rejected(p.param.line);
+                }
+                if md.is_final && vis == Visibility::Private && key != b"__construct" {
+                    return Some((WARNING, line));
+                }
+                if vis != Visibility::Public
+                    && key != b"__clone"
+                    && MAGIC_SHAPES.iter().any(|s| *s.0 == *key)
+                {
+                    return Some((WARNING, line));
+                }
+                let mut optional = false;
+                for p in &m.params {
+                    if p.param.default.is_some() {
+                        optional = true;
+                    } else if optional {
+                        return Some((DEPRECATION, line));
+                    }
+                }
+                methods.push(key);
+            }
+        }
+    }
+    None
+}
+
+/// What PHP says first as it compiles the page's classes by themselves, wherever they stand, in
+/// the order the page writes them, and its line.
+fn declared_error(stmts: &[Stmt<'_>]) -> Option<(&'static str, u32)> {
+    crate::tree::classes(stmts).into_iter().find_map(own_error)
+}
+
+
 /// The class statements of a page's top level, its bare blocks' among them, in the order it
 /// writes them: the classes declared with the page.
 fn top_classes<'a, 's>(stmts: &'a [Stmt<'s>], out: &mut Vec<&'a crate::parse::Class<'s>>) {
@@ -3653,10 +4596,11 @@ fn allows_dynamic(a: &Attribute<'_>) -> bool {
     a.name.eq_ignore_ascii_case(b"AllowDynamicProperties") && a.args.is_empty()
 }
 
-/// A class declaration whp does not run: what it is, and its line. whp runs a class that
-/// implements no interface and uses no trait, `final` or not, marked by no attribute but
-/// `#[AllowDynamicProperties]`, whose members are properties and constants with no type, static
-/// or not, and methods with untyped parameters and no return type, static or not, of any
+/// A class declaration whp does not run: what it is, and its line. whp runs a class, abstract or
+/// final or neither, an interface and a trait, marked by no attribute but
+/// `#[AllowDynamicProperties]`, extending and implementing none of PHP's own but `stdClass`,
+/// whose members are traits used, properties and constants with no type, static or not, and
+/// methods with untyped parameters and no return type, static, abstract or final or not, of any
 /// visibility, the constructor's promoted parameters among them; the magic methods but
 /// `__construct` and `__destruct` left out. Then its methods' bodies, in order.
 fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
@@ -3673,17 +4617,19 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
     }
     let plain = Modifiers {
         is_final: c.modifiers.is_final,
+        is_abstract: c.modifiers.is_abstract,
         ..Modifiers::default()
     };
-    // A parent of PHP's own whp runs only where it is `stdClass`.
-    let php_parent = c.extends.iter().any(|p| {
+    if c.kind != ClassKind::Class && c.modifiers.any() {
+        return Some((REJECTED, c.keyword));
+    }
+    // A parent or an interface of PHP's own whp runs only where it is `stdClass`.
+    let php_parent = c.extends.iter().chain(&c.implements).any(|p| {
         let key = p.to_ascii_lowercase();
         key != b"stdclass" && builtins::php_has_class(&key)
     });
-    if c.kind != ClassKind::Class
-        || c.extends.len() > 1
+    if (c.kind == ClassKind::Class && c.extends.len() > 1)
         || php_parent
-        || !c.implements.is_empty()
         || c.backing.is_some()
         || c.modifiers != plain
     {
@@ -3696,6 +4642,14 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
             is_static: false,
             ..*m
         } == Modifiers::default()
+    };
+    // What a method may carry beyond those.
+    let method_bare = |m: &Modifiers| {
+        bare(&Modifiers {
+            is_abstract: false,
+            is_final: false,
+            ..*m
+        })
     };
     let mut names: Vec<&[u8]> = Vec::new();
     let mut statics: Vec<&[u8]> = Vec::new();
@@ -3742,11 +4696,14 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                 if !m.attributes.is_empty()
                     || m.refused.is_some()
                     || m.returns.is_some()
-                    || m.body.is_none()
-                    || !bare(&m.modifiers)
+                    || !method_bare(&m.modifiers)
                     || MAGIC.contains(&key.as_slice())
                 {
                     return Some((CLASSES, c.line));
+                }
+                if m.body.is_none() && !m.modifiers.is_abstract && c.kind != ClassKind::Interface
+                {
+                    return Some((REJECTED, m.keyword));
                 }
                 if methods.contains(&key) {
                     return Some((REJECTED, m.line));
@@ -3787,6 +4744,7 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                 }
                 methods.push(key);
             }
+            Member::Use(_) if matches!(c.kind, ClassKind::Class | ClassKind::Trait) => {}
             _ => return Some((CLASSES, c.line)),
         }
     }

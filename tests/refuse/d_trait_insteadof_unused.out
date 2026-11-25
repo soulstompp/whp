@@ -1,0 +1,5 @@
+before
+
+Fatal error: Required Trait T3 wasn't added to C in /w/d_trait_insteadof_unused.php on line 6
+Stack trace:
+#0 {main}

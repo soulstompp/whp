@@ -1,0 +1,5 @@
+before
+
+Fatal error: C cannot implement T - it is not an interface in /w/d_class_implements_trait.php on line 4
+Stack trace:
+#0 {main}

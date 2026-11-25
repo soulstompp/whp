@@ -1,0 +1,7 @@
+before
+middle
+
+Fatal error: Class C contains 1 abstract method and must therefore be declared abstract or implement the remaining method (A::m) in /w/d_abs_in_function.php on line 6
+Stack trace:
+#0 /w/d_abs_in_function.php(11): f()
+#1 {main}

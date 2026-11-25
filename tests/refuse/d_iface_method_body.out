@@ -1,0 +1,4 @@
+
+Fatal error: Interface function I::m() cannot contain body in /w/d_iface_method_body.php on line 5
+Stack trace:
+#0 {main}

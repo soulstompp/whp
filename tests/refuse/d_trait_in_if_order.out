@@ -1,0 +1,6 @@
+before
+
+Fatal error: Uncaught Error: Trait "T" not found in /w/d_trait_in_if_order.php:3
+Stack trace:
+#0 {main}
+  thrown in /w/d_trait_in_if_order.php on line 3

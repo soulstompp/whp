@@ -1,0 +1,5 @@
+before
+
+Fatal error: Access level to C::hi() must be public (as in class P) in /w/d_trait_as_narrow_parent.php on line 5
+Stack trace:
+#0 {main}

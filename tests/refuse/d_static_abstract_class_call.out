@@ -1,0 +1,7 @@
+before
+
+Fatal error: Uncaught Error: Cannot call abstract method A::m() in /w/d_static_abstract_class_call.php:6
+Stack trace:
+#0 /w/d_static_abstract_class_call.php(8): A::call()
+#1 {main}
+  thrown in /w/d_static_abstract_class_call.php on line 6

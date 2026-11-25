@@ -3226,6 +3226,7 @@ mod tests {
             statics: Vec::new(),
             hoisted: true,
             is_final: false,
+            kin: Default::default(),
         }))
     }
 

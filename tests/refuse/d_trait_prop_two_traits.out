@@ -1,0 +1,5 @@
+before
+
+Fatal error: T1 and T2 define the same property ($x) in the composition of C. However, the definition differs and is considered incompatible. Class was composed in /w/d_trait_prop_two_traits.php on line 11
+Stack trace:
+#0 {main}

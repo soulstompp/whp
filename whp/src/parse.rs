@@ -188,6 +188,8 @@ pub struct Modifiers {
     pub is_abstract: bool,
     pub is_final: bool,
     pub is_readonly: bool,
+    /// The line of a modifier written twice, or of a second visibility, which PHP rejects.
+    pub repeated: Option<u32>,
 }
 
 impl Modifiers {
@@ -212,8 +214,9 @@ pub struct Attribute<'s> {
     pub line: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ClassKind {
+    #[default]
     Class,
     Interface,
     Trait,
@@ -233,6 +236,8 @@ pub struct Class<'s> {
     pub members: Vec<Member<'s>>,
     /// The line of its first modifier or its keyword.
     pub line: u32,
+    /// The line of its keyword, `class`, `interface`, `trait` or `enum`.
+    pub keyword: u32,
     /// The line of its closing `}`.
     pub end: u32,
 }
@@ -282,6 +287,8 @@ pub struct Method<'s> {
     /// None for an abstract or interface method, written with `;`.
     pub body: Option<Vec<Stmt<'s>>>,
     pub line: u32,
+    /// The line of its `function` keyword.
+    pub keyword: u32,
     /// The line of its closing `}` or its `;`.
     pub end: u32,
     /// The line of the `&` before the name, when the method returns by reference.
@@ -1443,16 +1450,21 @@ fn class_declaration<'s>(i: &mut In<'_, 's>) -> PResult<Class<'s>> {
     let attributes = attributes(i)?;
     let line = i.first().map_or(0, |t| t.line);
     let mut modifiers = Modifiers::default();
-    loop {
-        match i.first().map(|t| t.kind) {
-            Some(Kind::Keyword(Kw::Abstract)) => modifiers.is_abstract = true,
-            Some(Kind::Keyword(Kw::Final)) => modifiers.is_final = true,
-            Some(Kind::Keyword(Kw::Readonly)) => modifiers.is_readonly = true,
+    while let Some(at) = i.first().copied() {
+        let flag = match at.kind {
+            Kind::Keyword(Kw::Abstract) => &mut modifiers.is_abstract,
+            Kind::Keyword(Kw::Final) => &mut modifiers.is_final,
+            Kind::Keyword(Kw::Readonly) => &mut modifiers.is_readonly,
             _ => break,
+        };
+        if *flag && modifiers.repeated.is_none() {
+            modifiers.repeated = Some(at.line);
         }
+        *flag = true;
         any.parse_next(i)?;
     }
     let t = any.parse_next(i)?;
+    let keyword = t.line;
     let class_kind = match t.kind {
         Kind::Keyword(Kw::Class) => ClassKind::Class,
         Kind::Keyword(Kw::Interface) => ClassKind::Interface,
@@ -1492,6 +1504,7 @@ fn class_declaration<'s>(i: &mut In<'_, 's>) -> PResult<Class<'s>> {
         backing,
         members,
         line,
+        keyword,
         end: close.line,
     })
 }
@@ -1520,24 +1533,30 @@ fn attributes<'s>(i: &mut In<'_, 's>) -> PResult<Vec<Attribute<'s>>> {
 fn modifiers(i: &mut In<'_, '_>) -> PResult<Modifiers> {
     let mut m = Modifiers::default();
     while let Some(t) = i.first().copied() {
+        let mut flag = |set: &mut bool| {
+            if *set && m.repeated.is_none() {
+                m.repeated = Some(t.line);
+            }
+            *set = true;
+        };
         let visibility = match t.kind {
             Kind::Keyword(Kw::Public | Kw::Var) => Some(Visibility::Public),
             Kind::Keyword(Kw::Protected) => Some(Visibility::Protected),
             Kind::Keyword(Kw::Private) => Some(Visibility::Private),
             Kind::Keyword(Kw::Static) => {
-                m.is_static = true;
+                flag(&mut m.is_static);
                 None
             }
             Kind::Keyword(Kw::Abstract) => {
-                m.is_abstract = true;
+                flag(&mut m.is_abstract);
                 None
             }
             Kind::Keyword(Kw::Final) => {
-                m.is_final = true;
+                flag(&mut m.is_final);
                 None
             }
             Kind::Keyword(Kw::Readonly) => {
-                m.is_readonly = true;
+                flag(&mut m.is_readonly);
                 None
             }
             _ => break,
@@ -1553,8 +1572,14 @@ fn modifiers(i: &mut In<'_, '_>) -> PResult<Modifiers> {
             && close.kind == Kind::Char(b')')
         {
             (any, any, any).parse_next(i)?;
+            if m.set_visibility.is_some() && m.repeated.is_none() {
+                m.repeated = Some(t.line);
+            }
             m.set_visibility = Some(v);
         } else {
+            if m.visibility.is_some() && m.repeated.is_none() {
+                m.repeated = Some(t.line);
+            }
             m.visibility = Some(v);
         }
     }
@@ -1633,7 +1658,7 @@ fn method<'s>(
     modifiers: Modifiers,
     line: u32,
 ) -> PResult<Method<'s>> {
-    let (_, by_ref, name) = (kw(Kw::Function), amp, ident).parse_next(i)?;
+    let (function, by_ref, name) = (kw(Kw::Function), amp, ident).parse_next(i)?;
     let params: Vec<MethodParam<'s>> = delimited(
         ch(b'('),
         terminated(separated(0.., items_within(5, method_param), ch(b',')), opt(ch(b','))),
@@ -1664,6 +1689,7 @@ fn method<'s>(
         returns,
         body,
         line,
+        keyword: function.line,
         end,
         by_ref,
         refused,
@@ -3798,10 +3824,10 @@ mod tests {
     fn the_compiler_refuses_each_new_node_where_the_parser_did() {
         assert_eq!(
             refusal("<?php\n\nclass A { abstract function f(); }"),
-            ("classes".into(), 3)
+            ("a class PHP rejects as it is declared".into(), 3)
         );
         assert_eq!(
-            refusal("<?php\nfinal\nclass A implements B {}"),
+            refusal("<?php\nfinal\nclass A implements Countable {}"),
             ("classes".into(), 2)
         );
         assert_eq!(
@@ -3809,7 +3835,7 @@ mod tests {
             ("a class PHP rejects as it is declared".into(), 3)
         );
         assert_eq!(
-            refusal("<?php\nif (1) {\n class A implements B {} }"),
+            refusal("<?php\nif (1) {\n class A implements Countable {} }"),
             ("classes".into(), 3)
         );
         assert_eq!(refusal("<?php\nenum E { case A; }"), ("enums".into(), 2));

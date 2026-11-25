@@ -25,7 +25,7 @@ use crate::compile::{
     ArrayLit, Class, ClassSpec, Code, Function, Konst, Lit, Op, PREDEFINED, Page, Path, Root,
     STD_CLASS,
 };
-use crate::parse::{BinOp, CastTo, IncludeKind, UnOp};
+use crate::parse::{BinOp, CastTo, ClassKind, IncludeKind, UnOp};
 use crate::store::Store;
 use crate::value::{
     ArrayRef, CellRef, Key, Num, Numeric, ObjRef, Piece, Slot, Str, Value, byte, compare,
@@ -358,8 +358,12 @@ struct Machine<'s, S: Store + ?Sized> {
     /// The classes declared, by lowercased name, each with the run of a page that declared it and
     /// that page, whose names its methods' code reads.
     classes: HashMap<&'static [u8], (&'static Class, u32, &'static Page)>,
-    /// The classes declared, in the order declared.
+    /// The classes declared, in PHP's order: each page's in the order it writes them, the pages
+    /// in the order first run, with the place of each beside it.
     declared: Vec<&'static Class>,
+    declared_at: Vec<(u32, u32)>,
+    /// Each page run, by its place, numbered in the order first run.
+    page_ranks: HashMap<usize, u32>,
     /// Each class's static properties, made at their first use, by the class's place: an array in
     /// the request's block the machine holds one holder of.
     static_props: HashMap<usize, ArrayRef>,
@@ -580,6 +584,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             functions: HashMap::new(),
             classes: HashMap::new(),
             declared: Vec::new(),
+            declared_at: Vec::new(),
+            page_ranks: HashMap::new(),
             static_props: HashMap::new(),
             consts: HashMap::new(),
             const_busy: Vec::new(),
@@ -611,6 +617,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// page is reached, in its run numbered `run`. A class whose name is taken already, by
     /// another class or by one of PHP's, is left to its statement, which PHP rejects.
     fn declare(&mut self, page: &'static Page, run: u32, line: u32) -> Result<(), Refusal> {
+        let next = self.page_ranks.len() as u32;
+        self.page_ranks
+            .entry(std::ptr::from_ref(page) as usize)
+            .or_insert(next);
         for f in &page.functions {
             if self.functions.contains_key(&*f.key) {
                 return Err(Refusal::at(
@@ -626,10 +636,23 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 && self.parent_found(page, c, line).is_ok()
             {
                 self.classes.insert(&c.key, (c, run, page));
-                self.declared.push(c);
+                self.note_declared(page, c);
             }
         }
         Ok(())
+    }
+
+    /// Class `c` of `page` declared, in its place among those declared.
+    fn note_declared(&mut self, page: &'static Page, c: &'static Class) {
+        let next = self.page_ranks.len() as u32;
+        let rank = *self
+            .page_ranks
+            .entry(std::ptr::from_ref(page) as usize)
+            .or_insert(next);
+        let at = (rank, c.kin.order);
+        let n = self.declared_at.partition_point(|&p| p < at);
+        self.declared_at.insert(n, at);
+        self.declared.insert(n, c);
     }
 
     /// Whether the parent of class `c` of `page` is declared as the class's declaration needs:
@@ -655,6 +678,36 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 line,
             )),
         }
+    }
+
+    /// Whether the interfaces and traits class `c` of `page` needs are declared as its
+    /// declaration needs them: each the class the page declares by that name. One not declared
+    /// PHP throws for; one another page declares, whp did not link the class to.
+    fn needs_found(&self, page: &'static Page, c: &Class, line: u32) -> Result<(), Refusal> {
+        for n in &c.kin.needs {
+            match (self.classes.get(&*n.key), n.on_page) {
+                (Some(&(found, _, _)), Some(at))
+                    if std::ptr::eq(found, &page.classes[at as usize]) => {}
+                (Some(_), _) => {
+                    return Err(Refusal::at(
+                        "a class whose interface or trait another page declares",
+                        line,
+                    ));
+                }
+                (None, _) => {
+                    return Err(Refusal::at(
+                        match n.kind {
+                            ClassKind::Trait => {
+                                "a class whose trait is not declared, an error PHP throws"
+                            }
+                            _ => "a class whose interface is not declared, an error PHP throws",
+                        },
+                        line,
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The class `key`, lowercased, names: one the request declared, or `stdClass`.
@@ -1802,8 +1855,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         if c.hoisted && std::ptr::eq(declared, c) && run == f.run => {}
                     None if !c.hoisted && !builtins::php_has_class(&c.key) => {
                         self.parent_found(f.page, c, line)?;
+                        self.needs_found(f.page, c, line)?;
+                        if let Some((what, at)) = c.kin.rejected {
+                            return Err(Refusal::at(what, at));
+                        }
                         self.classes.insert(&c.key, (c, f.run, f.page));
-                        self.declared.push(c);
+                        self.note_declared(f.page, c);
                     }
                     _ => return Err(Refusal::at(REJECTED, line)),
                 }
@@ -2012,6 +2069,19 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// `new`: an object of `class` pushed, and its constructor found for the arguments that come
     /// next.
     fn make(&mut self, class: &'static Class, line: u32) -> Result<(), Refusal> {
+        let made = match class.kin.kind {
+            ClassKind::Class if class.kin.is_abstract => Some("an abstract class"),
+            ClassKind::Class => None,
+            ClassKind::Interface => Some("an interface"),
+            ClassKind::Trait => Some("a trait"),
+            ClassKind::Enum => Some("an enum"),
+        };
+        if let Some(what) = made {
+            return Err(Refusal::at(
+                format!("{what} instantiated, an error PHP throws"),
+                line,
+            ));
+        }
         let o = self.instantiate(class, line)?;
         self.stack.push(Value::Object(o));
         let callee = self.constructor(class, line)?;

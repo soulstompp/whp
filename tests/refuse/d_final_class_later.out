@@ -1,0 +1,5 @@
+before
+
+Fatal error: Class B cannot extend final class A in /w/d_final_class_later.php on line 3
+Stack trace:
+#0 {main}

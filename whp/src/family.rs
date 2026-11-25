@@ -21,8 +21,12 @@ pub fn parent_of(find: Classes<'_>, c: &Class) -> Option<&'static Class> {
     find(&p.key)
 }
 
-/// Whether `c` is the class lowercased `key` names, or extends it at any distance.
+/// Whether `c` is the class lowercased `key` names, extends it at any distance, or implements
+/// the interface it names.
 pub fn is_a(find: Classes<'_>, c: &'static Class, key: &[u8]) -> bool {
+    if c.kin.interfaces.iter().any(|(k, _)| **k == *key) {
+        return true;
+    }
     let mut at = Some(c);
     while let Some(k) = at {
         if *k.key == *key {
@@ -110,8 +114,9 @@ pub fn static_of(find: Classes<'_>, c: &'static Class, name: &[u8]) -> Option<(&
     None
 }
 
-/// The class of `c`'s line, `c` first, that declares the constant `name`, with the constant's
-/// place among its own. A private constant of a parent is not inherited.
+/// The class of `c`'s line, `c` first, or else the interface of `c`'s, that declares the
+/// constant `name`, with the constant's place among its own. A private constant of a parent is
+/// not inherited.
 pub fn const_of(find: Classes<'_>, c: &'static Class, name: &[u8]) -> Option<(&'static Class, usize)> {
     let mut at = Some(c);
     while let Some(k) = at {
@@ -124,7 +129,11 @@ pub fn const_of(find: Classes<'_>, c: &'static Class, name: &[u8]) -> Option<(&'
         }
         at = parent_of(find, k);
     }
-    None
+    c.kin.interfaces.iter().find_map(|(key, _)| {
+        let k = find(key)?;
+        let i = k.consts.iter().position(|s| *s.name == *name)?;
+        Some((k, i))
+    })
 }
 
 /// What a method's lowercased name finds on class `c` from code running in `scope`.

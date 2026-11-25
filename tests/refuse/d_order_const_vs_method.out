@@ -1,0 +1,4 @@
+
+Fatal error: Access level to B::X must be public (as in class A) in /w/d_order_const_vs_method.php on line 8
+Stack trace:
+#0 {main}

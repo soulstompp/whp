@@ -1,0 +1,4 @@
+
+Fatal error: Method C::__toString() cannot take arguments in /w/d_magic_tostring_args.php on line 5
+Stack trace:
+#0 {main}

@@ -1,0 +1,5 @@
+before
+
+Fatal error: Trait method T3::hi has not been applied as C::hi, because of collision with T1::hi in /w/d_trait_conflict_three.php on line 6
+Stack trace:
+#0 {main}

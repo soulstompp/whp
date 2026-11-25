@@ -1,0 +1,6 @@
+before
+
+Fatal error: Uncaught Error: Interface "Nope" not found in /w/d_iface_parent_not_found.php:3
+Stack trace:
+#0 {main}
+  thrown in /w/d_iface_parent_not_found.php on line 3

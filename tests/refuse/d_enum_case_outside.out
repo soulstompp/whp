@@ -1,0 +1,4 @@
+
+Fatal error: Case can only be used in enums in /w/d_enum_case_outside.php on line 5
+Stack trace:
+#0 {main}

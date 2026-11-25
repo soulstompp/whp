@@ -1,0 +1,4 @@
+
+Fatal error: Case A of backed enum E must have a value in /w/d_enum_backed_no_value.php on line 5
+Stack trace:
+#0 {main}

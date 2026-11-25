@@ -8,7 +8,7 @@
 use super::*;
 use crate::compile::{CExpr, ClassSpec, MethodRef};
 use crate::family::{self, Method, Prop};
-use crate::parse::Visibility;
+use crate::parse::{ClassKind, Visibility};
 
 /// How many constants may wait on one another's values at once for whp to compute them.
 const CONST_CHAIN: usize = 64;
@@ -164,8 +164,20 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         key: &[u8],
         line: u32,
     ) -> Result<Callee, Refusal> {
+        if class.kin.kind == ClassKind::Trait {
+            return Err(Refusal::at(
+                "a static method called on its trait, a deprecation PHP prints",
+                line,
+            ));
+        }
         let find = |k: &[u8]| self.declared_class(k);
         let m = match family::find_method(&find, f.class, class, key) {
+            Method::Found(m) if m.is_abstract => {
+                return Err(Refusal::at(
+                    "an abstract method called, an error PHP throws",
+                    line,
+                ));
+            }
             Method::Found(m) => m,
             Method::Hidden(private) => {
                 return Err(Refusal::at(hidden("a method", private), line));
@@ -220,6 +232,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         quiet: bool,
         line: u32,
     ) -> Result<Option<At>, Refusal> {
+        if class.kin.kind == ClassKind::Trait {
+            return Err(Refusal::at(
+                "a static property reached on its trait, a deprecation PHP prints",
+                line,
+            ));
+        }
         let scope = self.scope_class();
         let find = |k: &[u8]| self.declared_class(k);
         let Some((decl, i)) = family::static_of(&find, class, name) else {
@@ -290,6 +308,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         scope: Option<&'static Class>,
         line: u32,
     ) -> Result<Value, Refusal> {
+        if class.kin.kind == ClassKind::Trait {
+            return Err(Refusal::at(
+                "a trait's constant read on the trait, an error PHP throws",
+                line,
+            ));
+        }
         let find = |k: &[u8]| self.declared_class(k);
         let Some((decl, i)) = family::const_of(&find, class, name) else {
             return Err(Refusal::at(

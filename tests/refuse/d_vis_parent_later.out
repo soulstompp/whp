@@ -1,0 +1,5 @@
+before
+
+Fatal error: Access level to B::$x must be public (as in class A) in /w/d_vis_parent_later.php on line 3
+Stack trace:
+#0 {main}

@@ -1,0 +1,5 @@
+before
+
+Fatal error: Cannot override final method P::m() in /w/d_trait_vs_parent_final.php on line 5
+Stack trace:
+#0 {main}

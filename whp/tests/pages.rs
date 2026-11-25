@@ -150,7 +150,7 @@ fn nan_written_as_text_is_refused_and_never_printed() {
 fn a_class_is_refused_before_anything_runs() {
     let err = compile_page(
         b"/t.php",
-        b"<?php echo 'a'; class A { use T; }",
+        b"<?php echo 'a'; class A { public int $x; }",
     )
     .unwrap_err();
     assert!(err.what.contains("classes"), "{err}");

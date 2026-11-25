@@ -1,0 +1,4 @@
+
+Fatal error: Access level to B::m() must be public (as in class A) in /w/d_sig_vis_and_sig.php on line 9
+Stack trace:
+#0 {main}

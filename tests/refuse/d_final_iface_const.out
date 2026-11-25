@@ -1,0 +1,5 @@
+before
+
+Fatal error: C::X cannot override final constant I::X in /w/d_final_iface_const.php on line 7
+Stack trace:
+#0 {main}

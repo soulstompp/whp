@@ -1,0 +1,4 @@
+
+Fatal error: Cannot make static method A::m() non static in class B in /w/d_order_static_vs_vis.php on line 9
+Stack trace:
+#0 {main}

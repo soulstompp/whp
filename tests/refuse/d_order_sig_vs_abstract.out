@@ -1,0 +1,4 @@
+
+Fatal error: Declaration of B::m($a, $b) must be compatible with A::m($a) in /w/d_order_sig_vs_abstract.php on line 10
+Stack trace:
+#0 {main}

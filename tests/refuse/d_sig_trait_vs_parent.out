@@ -1,0 +1,5 @@
+before
+
+Fatal error: Declaration of C::m($a, $b) must be compatible with P::m($a) in /w/d_sig_trait_vs_parent.php on line 5
+Stack trace:
+#0 {main}

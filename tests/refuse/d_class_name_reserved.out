@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use "self" as a class name as it is reserved in /w/d_class_name_reserved.php on line 3
+Stack trace:
+#0 {main}

@@ -103,6 +103,22 @@ pub fn too_deep_to_compile(stmts: &[Stmt<'_>]) -> Option<u32> {
     None
 }
 
+/// Every class, interface, trait and enum a page declares, wherever it stands, in the order the
+/// page writes them.
+pub fn classes<'a, 's>(stmts: &'a [Stmt<'s>]) -> Vec<&'a crate::parse::Class<'s>> {
+    let mut out = Vec::new();
+    let mut stack: Vec<&'a Stmt<'s>> = stmts.iter().rev().collect();
+    let mut inner = Vec::new();
+    while let Some(s) = stack.pop() {
+        if let StmtKind::Class(c) = &s.kind {
+            out.push(c);
+        }
+        stmt_bodies(s, &mut |b| inner.push(b));
+        stack.extend(inner.drain(..).rev());
+    }
+    out
+}
+
 /// The parts of a node with parts of their own, in no order.
 fn children<'a, 's>(n: Node<'a, 's>, out: &mut Vec<Node<'a, 's>>) {
     match n {

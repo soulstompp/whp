@@ -1,0 +1,4 @@
+
+Fatal error: Access type for interface method I::m() must be public in /w/d_vis_iface_decl.php on line 5
+Stack trace:
+#0 {main}

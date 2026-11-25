@@ -1,0 +1,5 @@
+before
+
+Fatal error: C and T define the same property ($s) in the composition of C. However, the definition differs and is considered incompatible. Class was composed in /w/d_trait_static_vs_instance.php on line 7
+Stack trace:
+#0 {main}

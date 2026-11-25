@@ -1,0 +1,5 @@
+before
+
+Fatal error: Cannot redeclare class Exception in /w/d_class_name_internal.php on line 3
+Stack trace:
+#0 {main}
