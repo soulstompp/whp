@@ -23,6 +23,75 @@ pub struct Tok<'s> {
 type In<'a, 's> = &'a [Tok<'s>];
 type PResult<T> = winnow::Result<T, ContextError>;
 
+/// What a page is refused as when its code nests deeper than PHP's parser takes.
+pub const TOO_DEEP: &str = "code nested deeper than PHP parses";
+
+/// The most symbols PHP's parser holds at once, counted from a page's top level, read off the
+/// oracle: each construct holds the tokens and the finished parts written before the part being
+/// read, and a page that would hold more is a parse error.
+const PHP_HEIGHT: u32 = 9997;
+
+thread_local! {
+    /// The symbols held by the constructs the parser is inside.
+    static HEIGHT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// How many expressions and statements the parser is inside.
+    static NESTED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// The line where the page went past PHP's height, once it has.
+    static OVER: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+    /// The most symbols held at once while the page was parsed.
+    static PEAK: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Marks the page as nested too deep at the next token, and fails.
+fn too_deep<T>(i: &In<'_, '_>) -> PResult<T> {
+    if OVER.with(|o| o.get()).is_none() {
+        let line = i.first().map_or(0, |t| t.line);
+        OVER.with(|o| o.set(Some(line)));
+    }
+    Err(ContextError::new())
+}
+
+/// Fails where `more` symbols on top of those held would pass PHP's height, or where the page
+/// has passed it already.
+fn fits(i: &In<'_, '_>, more: u32) -> PResult<()> {
+    if OVER.with(|o| o.get()).is_some() || HEIGHT.with(|h| h.get()) + more > PHP_HEIGHT {
+        return too_deep(i);
+    }
+    Ok(())
+}
+
+/// Runs `f` inside a construct holding `held` symbols before the part `f` reads, which holds one
+/// at least.
+fn within<'a, 's: 'a, T>(
+    i: &mut In<'a, 's>,
+    held: u32,
+    mut f: impl FnMut(&mut In<'a, 's>) -> PResult<T>,
+) -> PResult<T> {
+    fits(i, held + 1)?;
+    let now = HEIGHT.with(|h| h.get()) + held;
+    HEIGHT.with(|h| h.set(now));
+    PEAK.with(|p| p.set(p.get().max(now)));
+    let r = f(i);
+    HEIGHT.with(|h| h.set(h.get() - held));
+    r
+}
+
+/// Runs `f`, one expression or statement further in. Each is read inside a construct whose tokens
+/// PHP holds, but for a statement at the page's top and its expression, so no page PHP parses
+/// nests more deeply than its height and those two.
+fn nested<'a, 's: 'a, T>(
+    i: &mut In<'a, 's>,
+    f: impl FnOnce(&mut In<'a, 's>) -> PResult<T>,
+) -> PResult<T> {
+    if NESTED.with(|n| n.get()) >= PHP_HEIGHT + 2 {
+        return too_deep(i);
+    }
+    NESTED.with(|n| n.set(n.get() + 1));
+    let r = f(i);
+    NESTED.with(|n| n.set(n.get() - 1));
+    r
+}
+
 /// A statement, and the line it begins on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stmt<'s> {
@@ -391,6 +460,8 @@ pub enum Part<'s> {
     Expr(Expr<'s>),
 }
 
+/// An expression. Its derived `Debug`, `Clone` and `PartialEq` go into it on the thread's stack,
+/// and only tests use them, on small pages; it is let go by a loop of its own.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr<'s> {
     Null,
@@ -531,22 +602,31 @@ impl Expr<'_> {
     /// A place an assignment may write: a variable, a property, or an element of one at any
     /// depth.
     pub fn is_place(&self) -> bool {
-        match self {
-            Expr::Var(..) | Expr::VarVar(..) | Expr::StaticProp { .. } => true,
-            Expr::Prop { nullsafe, .. } => !nullsafe,
-            Expr::Dim(base, _, _) => base.is_place(),
-            _ => false,
+        let mut at = self;
+        loop {
+            match at {
+                Expr::Var(..) | Expr::VarVar(..) | Expr::StaticProp { .. } => return true,
+                Expr::Prop { nullsafe, .. } => return !nullsafe,
+                Expr::Dim(base, _, _) => at = base,
+                _ => return false,
+            }
         }
     }
 
     /// Whether it is a chain of members and elements with a `?->` in it.
     pub fn nullsafe_chain(&self) -> bool {
-        match self {
-            Expr::Prop { base, nullsafe, .. } | Expr::MethodCall { base, nullsafe, .. } => {
-                *nullsafe || base.nullsafe_chain()
+        let mut at = self;
+        loop {
+            match at {
+                Expr::Prop { base, nullsafe, .. } | Expr::MethodCall { base, nullsafe, .. } => {
+                    if *nullsafe {
+                        return true;
+                    }
+                    at = base;
+                }
+                Expr::Dim(base, _, _) => at = base,
+                _ => return false,
             }
-            Expr::Dim(base, _, _) => base.nullsafe_chain(),
-            _ => false,
         }
     }
 
@@ -591,14 +671,28 @@ pub fn significant<'s>(src: &'s [u8], tokens: &[Token]) -> Vec<Tok<'s>> {
 /// does not parse, and why that one does not, if there is one.
 pub fn parse_page<'s>(toks: &[Tok<'s>]) -> (Vec<Stmt<'s>>, Option<ParseError>) {
     let mut input: In<'_, 's> = toks;
+    HEIGHT.with(|h| h.set(0));
+    NESTED.with(|n| n.set(0));
+    OVER.with(|o| o.set(None));
+    PEAK.with(|p| p.set(0));
     let stmts: Vec<Stmt<'s>> = repeat(0.., statement)
         .parse_next(&mut input)
         .unwrap_or_default();
+    if let Some(line) = OVER.with(|o| o.take()) {
+        let what = TOO_DEEP.to_string();
+        return (stmts, Some(ParseError { line, what }));
+    }
     if input.is_empty() {
         return (stmts, None);
     }
     let at = toks.len() - input.len();
     (stmts, Some(explain(toks, at)))
+}
+
+/// The most symbols the constructs of the page [`parse_page`] parsed last on this thread held at
+/// once: how deep its code nests, a chain along its first operands not counted.
+pub fn deepest() -> u32 {
+    PEAK.with(|p| p.get())
 }
 
 /// Names what stopped the parser: a construct whp does not run yet, or the token itself.
@@ -720,10 +814,12 @@ fn variable_variable<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     };
     let name = match t.kind {
         Kind::Variable => {
+            // `$` and the variable.
+            fits(i, 2)?;
             any.parse_next(i)?;
             Expr::Var(&t.text[1..], t.line)
         }
-        Kind::Char(b'$') => variable_variable(i)?,
+        Kind::Char(b'$') => within(i, 1, variable_variable)?,
         Kind::Char(b'{') => {
             any.parse_next(i)?;
             if let [s, close, ..] = *i
@@ -737,7 +833,7 @@ fn variable_variable<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
                     return Ok(Expr::Var(written, dollar.line));
                 }
             }
-            terminated(expr, ch(b'}')).parse_next(i)?
+            terminated(value_within(2), ch(b'}')).parse_next(i)?
         }
         _ => return fail.parse_next(i),
     };
@@ -760,9 +856,14 @@ fn amp(i: &mut In<'_, '_>) -> PResult<Option<u32>> {
 
 /// statement: one statement of a page, a block, or a function's body.
 fn statement<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
+    nested(i, statement_here)
+}
+
+fn statement_here<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
     let Some(first) = i.first().copied() else {
         return fail.parse_next(i);
     };
+    fits(i, 1)?;
     let kind = match first.kind {
         Kind::InlineHtml => any.map(|t: Tok<'s>| StmtKind::Html(t.text)).parse_next(i),
         Kind::OpenTagWithEcho | Kind::Keyword(Kw::Echo) => {
@@ -776,12 +877,14 @@ fn statement<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
         Kind::Keyword(Kw::Switch) => switch_statement(i),
         Kind::Keyword(Kw::Break) => jump(i).map(StmtKind::Break),
         Kind::Keyword(Kw::Continue) => jump(i).map(StmtKind::Continue),
-        Kind::Keyword(Kw::Return) => delimited(any, opt(expr), end)
-            .map(StmtKind::Return)
-            .parse_next(i),
+        Kind::Keyword(Kw::Return) => {
+            let value =
+                |i: &mut In<'_, 's>| within(i, 1, |i: &mut In<'_, 's>| opt(expr).parse_next(i));
+            delimited(any, value, end).map(StmtKind::Return).parse_next(i)
+        }
         Kind::Keyword(Kw::Unset) => delimited(
             (any, ch(b'(')),
-            terminated(separated(1.., expr, ch(b',')), opt(ch(b','))),
+            terminated(separated(1.., items_within(2, expr), ch(b',')), opt(ch(b','))),
             (ch(b')'), end),
         )
         .map(StmtKind::Unset)
@@ -796,14 +899,21 @@ fn statement<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
         Kind::Keyword(Kw::Static) if i.get(1).is_some_and(|t| t.kind == Kind::Variable) => {
             static_statement(i)
         }
-        Kind::Keyword(Kw::Global) => delimited(any, separated(1.., global_name, ch(b',')), end)
-            .map(StmtKind::Global)
-            .parse_next(i),
+        Kind::Keyword(Kw::Global) => {
+            delimited(any, separated(1.., items_within(1, global_name), ch(b',')), end)
+                .map(StmtKind::Global)
+                .parse_next(i)
+        }
         Kind::Keyword(Kw::Try) => try_statement(i),
         _ if class_ahead(i) => class_declaration.map(StmtKind::Class).parse_next(i),
         Kind::Char(b'{') => block.map(StmtKind::Block).parse_next(i),
         Kind::Char(b';') | Kind::CloseTag => end.map(|_| StmtKind::Block(Vec::new())).parse_next(i),
-        _ => terminated(expr, end).map(StmtKind::Expr).parse_next(i),
+        _ => {
+            let x = expr(i)?;
+            fits(i, 2)?;
+            end(i)?;
+            Ok(StmtKind::Expr(x))
+        }
     }?;
     Ok(Stmt {
         line: first.line,
@@ -811,13 +921,39 @@ fn statement<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
     })
 }
 
-/// echo_args: `expr, expr, …` and the statement's end.
-fn echo_args<'s>(i: &mut In<'_, 's>) -> PResult<Vec<Expr<'s>>> {
-    terminated(separated(1.., expr, ch(b',')), end).parse_next(i)
+/// A list's items, each read by `f`: the first inside `held` symbols, each later one inside two
+/// more, the list so far and its comma.
+fn items_within<'a, 's: 'a, T>(
+    held: u32,
+    mut f: impl FnMut(&mut In<'a, 's>) -> PResult<T>,
+) -> impl FnMut(&mut In<'a, 's>) -> PResult<T> {
+    let mut read = 0;
+    move |i: &mut In<'a, 's>| {
+        let r = within(i, if read == 0 { held } else { held + 2 }, &mut f);
+        if r.is_ok() {
+            read += 1;
+        }
+        r
+    }
 }
 
+/// An expression read inside `held` symbols.
+fn value_within<'a, 's: 'a>(held: u32) -> impl FnMut(&mut In<'a, 's>) -> PResult<Expr<'s>> {
+    move |i: &mut In<'a, 's>| within(i, held, expr)
+}
+
+/// echo_args: `expr, expr, …` and the statement's end.
+fn echo_args<'s>(i: &mut In<'_, 's>) -> PResult<Vec<Expr<'s>>> {
+    terminated(separated(1.., items_within(1, expr), ch(b',')), end).parse_next(i)
+}
+
+/// `{`, statements, `}`.
 fn block<'s>(i: &mut In<'_, 's>) -> PResult<Vec<Stmt<'s>>> {
-    delimited(ch(b'{'), repeat(0.., statement), ch(b'}')).parse_next(i)
+    ch(b'{').parse_next(i)?;
+    let stmts = within(i, 2, inner)?;
+    fits(i, 3)?;
+    ch(b'}').parse_next(i)?;
+    Ok(stmts)
 }
 
 /// The statements of an alternative-syntax body, up to its closing keyword.
@@ -825,8 +961,22 @@ fn inner<'s>(i: &mut In<'_, 's>) -> PResult<Vec<Stmt<'s>>> {
     repeat(0.., statement).parse_next(i)
 }
 
+/// The statements of an alternative-syntax body, inside `held` symbols.
+fn inner_within<'s>(i: &mut In<'_, 's>, held: u32) -> PResult<Vec<Stmt<'s>>> {
+    within(i, held, inner)
+}
+
+/// `(expr)`, after `held` symbols of the construct it stands in.
+fn paren_at<'s>(i: &mut In<'_, 's>, held: u32) -> PResult<Expr<'s>> {
+    ch(b'(').parse_next(i)?;
+    let x = within(i, held + 1, expr)?;
+    fits(i, held + 3)?;
+    ch(b')').parse_next(i)?;
+    Ok(x)
+}
+
 fn paren<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
-    delimited(ch(b'('), expr, ch(b')')).parse_next(i)
+    paren_at(i, 0)
 }
 
 /// A body: one statement, which a block may be.
@@ -839,57 +989,90 @@ fn body<'s>(i: &mut In<'_, 's>) -> PResult<Vec<Stmt<'s>>> {
         .parse_next(i)
 }
 
+/// A body inside `held` symbols.
+fn body_within<'s>(i: &mut In<'_, 's>, held: u32) -> PResult<Vec<Stmt<'s>>> {
+    within(i, held, body)
+}
+
 /// if_statement: `if (c) s elseif (c) s else s`, or the same with `:` and `endif;`.
 fn if_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
-    let cond = preceded(kw(Kw::If), paren).parse_next(i)?;
+    kw(Kw::If).parse_next(i)?;
+    let cond = paren_at(i, 1)?;
     if opt(ch(b':')).parse_next(i)?.is_some() {
-        let mut arms = vec![(cond, inner(i)?)];
+        let mut arms = vec![(cond, inner_within(i, 6)?)];
         while opt(kw(Kw::ElseIf)).parse_next(i)?.is_some() {
-            let c = terminated(paren, ch(b':')).parse_next(i)?;
-            arms.push((c, inner(i)?));
+            let c = terminated(|i: &mut In<'_, 's>| paren_at(i, 2), ch(b':')).parse_next(i)?;
+            arms.push((c, inner_within(i, 7)?));
         }
-        let otherwise = opt(preceded((kw(Kw::Else), ch(b':')), inner)).parse_next(i)?;
+        let otherwise = opt(preceded((kw(Kw::Else), ch(b':')), |i: &mut In<'_, 's>| {
+            inner_within(i, 4)
+        }))
+        .parse_next(i)?;
         (kw(Kw::EndIf), end).parse_next(i)?;
         return Ok(StmtKind::If { arms, otherwise });
     }
-    let mut arms = vec![(cond, body(i)?)];
+    let mut arms = vec![(cond, body_within(i, 4)?)];
     while opt(kw(Kw::ElseIf)).parse_next(i)?.is_some() {
-        let c = paren(i)?;
-        arms.push((c, body(i)?));
+        let c = paren_at(i, 2)?;
+        arms.push((c, body_within(i, 5)?));
     }
-    let otherwise = opt(preceded(kw(Kw::Else), body)).parse_next(i)?;
+    let otherwise =
+        opt(preceded(kw(Kw::Else), |i: &mut In<'_, 's>| body_within(i, 2))).parse_next(i)?;
     Ok(StmtKind::If { arms, otherwise })
 }
 
 fn while_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
-    let cond = preceded(kw(Kw::While), paren).parse_next(i)?;
-    let body = alt((delimited(ch(b':'), inner, (kw(Kw::EndWhile), end)), body)).parse_next(i)?;
+    kw(Kw::While).parse_next(i)?;
+    let cond = paren_at(i, 1)?;
+    let body = alt((
+        delimited(
+            ch(b':'),
+            |i: &mut In<'_, 's>| inner_within(i, 6),
+            (kw(Kw::EndWhile), end),
+        ),
+        |i: &mut In<'_, 's>| body_within(i, 4),
+    ))
+    .parse_next(i)?;
     Ok(StmtKind::While { cond, body })
 }
 
 fn do_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
-    let body = preceded(kw(Kw::Do), body).parse_next(i)?;
-    let cond = delimited(kw(Kw::While), paren, end).parse_next(i)?;
+    kw(Kw::Do).parse_next(i)?;
+    let body = body_within(i, 1)?;
+    kw(Kw::While).parse_next(i)?;
+    let cond = paren_at(i, 3)?;
+    // `do statement while ( cond ) ;` before it is one statement.
+    fits(i, 7)?;
+    end(i)?;
     Ok(StmtKind::DoWhile { body, cond })
 }
 
-fn expr_list<'s>(i: &mut In<'_, 's>) -> PResult<Vec<Expr<'s>>> {
-    separated(0.., expr, ch(b',')).parse_next(i)
+/// The expressions of one part of a `for`'s head, inside `held` symbols.
+fn expr_list<'s>(i: &mut In<'_, 's>, held: u32) -> PResult<Vec<Expr<'s>>> {
+    separated(0.., items_within(held, expr), ch(b',')).parse_next(i)
 }
 
 fn for_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
     let (_, _, init, _, cond, _, step, _) = (
         kw(Kw::For),
         ch(b'('),
-        expr_list,
+        |i: &mut In<'_, 's>| expr_list(i, 2),
         ch(b';'),
-        expr_list,
+        |i: &mut In<'_, 's>| expr_list(i, 4),
         ch(b';'),
-        expr_list,
+        |i: &mut In<'_, 's>| expr_list(i, 6),
         ch(b')'),
     )
         .parse_next(i)?;
-    let body = alt((delimited(ch(b':'), inner, (kw(Kw::EndFor), end)), body)).parse_next(i)?;
+    let body = alt((
+        delimited(
+            ch(b':'),
+            |i: &mut In<'_, 's>| inner_within(i, 10),
+            (kw(Kw::EndFor), end),
+        ),
+        |i: &mut In<'_, 's>| body_within(i, 8),
+    ))
+    .parse_next(i)?;
     Ok(StmtKind::For {
         init,
         cond,
@@ -933,10 +1116,22 @@ fn foreach_target<'s>(
 }
 
 fn foreach_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
-    let (_, _, subject, _, (first_ref, first)) =
-        (kw(Kw::Foreach), ch(b'('), expr, kw(Kw::As), foreach_target).parse_next(i)?;
-    let second = opt(preceded(kind(Kind::Op(Op::DoubleArrow)), foreach_target)).parse_next(i)?;
+    let (_, _, subject, _, (first_ref, first)) = (
+        kw(Kw::Foreach),
+        ch(b'('),
+        |i: &mut In<'_, 's>| within(i, 2, expr),
+        kw(Kw::As),
+        |i: &mut In<'_, 's>| within(i, 4, foreach_target),
+    )
+        .parse_next(i)?;
+    let second = opt(preceded(
+        kind(Kind::Op(Op::DoubleArrow)),
+        |i: &mut In<'_, 's>| within(i, 6, foreach_target),
+    ))
+    .parse_next(i)?;
     ch(b')').parse_next(i)?;
+    // `foreach ( subject as value )`, and `=> key` where there is a key.
+    let head = if second.is_some() { 8 } else { 6 };
     let (key, value, by_ref) = match (first, second) {
         // A key is never taken by reference, and never a list.
         (Ok(k @ (AsValue::Var(_) | AsValue::Named(_) | AsValue::Place(_))), Some((by_ref, v)))
@@ -947,7 +1142,15 @@ fn foreach_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
         (_, Some(_)) => return fail.parse_next(i),
         (v, None) => (None, v, first_ref),
     };
-    let body = alt((delimited(ch(b':'), inner, (kw(Kw::EndForeach), end)), body)).parse_next(i)?;
+    let body = alt((
+        delimited(
+            ch(b':'),
+            |i: &mut In<'_, 's>| inner_within(i, head + 2),
+            (kw(Kw::EndForeach), end),
+        ),
+        |i: &mut In<'_, 's>| body_within(i, head),
+    ))
+    .parse_next(i)?;
     let value = match value {
         Ok(v) => v,
         Err((what, line)) => return Ok(StmtKind::Expr(Expr::Refused { what, line })),
@@ -963,8 +1166,12 @@ fn foreach_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
 
 /// static_statement: `static $a = value, $b;`.
 fn static_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
-    let one = (variable_name, opt(preceded(ch(b'='), expr)));
-    delimited(kw(Kw::Static), separated(1.., one, ch(b',')), end)
+    let one = |i: &mut In<'_, 's>| {
+        let name = variable_name(i)?;
+        let value = opt(preceded(ch(b'='), value_within(2))).parse_next(i)?;
+        Ok((name, value))
+    };
+    delimited(kw(Kw::Static), separated(1.., items_within(1, one), ch(b',')), end)
         .map(StmtKind::Static)
         .parse_next(i)
 }
@@ -973,7 +1180,8 @@ fn static_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
 /// `endswitch;`. What PHP refuses or deprecates in one (two defaults, a case ending in `;`, HTML
 /// before the first case) refuses the statement, which is read whole either way.
 fn switch_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
-    let subject = preceded(kw(Kw::Switch), paren).parse_next(i)?;
+    kw(Kw::Switch).parse_next(i)?;
+    let subject = paren_at(i, 1)?;
     let alternative = opt(ch(b':')).parse_next(i)?.is_some();
     if !alternative {
         ch(b'{').parse_next(i)?;
@@ -989,7 +1197,7 @@ fn switch_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
         let cond = match t.kind {
             Kind::Keyword(Kw::Case) => {
                 any.parse_next(i)?;
-                Some(expr(i)?)
+                Some(within(i, 7, expr)?)
             }
             Kind::Keyword(Kw::Default) => {
                 any.parse_next(i)?;
@@ -1014,7 +1222,9 @@ fn switch_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
             }
             _ => return fail.parse_next(i),
         }
-        cases.push((cond, inner(i)?));
+        // `switch ( subject ) { cases case cond :`, or `default :` in place of `case cond :`.
+        let held = if cond.is_some() { 10 } else { 9 };
+        cases.push((cond, inner_within(i, held)?));
     }
     if alternative {
         (kw(Kw::EndSwitch), end).parse_next(i)?;
@@ -1051,13 +1261,17 @@ fn function_declaration<'s>(i: &mut In<'_, 's>) -> PResult<Function<'s>> {
     let (f, by_ref, name) = (kw(Kw::Function), amp, kind(Kind::String)).parse_next(i)?;
     let params: Vec<(Param<'s>, Option<u32>)> = delimited(
         ch(b'('),
-        terminated(separated(0.., param, ch(b',')), opt(ch(b','))),
+        terminated(separated(0.., items_within(5, param), ch(b',')), opt(ch(b','))),
         ch(b')'),
     )
     .parse_next(i)?;
     let returns = opt(preceded(ch(b':'), type_declaration)).parse_next(i)?;
-    let (body, close): (Vec<Stmt<'s>>, Tok<'s>) =
-        (preceded(ch(b'{'), repeat(0.., statement)), ch(b'}')).parse_next(i)?;
+    // `function & name ( parameters ) : type {` and the statements so far.
+    let (body, close): (Vec<Stmt<'s>>, Tok<'s>) = (
+        preceded(ch(b'{'), |i: &mut In<'_, 's>| inner_within(i, 11)),
+        ch(b'}'),
+    )
+        .parse_next(i)?;
     let typed = params.iter().find_map(|(_, t)| *t).or(returns);
     Ok(Function {
         name: name.text,
@@ -1076,7 +1290,7 @@ fn param<'s>(i: &mut In<'_, 's>) -> PResult<(Param<'s>, Option<u32>)> {
     let by_ref = amp(i)?;
     let line = i.first().map_or(0, |t| t.line);
     let name = variable_name(i)?;
-    let default = opt(preceded(ch(b'='), expr)).parse_next(i)?;
+    let default = opt(preceded(ch(b'='), value_within(3))).parse_next(i)?;
     Ok((
         Param {
             name,
@@ -1164,14 +1378,15 @@ fn class_ref(name: &[u8]) -> ClassRef<'_> {
 
 /// try_statement: `try { … }`, each `catch (A | B $e) { … }`, then `finally { … }`.
 fn try_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
-    let body = preceded(kw(Kw::Try), block).parse_next(i)?;
+    kw(Kw::Try).parse_next(i)?;
+    let body = within(i, 1, block)?;
     let mut catches = Vec::new();
     while let Some(t) = opt(kw(Kw::Catch)).parse_next(i)? {
         ch(b'(').parse_next(i)?;
         let types = separated(1.., class_name, ch(b'|')).parse_next(i)?;
         let var = opt(variable_name).parse_next(i)?;
         ch(b')').parse_next(i)?;
-        let body = block(i)?;
+        let body = within(i, 8, block)?;
         catches.push(Catch {
             types,
             var,
@@ -1180,7 +1395,7 @@ fn try_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
         });
     }
     let finally = match opt(kw(Kw::Finally)).parse_next(i)? {
-        Some(_) => Some(block(i)?),
+        Some(_) => Some(within(i, 6, block)?),
         None => None,
     };
     if catches.is_empty() && finally.is_none() {
@@ -1258,7 +1473,11 @@ fn class_declaration<'s>(i: &mut In<'_, 's>) -> PResult<Class<'s>> {
         Some(_) => separated(1.., class_name, ch(b',')).parse_next(i)?,
         None => Vec::new(),
     };
-    let (members, close) = preceded(ch(b'{'), (repeat(0.., member), ch(b'}'))).parse_next(i)?;
+    let (members, close) = preceded(
+        ch(b'{'),
+        (repeat(0.., |i: &mut In<'_, 's>| within(i, 7, member)), ch(b'}')),
+    )
+    .parse_next(i)?;
     Ok(Class {
         kind: class_kind,
         name,
@@ -1349,7 +1568,7 @@ fn member<'s>(i: &mut In<'_, 's>) -> PResult<Member<'s>> {
         Kind::Keyword(Kw::Case) if attributes.is_empty() => {
             any.parse_next(i)?;
             let name = ident(i)?;
-            let value = opt(preceded(ch(b'='), expr)).parse_next(i)?;
+            let value = opt(preceded(ch(b'='), value_within(3))).parse_next(i)?;
             ch(b';').parse_next(i)?;
             return Ok(Member::Case {
                 name,
@@ -1368,7 +1587,8 @@ fn member<'s>(i: &mut In<'_, 's>) -> PResult<Member<'s>> {
                 _ => None,
             };
             let items =
-                separated(1.., (ident, preceded(ch(b'='), expr)), ch(b',')).parse_next(i)?;
+                separated(1.., (ident, preceded(ch(b'='), value_within(3))), ch(b','))
+                    .parse_next(i)?;
             ch(b';').parse_next(i)?;
             Ok(Member::Const(Const {
                 attributes,
@@ -1385,7 +1605,7 @@ fn member<'s>(i: &mut In<'_, 's>) -> PResult<Member<'s>> {
             let ty = opt(single_type).parse_next(i)?;
             let items = separated(
                 1..,
-                (variable_name, opt(preceded(ch(b'='), expr))),
+                (variable_name, opt(preceded(ch(b'='), value_within(3)))),
                 ch(b','),
             )
             .parse_next(i)?;
@@ -1412,7 +1632,7 @@ fn method<'s>(
     let (_, by_ref, name) = (kw(Kw::Function), amp, ident).parse_next(i)?;
     let params: Vec<MethodParam<'s>> = delimited(
         ch(b'('),
-        terminated(separated(0.., method_param, ch(b',')), opt(ch(b','))),
+        terminated(separated(0.., items_within(5, method_param), ch(b',')), opt(ch(b','))),
         ch(b')'),
     )
     .parse_next(i)?;
@@ -1421,7 +1641,8 @@ fn method<'s>(
         Some(semi) => (None, semi.line),
         None => {
             let (body, close): (Vec<Stmt<'s>>, Tok<'s>) =
-                (preceded(ch(b'{'), repeat(0.., statement)), ch(b'}')).parse_next(i)?;
+                (preceded(ch(b'{'), |i: &mut In<'_, 's>| inner_within(i, 11)), ch(b'}'))
+                    .parse_next(i)?;
             (Some(body), close.line)
         }
     };
@@ -1453,7 +1674,7 @@ fn method_param<'s>(i: &mut In<'_, 's>) -> PResult<MethodParam<'s>> {
     let by_ref = amp(i)?;
     let line = i.first().map_or(0, |t| t.line);
     let name = variable_name(i)?;
-    let default = opt(preceded(ch(b'='), expr)).parse_next(i)?;
+    let default = opt(preceded(ch(b'='), value_within(3))).parse_next(i)?;
     Ok(MethodParam {
         param: Param {
             name,
@@ -1533,12 +1754,26 @@ fn trait_rule<'s>(i: &mut In<'_, 's>) -> PResult<TraitRule<'s>> {
 
 /// The arguments of a call: `(a, b, …)`, a trailing comma allowed.
 fn paren_args<'s>(i: &mut In<'_, 's>) -> PResult<Vec<Expr<'s>>> {
-    delimited(
-        ch(b'('),
-        terminated(separated(0.., argument, ch(b',')), opt(ch(b','))),
-        ch(b')'),
+    args_at(i, 1)
+}
+
+/// `(a, b, …)` after `held` symbols of the call they are passed to, a trailing comma allowed.
+fn args_at<'s>(i: &mut In<'_, 's>, held: u32) -> PResult<Vec<Expr<'s>>> {
+    ch(b'(').parse_next(i)?;
+    let args = args_after(i, held)?;
+    ch(b')').parse_next(i)?;
+    Ok(args)
+}
+
+/// The arguments after a call's `(`, up to its `)`, after `held` symbols of the call.
+fn args_after<'s>(i: &mut In<'_, 's>, held: u32) -> PResult<Vec<Expr<'s>>> {
+    let args: Vec<Expr<'s>> = terminated(
+        separated(0.., items_within(held + 1, argument), ch(b',')),
+        opt(ch(b',')),
     )
-    .parse_next(i)
+    .parse_next(i)?;
+    fits(i, held + if args.is_empty() { 2 } else { 3 })?;
+    Ok(args)
 }
 
 /// new_expr: `new` and the class, by name, `static`, a variable or a parenthesised value, then
@@ -1554,11 +1789,13 @@ fn new_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             any.parse_next(i)?;
             ClassRef::Static
         }
-        Kind::Char(b'(') => ClassRef::Dynamic(Box::new(paren(i)?)),
-        Kind::Variable | Kind::Char(b'$') => ClassRef::Dynamic(Box::new(new_variable(i)?)),
+        Kind::Char(b'(') => ClassRef::Dynamic(Box::new(paren_at(i, 1)?)),
+        Kind::Variable | Kind::Char(b'$') => {
+            ClassRef::Dynamic(Box::new(within(i, 1, new_variable)?))
+        }
         _ => return fail.parse_next(i),
     };
-    let args = match opt(paren_args).parse_next(i)? {
+    let args = match opt(|i: &mut In<'_, 's>| args_at(i, 2)).parse_next(i)? {
         Some(args) => args,
         // `new C->m()` is a parse error: a member of a `new` needs its argument list.
         None => match i.first() {
@@ -1595,7 +1832,7 @@ fn new_variable<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     while let Some(t) = i.first().copied() {
         base = match t.kind {
             Kind::Char(b'[') => {
-                let key = delimited(any, expr, ch(b']')).parse_next(i)?;
+                let key = delimited(any, value_within(2), ch(b']')).parse_next(i)?;
                 Expr::Dim(Box::new(base), Some(Box::new(key)), t.line)
             }
             Kind::Op(Op::Arrow | Op::NullsafeArrow) => {
@@ -1637,7 +1874,9 @@ fn member_name<'s>(i: &mut In<'_, 's>) -> PResult<MemberName<'s>> {
         }
         Kind::Char(b'$') => MemberName::Dynamic(Box::new(variable_variable(i)?)),
         Kind::Char(b'{') => {
-            MemberName::Dynamic(Box::new(delimited(any, expr, ch(b'}')).parse_next(i)?))
+            MemberName::Dynamic(Box::new(
+                delimited(any, value_within(3), ch(b'}')).parse_next(i)?,
+            ))
         }
         _ => return fail.parse_next(i),
     })
@@ -1651,9 +1890,12 @@ fn static_prop_name<'s>(i: &mut In<'_, 's>) -> PResult<MemberName<'s>> {
         any.parse_next(i)?;
         return Ok(MemberName::Named(&t.text[1..]));
     }
-    match variable_variable(i)? {
+    match &mut variable_variable(i)? {
         Expr::Var(name, _) => Ok(MemberName::Named(name)),
-        Expr::VarVar(name, _) => Ok(MemberName::Dynamic(name)),
+        Expr::VarVar(name, _) => Ok(MemberName::Dynamic(Box::new(std::mem::replace(
+            &mut **name,
+            Expr::Null,
+        )))),
         _ => fail.parse_next(i),
     }
 }
@@ -1663,7 +1905,7 @@ fn arrow<'s>(i: &mut In<'_, 's>, base: Expr<'s>) -> PResult<Expr<'s>> {
     let t = any.parse_next(i)?;
     let nullsafe = t.kind == Kind::Op(Op::NullsafeArrow);
     let name = member_name(i)?;
-    Ok(match opt(paren_args).parse_next(i)? {
+    Ok(match opt(|i: &mut In<'_, 's>| args_at(i, 3)).parse_next(i)? {
         Some(args) => Expr::MethodCall {
             base: Box::new(base),
             name,
@@ -1705,11 +1947,13 @@ fn static_member<'s>(i: &mut In<'_, 's>, class: ClassRef<'s>) -> PResult<Expr<'s
             MemberName::Named(t.text)
         }
         Kind::Char(b'{') => {
-            MemberName::Dynamic(Box::new(delimited(any, expr, ch(b'}')).parse_next(i)?))
+            MemberName::Dynamic(Box::new(
+                delimited(any, value_within(3), ch(b'}')).parse_next(i)?,
+            ))
         }
         _ => return fail.parse_next(i),
     };
-    Ok(match opt(paren_args).parse_next(i)? {
+    Ok(match opt(|i: &mut In<'_, 's>| args_at(i, 3)).parse_next(i)? {
         Some(args) => Expr::StaticCall {
             class,
             name,
@@ -1726,7 +1970,7 @@ fn clone_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     if i.first().is_some_and(|n| n.kind == Kind::Char(b'(')) {
         let mut args: Vec<Expr<'s>> = delimited(
             ch(b'('),
-            terminated(separated(1..=2, expr, ch(b',')), opt(ch(b','))),
+            terminated(separated(1..=2, items_within(2, expr), ch(b',')), opt(ch(b','))),
             ch(b')'),
         )
         .parse_next(i)?;
@@ -1737,7 +1981,7 @@ fn clone_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             line: t.line,
         });
     }
-    let subject = expr_from(i, power::POSTFIX)?;
+    let subject = within(i, 1, |i: &mut In<'_, 's>| expr_from(i, power::POSTFIX))?;
     Ok(Expr::Clone {
         subject: Box::new(subject),
         with: None,
@@ -1753,7 +1997,9 @@ fn instanceof_class<'s>(i: &mut In<'_, 's>, power: i64) -> PResult<ClassRef<'s>>
             any.parse_next(i)?;
             Ok(ClassRef::Static)
         }
-        _ => Ok(ClassRef::Dynamic(Box::new(expr_from(i, power)?))),
+        _ => Ok(ClassRef::Dynamic(Box::new(within(i, 2, |i: &mut In<'_, 's>| {
+            expr_from(i, power)
+        })?))),
     }
 }
 
@@ -1930,9 +2176,12 @@ fn assign<'s>(op: Option<BinOp>, place: Expr<'s>, value: Expr<'s>, line: u32) ->
 /// name: an empty list, keyed and unkeyed places mixed, a place left out of a keyed list, `[]`
 /// inside `list()` or the other way round, and a place that is not a variable or an element.
 fn pattern_of(list: Expr<'_>, outer: Option<bool>) -> Result<Pattern<'_>, (&'static str, u32)> {
-    let (items, short, line) = match list {
-        Expr::Array(items, line, short) => (items.into_iter().map(Some).collect(), short, line),
-        Expr::List(items, short, line) => (items, short, line),
+    let mut list = list;
+    let (items, short, line) = match &mut list {
+        Expr::Array(items, line, short) => {
+            (std::mem::take(items).into_iter().map(Some).collect(), *short, *line)
+        }
+        Expr::List(items, short, line) => (std::mem::take(items), *short, *line),
         _ => unreachable!("a list"),
     };
     if outer.is_some_and(|o| o != short) {
@@ -2046,6 +2295,40 @@ fn fold_infix<'s>(op: Infix, a: Expr<'s>, b: Expr<'s>, line: u32) -> PResult<Exp
 /// operator and its operand, then each postfix and infix operator that binds tightly enough.
 /// Each operator's node carries its token's line.
 fn expr_from<'s>(i: &mut In<'_, 's>, min: i64) -> PResult<Expr<'s>> {
+    nested(i, |i| expr_here(i, min))
+}
+
+/// Whether `tokens` are literals only, numbers and strings joined by `.` in parentheses or not,
+/// which PHP joins as it reads them.
+fn literal_tokens(tokens: &[Tok<'_>]) -> bool {
+    tokens.iter().all(|t| {
+        matches!(
+            t.kind,
+            Kind::LNumber
+                | Kind::DNumber
+                | Kind::ConstantEncapsedString
+                | Kind::Char(b'(' | b')' | b'.')
+        )
+    })
+}
+
+/// Whether `x` is a number or a string, and the tokens it was read from are literals only.
+fn literal(x: &Expr<'_>, read: &[Tok<'_>]) -> bool {
+    matches!(x, Expr::Int(_) | Expr::Float(_) | Expr::Str(_)) && literal_tokens(read)
+}
+
+/// A literal's bytes, as a concatenation joins them.
+fn literal_bytes(x: &Expr<'_>, out: &mut Vec<u8>) {
+    match x {
+        Expr::Int(n) => out.extend_from_slice(n.to_string().as_bytes()),
+        Expr::Float(f) => crate::print::echo(*f, out),
+        Expr::Str(s) => out.extend_from_slice(s),
+        _ => unreachable!("a literal"),
+    }
+}
+
+fn expr_here<'s>(i: &mut In<'_, 's>, min: i64) -> PResult<Expr<'s>> {
+    let start: In<'_, 's> = i;
     let mut lhs = match opt(operand).parse_next(i)? {
         Some(e) => e,
         None => {
@@ -2054,10 +2337,12 @@ fn expr_from<'s>(i: &mut In<'_, 's>, min: i64) -> PResult<Expr<'s>> {
                 return fail.parse_next(i);
             };
             any.parse_next(i)?;
-            let a = expr_from(i, power)?;
+            let a = within(i, 1, |i: &mut In<'_, 's>| expr_from(i, power))?;
             fold_prefix(op, a, t.line)?
         }
     };
+    // Whether `lhs` is literals joined by `.`, which PHP joins into one string as it reads them.
+    let mut lhs_literal = literal(&lhs, &start[..start.len() - i.len()]);
     // The power of the last infix operator when it groups neither way.
     let mut last_neither = None;
     // Whether `lhs` is a ternary just made here, without parentheses, and whether it is short.
@@ -2068,8 +2353,10 @@ fn expr_from<'s>(i: &mut In<'_, 's>, min: i64) -> PResult<Expr<'s>> {
                 break;
             }
             any.parse_next(i)?;
+            lhs_literal = false;
             match op {
                 Postfix::IncDec(inc) => {
+                    fits(i, 2)?;
                     lhs = inc_dec(false, inc, lhs, t.line)?;
                     bare_ternary = None;
                 }
@@ -2100,22 +2387,43 @@ fn expr_from<'s>(i: &mut In<'_, 's>, min: i64) -> PResult<Expr<'s>> {
             if matches!(op, Infix::Assign(None))
                 && let Some(amp_line) = amp(i)?
             {
-                let source = reference_source(i)?;
+                let source = within(i, 3, reference_source)?;
                 if !lhs.is_place() {
                     return fail.parse_next(i);
                 }
                 lhs = Expr::AssignRef(Box::new(lhs), Box::new(source), amp_line);
+                lhs_literal = false;
                 bare_ternary = None;
                 continue;
             }
             if matches!(op, Infix::InstanceOf) {
                 let class = instanceof_class(i, right)?;
                 lhs = Expr::InstanceOf(Box::new(lhs), class, t.line);
+                lhs_literal = false;
                 bare_ternary = None;
                 continue;
             }
-            let rhs = expr_from(i, right)?;
+            let from: In<'_, 's> = i;
+            let rhs = within(i, 2, |i: &mut In<'_, 's>| expr_from(i, right))?;
+            if lhs_literal
+                && matches!(op, Infix::Bin(BinOp::Concat))
+                && literal(&rhs, &from[..from.len() - i.len()])
+            {
+                let mut joined = match &mut lhs {
+                    Expr::Str(s) => std::mem::take(s),
+                    other => {
+                        let mut s = Vec::new();
+                        literal_bytes(other, &mut s);
+                        s
+                    }
+                };
+                literal_bytes(&rhs, &mut joined);
+                lhs = Expr::Str(joined);
+                bare_ternary = None;
+                continue;
+            }
             lhs = fold_infix(op, lhs, rhs, t.line)?;
+            lhs_literal = false;
             bare_ternary = None;
             continue;
         }
@@ -2126,9 +2434,13 @@ fn expr_from<'s>(i: &mut In<'_, 's>, min: i64) -> PResult<Expr<'s>> {
 
 /// After `?`: `then : else`, or `: else` for the short form. Gives back whether it is short.
 fn ternary<'s>(i: &mut In<'_, 's>, cond: Expr<'s>) -> PResult<(Expr<'s>, bool)> {
-    let then = opt(expr).parse_next(i)?;
+    let then = opt(value_within(2)).parse_next(i)?;
     ch(b':').parse_next(i)?;
-    let otherwise = expr_from(i, power::TERNARY + 1)?;
+    // `cond ? then :`, or `cond ? :` for the short form.
+    let held = if then.is_some() { 4 } else { 3 };
+    let otherwise = within(i, held, |i: &mut In<'_, 's>| {
+        expr_from(i, power::TERNARY + 1)
+    })?;
     let short = then.is_none();
     Ok((
         Expr::Ternary(Box::new(cond), then.map(Box::new), Box::new(otherwise)),
@@ -2152,6 +2464,7 @@ fn reference_source<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
 
 /// operand: a value, then each `[key]`, `->member`, `?->member` and `::member` after it.
 fn operand<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
+    fits(i, 1)?;
     let opens = i.first().is_some_and(|t| t.kind == Kind::Char(b'('));
     let mut base = primary(i)?;
     // A `?->` chain in parentheses ends there, which the tree does not keep: one with more
@@ -2171,7 +2484,8 @@ fn operand<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     }
     loop {
         if let Some(t) = opt(ch(b'[')).parse_next(i)? {
-            let key = opt(expr).parse_next(i)?;
+            let key = opt(value_within(2)).parse_next(i)?;
+            fits(i, 4)?;
             ch(b']').parse_next(i)?;
             base = Expr::Dim(Box::new(base), key.map(Box::new), t.line);
             continue;
@@ -2193,8 +2507,7 @@ fn operand<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
                     "calling a value"
                 };
                 ch(b'(').parse_next(i)?;
-                let _: Vec<Expr<'s>> =
-                    terminated(separated(0.., argument, ch(b',')), opt(ch(b','))).parse_next(i)?;
+                let _: Vec<Expr<'s>> = args_after(i, 1)?;
                 ch(b')').parse_next(i)?;
                 return Ok(Expr::Refused { what, line });
             }
@@ -2233,7 +2546,9 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         Kind::StartHeredoc => heredoc(i),
         Kind::Char(b'(') => paren(i),
         Kind::Char(b'[') => {
-            let items = delimited(ch(b'['), holed_items, ch(b']')).parse_next(i)?;
+            any.parse_next(i)?;
+            let items = holed_items(i, 1)?;
+            ch(b']').parse_next(i)?;
             Ok(if items.iter().all(Option::is_some) {
                 Expr::Array(items.into_iter().flatten().collect(), t.line, true)
             } else {
@@ -2241,25 +2556,37 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             })
         }
         Kind::Keyword(Kw::List) if i.get(1).is_some_and(|t| t.kind == Kind::Char(b'(')) => {
-            delimited((any, ch(b'(')), holed_items, ch(b')'))
-                .map(|items| Expr::List(items, false, t.line))
-                .parse_next(i)
+            delimited(
+                (any, ch(b'(')),
+                |i: &mut In<'_, 's>| holed_items(i, 2),
+                ch(b')'),
+            )
+            .map(|items| Expr::List(items, false, t.line))
+            .parse_next(i)
         }
         Kind::Keyword(Kw::Array) if i.get(1).is_some_and(|t| t.kind == Kind::Char(b'(')) => {
-            delimited((any, ch(b'(')), array_items, ch(b')'))
-                .map(|items| Expr::Array(items, t.line, false))
-                .parse_next(i)
+            delimited(
+                (any, ch(b'(')),
+                |i: &mut In<'_, 's>| array_items(i, 2),
+                ch(b')'),
+            )
+            .map(|items| Expr::Array(items, t.line, false))
+            .parse_next(i)
         }
         Kind::Keyword(Kw::Isset) => delimited(
             (any, ch(b'(')),
-            terminated(separated(1.., expr, ch(b',')), opt(ch(b','))),
-            ch(b')'),
+            terminated(separated(1.., items_within(2, expr), ch(b',')), opt(ch(b','))),
+            (|i: &mut In<'_, 's>| fits(i, 4), ch(b')')),
         )
         .map(Expr::Isset)
         .parse_next(i),
-        Kind::Keyword(Kw::Empty) => delimited((any, ch(b'(')), expr, ch(b')'))
-            .map(|e| Expr::Empty(Box::new(e)))
-            .parse_next(i),
+        Kind::Keyword(Kw::Empty) => delimited(
+            (any, ch(b'(')),
+            value_within(2),
+            (|i: &mut In<'_, 's>| fits(i, 4), ch(b')')),
+        )
+        .map(|e| Expr::Empty(Box::new(e)))
+        .parse_next(i),
         Kind::Keyword(Kw::Match) => match_expr(i),
         Kind::Magic(Magic::Dir) => any.map(|_| Expr::Dir).parse_next(i),
         Kind::Magic(Magic::File) => any.map(|_| Expr::File).parse_next(i),
@@ -2303,7 +2630,7 @@ fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         return static_member(i, class_ref(text));
     }
     if opt(ch(b'(')).parse_next(i)?.is_some() {
-        let args = terminated(separated(0.., argument, ch(b',')), opt(ch(b','))).parse_next(i)?;
+        let args = args_after(i, 1)?;
         ch(b')').parse_next(i)?;
         return Ok(Expr::Call {
             name: text,
@@ -2404,17 +2731,24 @@ fn argument<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     expr(i)
 }
 
-/// array_items: `value`, `key => value`, separated by commas, a trailing comma allowed.
-fn array_items<'s>(i: &mut In<'_, 's>) -> PResult<Vec<Item<'s>>> {
-    terminated(separated(0.., array_item, ch(b',')), opt(ch(b','))).parse_next(i)
+/// array_items: `value`, `key => value`, separated by commas, a trailing comma allowed, after the
+/// `open` symbols that open the array.
+fn array_items<'s>(i: &mut In<'_, 's>, open: u32) -> PResult<Vec<Item<'s>>> {
+    let items: Vec<Item<'s>> =
+        terminated(separated(0.., items_within(open, array_item), ch(b',')), opt(ch(b',')))
+            .parse_next(i)?;
+    fits(i, open + if items.is_empty() { 1 } else { 2 })?;
+    Ok(items)
 }
 
 /// The items of `[…]` or `list(…)`, any of which may be left out, `None` for each: a list may
-/// skip places. A comma after the last item is no item.
-fn holed_items<'s>(i: &mut In<'_, 's>) -> PResult<Vec<Option<Item<'s>>>> {
+/// skip places. A comma after the last item is no item. They follow the `open` symbols that open
+/// the list.
+fn holed_items<'s>(i: &mut In<'_, 's>, open: u32) -> PResult<Vec<Option<Item<'s>>>> {
     let mut items = Vec::new();
     loop {
-        items.push(opt(array_item).parse_next(i)?);
+        let held = if items.is_empty() { open } else { open + 2 };
+        items.push(opt(|i: &mut In<'_, 's>| within(i, held, array_item)).parse_next(i)?);
         if opt(ch(b',')).parse_next(i)?.is_none() {
             break;
         }
@@ -2422,6 +2756,7 @@ fn holed_items<'s>(i: &mut In<'_, 's>) -> PResult<Vec<Option<Item<'s>>>> {
     if items.last().is_some_and(Option::is_none) {
         items.pop();
     }
+    fits(i, open + if items.is_empty() { 1 } else { 2 })?;
     Ok(items)
 }
 
@@ -2433,7 +2768,7 @@ fn array_item<'s>(i: &mut In<'_, 's>) -> PResult<Item<'s>> {
         return fail.parse_next(i);
     }
     if let Some(by_ref) = amp(i)? {
-        let value = reference_source(i)?;
+        let value = within(i, 1, reference_source)?;
         return Ok(Item {
             key: None,
             value,
@@ -2453,8 +2788,8 @@ fn array_item<'s>(i: &mut In<'_, 's>) -> PResult<Item<'s>> {
     }
     let by_ref = amp(i)?;
     let value = match by_ref {
-        Some(_) => reference_source(i)?,
-        None => expr(i)?,
+        Some(_) => within(i, 3, reference_source)?,
+        None => within(i, 2, expr)?,
     };
     Ok(Item {
         key: Some(first),
@@ -2466,10 +2801,25 @@ fn array_item<'s>(i: &mut In<'_, 's>) -> PResult<Item<'s>> {
 /// match_expr: `match (subject) { a, b => x, default => y }`.
 fn match_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     let t = kw(Kw::Match).parse_next(i)?;
-    let subject = paren(i)?;
+    let subject = paren_at(i, 1)?;
+    let mut read = 0;
     let arms = delimited(
         ch(b'{'),
-        terminated(separated(1.., match_arm, ch(b',')), opt(ch(b','))),
+        terminated(
+            separated(
+                1..,
+                |i: &mut In<'_, 's>| {
+                    // `match ( subject ) {`, the arms so far and a comma, then the arm.
+                    let arm = match_arm(i, if read == 0 { 6 } else { 7 });
+                    if arm.is_ok() {
+                        read += 1;
+                    }
+                    arm
+                },
+                ch(b','),
+            ),
+            opt(ch(b',')),
+        ),
         ch(b'}'),
     )
     .parse_next(i)?;
@@ -2480,14 +2830,16 @@ fn match_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     })
 }
 
+/// One arm of a `match`, inside `held` symbols: its conditions or `default`, then its value.
 #[allow(clippy::type_complexity)]
-fn match_arm<'s>(i: &mut In<'_, 's>) -> PResult<(Option<Vec<Expr<'s>>>, Expr<'s>)> {
+fn match_arm<'s>(i: &mut In<'_, 's>, held: u32) -> PResult<(Option<Vec<Expr<'s>>>, Expr<'s>)> {
     let conds = alt((
         kw(Kw::Default).map(|_| None),
-        terminated(separated(1.., expr, ch(b',')), opt(ch(b','))).map(Some),
+        terminated(separated(1.., items_within(held, expr), ch(b',')), opt(ch(b','))).map(Some),
     ))
     .parse_next(i)?;
-    let value = preceded(kind(Kind::Op(Op::DoubleArrow)), expr).parse_next(i)?;
+    let value =
+        preceded(kind(Kind::Op(Op::DoubleArrow)), value_within(held + 2)).parse_next(i)?;
     Ok((conds, value))
 }
 
@@ -2509,7 +2861,10 @@ fn double_quoted<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
                     refused.get_or_insert(Expr::Refused { what, line: t.line });
                 }
             },
-            _ => parts.push(Part::Expr(interpolated(i, t)?)),
+            _ => {
+                let held = if parts.is_empty() { 2 } else { 3 };
+                parts.push(Part::Expr(interpolated(i, t, held)?))
+            }
         }
     }
     Ok(refused.unwrap_or(Expr::Interp(parts, open.line)))
@@ -2528,7 +2883,10 @@ fn heredoc<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         match t.kind {
             Kind::EndHeredoc => break t,
             Kind::EncapsedAndWhitespace => raw.push((Ok(t.text), t.line)),
-            _ => raw.push((Err(interpolated(i, t)?), t.line)),
+            _ => {
+                let held = if raw.is_empty() { 2 } else { 3 };
+                raw.push((Err(interpolated(i, t, held)?), t.line))
+            }
         }
     };
     let refused = |what, line| Ok(Expr::Refused { what, line });
@@ -2619,8 +2977,9 @@ fn heredoc<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     Ok(Expr::Interp(parts, start.line))
 }
 
-/// One interpolation inside a string, its first token already taken.
-fn interpolated<'s>(i: &mut In<'_, 's>, t: Tok<'s>) -> PResult<Expr<'s>> {
+/// One interpolation inside a string, its first token already taken, after `held` symbols of the
+/// string.
+fn interpolated<'s>(i: &mut In<'_, 's>, t: Tok<'s>, held: u32) -> PResult<Expr<'s>> {
     match t.kind {
         Kind::Variable => {
             let var = Expr::Var(&t.text[1..], t.line);
@@ -2653,7 +3012,7 @@ fn interpolated<'s>(i: &mut In<'_, 's>, t: Tok<'s>) -> PResult<Expr<'s>> {
             ch(b']').parse_next(i)?;
             Ok(Expr::Dim(Box::new(var), Some(Box::new(key)), t.line))
         }
-        Kind::CurlyOpen => terminated(expr, ch(b'}')).parse_next(i),
+        Kind::CurlyOpen => terminated(value_within(held), ch(b'}')).parse_next(i),
         Kind::DollarOpenCurlyBraces => Ok(Expr::Refused {
             what: "${…} in strings",
             line: t.line,
@@ -2870,10 +3229,10 @@ mod tests {
     #[test]
     fn concatenation_binds_looser_than_addition() {
         let e = one_expr("<?php 'x' . 1 + 2;");
-        let Expr::Bin(BinOp::Concat, _, rhs, _) = e else {
+        let Expr::Bin(BinOp::Concat, _, ref rhs, _) = e else {
             panic!("{e:?}")
         };
-        assert!(matches!(*rhs, Expr::Bin(BinOp::Add, ..)));
+        assert!(matches!(**rhs, Expr::Bin(BinOp::Add, ..)));
     }
 
     #[test]
@@ -3196,21 +3555,28 @@ mod tests {
             "<?php new parent;",
         ]);
         let e = one_expr("<?php new C()->m();");
-        assert!(matches!(e, Expr::MethodCall { base, .. } if matches!(*base, Expr::New { .. })));
-        let e = one_expr("<?php new $a['k']();");
         assert!(
-            matches!(e, Expr::New { class: ClassRef::Dynamic(c), .. } if matches!(*c, Expr::Dim(..)))
+            matches!(e, Expr::MethodCall { ref base, .. } if matches!(**base, Expr::New { .. }))
         );
+        let e = one_expr("<?php new $a['k']();");
+        let Expr::New {
+            class: ClassRef::Dynamic(ref c),
+            ..
+        } = e
+        else {
+            panic!("{e:?}")
+        };
+        assert!(matches!(**c, Expr::Dim(..)));
     }
 
     #[test]
     fn properties_and_methods_through_arrows() {
         let e = one_expr("<?php $o?->p->q;");
-        let Expr::Prop { base, nullsafe, .. } = e else {
+        let Expr::Prop { ref base, nullsafe, .. } = e else {
             panic!()
         };
         assert!(!nullsafe);
-        assert!(matches!(*base, Expr::Prop { nullsafe: true, .. }));
+        assert!(matches!(**base, Expr::Prop { nullsafe: true, .. }));
         parses_all(&[
             "<?php $o->m(1)->n();",
             "<?php $o->$name;",
@@ -3313,7 +3679,7 @@ mod tests {
         ));
         assert!(matches!(
             one_expr("<?php clone (object) ['a' => 1];"),
-            Expr::Clone { subject, .. } if matches!(*subject, Expr::ObjectCast(..))
+            Expr::Clone { ref subject, .. } if matches!(**subject, Expr::ObjectCast(..))
         ));
         assert!(matches!(
             one_expr("<?php (object) [];"),
@@ -3329,7 +3695,7 @@ mod tests {
         ));
         assert!(matches!(
             one_expr("<?php $a ?? throw new E;"),
-            Expr::Coalesce(_, b) if matches!(*b, Expr::Throw(..))
+            Expr::Coalesce(_, ref b) if matches!(**b, Expr::Throw(..))
         ));
         parses_all(&["<?php $f = $x ? 1 : throw new E;"]);
     }
@@ -3355,7 +3721,7 @@ mod tests {
     #[test]
     fn properties_in_strings_and_foreach_targets() {
         let e = one_expr("<?php \"a $o->p b $o?->q {$o->r()}\";");
-        let Expr::Interp(parts, _) = e else { panic!() };
+        let Expr::Interp(ref parts, _) = e else { panic!() };
         assert!(matches!(
             &parts[1],
             Part::Expr(Expr::Prop {

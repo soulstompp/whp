@@ -12,7 +12,7 @@ use crate::lex::lex;
 use crate::parse::{
     AsValue, Attribute, BinOp, CastTo, ClassKind, ClassRef, Expr, IncludeKind, Item, Member,
     MemberName, Modifiers, Param, Part, Pattern, Stmt, StmtKind, Target, UnOp, Visibility,
-    parse_page, significant,
+    TOO_DEEP, parse_page, significant,
 };
 
 /// One step of a place, from its variable outward: an element's key (none for `[]`), or a
@@ -477,8 +477,51 @@ impl Path {
     }
 }
 
-/// Compiles one page from its source. `path` is the page's resolved path.
+/// The stack a page is parsed on: it holds the most deeply nested page PHP parses.
+const PARSE_STACK: usize = 128 * 1024 * 1024;
+
+/// The stack the walks over a parsed page run on, before what its code's nesting adds: a chain
+/// along its first operands, however long, takes none of its own.
+const WALK_STACK: usize = 256 * 1024;
+
+/// What each symbol held at once while the page was parsed ([`crate::parse::deepest`]) adds to
+/// [`WALK_STACK`].
+const WALK_PER_SYMBOL: usize = 4 * 1024;
+
+/// Compiles one page from its source. `path` is the page's resolved path. It is parsed on a
+/// thread of its own, whose stack holds the most deeply nested page PHP parses, and compiled on
+/// another, whose stack holds the page's nesting, whatever stack the caller runs on.
 pub fn compile_page(path: &[u8], source: &[u8]) -> Result<Page, Refusal> {
+    on_thread(path, PARSE_STACK, || parsed(path, source))
+}
+
+/// Runs `f` on a thread of its own with `stack`, and gives back what it gives.
+fn on_thread<T: Send>(
+    path: &[u8],
+    stack: usize,
+    f: impl FnOnce() -> Result<T, Refusal> + Send,
+) -> Result<T, Refusal> {
+    std::thread::scope(|scope| {
+        let compiling = std::thread::Builder::new()
+            .name("whp-compile".into())
+            .stack_size(stack)
+            .spawn_scoped(scope, f);
+        match compiling {
+            Ok(thread) => thread
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            Err(e) => Err(Refusal {
+                what: format!("a page that could not be compiled, no thread to compile it on: {e}"),
+                file: String::from_utf8_lossy(path).into_owned(),
+                line: 0,
+            }),
+        }
+    })
+}
+
+/// Parses a page, then compiles it on a thread whose stack holds its nesting. A page refused
+/// here is let go here, on the parser's stack.
+fn parsed(path: &[u8], source: &[u8]) -> Result<Page, Refusal> {
     let refuse = |what: String, line: u32| Refusal {
         what,
         file: String::from_utf8_lossy(path).into_owned(),
@@ -487,6 +530,27 @@ pub fn compile_page(path: &[u8], source: &[u8]) -> Result<Page, Refusal> {
     let tokens = lex(source).map_err(|e| refuse(e.what.to_string(), e.line))?;
     let sig = significant(source, &tokens);
     let (stmts, unparsed) = parse_page(&sig);
+    // PHP parses no further than its height, and runs nothing of a page it cannot parse.
+    if let Some(e) = &unparsed
+        && e.what == TOO_DEEP
+    {
+        return Err(refuse(e.what.clone(), e.line));
+    }
+    let stack = WALK_STACK + crate::parse::deepest() as usize * WALK_PER_SYMBOL;
+    on_thread(path, stack, move || compiled(path, stmts, unparsed))
+}
+
+/// Compiles a parsed page, and lets its tree go.
+fn compiled(
+    path: &[u8],
+    stmts: Vec<Stmt<'_>>,
+    unparsed: Option<crate::parse::ParseError>,
+) -> Result<Page, Refusal> {
+    let refuse = |what: String, line: u32| Refusal {
+        what,
+        file: String::from_utf8_lossy(path).into_owned(),
+        line,
+    };
     // The first construct read and not run refuses the page ahead of everything else on it,
     // a statement after it that does not parse included.
     if let Some((what, line)) = first_unrun(&stmts) {
@@ -494,6 +558,9 @@ pub fn compile_page(path: &[u8], source: &[u8]) -> Result<Page, Refusal> {
     }
     if let Some(e) = unparsed {
         return Err(refuse(e.what, e.line));
+    }
+    if let Some(line) = crate::tree::too_deep_to_compile(&stmts) {
+        return Err(refuse(crate::tree::TOO_DEEP_TO_COMPILE.to_string(), line));
     }
     let dir = match path.iter().rposition(|&b| b == b'/') {
         Some(0) => b"/".to_vec(),
@@ -580,9 +647,6 @@ struct Emitter {
     /// The class whose method the body is, by its lowercased name: `$this` and `self` are
     /// there.
     class: Option<Box<[u8]>>,
-    /// Whether the next expression compiled is the base of a step of a chain of members and
-    /// elements, which a `?->` in it ends with null.
-    in_chain: bool,
     /// The jumps of the `?->` met in the chain being compiled, to its end.
     null_jumps: Vec<usize>,
 }
@@ -600,6 +664,42 @@ struct Loop {
     kind: LoopKind,
     breaks: Vec<usize>,
     continues: Vec<usize>,
+}
+
+/// What is left of a step of a chain once its first operand is compiled, kept by
+/// [`PageCompiler::chain`]. A step of a chain of members and elements keeps whether it is read
+/// quietly (and how), whether it is itself the base of a step, and how many `?->` jumps were
+/// open before it.
+enum Then<'a, 's> {
+    And(&'a Expr<'s>),
+    Or(&'a Expr<'s>),
+    Bin(BinOp, &'a Expr<'s>, u32),
+    /// A ternary's `then`, none for `?:`, and its `else`.
+    Ternary(Option<&'a Expr<'s>>, &'a Expr<'s>),
+    InstanceOf(&'a ClassRef<'s>, u32),
+    Dim {
+        key: &'a Expr<'s>,
+        line: u32,
+        quiet: Option<bool>,
+        in_chain: bool,
+        mark: usize,
+    },
+    Prop {
+        name: &'a MemberName<'s>,
+        nullsafe: bool,
+        line: u32,
+        quiet: Option<bool>,
+        in_chain: bool,
+        mark: usize,
+    },
+    MethodCall {
+        name: &'a MemberName<'s>,
+        args: &'a [Expr<'s>],
+        nullsafe: bool,
+        line: u32,
+        in_chain: bool,
+        mark: usize,
+    },
 }
 
 impl Emitter {
@@ -1068,9 +1168,13 @@ impl PageCompiler {
                         e.emit(Op::IterNext { key, value, end: 0 })
                     }
                     AsValue::Var(_) | AsValue::Named(_) | AsValue::Place(_) => {
+                        let var;
                         let place = match value {
-                            AsValue::Var(v) => Expr::Var(v, s.line),
-                            AsValue::Named(x) | AsValue::Place(x) => x.clone(),
+                            AsValue::Var(v) => {
+                                var = Expr::Var(v, s.line);
+                                &var
+                            }
+                            AsValue::Named(x) | AsValue::Place(x) => x,
                             AsValue::List(_) => unreachable!("a variable"),
                         };
                         let iter = e.emit(Op::IterList {
@@ -1078,11 +1182,11 @@ impl PageCompiler {
                             end: 0,
                         });
                         if by_ref {
-                            let to = self.path(e, &place, false)?;
+                            let to = self.path(e, place, false)?;
                             e.at_line(s.line);
                             e.emit(Op::ListBind(to));
                         } else {
-                            self.put(e, &place, s.line)?;
+                            self.put(e, place, s.line)?;
                         }
                         self.foreach_key(e, key, named_key, s.line)?;
                         iter
@@ -1719,82 +1823,283 @@ impl PageCompiler {
     /// An expression read where an unset variable or a missing key is no error: it reads null.
     /// Where `ask`, as `isset` and `empty` read it.
     fn quiet(&mut self, e: &mut Emitter, x: &Expr<'_>, ask: bool) -> Result<(), Refusal> {
-        let in_chain = std::mem::take(&mut e.in_chain);
-        match x {
-            Expr::Var(b"this", line) => {
-                e.at_line(*line);
-                let n = self.this(e)?;
-                e.emit(Op::LoadQuiet(n));
-            }
-            Expr::Var(name, line) => {
-                e.at_line(*line);
-                let n = self.var(e, name)?;
-                e.emit(Op::LoadQuiet(n));
-            }
-            // `isset` and `empty` read the name quietly too; `??` reads it as any value.
-            Expr::VarVar(name, line) => {
-                match ask {
-                    true => self.quiet(e, name, true)?,
-                    false => self.expr(e, name)?,
+        self.chain(e, x, Some(ask))
+    }
+
+    fn expr(&mut self, e: &mut Emitter, x: &Expr<'_>) -> Result<(), Refusal> {
+        self.chain(e, x, None)
+    }
+
+    /// An expression, read as [`Self::expr`] reads it, or quietly as [`Self::quiet`] where
+    /// `quiet` says how. The steps along its first operands (an operator's left, a ternary's
+    /// condition, the base of an element, a member or a method) are kept on a stack of their own,
+    /// not the thread's, however long the chain: each step's first operand is compiled before
+    /// anything of the step, and the rest of each step after it, innermost first. A step of a
+    /// chain of members and elements reads its base quietly where the step is read quietly, and
+    /// where the step is `?->`, a null base ends the whole chain there with null.
+    fn chain<'a, 's>(
+        &mut self,
+        e: &mut Emitter,
+        x: &'a Expr<'s>,
+        quiet: Option<bool>,
+    ) -> Result<(), Refusal> {
+        let mut steps: Vec<Then<'a, 's>> = Vec::new();
+        let mut at = x;
+        let mut quiet = quiet;
+        // Whether `at` is the base of a step of a chain of members and elements.
+        let mut in_chain = false;
+        loop {
+            let mark = e.null_jumps.len();
+            match at {
+                Expr::Dim(base, Some(key), line) if !is_globals(base) => {
+                    steps.push(Then::Dim {
+                        key,
+                        line: *line,
+                        quiet,
+                        in_chain,
+                        mark,
+                    });
+                    at = base;
+                    in_chain = true;
+                    continue;
                 }
-                e.at_line(*line);
-                e.emit(Op::Named { quiet: true });
+                Expr::Prop {
+                    base,
+                    name,
+                    nullsafe,
+                    line,
+                } => {
+                    steps.push(Then::Prop {
+                        name,
+                        nullsafe: *nullsafe,
+                        line: *line,
+                        quiet,
+                        in_chain,
+                        mark,
+                    });
+                    at = base;
+                    in_chain = true;
+                    continue;
+                }
+                _ => {}
             }
-            Expr::Dim(base, Some(key), line) if is_globals(base) => {
-                self.expr(e, key)?;
-                e.at_line(*line);
-                e.emit(Op::Global { quiet: true });
+            if let Some(ask) = quiet {
+                match at {
+                    Expr::Var(b"this", line) => {
+                        e.at_line(*line);
+                        let n = self.this(e)?;
+                        e.emit(Op::LoadQuiet(n));
+                    }
+                    Expr::Var(name, line) => {
+                        e.at_line(*line);
+                        let n = self.var(e, name)?;
+                        e.emit(Op::LoadQuiet(n));
+                    }
+                    // `isset` and `empty` read the name quietly too; `??` reads it as any value.
+                    // A name nests no deeper than the page's code.
+                    Expr::VarVar(name, line) => {
+                        match ask {
+                            true => self.quiet(e, name, true)?,
+                            false => self.expr(e, name)?,
+                        }
+                        e.at_line(*line);
+                        e.emit(Op::Named { quiet: true });
+                    }
+                    // `$GLOBALS[key]`, the only element left here.
+                    Expr::Dim(_, Some(key), line) => {
+                        self.expr(e, key)?;
+                        e.at_line(*line);
+                        e.emit(Op::Global { quiet: true });
+                    }
+                    // Anything else is read as an expression reads it.
+                    _ => {
+                        quiet = None;
+                        continue;
+                    }
+                }
+                break;
             }
-            Expr::Dim(base, Some(key), line) => {
-                let mark = e.null_jumps.len();
-                self.chain_base(e, base, false, Some(ask))?;
-                self.expr(e, key)?;
-                e.at_line(*line);
-                e.emit(if ask { Op::DimAsk } else { Op::DimQuiet });
-                self.chain_end(e, in_chain, mark);
+            match at {
+                Expr::MethodCall {
+                    base,
+                    name,
+                    args,
+                    nullsafe,
+                    line,
+                } => {
+                    steps.push(Then::MethodCall {
+                        name,
+                        args,
+                        nullsafe: *nullsafe,
+                        line: *line,
+                        in_chain,
+                        mark,
+                    });
+                    at = base;
+                    in_chain = true;
+                }
+                Expr::Bin(BinOp::And, a, b, _) => {
+                    steps.push(Then::And(b));
+                    at = a;
+                    in_chain = false;
+                }
+                Expr::Bin(BinOp::Or, a, b, _) => {
+                    steps.push(Then::Or(b));
+                    at = a;
+                    in_chain = false;
+                }
+                Expr::Bin(op, a, b, line) => {
+                    steps.push(Then::Bin(*op, b, *line));
+                    at = a;
+                    in_chain = false;
+                }
+                Expr::Ternary(c, then, otherwise) => {
+                    steps.push(Then::Ternary(then.as_deref(), otherwise));
+                    at = c;
+                    in_chain = false;
+                }
+                Expr::InstanceOf(a, class, line) => {
+                    steps.push(Then::InstanceOf(class, *line));
+                    at = a;
+                    in_chain = false;
+                }
+                _ => {
+                    self.expr_node(e, at)?;
+                    break;
+                }
             }
-            Expr::Prop {
-                base,
-                name,
-                nullsafe,
-                line,
-            } => {
-                let mark = e.null_jumps.len();
-                self.chain_base(e, base, *nullsafe, Some(ask))?;
-                self.member(e, name)?;
-                e.at_line(*line);
-                e.emit(if ask { Op::PropAsk } else { Op::PropQuiet });
-                self.chain_end(e, in_chain, mark);
-            }
-            _ => {
-                e.in_chain = in_chain;
-                self.expr(e, x)?
+        }
+        // Each step's later operands nest no deeper than the page's code.
+        while let Some(step) = steps.pop() {
+            match step {
+                Then::Dim {
+                    key,
+                    line,
+                    quiet,
+                    in_chain,
+                    mark,
+                } => {
+                    self.expr(e, key)?;
+                    e.at_line(line);
+                    e.emit(match quiet {
+                        Some(true) => Op::DimAsk,
+                        Some(false) => Op::DimQuiet,
+                        None => Op::Dim,
+                    });
+                    self.chain_end(e, in_chain, mark);
+                }
+                Then::Prop {
+                    name,
+                    nullsafe,
+                    line,
+                    quiet,
+                    in_chain,
+                    mark,
+                } => {
+                    self.null_safe(e, nullsafe);
+                    self.member(e, name)?;
+                    e.at_line(line);
+                    e.emit(match quiet {
+                        Some(true) => Op::PropAsk,
+                        Some(false) => Op::PropQuiet,
+                        None => Op::Prop,
+                    });
+                    self.chain_end(e, in_chain, mark);
+                }
+                // The method is found before its arguments run.
+                Then::MethodCall {
+                    name,
+                    args,
+                    nullsafe,
+                    line,
+                    in_chain,
+                    mark,
+                } => {
+                    self.null_safe(e, nullsafe);
+                    e.at_line(line);
+                    match name {
+                        MemberName::Named(n) => {
+                            let k = self.name(&n.to_ascii_lowercase());
+                            e.emit(Op::FindMethod(Some(k)));
+                        }
+                        MemberName::Dynamic(n) => {
+                            self.expr(e, n)?;
+                            e.at_line(line);
+                            e.emit(Op::FindMethod(None));
+                        }
+                    }
+                    self.args(e, args)?;
+                    e.at_line(line);
+                    e.emit(Op::CallMethod {
+                        argc: args.len() as u32,
+                        keep: false,
+                    });
+                    self.chain_end(e, in_chain, mark);
+                }
+                Then::And(b) => {
+                    let short = e.emit(Op::JumpIfFalse(0));
+                    self.expr(e, b)?;
+                    e.emit(Op::ToBool);
+                    let done = e.emit(Op::Jump(0));
+                    let here = e.here();
+                    e.patch(short, here);
+                    let f = self.lit(Lit::Bool(false));
+                    e.emit(Op::Lit(f));
+                    let here = e.here();
+                    e.patch(done, here);
+                }
+                Then::Or(b) => {
+                    let short = e.emit(Op::JumpIfTrue(0));
+                    self.expr(e, b)?;
+                    e.emit(Op::ToBool);
+                    let done = e.emit(Op::Jump(0));
+                    let here = e.here();
+                    e.patch(short, here);
+                    let t = self.lit(Lit::Bool(true));
+                    e.emit(Op::Lit(t));
+                    let here = e.here();
+                    e.patch(done, here);
+                }
+                Then::Bin(op, b, line) => {
+                    self.expr(e, b)?;
+                    e.at_line(line);
+                    e.emit(Op::Bin(op));
+                }
+                Then::Ternary(Some(then), otherwise) => {
+                    let skip = e.emit(Op::JumpIfFalse(0));
+                    self.expr(e, then)?;
+                    let done = e.emit(Op::Jump(0));
+                    let here = e.here();
+                    e.patch(skip, here);
+                    self.expr(e, otherwise)?;
+                    let here = e.here();
+                    e.patch(done, here);
+                }
+                Then::Ternary(None, otherwise) => {
+                    let done = e.emit(Op::JumpIfTruthyKeep(0));
+                    self.expr(e, otherwise)?;
+                    let here = e.here();
+                    e.patch(done, here);
+                }
+                Then::InstanceOf(class, line) => {
+                    if let ClassRef::Dynamic(c) = class {
+                        self.expr(e, c)?;
+                    }
+                    e.at_line(line);
+                    let key = self.class_key(e, class)?;
+                    e.emit(Op::InstanceOf(key));
+                }
             }
         }
         Ok(())
     }
 
-    /// The base of a step of a chain of members and elements, read as an expression reads it, or
-    /// quietly as `quiet` says. Where the step is `?->`, a null base ends the whole chain there
-    /// with null.
-    fn chain_base(
-        &mut self,
-        e: &mut Emitter,
-        base: &Expr<'_>,
-        nullsafe: bool,
-        quiet: Option<bool>,
-    ) -> Result<(), Refusal> {
-        e.in_chain = true;
-        match quiet {
-            Some(ask) => self.quiet(e, base, ask)?,
-            None => self.expr(e, base)?,
-        }
-        e.in_chain = false;
+    /// After the base of a `?->` step: a null base jumps to the chain's end.
+    fn null_safe(&mut self, e: &mut Emitter, nullsafe: bool) {
         if nullsafe {
             let j = e.emit(Op::JumpIfNull(0));
             e.null_jumps.push(j);
         }
-        Ok(())
     }
 
     /// After a step of a chain: where it is the chain's last (`in_chain` false), the jumps its
@@ -1808,18 +2113,10 @@ impl PageCompiler {
         }
     }
 
-    fn expr(&mut self, e: &mut Emitter, x: &Expr<'_>) -> Result<(), Refusal> {
-        let in_chain = std::mem::take(&mut e.in_chain);
+    /// An expression that is no step of a chain [`Self::chain`] walks. Its parts nest no deeper
+    /// than the page's code.
+    fn expr_node(&mut self, e: &mut Emitter, x: &Expr<'_>) -> Result<(), Refusal> {
         match x {
-            Expr::InstanceOf(a, class, line) => {
-                self.expr(e, a)?;
-                if let ClassRef::Dynamic(c) = class {
-                    self.expr(e, c)?;
-                }
-                e.at_line(*line);
-                let key = self.class_key(e, class)?;
-                e.emit(Op::InstanceOf(key));
-            }
             Expr::ObjectCast(a, line) => {
                 self.expr(e, a)?;
                 e.at_line(*line);
@@ -1850,49 +2147,12 @@ impl PageCompiler {
                 let n = self.this(e)?;
                 e.emit(Op::Load(n));
             }
-            Expr::Prop {
-                base,
-                name,
-                nullsafe,
-                line,
-            } => {
-                let mark = e.null_jumps.len();
-                self.chain_base(e, base, *nullsafe, None)?;
-                self.member(e, name)?;
-                e.at_line(*line);
-                e.emit(Op::Prop);
-                self.chain_end(e, in_chain, mark);
-            }
-            // The method is found before its arguments run.
-            Expr::MethodCall {
-                base,
-                name,
-                args,
-                nullsafe,
-                line,
-            } => {
-                let mark = e.null_jumps.len();
-                self.chain_base(e, base, *nullsafe, None)?;
-                e.at_line(*line);
-                match name {
-                    MemberName::Named(n) => {
-                        let k = self.name(&n.to_ascii_lowercase());
-                        e.emit(Op::FindMethod(Some(k)));
-                    }
-                    MemberName::Dynamic(n) => {
-                        self.expr(e, n)?;
-                        e.at_line(*line);
-                        e.emit(Op::FindMethod(None));
-                    }
-                }
-                self.args(e, args)?;
-                e.at_line(*line);
-                e.emit(Op::CallMethod {
-                    argc: args.len() as u32,
-                    keep: false,
-                });
-                self.chain_end(e, in_chain, mark);
-            }
+            // The steps of a chain, which `chain` compiles along its spine.
+            Expr::Prop { .. }
+            | Expr::MethodCall { .. }
+            | Expr::Bin(..)
+            | Expr::Ternary(..)
+            | Expr::InstanceOf(..) => return self.chain(e, x, None),
             Expr::StaticProp { .. }
             | Expr::StaticCall { .. }
             | Expr::ClassConst { .. }
@@ -1947,24 +2207,16 @@ impl PageCompiler {
                 e.at_line(*line);
                 e.emit(Op::Named { quiet: false });
             }
-            Expr::Dim(base, key, line) => {
-                let Some(key) = key else {
-                    e.at_line(*line);
-                    return self.refuse(e, "[] outside an assignment");
-                };
-                if is_globals(base) {
-                    self.expr(e, key)?;
-                    e.at_line(*line);
-                    e.emit(Op::Global { quiet: false });
-                    return Ok(());
-                }
-                let mark = e.null_jumps.len();
-                self.chain_base(e, base, false, None)?;
+            Expr::Dim(_, None, line) => {
+                e.at_line(*line);
+                return self.refuse(e, "[] outside an assignment");
+            }
+            Expr::Dim(base, Some(key), line) if is_globals(base) => {
                 self.expr(e, key)?;
                 e.at_line(*line);
-                e.emit(Op::Dim);
-                self.chain_end(e, in_chain, mark);
+                e.emit(Op::Global { quiet: false });
             }
+            Expr::Dim(..) => return self.chain(e, x, None),
             Expr::Call { name, args, line } => self.call(e, name, args, *line, false)?,
             Expr::Unary(op, a, line) => {
                 self.expr(e, a)?;
@@ -1976,38 +2228,6 @@ impl PageCompiler {
                 e.at_line(*line);
                 e.emit(Op::Cast(*to));
             }
-            Expr::Bin(BinOp::And, a, b, _) => {
-                self.expr(e, a)?;
-                let short = e.emit(Op::JumpIfFalse(0));
-                self.expr(e, b)?;
-                e.emit(Op::ToBool);
-                let done = e.emit(Op::Jump(0));
-                let here = e.here();
-                e.patch(short, here);
-                let f = self.lit(Lit::Bool(false));
-                e.emit(Op::Lit(f));
-                let here = e.here();
-                e.patch(done, here);
-            }
-            Expr::Bin(BinOp::Or, a, b, _) => {
-                self.expr(e, a)?;
-                let short = e.emit(Op::JumpIfTrue(0));
-                self.expr(e, b)?;
-                e.emit(Op::ToBool);
-                let done = e.emit(Op::Jump(0));
-                let here = e.here();
-                e.patch(short, here);
-                let t = self.lit(Lit::Bool(true));
-                e.emit(Op::Lit(t));
-                let here = e.here();
-                e.patch(done, here);
-            }
-            Expr::Bin(op, a, b, line) => {
-                self.expr(e, a)?;
-                self.expr(e, b)?;
-                e.at_line(*line);
-                e.emit(Op::Bin(*op));
-            }
             Expr::Coalesce(a, b) => {
                 self.quiet(e, a, false)?;
                 let done = e.emit(Op::JumpIfNotNullKeep(0));
@@ -2015,26 +2235,6 @@ impl PageCompiler {
                 let here = e.here();
                 e.patch(done, here);
             }
-            Expr::Ternary(c, then, otherwise) => match then {
-                Some(then) => {
-                    self.expr(e, c)?;
-                    let skip = e.emit(Op::JumpIfFalse(0));
-                    self.expr(e, then)?;
-                    let done = e.emit(Op::Jump(0));
-                    let here = e.here();
-                    e.patch(skip, here);
-                    self.expr(e, otherwise)?;
-                    let here = e.here();
-                    e.patch(done, here);
-                }
-                None => {
-                    self.expr(e, c)?;
-                    let done = e.emit(Op::JumpIfTruthyKeep(0));
-                    self.expr(e, otherwise)?;
-                    let here = e.here();
-                    e.patch(done, here);
-                }
-            },
             Expr::Assign(place, value, line) => {
                 e.at_line(*line);
                 match &**place {
@@ -2274,36 +2474,55 @@ impl PageCompiler {
 /// Whether an expression is one PHP takes as a constant expression, as a parameter's default
 /// must be: literals, and operators, arrays and their elements made of them.
 fn constant(x: &Expr<'_>) -> bool {
-    match x {
-        Expr::Null
-        | Expr::Bool(_)
-        | Expr::Int(_)
-        | Expr::Float(_)
-        | Expr::Str(_)
-        | Expr::Dir
-        | Expr::File
-        | Expr::Line(_)
-        | Expr::Refused { .. }
-        | Expr::InstanceOf(..)
-        | Expr::ObjectCast(..) => true,
-        Expr::Interp(parts, _) => parts.iter().all(|p| matches!(p, Part::Text(_))),
-        Expr::Array(items, _, _) => items.iter().all(|item| {
-            item.by_ref.is_none() && item.key.as_ref().is_none_or(constant) && constant(&item.value)
-        }),
-        Expr::Unary(_, a, _) => constant(a),
-        Expr::Bin(_, a, b, _) | Expr::Coalesce(a, b) => constant(a) && constant(b),
-        Expr::Dim(a, b, _) => constant(a) && b.as_deref().is_some_and(constant),
-        Expr::Ternary(c, t, o) => constant(c) && t.as_deref().is_none_or(constant) && constant(o),
-        _ => false,
+    let mut parts = vec![x];
+    while let Some(x) = parts.pop() {
+        match x {
+            Expr::Null
+            | Expr::Bool(_)
+            | Expr::Int(_)
+            | Expr::Float(_)
+            | Expr::Str(_)
+            | Expr::Dir
+            | Expr::File
+            | Expr::Line(_)
+            | Expr::Refused { .. }
+            | Expr::InstanceOf(..)
+            | Expr::ObjectCast(..) => {}
+            Expr::Interp(text, _) if text.iter().all(|p| matches!(p, Part::Text(_))) => {}
+            Expr::Array(items, _, _) => {
+                for item in items {
+                    if item.by_ref.is_some() {
+                        return false;
+                    }
+                    parts.extend(&item.key);
+                    parts.push(&item.value);
+                }
+            }
+            Expr::Unary(_, a, _) => parts.push(a),
+            Expr::Bin(_, a, b, _) | Expr::Coalesce(a, b) | Expr::Dim(a, Some(b), _) => {
+                parts.push(a);
+                parts.push(b);
+            }
+            Expr::Ternary(c, t, o) => {
+                parts.push(c);
+                parts.extend(t.as_deref());
+                parts.push(o);
+            }
+            _ => return false,
+        }
     }
+    true
 }
 
 /// Whether an expression names a slot: a variable, or an element of one.
 fn is_place(x: &Expr<'_>) -> bool {
-    match x {
-        Expr::Var(..) | Expr::VarVar(..) => true,
-        Expr::Dim(base, _, _) => is_place(base),
-        _ => false,
+    let mut at = x;
+    loop {
+        match at {
+            Expr::Var(..) | Expr::VarVar(..) => return true,
+            Expr::Dim(base, _, _) => at = base,
+            _ => return false,
+        }
     }
 }
 
@@ -2319,40 +2538,55 @@ fn is_this(x: &Expr<'_>) -> bool {
 
 /// Whether an expression is a property, or an element of one at any depth.
 fn through_prop(x: &Expr<'_>) -> bool {
-    match x {
-        Expr::Prop {
-            nullsafe: false, ..
-        } => true,
-        Expr::Dim(base, _, _) => through_prop(base),
-        _ => false,
+    let mut at = x;
+    loop {
+        match at {
+            Expr::Prop {
+                nullsafe: false, ..
+            } => return true,
+            Expr::Dim(base, _, _) => at = base,
+            _ => return false,
+        }
     }
 }
 
 /// The line of an `(object)` cast or an `instanceof` inside a parameter's default, which PHP does
 /// not take as a constant expression.
 fn object_cast_in(x: &Expr<'_>) -> Option<u32> {
-    match x {
-        Expr::ObjectCast(_, line) | Expr::InstanceOf(_, _, line) => Some(*line),
-        Expr::Array(items, _, _) => items.iter().find_map(|item| {
-            item.key
-                .as_ref()
-                .and_then(object_cast_in)
-                .or_else(|| object_cast_in(&item.value))
-        }),
-        Expr::Unary(_, a, _) => object_cast_in(a),
-        Expr::Bin(_, a, b, _) | Expr::Coalesce(a, b) => {
-            object_cast_in(a).or_else(|| object_cast_in(b))
+    // The parts still to look in, the next one last.
+    let mut parts = vec![x];
+    while let Some(x) = parts.pop() {
+        match x {
+            Expr::ObjectCast(_, line) | Expr::InstanceOf(_, _, line) => return Some(*line),
+            Expr::Array(items, _, _) => {
+                for item in items.iter().rev() {
+                    parts.push(&item.value);
+                    parts.extend(&item.key);
+                }
+            }
+            Expr::Unary(_, a, _) => parts.push(a),
+            Expr::Bin(_, a, b, _) | Expr::Coalesce(a, b) => {
+                parts.push(b);
+                parts.push(a);
+            }
+            Expr::Dim(a, b, _) => {
+                parts.extend(b.as_deref());
+                parts.push(a);
+            }
+            Expr::Ternary(c, t, o) => {
+                parts.push(o);
+                parts.extend(t.as_deref());
+                parts.push(c);
+            }
+            _ => {}
         }
-        Expr::Dim(a, b, _) => object_cast_in(a).or_else(|| b.as_deref().and_then(object_cast_in)),
-        Expr::Ternary(c, t, o) => object_cast_in(c)
-            .or_else(|| t.as_deref().and_then(object_cast_in))
-            .or_else(|| object_cast_in(o)),
-        _ => None,
     }
+    None
 }
 
 /// A property's default as whp computes it: a literal, a number with its sign, or an array of
-/// them. None for any other expression.
+/// them. None for any other expression. It goes as deep as the arrays and signs nest, which the
+/// parser bounds.
 fn konst(x: &Expr<'_>) -> Option<Konst> {
     let number = |x: &Expr<'_>| match konst(x)? {
         Konst::Lit(Lit::Int(i)) => Some(Num::Int(i)),
@@ -2416,21 +2650,31 @@ enum Num {
 /// The line of a `new` in a default, which PHP rejects in a property's default and whp does not
 /// run in a parameter's.
 fn new_line(x: &Expr<'_>) -> Option<u32> {
-    match x {
-        Expr::New { line, .. } => Some(*line),
-        Expr::Array(items, _, _) => items.iter().find_map(|i| {
-            i.key
-                .as_ref()
-                .and_then(new_line)
-                .or_else(|| new_line(&i.value))
-        }),
-        Expr::Unary(_, a, _) | Expr::Cast(_, a, _) => new_line(a),
-        Expr::Bin(_, a, b, _) | Expr::Coalesce(a, b) => new_line(a).or_else(|| new_line(b)),
-        Expr::Ternary(c, t, o) => new_line(c)
-            .or_else(|| t.as_deref().and_then(new_line))
-            .or_else(|| new_line(o)),
-        _ => None,
+    // The parts still to look in, the next one last.
+    let mut parts = vec![x];
+    while let Some(x) = parts.pop() {
+        match x {
+            Expr::New { line, .. } => return Some(*line),
+            Expr::Array(items, _, _) => {
+                for item in items.iter().rev() {
+                    parts.push(&item.value);
+                    parts.extend(&item.key);
+                }
+            }
+            Expr::Unary(_, a, _) | Expr::Cast(_, a, _) => parts.push(a),
+            Expr::Bin(_, a, b, _) | Expr::Coalesce(a, b) => {
+                parts.push(b);
+                parts.push(a);
+            }
+            Expr::Ternary(c, t, o) => {
+                parts.push(o);
+                parts.extend(t.as_deref());
+                parts.push(c);
+            }
+            _ => {}
+        }
     }
+    None
 }
 
 /// Where a statement stands: inside a function that returns by reference, or not.
@@ -2690,103 +2934,218 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
     })
 }
 
+/// A part of a page [`first_unrun`]'s walk still has to look in.
+enum Look<'a, 's> {
+    /// An expression read.
+    Expr(&'a Expr<'s>),
+    /// A place a value is written to, `unset` or stepped: one through a property runs where it
+    /// starts at a variable (not `$this`) or at `$GLOBALS[k]`; any other is as a reference
+    /// takes it.
+    Write(&'a Expr<'s>),
+    /// A place a reference is taken to or bound: one through a property is not run yet.
+    Ref(&'a Expr<'s>),
+    /// An item's key, its `&` to a call, then its value, as the page writes them.
+    Item(&'a Item<'s>),
+    /// Each place of a list: its key, then what it writes, as the page writes them.
+    Pattern(&'a Pattern<'s>),
+    /// What is found where nothing looked in before it is.
+    Found(&'static str, u32),
+}
+
 fn unrun_expr(x: &Expr<'_>) -> Option<(&'static str, u32)> {
-    let exprs = |xs: &[Expr<'_>]| xs.iter().find_map(unrun_expr);
-    match x {
-        Expr::Var(b"this", line) if !in_method() => Some((THIS_OUTSIDE, *line)),
-        Expr::Null
-        | Expr::Bool(_)
-        | Expr::Int(_)
-        | Expr::Float(_)
-        | Expr::Str(_)
-        | Expr::Var(..)
-        | Expr::Dir
-        | Expr::File
-        | Expr::Line(_)
-        | Expr::Refused { .. } => None,
-        Expr::VarVar(name, _) => unrun_expr(name),
-        Expr::Interp(parts, _) => parts.iter().find_map(|p| match p {
-            Part::Text(_) => None,
-            Part::Expr(x) => unrun_expr(x),
-        }),
-        Expr::Dim(base, key, _) => unrun_expr(base).or_else(|| key.as_deref().and_then(unrun_expr)),
-        Expr::Call { args, .. } => exprs(args),
-        // `$this` itself is asked of outside an object without a word.
-        Expr::Isset(xs) => xs.iter().filter(|x| !is_this(x)).find_map(unrun_expr),
-        Expr::Empty(a) if is_this(a) => None,
-        Expr::Unary(_, a, _)
-        | Expr::Cast(_, a, _)
-        | Expr::Empty(a)
-        | Expr::Include(_, a, _)
-        | Expr::Print(a, _) => unrun_expr(a),
-        Expr::IncDec { place: a, .. } => unrun_write(a),
-        Expr::Bin(_, a, b, _) | Expr::Coalesce(a, b) => unrun_expr(a).or_else(|| unrun_expr(b)),
-        Expr::Assign(a, b, _) | Expr::AssignOp(_, a, b, _) | Expr::AssignCoalesce(a, b, _) => {
-            unrun_write(a).or_else(|| unrun_expr(b))
-        }
-        Expr::AssignRef(place, source, _) => unrun_ref(place).or_else(|| unrun_ref(source)),
-        Expr::Ternary(c, then, otherwise) => unrun_expr(c)
-            .or_else(|| then.as_deref().and_then(unrun_expr))
-            .or_else(|| unrun_expr(otherwise)),
-        Expr::Array(items, _, _) => items.iter().find_map(unrun_item),
-        Expr::List(items, _, _) => items.iter().flatten().find_map(unrun_item),
-        Expr::Destructure(pattern, value, _) => unrun_pattern(pattern).or_else(|| {
-            if pattern.has_ref() {
-                unrun_ref(value)
-            } else {
-                unrun_expr(value)
-            }
-        }),
-        Expr::Match { subject, arms, .. } => unrun_expr(subject).or_else(|| {
-            arms.iter().find_map(|(conds, value)| {
-                conds
-                    .as_deref()
-                    .and_then(exprs)
-                    .or_else(|| unrun_expr(value))
-            })
-        }),
-        // `static` and `parent` are not run yet, nor `self` outside a method.
-        Expr::New { class, args, line } => match class {
-            ClassRef::Static | ClassRef::Parent => Some((OBJECTS, *line)),
-            ClassRef::SelfClass if !in_method() => Some((OBJECTS, *line)),
-            ClassRef::Dynamic(c) => unrun_expr(c).or_else(|| exprs(args)),
-            _ => exprs(args),
-        },
-        Expr::Clone { line, .. } => Some((OBJECTS, *line)),
-        Expr::Throw(_, line) => Some((EXCEPTIONS, *line)),
-        Expr::Magic(_, line) => Some(("magic constants", *line)),
-        Expr::Prop { base, name, .. } => unrun_expr(base).or_else(|| unrun_member(name)),
-        Expr::MethodCall {
-            base, name, args, ..
-        } => unrun_expr(base)
-            .or_else(|| unrun_member(name))
-            .or_else(|| exprs(args)),
-        Expr::StaticProp { class, line, .. }
-        | Expr::StaticCall { class, line, .. }
-        | Expr::ClassConst { class, line, .. }
-        | Expr::ClassName(class, line) => unrun_class(class).or(Some((CLASSES, *line))),
-        Expr::InstanceOf(a, class, line) => unrun_expr(a).or_else(|| match class {
-            ClassRef::Static | ClassRef::Parent => Some((OBJECTS, *line)),
-            ClassRef::SelfClass if !in_method() => Some((OBJECTS, *line)),
-            _ => unrun_class(class),
-        }),
-        Expr::ObjectCast(a, _) => unrun_expr(a),
-    }
+    unrun(Look::Expr(x))
 }
 
-/// A property's name, where it is computed.
-fn unrun_member(name: &MemberName<'_>) -> Option<(&'static str, u32)> {
-    match name {
-        MemberName::Named(_) => None,
-        MemberName::Dynamic(x) => unrun_expr(x),
-    }
-}
-
-/// A place a value is written to, `unset` or stepped: one through a property runs where it starts
-/// at a variable (not `$this`) or at `$GLOBALS[k]`; any other is as a reference takes it.
 fn unrun_write(x: &Expr<'_>) -> Option<(&'static str, u32)> {
+    unrun(Look::Write(x))
+}
+
+fn unrun_ref(x: &Expr<'_>) -> Option<(&'static str, u32)> {
+    unrun(Look::Ref(x))
+}
+
+/// The first construct not run yet in `first`, in the order the page writes them. The parts
+/// left to look in are kept on a stack of their own, the next one last, so that no chain of
+/// operators, members or elements nests the walk on the thread's.
+fn unrun(first: Look<'_, '_>) -> Option<(&'static str, u32)> {
+    let mut left = vec![first];
+    // Each of `xs`, the first looked in first.
+    fn exprs<'a, 's>(left: &mut Vec<Look<'a, 's>>, xs: &'a [Expr<'s>]) {
+        left.extend(xs.iter().rev().map(Look::Expr));
+    }
+    fn member<'a, 's>(left: &mut Vec<Look<'a, 's>>, name: &'a MemberName<'s>) {
+        if let MemberName::Dynamic(x) = name {
+            left.push(Look::Expr(x));
+        }
+    }
+    fn class<'a, 's>(left: &mut Vec<Look<'a, 's>>, class: &'a ClassRef<'s>) {
+        if let ClassRef::Dynamic(x) = class {
+            left.push(Look::Expr(x));
+        }
+    }
+    while let Some(look) = left.pop() {
+        let x = match look {
+            Look::Found(what, line) => return Some((what, line)),
+            Look::Expr(x) => x,
+            Look::Write(x) => {
+                write(&mut left, x);
+                continue;
+            }
+            Look::Ref(Expr::Prop { base, line, .. }) => {
+                left.push(Look::Found(OBJECTS, *line));
+                left.push(Look::Ref(base));
+                continue;
+            }
+            Look::Ref(Expr::Dim(base, key, _)) => {
+                left.extend(key.as_deref().map(Look::Expr));
+                left.push(Look::Ref(base));
+                continue;
+            }
+            Look::Ref(x) => x,
+            Look::Item(item) => {
+                let to_call = matches!(item.value, Expr::Call { .. });
+                left.push(match item.by_ref {
+                    Some(_) => Look::Ref(&item.value),
+                    None => Look::Expr(&item.value),
+                });
+                if let Some(line) = item.by_ref.filter(|_| to_call) {
+                    left.push(Look::Found(REFERENCES, line));
+                }
+                left.extend(item.key.as_ref().map(Look::Expr));
+                continue;
+            }
+            Look::Pattern(pattern) => {
+                for p in pattern.places.iter().flatten().rev() {
+                    left.push(match &p.target {
+                        Target::Place(x) => Look::Ref(x),
+                        Target::List(inner) => Look::Pattern(inner),
+                    });
+                    left.extend(p.key.as_ref().map(Look::Expr));
+                }
+                continue;
+            }
+        };
+        match x {
+            Expr::Var(b"this", line) if !in_method() => return Some((THIS_OUTSIDE, *line)),
+            Expr::Null
+            | Expr::Bool(_)
+            | Expr::Int(_)
+            | Expr::Float(_)
+            | Expr::Str(_)
+            | Expr::Var(..)
+            | Expr::Dir
+            | Expr::File
+            | Expr::Line(_)
+            | Expr::Refused { .. } => {}
+            Expr::VarVar(name, _) => left.push(Look::Expr(name)),
+            Expr::Interp(parts, _) => {
+                for p in parts.iter().rev() {
+                    if let Part::Expr(x) = p {
+                        left.push(Look::Expr(x));
+                    }
+                }
+            }
+            Expr::Dim(base, key, _) => {
+                left.extend(key.as_deref().map(Look::Expr));
+                left.push(Look::Expr(base));
+            }
+            Expr::Call { args, .. } => exprs(&mut left, args),
+            // `$this` itself is asked of outside an object without a word.
+            Expr::Isset(xs) => {
+                left.extend(xs.iter().rev().filter(|x| !is_this(x)).map(Look::Expr));
+            }
+            Expr::Empty(a) if is_this(a) => {}
+            Expr::Unary(_, a, _)
+            | Expr::Cast(_, a, _)
+            | Expr::Empty(a)
+            | Expr::Include(_, a, _)
+            | Expr::Print(a, _)
+            | Expr::ObjectCast(a, _) => left.push(Look::Expr(a)),
+            Expr::IncDec { place: a, .. } => left.push(Look::Write(a)),
+            Expr::Bin(_, a, b, _) | Expr::Coalesce(a, b) => {
+                left.push(Look::Expr(b));
+                left.push(Look::Expr(a));
+            }
+            Expr::Assign(a, b, _) | Expr::AssignOp(_, a, b, _) | Expr::AssignCoalesce(a, b, _) => {
+                left.push(Look::Expr(b));
+                left.push(Look::Write(a));
+            }
+            Expr::AssignRef(place, source, _) => {
+                left.push(Look::Ref(source));
+                left.push(Look::Ref(place));
+            }
+            Expr::Ternary(c, then, otherwise) => {
+                left.push(Look::Expr(otherwise));
+                left.extend(then.as_deref().map(Look::Expr));
+                left.push(Look::Expr(c));
+            }
+            Expr::Array(items, _, _) => left.extend(items.iter().rev().map(Look::Item)),
+            Expr::List(items, _, _) => left.extend(items.iter().rev().flatten().map(Look::Item)),
+            Expr::Destructure(pattern, value, _) => {
+                left.push(match pattern.has_ref() {
+                    true => Look::Ref(value),
+                    false => Look::Expr(value),
+                });
+                left.push(Look::Pattern(pattern));
+            }
+            Expr::Match { subject, arms, .. } => {
+                for (conds, value) in arms.iter().rev() {
+                    left.push(Look::Expr(value));
+                    if let Some(conds) = conds {
+                        exprs(&mut left, conds);
+                    }
+                }
+                left.push(Look::Expr(subject));
+            }
+            // `static` and `parent` are not run yet, nor `self` outside a method.
+            Expr::New { class: c, args, line } => match c {
+                ClassRef::Static | ClassRef::Parent => return Some((OBJECTS, *line)),
+                ClassRef::SelfClass if !in_method() => return Some((OBJECTS, *line)),
+                _ => {
+                    exprs(&mut left, args);
+                    class(&mut left, c);
+                }
+            },
+            Expr::Clone { line, .. } => return Some((OBJECTS, *line)),
+            Expr::Throw(_, line) => return Some((EXCEPTIONS, *line)),
+            Expr::Magic(_, line) => return Some(("magic constants", *line)),
+            Expr::Prop { base, name, .. } => {
+                member(&mut left, name);
+                left.push(Look::Expr(base));
+            }
+            Expr::MethodCall {
+                base, name, args, ..
+            } => {
+                exprs(&mut left, args);
+                member(&mut left, name);
+                left.push(Look::Expr(base));
+            }
+            Expr::StaticProp { class: c, line, .. }
+            | Expr::StaticCall { class: c, line, .. }
+            | Expr::ClassConst { class: c, line, .. }
+            | Expr::ClassName(c, line) => {
+                left.push(Look::Found(CLASSES, *line));
+                class(&mut left, c);
+            }
+            Expr::InstanceOf(a, c, line) => {
+                match c {
+                    ClassRef::Static | ClassRef::Parent => left.push(Look::Found(OBJECTS, *line)),
+                    ClassRef::SelfClass if !in_method() => left.push(Look::Found(OBJECTS, *line)),
+                    _ => class(&mut left, c),
+                }
+                left.push(Look::Expr(a));
+            }
+        }
+    }
+    None
+}
+
+/// What a place a value is written to leaves to look in, as [`Look::Write`] says: where it
+/// starts, then each step's computed key or name, innermost first.
+fn write<'a, 's>(left: &mut Vec<Look<'a, 's>>, x: &'a Expr<'s>) {
     if !through_prop_chain(x) {
-        return unrun_expr(x);
+        left.push(Look::Expr(x));
+        return;
     }
     let mut steps = Vec::new();
     let mut at = x;
@@ -2817,78 +3176,31 @@ fn unrun_write(x: &Expr<'_>) -> Option<(&'static str, u32)> {
     let globals = matches!(at, Expr::Var(name, _) if *name == GLOBALS)
         && matches!(steps.last(), Some((None, Some(_))));
     if !rooted && !globals {
-        return unrun_ref(x);
+        left.push(Look::Ref(x));
+        return;
     }
-    let root = match at {
-        Expr::VarVar(name, _) => unrun_expr(name),
-        _ => None,
-    };
-    root.or_else(|| {
-        steps
-            .iter()
-            .rev()
-            .find_map(|(name, key)| match (name, key) {
-                (Some(name), _) => unrun_member(name),
-                (None, Some(k)) => unrun_expr(k),
-                (None, None) => None,
-            })
-    })
+    for (name, key) in steps {
+        match (name, key) {
+            (Some(MemberName::Dynamic(name)), _) => left.push(Look::Expr(name)),
+            (None, Some(k)) => left.push(Look::Expr(k)),
+            _ => {}
+        }
+    }
+    if let Expr::VarVar(name, _) = at {
+        left.push(Look::Expr(name));
+    }
 }
 
 /// Whether a place goes through a property, at any depth.
 fn through_prop_chain(x: &Expr<'_>) -> bool {
-    match x {
-        Expr::Prop { .. } => true,
-        Expr::Dim(base, _, _) => through_prop_chain(base),
-        _ => false,
+    let mut at = x;
+    loop {
+        match at {
+            Expr::Prop { .. } => return true,
+            Expr::Dim(base, _, _) => at = base,
+            _ => return false,
+        }
     }
-}
-
-/// A place a reference is taken to or bound: one through a property is not run yet.
-fn unrun_ref(x: &Expr<'_>) -> Option<(&'static str, u32)> {
-    match x {
-        Expr::Prop { base, line, .. } => unrun_ref(base).or(Some((OBJECTS, *line))),
-        Expr::Dim(base, key, _) => unrun_ref(base).or_else(|| key.as_deref().and_then(unrun_expr)),
-        _ => unrun_expr(x),
-    }
-}
-
-/// A class named by a value: the value, as the page writes it.
-fn unrun_class(class: &ClassRef<'_>) -> Option<(&'static str, u32)> {
-    match class {
-        ClassRef::Dynamic(x) => unrun_expr(x),
-        _ => None,
-    }
-}
-
-/// Each place of a list: its key, then what it writes, as the page writes them.
-fn unrun_pattern(pattern: &Pattern<'_>) -> Option<(&'static str, u32)> {
-    pattern.places.iter().flatten().find_map(|p| {
-        p.key
-            .as_ref()
-            .and_then(unrun_expr)
-            .or_else(|| match &p.target {
-                Target::Place(x) => unrun_ref(x),
-                Target::List(inner) => unrun_pattern(inner),
-            })
-    })
-}
-
-/// An item's key, its `&` to a call, then its value, as the page writes them.
-fn unrun_item(item: &Item<'_>) -> Option<(&'static str, u32)> {
-    let to_call = matches!(item.value, Expr::Call { .. });
-    item.key
-        .as_ref()
-        .and_then(unrun_expr)
-        .or_else(|| {
-            item.by_ref
-                .filter(|_| to_call)
-                .map(|line| (REFERENCES, line))
-        })
-        .or_else(|| match item.by_ref {
-            Some(_) => unrun_ref(&item.value),
-            None => unrun_expr(&item.value),
-        })
 }
 
 /// What a `foreach` writes its key or value to, as the page writes it.
@@ -2896,7 +3208,7 @@ fn unrun_target(target: &AsValue<'_>) -> Option<(&'static str, u32)> {
     match target {
         AsValue::Var(_) => None,
         AsValue::Named(x) | AsValue::Place(x) => unrun_ref(x),
-        AsValue::List(pattern) => unrun_pattern(pattern),
+        AsValue::List(pattern) => unrun(Look::Pattern(pattern)),
     }
 }
 
@@ -2995,135 +3307,165 @@ fn target_vars<'s>(t: &AsValue<'s>, out: &mut Vec<&'s [u8]>) {
     match t {
         AsValue::Var(n) => name_var(n, out),
         AsValue::Named(x) | AsValue::Place(x) => expr_vars(x, out),
-        AsValue::List(p) => pattern_vars(p, out),
+        AsValue::List(p) => vars(Names::Pattern(p), out),
     }
 }
 
-fn pattern_vars<'s>(p: &Pattern<'s>, out: &mut Vec<&'s [u8]>) {
-    for place in p.places.iter().flatten() {
-        place.key.iter().for_each(|k| expr_vars(k, out));
-        match &place.target {
-            Target::Place(x) => expr_vars(x, out),
-            Target::List(inner) => pattern_vars(inner, out),
-        }
-    }
-}
-
-fn class_vars<'s>(c: &ClassRef<'s>, out: &mut Vec<&'s [u8]>) {
-    if let ClassRef::Dynamic(x) = c {
-        expr_vars(x, out);
-    }
-}
-
-fn member_vars<'s>(m: &MemberName<'s>, out: &mut Vec<&'s [u8]>) {
-    if let MemberName::Dynamic(x) = m {
-        expr_vars(x, out);
-    }
+/// A part of a function's body [`named_vars`] still has to name the variables of.
+enum Names<'a, 's> {
+    Expr(&'a Expr<'s>),
+    /// Each place of a list: its key, then what it writes.
+    Pattern(&'a Pattern<'s>),
 }
 
 fn expr_vars<'s>(x: &Expr<'s>, out: &mut Vec<&'s [u8]>) {
-    let exprs =
-        |xs: &[Expr<'s>], out: &mut Vec<&'s [u8]>| xs.iter().for_each(|x| expr_vars(x, out));
-    let item = |i: &Item<'s>, out: &mut Vec<&'s [u8]>| {
-        i.key.iter().for_each(|k| expr_vars(k, out));
-        expr_vars(&i.value, out);
-    };
-    match x {
-        Expr::Null
-        | Expr::Bool(_)
-        | Expr::Int(_)
-        | Expr::Float(_)
-        | Expr::Str(_)
-        | Expr::Dir
-        | Expr::File
-        | Expr::Line(_)
-        | Expr::Magic(..)
-        | Expr::Refused { .. } => {}
-        Expr::Var(n, _) => name_var(n, out),
-        Expr::VarVar(a, _)
-        | Expr::Unary(_, a, _)
-        | Expr::Cast(_, a, _)
-        | Expr::Empty(a)
-        | Expr::Include(_, a, _)
-        | Expr::Print(a, _)
-        | Expr::Throw(a, _)
-        | Expr::ObjectCast(a, _) => expr_vars(a, out),
-        Expr::Interp(parts, _) => {
-            for p in parts {
-                if let Part::Expr(x) = p {
-                    expr_vars(x, out);
+    vars(Names::Expr(x), out)
+}
+
+/// The variables `first` names, in order. The parts left are kept on a stack of their own, the
+/// next one last, so that no chain of operators, members or elements nests the walk on the
+/// thread's.
+fn vars<'a, 's>(first: Names<'a, 's>, out: &mut Vec<&'s [u8]>) {
+    let mut left = vec![first];
+    // Each of `xs`, the first named first.
+    fn exprs<'a, 's>(left: &mut Vec<Names<'a, 's>>, xs: &'a [Expr<'s>]) {
+        left.extend(xs.iter().rev().map(Names::Expr));
+    }
+    fn member<'a, 's>(left: &mut Vec<Names<'a, 's>>, m: &'a MemberName<'s>) {
+        if let MemberName::Dynamic(x) = m {
+            left.push(Names::Expr(x));
+        }
+    }
+    fn class<'a, 's>(left: &mut Vec<Names<'a, 's>>, c: &'a ClassRef<'s>) {
+        if let ClassRef::Dynamic(x) = c {
+            left.push(Names::Expr(x));
+        }
+    }
+    fn items<'a, 's: 'a>(
+        left: &mut Vec<Names<'a, 's>>,
+        items: impl DoubleEndedIterator<Item = &'a Item<'s>>,
+    ) {
+        for i in items.rev() {
+            left.push(Names::Expr(&i.value));
+            left.extend(i.key.as_ref().map(Names::Expr));
+        }
+    }
+    while let Some(next) = left.pop() {
+        let x = match next {
+            Names::Expr(x) => x,
+            Names::Pattern(p) => {
+                for place in p.places.iter().flatten().rev() {
+                    left.push(match &place.target {
+                        Target::Place(x) => Names::Expr(x),
+                        Target::List(inner) => Names::Pattern(inner),
+                    });
+                    left.extend(place.key.as_ref().map(Names::Expr));
+                }
+                continue;
+            }
+        };
+        match x {
+            Expr::Null
+            | Expr::Bool(_)
+            | Expr::Int(_)
+            | Expr::Float(_)
+            | Expr::Str(_)
+            | Expr::Dir
+            | Expr::File
+            | Expr::Line(_)
+            | Expr::Magic(..)
+            | Expr::Refused { .. } => {}
+            Expr::Var(n, _) => name_var(n, out),
+            Expr::VarVar(a, _)
+            | Expr::Unary(_, a, _)
+            | Expr::Cast(_, a, _)
+            | Expr::Empty(a)
+            | Expr::Include(_, a, _)
+            | Expr::Print(a, _)
+            | Expr::Throw(a, _)
+            | Expr::ObjectCast(a, _)
+            | Expr::IncDec { place: a, .. } => left.push(Names::Expr(a)),
+            Expr::Interp(parts, _) => {
+                for p in parts.iter().rev() {
+                    if let Part::Expr(x) = p {
+                        left.push(Names::Expr(x));
+                    }
                 }
             }
-        }
-        Expr::Dim(a, b, _) => {
-            expr_vars(a, out);
-            b.iter().for_each(|b| expr_vars(b, out));
-        }
-        Expr::Call { args, .. } | Expr::Isset(args) => exprs(args, out),
-        Expr::Bin(_, a, b, _)
-        | Expr::Coalesce(a, b)
-        | Expr::Assign(a, b, _)
-        | Expr::AssignRef(a, b, _)
-        | Expr::AssignOp(_, a, b, _)
-        | Expr::AssignCoalesce(a, b, _) => {
-            expr_vars(a, out);
-            expr_vars(b, out);
-        }
-        Expr::Ternary(c, t, o) => {
-            expr_vars(c, out);
-            t.iter().for_each(|t| expr_vars(t, out));
-            expr_vars(o, out);
-        }
-        Expr::IncDec { place, .. } => expr_vars(place, out),
-        Expr::Array(items, _, _) => items.iter().for_each(|i| item(i, out)),
-        Expr::List(items, _, _) => items.iter().flatten().for_each(|i| item(i, out)),
-        Expr::Destructure(pattern, value, _) => {
-            expr_vars(value, out);
-            pattern_vars(pattern, out);
-        }
-        Expr::Match { subject, arms, .. } => {
-            expr_vars(subject, out);
-            for (conds, _) in arms {
-                conds.iter().flatten().for_each(|c| expr_vars(c, out));
+            Expr::Dim(a, b, _) => {
+                left.extend(b.as_deref().map(Names::Expr));
+                left.push(Names::Expr(a));
             }
-            for (_, value) in arms {
-                expr_vars(value, out);
+            Expr::Call { args, .. } | Expr::Isset(args) => exprs(&mut left, args),
+            Expr::Bin(_, a, b, _)
+            | Expr::Coalesce(a, b)
+            | Expr::Assign(a, b, _)
+            | Expr::AssignRef(a, b, _)
+            | Expr::AssignOp(_, a, b, _)
+            | Expr::AssignCoalesce(a, b, _) => {
+                left.push(Names::Expr(b));
+                left.push(Names::Expr(a));
             }
-        }
-        Expr::New { class, args, .. } => {
-            class_vars(class, out);
-            exprs(args, out);
-        }
-        Expr::Prop { base, name, .. } => {
-            expr_vars(base, out);
-            member_vars(name, out);
-        }
-        Expr::MethodCall {
-            base, name, args, ..
-        } => {
-            expr_vars(base, out);
-            member_vars(name, out);
-            exprs(args, out);
-        }
-        Expr::StaticProp { class, name, .. } | Expr::ClassConst { class, name, .. } => {
-            class_vars(class, out);
-            member_vars(name, out);
-        }
-        Expr::StaticCall {
-            class, name, args, ..
-        } => {
-            class_vars(class, out);
-            member_vars(name, out);
-            exprs(args, out);
-        }
-        Expr::ClassName(class, _) => class_vars(class, out),
-        Expr::InstanceOf(a, class, _) => {
-            expr_vars(a, out);
-            class_vars(class, out);
-        }
-        Expr::Clone { subject, with, .. } => {
-            expr_vars(subject, out);
-            with.iter().for_each(|w| expr_vars(w, out));
+            Expr::Ternary(c, t, o) => {
+                left.push(Names::Expr(o));
+                left.extend(t.as_deref().map(Names::Expr));
+                left.push(Names::Expr(c));
+            }
+            Expr::Array(list, _, _) => items(&mut left, list.iter()),
+            Expr::List(list, _, _) => items(&mut left, list.iter().flatten()),
+            // The value before its places.
+            Expr::Destructure(pattern, value, _) => {
+                left.push(Names::Pattern(pattern));
+                left.push(Names::Expr(value));
+            }
+            // Every arm's conditions, then every arm's value.
+            Expr::Match { subject, arms, .. } => {
+                left.extend(arms.iter().rev().map(|(_, value)| Names::Expr(value)));
+                for (conds, _) in arms.iter().rev() {
+                    if let Some(conds) = conds {
+                        exprs(&mut left, conds);
+                    }
+                }
+                left.push(Names::Expr(subject));
+            }
+            Expr::New { class: c, args, .. } => {
+                exprs(&mut left, args);
+                class(&mut left, c);
+            }
+            Expr::Prop { base, name, .. } => {
+                member(&mut left, name);
+                left.push(Names::Expr(base));
+            }
+            Expr::MethodCall {
+                base, name, args, ..
+            } => {
+                exprs(&mut left, args);
+                member(&mut left, name);
+                left.push(Names::Expr(base));
+            }
+            Expr::StaticProp { class: c, name, .. } | Expr::ClassConst { class: c, name, .. } => {
+                member(&mut left, name);
+                class(&mut left, c);
+            }
+            Expr::StaticCall {
+                class: c,
+                name,
+                args,
+                ..
+            } => {
+                exprs(&mut left, args);
+                member(&mut left, name);
+                class(&mut left, c);
+            }
+            Expr::ClassName(c, _) => class(&mut left, c),
+            Expr::InstanceOf(a, c, _) => {
+                class(&mut left, c);
+                left.push(Names::Expr(a));
+            }
+            Expr::Clone { subject, with, .. } => {
+                left.extend(with.as_deref().map(Names::Expr));
+                left.push(Names::Expr(subject));
+            }
         }
     }
 }

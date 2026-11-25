@@ -64,6 +64,7 @@ mod parse;
 mod print;
 mod run;
 mod store;
+mod tree;
 mod value;
 
 pub use compile::{Page, compile_page};
