@@ -39,7 +39,7 @@ fn string_arg(s: &[u8], out: &mut Vec<u8>) {
 }
 
 /// A trace's argument as the trace shows it.
-fn arg(b: &Blocks, v: Value, out: &mut Vec<u8>) {
+pub(super) fn arg(b: &Blocks, v: Value, out: &mut Vec<u8>) {
     match v {
         Value::Null => out.extend_from_slice(b"NULL"),
         Value::Bool(true) => out.extend_from_slice(b"true"),

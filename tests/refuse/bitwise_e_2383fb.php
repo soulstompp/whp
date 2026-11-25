@@ -1,2 +1,2 @@
 <?php
-var_dump(1|"abc"); // refused here
+var_dump(1|"abc");

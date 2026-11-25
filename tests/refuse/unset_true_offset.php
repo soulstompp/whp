@@ -1,4 +1,4 @@
 <?php
 $x = true;
-unset($x[0]); // refused here
+unset($x[0]);
 echo "ok\n";

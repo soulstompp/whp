@@ -559,7 +559,7 @@ fn arith(op: BinOp, x: Num, y: Num, line: u32) -> Result<Value, Refusal> {
     let floats = |f: fn(f64, f64) -> f64| Value::Float(f(x.float(), y.float()));
     Ok(match (op, x, y) {
         (BinOp::Div, _, _) if y.float() == 0.0 => {
-            return Err(Refusal::at("division by zero", line));
+            return Err(Refusal::throws(DIVISION_BY_ZERO, "Division by zero", line));
         }
         (BinOp::Add, Num::Int(p), Num::Int(q)) => {
             p.checked_add(q).map_or(floats(|a, b| a + b), Value::Int)
@@ -645,16 +645,157 @@ fn stepped(blocks: &Blocks, old: Value, inc: bool, line: u32) -> Result<Value, R
             n.map_or(Value::Float(i as f64 + step), Value::Int)
         }
         Value::Float(x) => Value::Float(x + step),
+        v @ (Value::Array(_) | Value::Object(_)) => {
+            let mut m = match inc {
+                true => b"Cannot increment ".to_vec(),
+                false => b"Cannot decrement ".to_vec(),
+            };
+            m.extend(type_shown(blocks, v));
+            return Err(Refusal::throws(TYPE_ERROR, m, line));
+        }
         _ => return Err(Refusal::at("++ or -- on something other than an int", line)),
     })
 }
 
-/// `+` of an array and something other than an array, which PHP throws for.
-fn union_of_other(line: u32) -> Refusal {
-    Refusal::at(
-        "+ of an array and something other than an array, which PHP throws for",
-        line,
-    )
+/// The classes of what PHP throws for values and operators, by name.
+const TYPE_ERROR: &[u8] = b"TypeError";
+const ERROR: &[u8] = b"Error";
+const ARITHMETIC_ERROR: &[u8] = b"ArithmeticError";
+const DIVISION_BY_ZERO: &[u8] = b"DivisionByZeroError";
+
+/// An arithmetic or bitwise operator as PHP writes it in its errors.
+fn op_text(op: BinOp) -> &'static str {
+    match op {
+        BinOp::Add => "+",
+        BinOp::Sub => "-",
+        BinOp::Mul => "*",
+        BinOp::Div => "/",
+        BinOp::Mod => "%",
+        BinOp::Pow => "**",
+        BinOp::BitAnd => "&",
+        BinOp::BitOr => "|",
+        BinOp::BitXor => "^",
+        BinOp::ShiftLeft => "<<",
+        BinOp::ShiftRight => ">>",
+        _ => unreachable!("an arithmetic or bitwise operator"),
+    }
+}
+
+/// A value's type as PHP names it in an error: an object by its class.
+fn type_shown(b: &Blocks, v: Value) -> Vec<u8> {
+    match v {
+        Value::Object(o) => b.class_of(o).name.to_vec(),
+        v => type_name(v).as_bytes().to_vec(),
+    }
+}
+
+/// A value as PHP names it where its type alone is not enough: `true` and `false` by their value.
+fn value_shown(b: &Blocks, v: Value) -> Vec<u8> {
+    match v {
+        Value::Bool(true) => b"true".to_vec(),
+        Value::Bool(false) => b"false".to_vec(),
+        v => type_shown(b, v),
+    }
+}
+
+/// What PHP throws for `x op y`, where it does not take one of them.
+fn unsupported(b: &Blocks, op: BinOp, x: Value, y: Value, line: u32) -> Refusal {
+    let mut m = b"Unsupported operand types: ".to_vec();
+    m.extend(type_shown(b, x));
+    m.push(b' ');
+    m.extend_from_slice(op_text(op).as_bytes());
+    m.push(b' ');
+    m.extend(type_shown(b, y));
+    Refusal::throws(TYPE_ERROR, m, line)
+}
+
+/// A value as an operand of arithmetic, where PHP takes it as one: an array, an object and a
+/// string that is not numeric are none.
+fn operand(b: &Blocks, v: Value, line: u32) -> Result<Option<Num>, Refusal> {
+    match v {
+        Value::Array(_) | Value::Object(_) => Ok(None),
+        Value::Str(s) if numeric(b.bytes(s)) == Numeric::No => Ok(None),
+        v => to_number(b, v, line).map(Some),
+    }
+}
+
+/// `x` and `y` as the operands of `op`, `x` taken first, PHP throwing at the first it does not
+/// take.
+fn operands(b: &Blocks, op: BinOp, x: Value, y: Value, line: u32) -> Result<(Num, Num), Refusal> {
+    let p = operand(b, x, line)?.ok_or_else(|| unsupported(b, op, x, y, line))?;
+    let q = operand(b, y, line)?.ok_or_else(|| unsupported(b, op, x, y, line))?;
+    Ok((p, q))
+}
+
+/// `x` and `y` as the int operands of `%`, a bitwise operator or a shift, `x` taken first.
+fn int_operands(
+    b: &Blocks,
+    op: BinOp,
+    x: Value,
+    y: Value,
+    line: u32,
+) -> Result<(i64, i64), Refusal> {
+    let int = |n: Num| match n {
+        Num::Int(i) => Ok(i),
+        Num::Float(f) => crate::value::whole(f, line),
+    };
+    let p = int(operand(b, x, line)?.ok_or_else(|| unsupported(b, op, x, y, line))?)?;
+    let q = int(operand(b, y, line)?.ok_or_else(|| unsupported(b, op, x, y, line))?)?;
+    Ok((p, q))
+}
+
+/// What PHP throws for key `k`, which is no offset of what it reaches into: `doing` is what it
+/// was doing (`Cannot access offset`), `place` where (`on array`).
+fn offset_type(b: &Blocks, k: Value, doing: &str, place: &str, line: u32) -> Refusal {
+    let mut m = doing.as_bytes().to_vec();
+    m.extend_from_slice(b" of type ");
+    m.extend(type_shown(b, k));
+    m.push(b' ');
+    m.extend_from_slice(place.as_bytes());
+    Refusal::throws(TYPE_ERROR, m, line)
+}
+
+/// `k` as the key of an array an element is read or written in: an array or an object is none.
+fn array_key(b: &Blocks, k: Value, place: &str, line: u32) -> Result<Key, Refusal> {
+    match k {
+        Value::Array(_) | Value::Object(_) => {
+            Err(offset_type(b, k, "Cannot access offset", place, line))
+        }
+        k => to_key(b, k, line),
+    }
+}
+
+/// `k` as the key of an array an element is unset in: an array or an object is none.
+fn unset_key(b: &Blocks, k: Value, line: u32) -> Result<Key, Refusal> {
+    match k {
+        Value::Array(_) | Value::Object(_) => {
+            Err(offset_type(b, k, "Cannot unset offset", "on array", line))
+        }
+        k => to_key(b, k, line),
+    }
+}
+
+/// `k` as an offset of a string a write or a read that is not quiet takes: an int, or a string
+/// of one. Another string, an array and an object PHP throws for; the rest it warns about.
+fn string_offset(b: &Blocks, k: Value, line: u32) -> Result<i64, Refusal> {
+    match k {
+        Value::Int(i) => Ok(i),
+        Value::Str(s) => match numeric(b.bytes(s)) {
+            Numeric::Int(i) => Ok(i),
+            Numeric::Leading => Err(Refusal::at(
+                "a string offset that only starts with a number, which PHP warns about",
+                line,
+            )),
+            _ => Err(offset_type(b, k, "Cannot access offset", "on string", line)),
+        },
+        Value::Array(_) | Value::Object(_) => {
+            Err(offset_type(b, k, "Cannot access offset", "on string", line))
+        }
+        k => Err(Refusal::at(
+            format!("{} as a string offset, which PHP warns about", type_name(k)),
+            line,
+        )),
+    }
 }
 
 fn emit(
@@ -862,6 +1003,35 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         *self.stack.last().expect("an operand")
     }
 
+    /// `r`, with what the instruction took off the stack, `held`, let go in that order where `r`
+    /// is a throw, as PHP lets go of an instruction's operands before the values under them.
+    fn held_for_throw(&mut self, r: Refusal, held: &[Value]) -> Refusal {
+        if r.thrown.is_some() {
+            for &v in held {
+                self.blocks.release_temp(v);
+            }
+        }
+        r
+    }
+
+    /// The order PHP lets go of an assignment's keys and its value, `v`, where it throws: the
+    /// key it threw at first where that is before the last, the value first where it threw at
+    /// the last; an array or an object PHP throws for as a key is where it threw.
+    fn assigned_order(keys: &[Value], v: Value) -> Vec<Value> {
+        let at = keys
+            .iter()
+            .position(|k| matches!(k, Value::Array(_) | Value::Object(_)));
+        match at {
+            Some(j) if j + 1 < keys.len() => {
+                let mut out = vec![keys[j]];
+                out.extend(keys.iter().enumerate().filter(|&(n, _)| n != j).map(|(_, &k)| k));
+                out.push(v);
+                out
+            }
+            _ => [&[v], keys].concat(),
+        }
+    }
+
     fn frame(&mut self) -> &mut Frame {
         self.frames.last_mut().expect("a frame")
     }
@@ -1049,6 +1219,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 (self.end_step(end_line), end_line)
             };
             let flow = match flow {
+                // What PHP throws in an instruction is thrown where the instruction ran.
+                Err(r) if r.thrown.is_some() && top.is_some_and(|f| !f.unwinding && !f.leaving) => {
+                    self.throw_named(r, None, line).map(|()| Flow::Go)
+                }
+                flow => flow,
+            };
+            let flow = match flow {
                 // A walk that went deeper than PHP's stack lets PHP go stops the page there.
                 Ok(_) if self.blocks.too_deep().is_some() => Err(Refusal::at(
                     self.blocks.too_deep().expect("a walk too deep"),
@@ -1198,7 +1375,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 if self.own_dim(container, key, read, op == Op::DimIsset, line)? {
                     return Ok(Flow::Go);
                 }
-                let v = self.element(container, key, read, line)?;
+                let v = match self.element(container, key, read, line) {
+                    Ok(v) => v,
+                    Err(r) => return Err(self.held_for_throw(r, &[container, key])),
+                };
                 self.blocks.share(v);
                 self.blocks.release_temp(container);
                 self.blocks.release_temp(key);
@@ -1229,7 +1409,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     }
                     return set.map(|()| Flow::Go);
                 }
-                let v = self.store_at(root, rest, props, place.append, v, line)?;
+                let v = match self.store_at(root, rest, props, place.append, v, line) {
+                    Ok(v) => v,
+                    Err(r) => return Err(self.held_for_throw(r, &Self::assigned_order(&keys, v))),
+                };
                 for k in keys {
                     self.blocks.release_temp(k);
                 }
@@ -1271,11 +1454,18 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     }
                     return step.map(|()| Flow::Go);
                 }
-                let slot = self.op_place(root, rest, props, place.append, Writing::Step, line)?;
+                let slot = match self.op_place(root, rest, props, place.append, Writing::Step, line)
+                {
+                    Ok(s) => s,
+                    Err(r) => return Err(self.held_for_throw(r, &keys)),
+                };
                 let old = self
                     .blocks
                     .deref(self.blocks.slot(slot).expect("an element"));
-                let new = stepped(&self.blocks, old, inc, line)?;
+                let new = match stepped(&self.blocks, old, inc, line) {
+                    Ok(n) => n,
+                    Err(r) => return Err(self.held_for_throw(r, &keys)),
+                };
                 let new = self.fit_at(slot, new, line)?;
                 self.blocks.write(slot, new, line)?;
                 for k in keys {
@@ -1378,10 +1568,26 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Op::Bin(op) if self.own_compared(op, line)? => {}
             Op::Cast(CastTo::Str) if self.own_text(0, line)? => {}
             Op::Concat(n) if self.own_text_among(n as usize, line)? => {}
+            Op::BinUnsure(op) => {
+                let (a, b) = (self.stack[self.stack.len() - 2], self.stack[self.stack.len() - 1]);
+                let strings = matches!((a, b), (Value::Str(_), Value::Str(_)));
+                let takes = |v: Value| operand(&self.blocks, v, line).map_or(true, |n| n.is_some());
+                if !strings && !(takes(a) && takes(b)) {
+                    return Err(Refusal::at(
+                        "an operand PHP does not take, an error PHP throws naming the operands \
+                         in an order whp does not know",
+                        line,
+                    ));
+                }
+                return self.step(Op::Bin(op), f, line, sink);
+            }
             Op::Bin(op) => {
                 let b = self.pop();
                 let a = self.pop();
-                let r = self.binary(op, a, b, line)?;
+                let r = match self.binary(op, a, b, line) {
+                    Ok(r) => r,
+                    Err(r) => return Err(self.held_for_throw(r, &[a, b])),
+                };
                 // Comparing two objects puts both among PHP's roots, and comparing arrays puts
                 // nothing there; comparing an object with anything else may.
                 let compares = matches!(
@@ -1412,7 +1618,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Op::Unary(op) => {
                 let a = self.pop();
-                let r = self.unary(op, a, line)?;
+                let r = match self.unary(op, a, line) {
+                    Ok(r) => r,
+                    Err(r) => return Err(self.held_for_throw(r, &[a])),
+                };
                 self.blocks.release_temp(a);
                 self.stack.push(r);
             }
@@ -1507,7 +1716,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         let home = self.blocks.value_home(At::Var(f.scope, name(var)));
                         Value::Str(self.blocks.concat(home, &pieces, true, line)?)
                     }
-                    op => self.binary(op, a, b, line)?,
+                    op => match self.binary(op, a, b, line) {
+                        Ok(r) => r,
+                        Err(r) => return Err(self.held_for_throw(r, &[b])),
+                    },
                 };
                 self.blocks.release_temp(b);
                 let r = self.blocks.fit_for(At::Var(f.scope, name(var)), r, line)?;
@@ -1541,7 +1753,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     return done.map(|()| Flow::Go);
                 }
                 let slot =
-                    self.op_place(root, rest, props, place.append, Writing::Compound, line)?;
+                    match self.op_place(root, rest, props, place.append, Writing::Compound, line) {
+                        Ok(s) => s,
+                        Err(r) => {
+                            return Err(self.held_for_throw(r, &Self::assigned_order(&keys, b)));
+                        }
+                    };
                 let a = self
                     .blocks
                     .deref(self.blocks.slot(slot).expect("an element"));
@@ -1570,7 +1787,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         let home = self.blocks.value_home(slot);
                         Value::Str(self.blocks.concat(home, &pieces, true, line)?)
                     }
-                    op => self.binary(op, a, b, line)?,
+                    op => match self.binary(op, a, b, line) {
+                        Ok(r) => r,
+                        Err(r) => {
+                            return Err(self.held_for_throw(r, &Self::assigned_order(&keys, b)));
+                        }
+                    },
                 };
                 let r = self.fit_at(slot, r, line)?;
                 self.blocks.release_temp(b);
@@ -1835,7 +2057,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Op::ArraySet => {
                 let v = self.pop();
                 let k = self.pop();
-                let key = to_key(&self.blocks, k, line)?;
+                let key = match array_key(&self.blocks, k, "on array", line) {
+                    Ok(key) => key,
+                    Err(r) => return Err(self.held_for_throw(r, &[v, k])),
+                };
                 let Value::Array(a) = self.top() else {
                     unreachable!("an array literal")
                 };
@@ -1862,7 +2087,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
                 let key = matches!(op, Op::ArraySetRef(_)).then(|| self.pop());
-                let src = self.place_of(f.scope, var(source), source, &keys, Writing::Ref, line)?;
+                let src = self.place_of(f.scope, var(source), source, &keys, Writing::Ref, line);
+                let src = match src {
+                    Ok(src) => src,
+                    Err(r) => {
+                        let held: Vec<Value> = key.into_iter().chain(keys).collect();
+                        return Err(self.held_for_throw(r, &held));
+                    }
+                };
                 let c = self.blocks.cell_at(src, line)?;
                 let Value::Array(a) = self.top() else {
                     unreachable!("an array literal")
@@ -1999,7 +2231,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 if self.own_list_get(key, line)? {
                     return Ok(Flow::Go);
                 }
-                let v = self.list_read(self.top(), key, line)?;
+                let v = match self.list_read(self.top(), key, line) {
+                    Ok(v) => v,
+                    Err(r) => return Err(self.held_for_throw(r, &[key])),
+                };
                 self.blocks.share(v);
                 self.blocks.release_temp(key);
                 self.stack.push(v);
@@ -2018,8 +2253,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Op::ListCell => {
                 let key = self.pop();
                 let source = *self.lists.last().expect("a list's source");
-                let arr = self.list_array(source, line)?;
-                let k = to_key(&self.blocks, key, line)?;
+                let found = self.list_array(source, line).and_then(|arr| {
+                    Ok((arr, array_key(&self.blocks, key, "on array", line)?))
+                });
+                let (arr, k) = match found {
+                    Ok(found) => found,
+                    Err(r) => return Err(self.held_for_throw(r, &[key])),
+                };
                 self.blocks.release_temp(key);
                 let c = self.blocks.cell_at(At::Elem(arr, k), line)?;
                 self.lists.push(c);
@@ -2028,7 +2268,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let key = self.pop();
                 let source = *self.lists.last().expect("a list's source");
                 let held = self.blocks.cell_value(source);
-                let v = self.list_read(held, key, line)?;
+                let v = match self.list_read(held, key, line) {
+                    Ok(v) => v,
+                    Err(r) => return Err(self.held_for_throw(r, &[key])),
+                };
                 self.blocks.share(v);
                 self.blocks.release_temp(key);
                 self.stack.push(v);
@@ -2122,7 +2365,20 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.include_names.push(names);
                 }
             }
-            Op::Unmatched => return Err(Refusal::at("a match with no arm for its value", line)),
+            Op::Unmatched => {
+                // The subject stays on the stack, for the throw to let go of.
+                let v = self.top();
+                let mut m = b"Unhandled match case ".to_vec();
+                match v {
+                    Value::Array(_) => m.extend_from_slice(b"of type array"),
+                    Value::Object(o) if !crate::builtins::is_enum(&self.blocks, o) => {
+                        m.extend_from_slice(b"of type ");
+                        m.extend_from_slice(&self.blocks.class_of(o).name);
+                    }
+                    v => traces::arg(&self.blocks, v, &mut m),
+                }
+                return Err(Refusal::throws(b"UnhandledMatchError", m, line));
+            }
             Op::Prop | Op::PropQuiet | Op::PropAsk | Op::PropIsset | Op::PropEmpty => {
                 let n = self.pop();
                 let base = self.pop();
@@ -2434,7 +2690,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
         let o = self.instantiate(class, line)?;
         if crate::throwables::is_throwable(class) {
-            self.made_throwable(o, line)?;
+            self.made_throwable(o, None, line)?;
         }
         self.stack.push(Value::Object(o));
         let callee = self.constructor(class, line)?;
@@ -2646,7 +2902,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         at: At,
         k: Value,
         prop: bool,
-        why: Writing,
+        (why, last): (Writing, bool),
         line: u32,
     ) -> Result<At, Refusal> {
         if prop {
@@ -2656,8 +2912,51 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 .prop_place(o, name, false, line)?
                 .expect("a property reached"));
         }
+        self.reach_into(at, Some(k), why, last, line)?;
         let arr = self.container(at, why, line)?;
-        Ok(At::Elem(arr, to_key(&self.blocks, k, line)?))
+        Ok(At::Elem(arr, array_key(&self.blocks, k, "on array", line)?))
+    }
+
+    /// What PHP throws where a write of kind `why` reaches into the string or the scalar the
+    /// slot at `at` holds, with key `k` (none for `[]`), the place written where `last`: nothing
+    /// where it holds anything else, or where a write PHP makes to a string's offset is made.
+    fn reach_into(
+        &self,
+        at: At,
+        k: Option<Value>,
+        why: Writing,
+        last: bool,
+        line: u32,
+    ) -> Result<(), Refusal> {
+        if self.guard(at).is_some() {
+            return Ok(());
+        }
+        match self.value_at(at) {
+            Some(Value::Str(_)) => {
+                let Some(k) = k else {
+                    return Err(Refusal::throws(
+                        ERROR,
+                        "[] operator not supported for strings",
+                        line,
+                    ));
+                };
+                string_offset(&self.blocks, k, line)?;
+                let what = match why {
+                    _ if !last => "Cannot use string offset as an array",
+                    Writing::Value => return Ok(()),
+                    Writing::Ref => "Cannot create references to/from string offsets",
+                    Writing::Compound => "Cannot use assign-op operators with string offsets",
+                    Writing::Step => "Cannot increment/decrement string offsets",
+                };
+                Err(Refusal::throws(ERROR, what, line))
+            }
+            Some(Value::Int(_) | Value::Float(_) | Value::Bool(true)) => Err(Refusal::throws(
+                ERROR,
+                "Cannot use a scalar value as an array",
+                line,
+            )),
+            _ => Ok(()),
+        }
     }
 
     /// Reads `container[key]`. Quietly, a missing element reads null.
@@ -2669,7 +2968,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         line: u32,
     ) -> Result<Value, Refusal> {
         let quiet = read != Read::Loud;
-        if let (Value::Str(_), Value::Object(_)) = (container, key) {
+        if let (Value::Str(_), Value::Object(_)) = (container, key)
+            && quiet
+        {
             return Err(Refusal::at(
                 "an object as a string offset, an error PHP throws",
                 line,
@@ -2677,7 +2978,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
         match container {
             Value::Array(a) => {
-                let k = to_key(&self.blocks, key, line)?;
+                let place = match read {
+                    Read::Ask => "in isset or empty",
+                    _ => "on array",
+                };
+                let k = array_key(&self.blocks, key, place, line)?;
                 match self.blocks.get(a, k) {
                     Some(v) => Ok(v),
                     None if quiet => Ok(Value::Null),
@@ -2688,6 +2993,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 // Quietly, as `??`, `??=` and `isset` read, PHP takes a bool, null or a whole
                 // float as the int it casts to; a float with a fraction it deprecates there.
                 let offset = match key {
+                    _ if !quiet => Some(string_offset(&self.blocks, key, line)?),
                     Value::Int(i) => Some(i),
                     Value::Str(k) => match numeric(self.blocks.bytes(k)) {
                         Numeric::Int(i) => Some(i),
@@ -2921,8 +3227,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let mut at = root;
         for (n, &k) in keys.iter().enumerate() {
             if props >> n & 1 == 0 {
+                self.reach_into(at, Some(k), why, n + 1 == keys.len() && !append, line)?;
                 let arr = self.container(at, why, line)?;
-                at = At::Elem(arr, to_key(&self.blocks, k, line)?);
+                at = At::Elem(arr, array_key(&self.blocks, k, "on array", line)?);
                 continue;
             }
             if let Some(Value::Object(o)) = self.value_at(at) {
@@ -2938,9 +3245,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     ));
                 }
             }
-            at = self.step_into(at, k, true, why, line)?;
+            at = self.step_into(at, k, true, (why, false), line)?;
         }
         if append {
+            self.reach_into(at, None, why, true, line)?;
             let arr = self.container(at, why, line)?;
             at = At::Elem(arr, self.blocks.push(arr, Value::Null, line)?);
         }
@@ -2982,10 +3290,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         };
         let mut at = root;
         for (n, k) in walk.iter().enumerate() {
-            at = self.step_into(at, *k, props >> n & 1 == 1, Writing::Value, line)?;
+            at = self.step_into(at, *k, props >> n & 1 == 1, (Writing::Value, false), line)?;
         }
         if !append && props >> (keys.len() - 1) & 1 == 1 {
-            let place = self.step_into(at, keys[keys.len() - 1], true, Writing::Value, line)?;
+            let place =
+                self.step_into(at, keys[keys.len() - 1], true, (Writing::Value, true), line)?;
             let v = self.fit_at(place, v, line)?;
             self.blocks.share(v);
             self.blocks.write(place, v, line)?;
@@ -2993,6 +3302,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
         if let Some(Value::Str(s)) = self.blocks.slot(at).map(|s| self.blocks.deref(s)) {
             if append {
+                self.reach_into(at, None, Writing::Value, true, line)?;
                 return Err(Refusal::at("[] on a string, which PHP throws for", line));
             }
             self.check_write(at, typed::Reach::Through, line)?;
@@ -3000,11 +3310,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             self.blocks.release_temp(v);
             return Ok(Value::Str(byte(b)));
         }
+        let last = (!append).then(|| keys[keys.len() - 1]);
+        self.reach_into(at, last, Writing::Value, true, line)?;
         let arr = self.container(at, Writing::Value, line)?;
-        let place = if append {
-            At::Elem(arr, self.blocks.push(arr, Value::Null, line)?)
-        } else {
-            At::Elem(arr, to_key(&self.blocks, keys[keys.len() - 1], line)?)
+        let place = match last {
+            None => At::Elem(arr, self.blocks.push(arr, Value::Null, line)?),
+            Some(k) => At::Elem(arr, array_key(&self.blocks, k, "on array", line)?),
         };
         // Through a reference a typed property holds, the value is converted as it takes it.
         let v = self.blocks.fit_for(place, v, line)?;
@@ -3024,51 +3335,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         v: Value,
         line: u32,
     ) -> Result<u8, Refusal> {
-        let offset = match key {
-            Value::Int(i) => i,
-            Value::Str(k) => match numeric(self.blocks.bytes(k)) {
-                Numeric::Int(i) => i,
-                Numeric::Leading => {
-                    return Err(Refusal::at(
-                        "a string offset that only starts with a number, which PHP warns about",
-                        line,
-                    ));
-                }
-                _ => {
-                    return Err(Refusal::at(
-                        "a string offset that is not an int, which PHP throws for",
-                        line,
-                    ));
-                }
-            },
-            Value::Array(_) => {
-                return Err(Refusal::at(
-                    "an array as a string offset, which PHP throws for",
-                    line,
-                ));
-            }
-            Value::Null => {
-                return Err(Refusal::at(
-                    "null as a string offset, which PHP warns about",
-                    line,
-                ));
-            }
-            Value::Object(_) => {
-                return Err(Refusal::at(
-                    "an object as a string offset, an error PHP throws",
-                    line,
-                ));
-            }
-            k => {
-                return Err(Refusal::at(
-                    format!(
-                        "a {} as a string offset, which PHP warns about",
-                        type_name(k)
-                    ),
-                    line,
-                ));
-            }
-        };
+        let offset = string_offset(&self.blocks, key, line)?;
         let b = match v {
             Value::Array(_) => {
                 return Err(Refusal::at(
@@ -3084,8 +3351,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 };
                 match bytes {
                     [] => {
-                        return Err(Refusal::at(
-                            "an empty string written to a string offset, which PHP throws for",
+                        return Err(Refusal::throws(
+                            ERROR,
+                            "Cannot assign an empty string to a string offset",
                             line,
                         ));
                     }
@@ -3159,7 +3427,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
         for (n, k) in keys.iter().enumerate() {
             let prop = props >> n & 1 == 1;
-            at = self.step_into(at, *k, prop, why, line)?;
+            let last = n + 1 == keys.len() && !append;
+            at = self.step_into(at, *k, prop, (why, last), line)?;
             if self.blocks.slot(at).is_none() {
                 return Err(Refusal::at(
                     match why {
@@ -3175,6 +3444,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
         }
         if append {
+            self.reach_into(at, None, why, true, line)?;
             let arr = self.container(at, why, line)?;
             at = At::Elem(arr, self.blocks.push(arr, Value::Null, line)?);
         }
@@ -3195,7 +3465,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let src = self.place_of(scope, var, path, keys, Writing::Ref, line)?;
         let c = self.blocks.cell_at(src, line)?;
         let (var, path, keys) = place;
-        let dst = self.place_of(scope, var, path, keys, Writing::Ref, line)?;
+        let dst = match self.place_of(scope, var, path, keys, Writing::Ref, line) {
+            Ok(dst) => dst,
+            Err(r) => {
+                self.blocks.release_cell_temp(c);
+                return Err(r);
+            }
+        };
         self.blocks.bind(dst, c, line)?;
         let v = self.blocks.cell_value(c);
         self.blocks.share(v);
@@ -3355,7 +3631,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     fn list_read(&self, container: Value, key: Value, line: u32) -> Result<Value, Refusal> {
         match container {
             Value::Array(a) => {
-                let k = to_key(&self.blocks, key, line)?;
+                let k = array_key(&self.blocks, key, "on array", line)?;
                 self.blocks.get(a, k).ok_or_else(|| {
                     Refusal::at(
                         "destructuring a key that is not set, which PHP warns about",
@@ -3391,9 +3667,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.blocks.release_temp(old);
                 Ok(a)
             }
-            Value::Str(_) => Err(Refusal::at("references to a string offset", line)),
+            Value::Str(_) => Err(Refusal::throws(
+                ERROR,
+                "Cannot create references to/from string offsets",
+                line,
+            )),
             Value::Object(o) => Err(self.as_array(o, line)),
-            _ => Err(Refusal::at("a reference into a scalar", line)),
+            _ => Err(Refusal::throws(ERROR, "Cannot use a scalar value as an array", line)),
         }
     }
 
@@ -3474,8 +3754,6 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
         // PHP is silent where the variable or an element on the way holds null or is missing,
         // warns where the variable is not set, and throws or deprecates for anything else.
-        let not_an_array =
-            |v: Value| Refusal::at(format!("unset on an offset of {}", type_name(v)), line);
         match self.value_at(root) {
             None => {
                 return Err(Refusal::at(
@@ -3489,12 +3767,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Some(Value::Null) => return Ok(()),
             Some(Value::Array(_)) => {}
             Some(Value::Object(o)) => return Err(self.as_array(o, line)),
-            Some(v) => return Err(not_an_array(v)),
+            Some(v) => return self.unset_into(v, keys[0], keys.len() == 1, line),
         }
         let mut at = root;
         for (n, k) in keys.iter().enumerate() {
             let arr = self.container(at, Writing::Value, line)?;
-            let key = to_key(&self.blocks, *k, line)?;
+            let key = unset_key(&self.blocks, *k, line)?;
             if n + 1 == keys.len() {
                 if let Some(old) = self.blocks.remove(arr, key) {
                     self.blocks.release_slot_held(old);
@@ -3505,11 +3783,47 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 None | Some(Value::Null) => return Ok(()),
                 Some(Value::Array(_)) => {}
                 Some(Value::Object(o)) => return Err(self.as_array(o, line)),
-                Some(v) => return Err(not_an_array(v)),
+                Some(v) => return self.unset_into(v, keys[n + 1], n + 2 == keys.len(), line),
             }
             at = At::Elem(arr, key);
         }
         Ok(())
+    }
+
+    /// What `unset` meets reaching with key `k` into `v`, which is no array, null or object, the
+    /// place's last key where `last`: a string's offset and a scalar's are what PHP throws for,
+    /// false what it deprecates.
+    fn unset_into(&self, v: Value, k: Value, last: bool, line: u32) -> Result<(), Refusal> {
+        let what = match v {
+            Value::Bool(false) => {
+                return Err(Refusal::at(
+                    "unset of an offset of false, a deprecation PHP prints",
+                    line,
+                ));
+            }
+            Value::Str(_) if last => "Cannot unset string offsets",
+            Value::Str(_) => match k {
+                Value::Int(_) => "Cannot use string offset as an array",
+                Value::Str(s) => match numeric(self.blocks.bytes(s)) {
+                    Numeric::Int(_) => "Cannot use string offset as an array",
+                    Numeric::No => "Cannot unset string offsets",
+                    _ => {
+                        return Err(Refusal::at(
+                            "unset through a string's offset that is not an int",
+                            line,
+                        ));
+                    }
+                },
+                _ => {
+                    return Err(Refusal::at(
+                        "unset through a string's offset that is not an int",
+                        line,
+                    ));
+                }
+            },
+            _ => "Cannot unset offset in a non-array variable",
+        };
+        Err(Refusal::throws(ERROR, what, line))
     }
 
     /// `unset` of a place that goes through a property, its keys after the root `keys`, a
@@ -3521,8 +3835,6 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         props: u32,
         line: u32,
     ) -> Result<(), Refusal> {
-        let not_an_array =
-            |v: Value| Refusal::at(format!("unset on an offset of {}", type_name(v)), line);
         let mut at = root;
         for (n, &k) in keys.iter().enumerate() {
             let last = n + 1 == keys.len();
@@ -3563,10 +3875,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 None | Some(Value::Null) => return Ok(()),
                 Some(Value::Array(_)) => {}
                 Some(Value::Object(o)) => return Err(self.as_array(o, line)),
-                Some(v) => return Err(not_an_array(v)),
+                Some(v) => return self.unset_into(v, k, last, line),
             }
             let arr = self.container(at, Writing::Value, line)?;
-            let key = to_key(&self.blocks, k, line)?;
+            let key = unset_key(&self.blocks, k, line)?;
             if last {
                 if let Some(old) = self.blocks.remove(arr, key) {
                     self.blocks.release_slot_held(old);
@@ -3579,28 +3891,27 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     }
 
     fn unary(&mut self, op: UnOp, a: Value, line: u32) -> Result<Value, Refusal> {
+        let bl = &self.blocks;
         Ok(match op {
-            UnOp::Not => Value::Bool(!truthy(&self.blocks, a, line)?),
-            UnOp::Neg => match to_number(&self.blocks, a, line)? {
+            UnOp::Not => Value::Bool(!truthy(bl, a, line)?),
+            // PHP takes `-x` and `+x` as `x * -1` and `x * 1`.
+            UnOp::Neg => match operands(bl, BinOp::Mul, a, Value::Int(-1), line)?.0 {
                 Num::Int(i) => i
                     .checked_neg()
                     .map_or(Value::Float(-(i as f64)), Value::Int),
                 Num::Float(x) => Value::Float(-x),
             },
-            UnOp::Plus => to_number(&self.blocks, a, line)?.value(),
+            UnOp::Plus => operands(bl, BinOp::Mul, a, Value::Int(1), line)?.0.value(),
             UnOp::BitNot => match a {
                 Value::Str(s) => {
-                    let bytes = self.blocks.bytes(s).iter().map(|b| !b).collect();
+                    let bytes = bl.bytes(s).iter().map(|b| !b).collect();
                     Value::Str(self.blocks.adopt(self.blocks.depth(), bytes))
                 }
-                Value::Int(_) | Value::Float(_) => {
-                    Value::Int(!to_int_operand(&self.blocks, a, line)?)
-                }
+                Value::Int(_) | Value::Float(_) => Value::Int(!to_int_operand(bl, a, line)?),
                 v => {
-                    return Err(Refusal::at(
-                        format!("~ on {}, which PHP throws for", type_name(v)),
-                        line,
-                    ));
+                    let mut m = b"Cannot perform bitwise not on ".to_vec();
+                    m.extend(value_shown(bl, v));
+                    return Err(Refusal::throws(TYPE_ERROR, m, line));
                 }
             },
         })
@@ -3615,17 +3926,19 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.blocks.union_into(r, y, line)?;
                     Value::Array(r)
                 }
-                (Value::Array(_), _) | (_, Value::Array(_)) => return Err(union_of_other(line)),
-                _ => arith(op, to_number(bl, a, line)?, to_number(bl, b, line)?, line)?,
+                _ => {
+                    let (x, y) = operands(bl, op, a, b, line)?;
+                    arith(op, x, y, line)?
+                }
             },
             BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Pow => {
-                let (x, y) = (to_number(bl, a, line)?, to_number(bl, b, line)?);
+                let (x, y) = operands(bl, op, a, b, line)?;
                 arith(op, x, y, line)?
             }
             BinOp::Mod => {
-                let (x, y) = (to_int_operand(bl, a, line)?, to_int_operand(bl, b, line)?);
+                let (x, y) = int_operands(bl, op, a, b, line)?;
                 if y == 0 {
-                    return Err(Refusal::at("modulo by zero", line));
+                    return Err(Refusal::throws(DIVISION_BY_ZERO, "Modulo by zero", line));
                 }
                 Value::Int(x.wrapping_rem(y))
             }
@@ -3646,7 +3959,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Value::Str(self.blocks.adopt(self.blocks.depth(), bytes))
                 }
                 _ => {
-                    let (x, y) = (to_int_operand(bl, a, line)?, to_int_operand(bl, b, line)?);
+                    let (x, y) = int_operands(bl, op, a, b, line)?;
                     Value::Int(match op {
                         BinOp::BitAnd => x & y,
                         BinOp::BitOr => x | y,
@@ -3655,10 +3968,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
             },
             BinOp::ShiftLeft | BinOp::ShiftRight => {
-                let (x, y) = (to_int_operand(bl, a, line)?, to_int_operand(bl, b, line)?);
+                let (x, y) = int_operands(bl, op, a, b, line)?;
                 if y < 0 {
-                    return Err(Refusal::at(
-                        "a shift by a negative number, which PHP throws for",
+                    return Err(Refusal::throws(
+                        ARITHMETIC_ERROR,
+                        "Bit shift by negative number",
                         line,
                     ));
                 }
@@ -4056,7 +4370,17 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let args: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
                 self.printed.clear();
-                let r = builtin(&mut self.blocks, &args, &mut self.printed, line)?;
+                let r = match builtin(&mut self.blocks, &args, &mut self.printed, line) {
+                    Ok(r) => r,
+                    Err(r) if r.thrown.is_some() => {
+                        self.throw_named(r, Some((key, &args)), line)?;
+                        for a in args {
+                            self.blocks.release_temp(a);
+                        }
+                        return Ok(None);
+                    }
+                    Err(r) => return Err(r),
+                };
                 self.unsure_if_empty(r, &args);
                 for a in args {
                     self.blocks.release_temp(a);
@@ -4082,7 +4406,17 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     scope,
                     declared: &self.declared,
                 };
-                let r = builtin(&mut self.blocks, &at, &args, line)?;
+                let r = match builtin(&mut self.blocks, &at, &args, line) {
+                    Ok(r) => r,
+                    Err(r) if r.thrown.is_some() => {
+                        self.throw_named(r, Some((key, &args)), line)?;
+                        for a in args {
+                            self.blocks.release_temp(a);
+                        }
+                        return Ok(None);
+                    }
+                    Err(r) => return Err(r),
+                };
                 self.unsure_if_empty(r, &args);
                 for a in args {
                     self.blocks.release_temp(a);
@@ -4097,8 +4431,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let Some(&(_, c)) = cells.first() else {
                     return Err(Refusal::at(format!("{name}() with 0 arguments"), line));
                 };
-                let r = match builtin {
-                    builtins::ByRef::Cell(run) => run(&mut self.blocks, c, &args, line)?,
+                let ran = match builtin {
+                    builtins::ByRef::Cell(run) => run(&mut self.blocks, c, &args, line),
                     builtins::ByRef::Array { run, reorders } => {
                         let Value::Array(a) = self.blocks.cell_value(c) else {
                             return Err(Refusal::at(
@@ -4110,8 +4444,25 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                             return Err(Refusal::at(REORDERING_A_WALK, line));
                         }
                         let a = self.writable_in(c, a);
-                        run(&mut self.blocks, a, &args, line)?
+                        run(&mut self.blocks, a, &args, line)
                     }
+                };
+                let r = match ran {
+                    Ok(r) => r,
+                    Err(r) if r.thrown.is_some() => {
+                        // The trace shows the variable the call took by reference as it stands.
+                        let mut shown = args.clone();
+                        if let Some(s) = shown.first_mut() {
+                            *s = self.blocks.cell_value(c);
+                        }
+                        self.throw_named(r, Some((key, &shown)), line)?;
+                        self.blocks.release_cell_temp(c);
+                        for a in args {
+                            self.blocks.release_temp(a);
+                        }
+                        return Ok(None);
+                    }
+                    Err(r) => return Err(r),
                 };
                 self.blocks.release_cell_temp(c);
                 for a in args {

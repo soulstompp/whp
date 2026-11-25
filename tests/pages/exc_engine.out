@@ -1,7 +1,22 @@
+1: DivisionByZeroError: Division by zero
+2: DivisionByZeroError: Modulo by zero
+3: DivisionByZeroError: Division by zero
+4: DivisionByZeroError: Division by zero
 5: no error: float(NAN)
+6: ArithmeticError: Division of PHP_INT_MIN by -1 is not an integer
 7: no error: int(0)
+8: ArithmeticError: Bit shift by negative number
+9: ArithmeticError: Bit shift by negative number
+21: UnhandledMatchError: Unhandled match case 5
+22: UnhandledMatchError: Unhandled match case 'str'
+26: TypeError: Unsupported operand types: array + int
+27: TypeError: Unsupported operand types: string * int
+28: TypeError: Cannot access offset of type array on array
 38: no error: float(9.223372036854776E+18)
 39: no error: float(0.5)
+49: TypeError: Cannot access offset of type stdClass on array
+51: DivisionByZeroError: Division by zero
+52: DivisionByZeroError: Modulo by zero
 53: no error: int(0)
 54: no error: int(0)
 70: OutOfRangeException: idx

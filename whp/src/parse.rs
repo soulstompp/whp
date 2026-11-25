@@ -516,10 +516,14 @@ pub enum Expr<'s> {
     List(Vec<Option<Item<'s>>>, bool, u32),
     /// `list = value`, and the line of its `=`.
     Destructure(Pattern<'s>, Box<Expr<'s>>, u32),
+    /// `match`, the line of its keyword, and the lines of the `)` that ends its subject and of
+    /// the `}` that ends its arms.
     Match {
         subject: Box<Expr<'s>>,
         arms: Vec<(Option<Vec<Expr<'s>>>, Expr<'s>)>,
         line: u32,
+        subject_end: u32,
+        end: u32,
     },
     Isset(Vec<Expr<'s>>),
     Empty(Box<Expr<'s>>),
@@ -2860,7 +2864,10 @@ fn array_item<'s>(i: &mut In<'_, 's>) -> PResult<Item<'s>> {
 /// match_expr: `match (subject) { a, b => x, default => y }`.
 fn match_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     let t = kw(Kw::Match).parse_next(i)?;
+    let start: In<'_, 's> = *i;
     let subject = paren_at(i, 1)?;
+    let subject_end = start[start.len() - i.len() - 1].line;
+    let start: In<'_, 's> = *i;
     let mut read = 0;
     let arms = delimited(
         ch(b'{'),
@@ -2886,6 +2893,8 @@ fn match_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         subject: Box::new(subject),
         arms,
         line: t.line,
+        subject_end,
+        end: start[start.len() - i.len() - 1].line,
     })
 }
 

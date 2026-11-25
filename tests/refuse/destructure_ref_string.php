@@ -1,6 +1,6 @@
 <?php
 echo "a\n";
 $s = "ab";
-[&$a] = $s; // refused here
+[&$a] = $s;
 var_dump($a);
 echo "b\n";

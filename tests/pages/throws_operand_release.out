@@ -1,0 +1,65 @@
+dtor 1
+caught: Unsupported operand types: D + int
+after f
+DivisionByZeroError 9
+g: Unsupported operand types: D / int
+#0 @@WHP_CORPUS@@/throws_operand_release.php(11): g(Object(D))
+#1 {main}
+mid
+dtor 3
+dtor 2
+s: Cannot use assign-op operators with string offsets
+dtor 5
+dtor 4
+i: Cannot use a scalar value as an array
+dtor 6
+arr: Cannot access offset of type D on array
+dtor 7
+dtor 8
+plus: Unsupported operand types: array + int
+dtor 9
+m: Unhandled match case of type D
+dtor 10
+full: Cannot add element to the array as the next element is already occupied
+dtor 11
+full2: Cannot add element to the array as the next element is already occupied
+#0 @@WHP_CORPUS@@/throws_operand_release.php(23): intdiv(1, 0)
+#1 {main}
+#0 @@WHP_CORPUS@@/throws_operand_release.php(24): array_push(Array, 5)
+#1 {main}
+u: Cannot unset offset in a non-array variable
+dtor 12
+h: Cannot perform bitwise not on array
+dtor 102
+dtor 101
+a
+dtor 103
+dtor 104
+dtor 105
+b
+dtor 107
+dtor 106
+c
+dtor 109
+dtor 108
+d
+dtor 111
+dtor 110
+e
+dtor 113
+dtor 112
+f
+dtor 115
+dtor 114
+g
+dtor 117
+dtor 116
+h
+dtor 118
+dtor 119
+i
+dtor 120
+j
+dtor 121
+k
+end

@@ -1,4 +1,4 @@
 <?php
 $s = 'abc';
-unset($s[0]); // refused here
+unset($s[0]);
 echo $s, "\n";

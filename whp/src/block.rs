@@ -2691,16 +2691,25 @@ impl Blocks {
     /// Appends `s` under the next int key, and gives that key back.
     fn push_slot(&mut self, r: ArrayRef, s: Slot, line: u32) -> Result<Key, Refusal> {
         let key = self.array(r).next.unwrap_or(0);
-        if key == i64::MAX && self.get(r, Key::Int(key)).is_some() {
-            return Err(Refusal::at("an array that has run out of int keys", line));
+        if self.full(r) {
+            return Err(full_array(line));
         }
         self.set_slot(r, Key::Int(key), s, line)?;
         Ok(Key::Int(key))
     }
 
+    /// Whether array `r` takes no element under a next int key: it holds the last int key.
+    fn full(&self, r: ArrayRef) -> bool {
+        self.array(r).next == Some(i64::MAX) && self.get(r, Key::Int(i64::MAX)).is_some()
+    }
+
     /// Appends `value` under the next int key, settled into the array's block, and gives that key
-    /// back. It takes one holder of `value`.
+    /// back. It takes one holder of `value`, let go where the array takes no more.
     pub fn push(&mut self, r: ArrayRef, value: Value, line: u32) -> Result<Key, Refusal> {
+        if self.full(r) {
+            self.release_temp(value);
+            return Err(full_array(line));
+        }
         let v = self.settle(value, r.block as usize);
         self.push_slot(r, Slot::Val(v), line)
     }
@@ -3441,6 +3450,15 @@ impl Blocks {
         };
         (at > h).then(|| format!("{s:?}, in block {at}, deeper than {h}"))
     }
+}
+
+/// What PHP throws where an element is added to an array under the int key after its last.
+pub(crate) fn full_array(line: u32) -> Refusal {
+    Refusal::throws(
+        b"Error",
+        "Cannot add element to the array as the next element is already occupied",
+        line,
+    )
 }
 
 #[cfg(test)]

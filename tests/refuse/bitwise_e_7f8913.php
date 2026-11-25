@@ -1,2 +1,2 @@
 <?php
-var_dump(~null); // refused here
+var_dump(~null);

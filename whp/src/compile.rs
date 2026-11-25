@@ -122,6 +122,10 @@ const MAGIC: &[&[u8]] = &[
 ];
 pub(crate) const NON_VARIABLE_RETURNED: &str = "a non-variable returned by reference";
 
+/// What a match with no arm for its value meets where whp does not know the line PHP throws on.
+const UNMATCHED_UNPLACED: &str =
+    "a match with no arm for its value, an error PHP throws on a line whp does not place";
+
 /// `$GLOBALS`, which whp has only where it is indexed: `$GLOBALS[k]` is the request's variable
 /// named k.
 const GLOBALS: &[u8] = b"GLOBALS";
@@ -819,6 +823,9 @@ pub enum Op {
     PopIter,
     Include(IncludeKind),
     Unmatched,
+    /// A binary operator whose operands PHP may take in the other order in what it throws for
+    /// one it does not take, whp not knowing which: that throw is refused.
+    BinUnsure(BinOp),
     /// Moves the value under the top `n` values of the stack up to its top.
     Raise(u32),
     /// Pops a key and pushes that element of the value under it, which stays: one place of a
@@ -1031,6 +1038,7 @@ fn on_thread<T: Send>(
                 what: format!("a page that could not be compiled, no thread to compile it on: {e}"),
                 file: String::from_utf8_lossy(path).into_owned(),
                 line: 0,
+                thrown: None,
             }),
         }
     })
@@ -1043,6 +1051,7 @@ fn parsed(path: &[u8], source: &[u8], prelude: bool) -> Result<Page, Refusal> {
         what,
         file: String::from_utf8_lossy(path).into_owned(),
         line,
+        thrown: None,
     };
     let tokens = lex(source).map_err(|e| refuse(e.what.to_string(), e.line))?;
     let sig = significant(source, &tokens);
@@ -1070,6 +1079,7 @@ fn compiled(
         what,
         file: String::from_utf8_lossy(path).into_owned(),
         line,
+        thrown: None,
     };
     // What PHP rejects as it reads the page comes first, then what it says as it compiles its
     // classes by themselves, unless a class declared with the page fails as it is linked
@@ -1297,6 +1307,89 @@ struct Loop {
     continues: Vec<usize>,
 }
 
+/// Whether PHP holds an operand as a constant once it has compiled it, as far as whp tells.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fixed {
+    Constant,
+    Computed,
+    Unknown,
+}
+
+/// How many levels into an operand whp looks to tell whether it is a constant.
+const FIXED_DEPTH: u32 = 8;
+
+/// What `x` is once PHP has compiled it: a literal is a constant, and so is an array of them; a
+/// variable, and anything whp sees computed from one, is computed. Past `depth` levels down it
+/// is not known.
+fn fixed(x: &Expr, depth: u32) -> Fixed {
+    if depth == 0 {
+        return Fixed::Unknown;
+    }
+    let of = |xs: &mut dyn Iterator<Item = &Expr>| {
+        let mut all = Fixed::Constant;
+        for x in xs {
+            match fixed(x, depth - 1) {
+                Fixed::Computed => return Fixed::Computed,
+                Fixed::Unknown => all = Fixed::Unknown,
+                Fixed::Constant => {}
+            }
+        }
+        all
+    };
+    let computed = |x: &Expr| fixed(x, depth - 1) == Fixed::Computed;
+    match x {
+        Expr::Null | Expr::Bool(_) | Expr::Int(_) | Expr::Float(_) | Expr::Str(_) => {
+            Fixed::Constant
+        }
+        Expr::Unary(UnOp::Neg | UnOp::Plus, n, _)
+            if matches!(**n, Expr::Int(_) | Expr::Float(_)) =>
+        {
+            Fixed::Constant
+        }
+        Expr::Var(..)
+        | Expr::VarVar(..)
+        | Expr::Interp(..)
+        | Expr::New { .. }
+        | Expr::Assign(..)
+        | Expr::AssignRef(..)
+        | Expr::AssignOp(..)
+        | Expr::AssignCoalesce(..)
+        | Expr::IncDec { .. } => Fixed::Computed,
+        Expr::Array(items, _, _) if items.iter().all(|i| i.by_ref.is_none()) => {
+            of(&mut items.iter().flat_map(|i| i.key.iter().chain([&i.value])))
+        }
+        Expr::Dim(b, _, _) | Expr::Prop { base: b, .. } | Expr::MethodCall { base: b, .. }
+            if computed(b) =>
+        {
+            Fixed::Computed
+        }
+        Expr::Call { args, .. } if args.iter().any(computed) => Fixed::Computed,
+        Expr::Unary(_, a, _) | Expr::Cast(_, a, _) if computed(a) => Fixed::Computed,
+        Expr::Bin(_, a, b, _) if computed(a) || computed(b) => Fixed::Computed,
+        _ => Fixed::Unknown,
+    }
+}
+
+/// The order of a binary operator's operands in what PHP throws for one it does not take.
+enum Order {
+    AsWritten,
+    /// `*`, `&`, `|` and `^` with a constant first and a computed operand second take the
+    /// second first.
+    Swapped,
+    Unknown,
+}
+
+fn operand_order(op: BinOp, a: &Expr, b: &Expr) -> Order {
+    if !matches!(op, BinOp::Mul | BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor) {
+        return Order::AsWritten;
+    }
+    match (fixed(a, FIXED_DEPTH), fixed(b, FIXED_DEPTH)) {
+        (Fixed::Computed, _) | (Fixed::Constant, Fixed::Constant) => Order::AsWritten,
+        (Fixed::Constant, Fixed::Computed) => Order::Swapped,
+        _ => Order::Unknown,
+    }
+}
+
 /// What is left of a step of a chain once its first operand is compiled, kept by
 /// [`PageCompiler::chain`]. A step of a chain of members and elements keeps whether it is read
 /// quietly (and how), whether it is itself the base of a step, and how many `?->` jumps were
@@ -1304,7 +1397,8 @@ struct Loop {
 enum Then<'a, 's> {
     And(&'a Expr<'s>),
     Or(&'a Expr<'s>),
-    Bin(BinOp, &'a Expr<'s>, u32),
+    /// A binary operator, its first operand and its second.
+    Bin(BinOp, &'a Expr<'s>, &'a Expr<'s>, u32),
     /// A ternary's `then`, none for `?:`, and its `else`.
     Ternary(Option<&'a Expr<'s>>, &'a Expr<'s>),
     InstanceOf(&'a ClassRef<'s>, u32),
@@ -4031,7 +4125,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     in_chain = false;
                 }
                 Expr::Bin(op, a, b, line) => {
-                    steps.push(Then::Bin(*op, b, *line));
+                    steps.push(Then::Bin(*op, a, b, *line));
                     at = a;
                     in_chain = false;
                 }
@@ -4149,9 +4243,19 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     let here = e.here();
                     e.patch(done, here);
                 }
-                Then::Bin(op, b, line) => {
+                Then::Bin(op, a, b, line) => {
                     self.expr(e, b)?;
                     e.at_line(line);
+                    match operand_order(op, a, b) {
+                        Order::AsWritten => {}
+                        Order::Swapped => {
+                            e.emit(Op::Raise(1));
+                        }
+                        Order::Unknown => {
+                            e.emit(Op::BinUnsure(op));
+                            continue;
+                        }
+                    }
                     e.emit(Op::Bin(op));
                 }
                 Then::Ternary(Some(then), otherwise) => {
@@ -4537,6 +4641,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 subject,
                 arms,
                 line,
+                subject_end,
+                end,
             } => {
                 e.at_line(*line);
                 self.expr(e, subject)?;
@@ -4558,7 +4664,28 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 let to_default = match default {
                     Some(_) => Some(e.emit(Op::Jump(0))),
                     None => {
-                        e.emit(Op::Unmatched);
+                        // PHP throws on the match's line where the whole match is on it, or
+                        // where its subject is and its conditions are two or more int and
+                        // string literals; elsewhere on a line whp does not place.
+                        let conds: Vec<&Expr> =
+                            arms.iter().flat_map(|(c, _)| c.iter().flatten()).collect();
+                        let literal = |c: &&Expr| match c {
+                            Expr::Int(_) | Expr::Str(_) => true,
+                            Expr::Unary(UnOp::Neg, x, _) => matches!(**x, Expr::Int(_)),
+                            _ => false,
+                        };
+                        let placed = *end == *line
+                            || (*subject_end == *line
+                                && conds.len() >= 2
+                                && conds.iter().all(literal));
+                        if placed {
+                            let was = e.line;
+                            e.at_line(*line);
+                            e.emit(Op::Unmatched);
+                            e.line = was;
+                        } else {
+                            e.emit(Op::Refuse(UNMATCHED_UNPLACED));
+                        }
                         None
                     }
                 };

@@ -89,6 +89,16 @@ pub struct Refusal {
     pub file: String,
     /// The line it was met on.
     pub line: u32,
+    /// Where PHP throws there: the throwable it throws, which the machine throws in the refusal's
+    /// place wherever it can.
+    pub(crate) thrown: Option<Box<Throw>>,
+}
+
+/// A throwable PHP's own code throws: its class, by its name, and its message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Throw {
+    pub class: &'static [u8],
+    pub message: Vec<u8>,
 }
 
 impl Refusal {
@@ -98,6 +108,23 @@ impl Refusal {
             what: what.into(),
             file: String::new(),
             line,
+            thrown: None,
+        }
+    }
+
+    /// What PHP throws on `line`: an object of the throwable class `class` names, with
+    /// `message`. Where whp cannot throw it, it refuses it by its class and message.
+    pub(crate) fn throws(class: &'static [u8], message: impl Into<Vec<u8>>, line: u32) -> Self {
+        let message = message.into();
+        Refusal {
+            what: format!(
+                "the throwable PHP throws there, {}: {}",
+                String::from_utf8_lossy(class),
+                String::from_utf8_lossy(&message)
+            ),
+            file: String::new(),
+            line,
+            thrown: Some(Box::new(Throw { class, message })),
         }
     }
 
@@ -110,6 +137,14 @@ impl Refusal {
             }
         } else {
             self
+        }
+    }
+
+    /// The refusal alone, met where whp does not throw what PHP throws.
+    pub(crate) fn unthrown(self) -> Self {
+        Refusal {
+            thrown: None,
+            ..self
         }
     }
 }

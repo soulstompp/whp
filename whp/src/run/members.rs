@@ -381,9 +381,19 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         Ok(v)
     }
 
-    /// A constant expression of class `home`, computed in the running block. It nests no deeper
-    /// than the compiler lets it.
+    /// A constant expression of class `home`, computed in the running block. What PHP throws in
+    /// one it reports at the expression's own line, which whp does not keep, so it is refused.
     pub(super) fn eval(
+        &mut self,
+        x: &'static CExpr,
+        home: &'static Class,
+        line: u32,
+    ) -> Result<Value, Refusal> {
+        self.eval_in(x, home, line).map_err(Refusal::unthrown)
+    }
+
+    /// [`Machine::eval`]'s steps. It nests no deeper than the compiler lets it.
+    fn eval_in(
         &mut self,
         x: &'static CExpr,
         home: &'static Class,

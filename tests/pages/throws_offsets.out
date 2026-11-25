@@ -1,0 +1,115 @@
+TypeError: Cannot increment array @5
+TypeError: Cannot decrement array @6
+TypeError: Cannot increment array @7
+TypeError: Cannot decrement array @8
+TypeError: Cannot increment A @9
+TypeError: Cannot decrement A @10
+TypeError: Cannot decrement array @11
+Error: Cannot increment/decrement string offsets @12
+Error: Cannot increment/decrement string offsets @13
+Error: Cannot use a scalar value as an array @14
+Error: Cannot use a scalar value as an array @15
+Error: Cannot use a scalar value as an array @16
+Error: Cannot use a scalar value as an array @17
+Error: Cannot use a scalar value as an array @18
+Error: Cannot use a scalar value as an array @19
+Error: Cannot unset offset in a non-array variable @20
+Error: Cannot unset offset in a non-array variable @21
+NULL
+Error: Cannot use string offset as an array @23
+Error: Cannot assign an empty string to a string offset @24
+Error: [] operator not supported for strings @25
+Error: Cannot use string offset as an array @26
+Error: Cannot use assign-op operators with string offsets @27
+string(3) "abc"
+TypeError: Cannot access offset of type string on string @29
+Error: Cannot create references to/from string offsets @30
+TypeError: Cannot access offset of type string on string @31
+TypeError: Cannot access offset of type A on string @32
+TypeError: Cannot access offset of type string on string @33
+TypeError: Cannot access offset of type array on string @34
+TypeError: Cannot access offset of type A on string @35
+bool(false)
+TypeError: Cannot access offset of type array on array @37
+TypeError: Cannot access offset of type A on array @38
+TypeError: Cannot access offset of type array on array @39
+TypeError: Cannot access offset of type array in isset or empty @40
+TypeError: Cannot access offset of type A in isset or empty @41
+TypeError: Cannot access offset of type array in isset or empty @42
+TypeError: Cannot access offset of type array on array @43
+TypeError: Cannot unset offset of type array on array @44
+TypeError: Cannot unset offset of type A on array @45
+TypeError: Cannot access offset of type array on array @46
+TypeError: Cannot access offset of type array on array @47
+TypeError: Cannot access offset of type array on array @48
+TypeError: Cannot access offset of type A on array @49
+TypeError: Cannot access offset of type array on array @50
+TypeError: Cannot access offset of type array on array @51
+Error: Cannot add element to the array as the next element is already occupied @52
+Error: Cannot add element to the array as the next element is already occupied @53
+Error: Cannot add element to the array as the next element is already occupied @54
+Error: Cannot add element to the array as the next element is already occupied @55
+TypeError: Cannot access offset of type string on string @56
+TypeError: Cannot access offset of type array on string @57
+Error: Cannot use string offset as an array @58
+Error: Cannot use string offset as an array @59
+Error: Cannot use string offset as an array @60
+TypeError: Cannot access offset of type string on string @61
+Error: [] operator not supported for strings @62
+Error: Cannot use string offset as an array @63
+Error: [] operator not supported for strings @64
+Error: Cannot use assign-op operators with string offsets @65
+TypeError: Cannot access offset of type string on string @66
+Error: Cannot use string offset as an array @67
+Error: [] operator not supported for strings @68
+Error: Cannot increment/decrement string offsets @69
+Error: Cannot unset string offsets @70
+Error: Cannot unset string offsets @71
+Error: Cannot unset string offsets @72
+string(1) "x"
+Error: [] operator not supported for strings @74
+TypeError: Cannot access offset of type string on string @75
+TypeError: Cannot access offset of type string on string @76
+Error: Cannot use assign-op operators with string offsets @77
+Error: Cannot increment/decrement string offsets @78
+Error: Cannot create references to/from string offsets @79
+Error: Cannot unset string offsets @80
+Error: Cannot use string offset as an array @81
+TypeError: Cannot access offset of type string on string @82
+Error: Cannot create references to/from string offsets @83
+Error: Cannot unset string offsets @84
+Error: Cannot use a scalar value as an array @85
+Error: Cannot use a scalar value as an array @86
+Error: Cannot use a scalar value as an array @87
+Error: Cannot use a scalar value as an array @88
+Error: Cannot use a scalar value as an array @89
+Error: Cannot use a scalar value as an array @90
+Error: Cannot unset offset in a non-array variable @91
+Error: Cannot use a scalar value as an array @92
+Error: Cannot use a scalar value as an array @93
+array(1) {
+  [0]=>
+  &NULL
+}
+Error: Cannot use a scalar value as an array @95
+Error: Cannot use a scalar value as an array @96
+Error: Cannot use a scalar value as an array @97
+Error: Cannot use a scalar value as an array @98
+Error: Cannot use a scalar value as an array @99
+Error: Cannot use a scalar value as an array @100
+Error: Cannot use a scalar value as an array @101
+Error: Cannot add element to the array as the next element is already occupied @102
+#0 @@WHP_CORPUS@@/throws_offsets.php(102): array_push(Array, 5)
+#1 {main}
+Error: Cannot add element to the array as the next element is already occupied @103
+#0 @@WHP_CORPUS@@/throws_offsets.php(103): array_fill(9223372036854775807, 2, 0)
+#1 {main}
+Error: Cannot add element to the array as the next element is already occupied @104
+TypeError: Cannot access offset of type array on array @105
+TypeError: Cannot access offset of type A on array @106
+Error: Cannot create references to/from string offsets @107
+Error: Cannot use a scalar value as an array @108
+1
+Error: Cannot use a scalar value as an array @109
+Error: Cannot create references to/from string offsets @111
+end

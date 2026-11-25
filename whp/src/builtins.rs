@@ -793,11 +793,19 @@ fn intdiv(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<
     arity(args, 2, 2, "intdiv", line)?;
     let (x, y) = (int_arg(b, args[0], line)?, int_arg(b, args[1], line)?);
     if y == 0 {
-        return Err(Refusal::at("division by zero", line));
+        return Err(Refusal::throws(
+            b"DivisionByZeroError",
+            "Division by zero",
+            line,
+        ));
     }
-    x.checked_div(y)
-        .map(Value::Int)
-        .ok_or_else(|| Refusal::at("intdiv() past the int range", line))
+    x.checked_div(y).map(Value::Int).ok_or_else(|| {
+        Refusal::throws(
+            b"ArithmeticError",
+            "Division of PHP_INT_MIN by -1 is not an integer",
+            line,
+        )
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2801,10 +2809,7 @@ fn array_fill(
         ));
     }
     if count > 0 && start.checked_add(count - 1).is_none() {
-        return Err(Refusal::at(
-            "array_fill() past the last int key, which PHP throws for",
-            line,
-        ));
+        return Err(crate::block::full_array(line));
     }
     let a = b.new_array(b.depth());
     for i in 0..count {

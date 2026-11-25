@@ -164,13 +164,34 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// A throwable made: its file and line, where `new` ran, and its trace, the calls in progress
-    /// with their arguments as they stand, the innermost first.
-    pub(super) fn made_throwable(&mut self, o: ObjRef, line: u32) -> Result<(), Refusal> {
+    /// with their arguments as they stand, the innermost first. Where `call` names a built-in
+    /// function and its arguments, it was made inside that call, the trace's first entry.
+    pub(super) fn made_throwable(
+        &mut self,
+        o: ObjRef,
+        call: Option<(&'static [u8], &[Value])>,
+        line: u32,
+    ) -> Result<(), Refusal> {
         let top = self.frames.len() - 1;
         let page = self.frames[top].page;
         let d = self.blocks.depth();
         let trace = self.blocks.new_array(d);
         let key = |k: &'static [u8]| Key::Str(Str::Page(k));
+        if let Some((name, given)) = call {
+            let entry = self.blocks.new_array(d);
+            self.blocks
+                .set(entry, key(b"file"), Value::Str(Str::Page(&page.path)), line)?;
+            self.blocks.set(entry, key(b"line"), Value::Int(line as i64), line)?;
+            self.blocks
+                .set(entry, key(b"function"), Value::Str(Str::Page(name)), line)?;
+            let args = self.blocks.new_array(d);
+            for &v in given {
+                self.blocks.share(v);
+                self.blocks.push(args, v, line)?;
+            }
+            self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
+            self.blocks.push(trace, Value::Array(entry), line)?;
+        }
         for i in (0..=top).rev() {
             let fr = self.frames[i];
             if fr.kind == FrameKind::Main || fr.leaving || fr.unwound {
@@ -238,6 +259,28 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             .write(At::Declared(o, throwables::LINE), Value::Int(line as i64), line)?;
         self.blocks
             .write(At::Declared(o, throwables::TRACE), Value::Array(trace), line)
+    }
+
+    /// What PHP's own code throws on `line`, which refusal `r` names: an object of its class, made
+    /// where the innermost frame is (inside the built-in function `call` names, given its
+    /// arguments, where it names one), its message set, thrown there.
+    pub(super) fn throw_named(
+        &mut self,
+        r: Refusal,
+        call: Option<(&'static [u8], &[Value])>,
+        line: u32,
+    ) -> Result<(), Refusal> {
+        let t = r.thrown.as_deref().expect("a throw");
+        let class =
+            throwables::class(&t.class.to_ascii_lowercase()).expect("one of PHP's throwables");
+        let o = self.instantiate(class, line)?;
+        self.made_throwable(o, call, line)?;
+        let d = self.blocks.depth();
+        let message = self.blocks.adopt(d, t.message.clone());
+        self.blocks
+            .write(At::Declared(o, throwables::MESSAGE), Value::Str(message), line)?;
+        self.raise(o);
+        Ok(())
     }
 
     /// The line and the page a step of the page of throwables reports at: the innermost frame

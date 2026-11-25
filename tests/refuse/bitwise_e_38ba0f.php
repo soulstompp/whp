@@ -1,2 +1,2 @@
 <?php
-var_dump(~[]); // refused here
+var_dump(~[]);
