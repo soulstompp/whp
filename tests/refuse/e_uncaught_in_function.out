@@ -1,0 +1,9 @@
+start
+
+Fatal error: Uncaught RuntimeException: deep failure in @@WHP_CORPUS@@/e_uncaught_in_function.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/e_uncaught_in_function.php(2): helper('a string longer...')
+#1 @@WHP_CORPUS@@/e_uncaught_in_function.php(2): Svc->run('a string longer...', Array)
+#2 @@WHP_CORPUS@@/e_uncaught_in_function.php(5): Svc::go()
+#3 {main}
+  thrown in @@WHP_CORPUS@@/e_uncaught_in_function.php on line 3

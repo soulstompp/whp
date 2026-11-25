@@ -17,10 +17,16 @@ struct Files {
     kept: Mutex<HashMap<PathBuf, &'static Page>>,
 }
 
-fn resolve(path: &[u8], from_dir: &[u8]) -> Option<PathBuf> {
+/// Where PHP looks for a page, as its real path: an absolute path as it is; `./` and `../` from the
+/// working directory; any other relative path in the working directory, then beside the page
+/// naming it.
+fn resolve(path: &[u8], from_dir: &[u8], cwd: &[u8]) -> Option<PathBuf> {
     let p = Path::new(OsStr::from_bytes(path));
+    let cwd = Path::new(OsStr::from_bytes(cwd));
     let p = if p.is_absolute() {
         p.to_path_buf()
+    } else if path.starts_with(b"./") || path.starts_with(b"../") || cwd.join(p).exists() {
+        cwd.join(p)
     } else {
         Path::new(OsStr::from_bytes(from_dir)).join(p)
     };
@@ -28,14 +34,14 @@ fn resolve(path: &[u8], from_dir: &[u8]) -> Option<PathBuf> {
 }
 
 impl Store for Files {
-    fn kept(&self, path: &[u8], from_dir: &[u8]) -> Option<&'static Page> {
-        let real = resolve(path, from_dir)?;
+    fn kept(&self, path: &[u8], from_dir: &[u8], cwd: &[u8]) -> Option<&'static Page> {
+        let real = resolve(path, from_dir, cwd)?;
         self.kept.lock().unwrap().get(&real).copied()
     }
 
-    fn load(&self, path: &[u8], from_dir: &[u8]) -> Result<&'static Page, Refusal> {
+    fn load(&self, path: &[u8], from_dir: &[u8], cwd: &[u8]) -> Result<&'static Page, Refusal> {
         let real =
-            resolve(path, from_dir).ok_or_else(|| Refusal::at("a page that cannot be found", 0))?;
+            resolve(path, from_dir, cwd).ok_or_else(|| Refusal::at("a page that cannot be found", 0))?;
         let mut kept = self.kept.lock().unwrap();
         if let Some(page) = kept.get(&real) {
             return Ok(page);
@@ -61,18 +67,18 @@ struct Forgetful {
 }
 
 impl Store for Forgetful {
-    fn kept(&self, _path: &[u8], _from_dir: &[u8]) -> Option<&'static Page> {
+    fn kept(&self, _path: &[u8], _from_dir: &[u8], _cwd: &[u8]) -> Option<&'static Page> {
         None
     }
 
-    fn load(&self, path: &[u8], from_dir: &[u8]) -> Result<&'static Page, Refusal> {
+    fn load(&self, path: &[u8], from_dir: &[u8], cwd: &[u8]) -> Result<&'static Page, Refusal> {
         let n = self
             .loads
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if n >= 10_000 {
             return Err(Refusal::at("the same page asked for over and over", 0));
         }
-        self.files.load(path, from_dir)
+        self.files.load(path, from_dir, cwd)
     }
 }
 
@@ -81,6 +87,40 @@ fn corpus() -> PathBuf {
         .join("../tests/pages")
         .canonicalize()
         .unwrap()
+}
+
+/// A page of a corpus as every comparer runs it: named `<page>.php` from the corpus directory,
+/// which is its working directory.
+fn entry_of(store: &impl Store, page: &Path, dir: &Path) -> Result<&'static Page, Refusal> {
+    let d = dir.as_os_str().as_bytes();
+    store.load(page.file_name().unwrap().as_bytes(), d, d)
+}
+
+/// Every `from` in `bytes` replaced by `to`.
+fn replaced(bytes: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i..].starts_with(from) {
+            out.extend_from_slice(to);
+            i += from.len();
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// A stored output as PHP gives it for a page run from `dir`: `'@@WHP_CORPUS:15@@...'` is a
+/// trace's string argument holding the directory's path, cut to its first 15 bytes, and
+/// `@@WHP_CORPUS@@` is the directory's path.
+fn expanded(stored: &[u8], dir: &Path) -> Vec<u8> {
+    let d = dir.as_os_str().as_bytes();
+    assert!(d.len() >= 15, "a corpus directory's path shorter than 15 bytes");
+    let cut = [b"'", &d[..15], b"...'"].concat();
+    let once = replaced(stored, b"'@@WHP_CORPUS:15@@...'", &cut);
+    replaced(&once, b"@@WHP_CORPUS@@", d)
 }
 
 #[test]
@@ -108,8 +148,8 @@ fn every_page_on(store: &impl Store) {
     );
     let mut wrong = Vec::new();
     for page in &pages {
-        let want = std::fs::read(page.with_extension("out")).unwrap();
-        let entry = store.load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes());
+        let want = expanded(&std::fs::read(page.with_extension("out")).unwrap(), &dir);
+        let entry = entry_of(store, page, &dir);
         let mut got = Vec::new();
         let result = entry.and_then(|p| whp::run(store, p, &mut got));
         match result {
@@ -187,12 +227,11 @@ fn every_refusal_page_gives_phps_bytes_or_is_refused_at_its_line() {
     let mut wrong = Vec::new();
     for page in &pages {
         let src = std::fs::read_to_string(page).unwrap();
-        let want = std::fs::read(page.with_extension("out")).unwrap();
+        let want = expanded(&std::fs::read(page.with_extension("out")).unwrap(), &dir);
         let exit = std::fs::read_to_string(page.with_extension("exit")).unwrap();
         let store = Files::default();
         let mut got = Vec::new();
-        let result = store
-            .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        let result = entry_of(&store, page, &dir)
             .and_then(|p| whp::run(&store, p, &mut got));
         let name = page.file_stem().unwrap().to_string_lossy();
         match (refused_at(&src), result) {
@@ -248,8 +287,7 @@ fn no_page_of_either_corpus_panics() {
             std::panic::catch_unwind(|| {
                 let store = Files::default();
                 let mut got = Vec::new();
-                let _ = store
-                    .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+                let _ = entry_of(&store, page, dir)
                     .and_then(|p| whp::run(&store, p, &mut got));
             })
             .is_err()
@@ -468,12 +506,10 @@ fn an_id_a_return_freed_is_refused_only_where_the_request_is_served() {
     let page = dir.join("obj_release_order.php");
     let want = std::fs::read(page.with_extension("out")).unwrap();
     let store = Files::default();
-    let entry = store
-        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
-        .unwrap();
+    let entry = entry_of(&store, &page, &dir).unwrap();
     let mut got = Vec::new();
     whp::run(&store, entry, &mut got).unwrap();
-    assert_eq!(got, want);
+    assert_eq!(got, expanded(&want, &dir));
 
     let mut got = Vec::new();
     let mut request = whp::Request::new(&store, entry);

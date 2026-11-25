@@ -16,9 +16,11 @@ mod drive;
 mod enums;
 mod magic;
 mod members;
+mod throwing;
 mod typed;
 
 use drive::{Drive, Inner, Puts};
+use throwing::{Fast, Thrown};
 use magic::{Asking, Hook};
 
 pub(crate) use typed::fit_value;
@@ -92,6 +94,8 @@ pub enum Wait {
         path: Vec<u8>,
         /// The directory of the page that includes it.
         from_dir: Vec<u8>,
+        /// The request's working directory, where PHP looks for a relative path first.
+        cwd: Vec<u8>,
     },
 }
 
@@ -111,11 +115,19 @@ pub struct Request<'s, S: Store + ?Sized> {
 }
 
 impl<'s, S: Store + ?Sized> Request<'s, S> {
-    /// A request for `entry`, which its host has fetched.
+    /// A request for `entry`, which its host has fetched. Its working directory is `entry`'s own
+    /// directory, as PHP's server has it, until [`Request::in_dir`] gives it another.
     pub fn new(store: &'s S, entry: &'static Page) -> Self {
         let mut machine = Machine::new(store);
+        machine.cwd = entry.dir.clone();
         machine.start(entry);
         Request { machine }
+    }
+
+    /// Gives the request its working directory, an absolute path: on the command line, the
+    /// process's. A relative include looks there first.
+    pub fn in_dir(&mut self, cwd: &[u8]) {
+        self.machine.cwd = cwd.into();
     }
 
     /// Runs the request on from where it stopped, writing its page to `sink`, until it ends or
@@ -180,9 +192,13 @@ pub fn run<S: Store + ?Sized>(
         match request.resume(sink)? {
             Step::Done(outcome) => return Ok(outcome),
             Step::Wait(Wait::Sleep(d)) => std::thread::sleep(d),
-            Step::Wait(Wait::Page { path, from_dir }) => {
+            Step::Wait(Wait::Page {
+                path,
+                from_dir,
+                cwd,
+            }) => {
                 let page = store
-                    .load(&path, &from_dir)
+                    .load(&path, &from_dir, &cwd)
                     .map_err(|r| request.failed(r))?;
                 request.loaded(page);
             }
@@ -252,6 +268,23 @@ struct Frame {
     /// The hook the frame runs for a property, with its object and the property's name: PHP calls
     /// that hook for that property of that object again only once it has returned.
     hook: Option<(ObjRef, Str, Hook)>,
+    /// The function a call runs, with the number of arguments it was given; or how a page's
+    /// run was included.
+    func: Option<(&'static Function, u32)>,
+    included: Option<IncludeKind>,
+    /// How many of the machine's calls, lists and copies under way were there when it began.
+    marks: Marks,
+}
+
+/// How long the machine's lists of what its instructions have under way were when a frame
+/// began: a throw caught in the frame, or leaving it, cuts them back to these.
+#[derive(Clone, Copy, Default)]
+struct Marks {
+    pending: u32,
+    lists: u32,
+    cloning: u32,
+    debugged: u32,
+    texting: u32,
 }
 
 /// A `foreach` walking an array or an object: by value, the array or the object it holds; by
@@ -420,6 +453,8 @@ struct Machine<'s, S: Store + ?Sized> {
     started: bool,
     /// The page the host loaded while the request waited, for the include that waited on it.
     loaded: Option<&'static Page>,
+    /// The request's working directory, where a relative include looks first.
+    cwd: Box<[u8]>,
     /// The page and line of the include the request waits at.
     waiting_at: Option<(&'static [u8], u32)>,
     /// The calls whose arguments are running, the innermost last.
@@ -468,6 +503,11 @@ struct Machine<'s, S: Store + ?Sized> {
     /// The copies of arrays a built-in's call made to write the `__toString` of their objects
     /// into before it runs.
     texting: Vec<ArrayRef>,
+    /// The throws not caught yet, the innermost last; the throwable a catch is being chosen for;
+    /// and the `finally`s running, the innermost last.
+    throws: Vec<Thrown>,
+    caught: Option<ObjRef>,
+    fasts: Vec<Fast>,
     /// Whether the holder counts are audited as the request runs, and the instructions it ran.
     #[cfg(feature = "count")]
     audits: bool,
@@ -653,6 +693,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             included: HashSet::new(),
             started: false,
             loaded: None,
+            cwd: Box::default(),
             waiting_at: None,
             pending: Vec::new(),
             returned: None,
@@ -671,6 +712,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             cloning: Vec::new(),
             debugged: Vec::new(),
             texting: Vec::new(),
+            throws: Vec::new(),
+            caught: None,
+            fasts: Vec::new(),
             #[cfg(feature = "count")]
             audits: false,
             #[cfg(feature = "count")]
@@ -728,7 +772,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let Some(p) = &c.parent else {
             return Ok(());
         };
-        if *p.key == *b"stdclass" {
+        if *p.key == *b"stdclass" || crate::throwables::class(&p.key).is_some() {
             return Ok(());
         }
         match (self.classes.get(&*p.key), p.on_page) {
@@ -784,6 +828,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if key == b"stdclass" {
             return Ok(&STD_CLASS);
         }
+        if let Some(c) = crate::throwables::class(key) {
+            return Ok(c);
+        }
         Err(Refusal::at(
             if builtins::php_has_class(key) {
                 format!(
@@ -830,6 +877,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             class: None,
             called: None,
             hook: None,
+            func: None,
+            included: None,
+            marks: Marks::default(),
         });
         self.page_statics.push(Vec::new());
         // The request's variables are walked at its end in the order the entry page's code first
@@ -908,6 +958,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 .filter_map(|d| d.given)
                 .map(|v| (Slot::Val(v), "what __debugInfo gave")),
         );
+        roots.extend(
+            self.throw_roots()
+                .into_iter()
+                .map(|v| (Slot::Val(v), "a throw or a finally under way")),
+        );
         if let Some(d) = self.blocks.audit(&roots) {
             panic!(
                 "{d}, after the instruction at {}:{line}",
@@ -951,6 +1006,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     (self.unwind(), f.code.lines[f.pc.saturating_sub(1)])
                 } else if f.leaving {
                     (self.leave(), f.code.lines[f.pc - 1])
+                } else if self.throw_here() {
+                    let line = f.code.lines[f.pc.saturating_sub(1)];
+                    (self.catch_step(line), line)
                 } else if let Some(d) = self.drives.last()
                     && d.base == self.frames.len()
                 {
@@ -964,6 +1022,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.frame().pc += 1;
                     (self.step(op, f, line, sink), line)
                 }
+            } else if self.throw_here() {
+                (self.catch_step(end_line), end_line)
             } else {
                 (self.end_step(end_line), end_line)
             };
@@ -1635,6 +1695,21 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.push(v);
             }
             Op::Refuse(what) => return Err(Refusal::at(what, line)),
+            Op::Throw => self.throw_op(line)?,
+            Op::Intrinsic(step) => self.intrinsic(step, line)?,
+            Op::Catch { class, to } => {
+                if self.caught_is(name(class)) {
+                    self.frame().pc = to as usize;
+                }
+            }
+            Op::Caught => self.take_caught(false),
+            Op::Rethrow => self.take_caught(true),
+            Op::FastCall { to, region, value } => {
+                self.fast_call(region, f.pc + 1, value);
+                self.frame().pc = to as usize;
+            }
+            Op::FastRet(region) => self.fast_ret(region),
+            Op::FastDiscard(region) => self.fast_leave(region, line)?,
             Op::StaticBind { var, id, top, end } => {
                 if let Some(c) = self.static_cell(f.page, id, top) {
                     self.blocks.share_cell(c);
@@ -1971,7 +2046,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let Some(page) = self
                     .loaded
                     .take()
-                    .or_else(|| self.store.kept(&path, &f.page.dir))
+                    .or_else(|| self.store.kept(&path, &f.page.dir, &self.cwd))
                 else {
                     // The page is loaded while the request waits; then this include runs again.
                     self.frame().pc -= 1;
@@ -1979,6 +2054,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     return Ok(Flow::Wait(Wait::Page {
                         path,
                         from_dir: f.page.dir.to_vec(),
+                        cwd: self.cwd.to_vec(),
                     }));
                 };
                 let p = self.pop();
@@ -2009,6 +2085,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         class: f.class,
                         called: f.called,
                         hook: None,
+                        func: None,
+                        included: Some(kind),
+                        marks: self.marks(),
                     });
                     self.page_statics.push(Vec::new());
                     // At the top level the included page's names join the request's, after those
@@ -2333,6 +2412,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             ));
         }
         let o = self.instantiate(class, line)?;
+        if crate::throwables::is_throwable(class) {
+            self.made_throwable(o, line)?;
+        }
         self.stack.push(Value::Object(o));
         let callee = self.constructor(class, line)?;
         self.pending.push(Pending {
@@ -2346,6 +2428,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     fn page_of(&self, class: &'static Class) -> &'static Page {
         match self.classes.get(&*class.key) {
             Some(&(c, _, page)) if std::ptr::eq(c, class) => page,
+            _ if crate::throwables::is_own(class) => crate::throwables::page(),
             _ => unreachable!("a declared class"),
         }
     }
@@ -3791,6 +3874,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             class: func.class_at.map(|i| &page.classes[i as usize]),
             called,
             hook: None,
+            func: Some((func, argc as u32)),
+            included: None,
+            marks: self.marks(),
         });
         Ok(())
     }
@@ -3966,7 +4052,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     match classes.get(key) {
                         Some(&(c, _, _)) => Some(c),
                         None if key == b"stdclass" => Some(&STD_CLASS),
-                        None => None,
+                        None => crate::throwables::class(key),
                     }
                 };
                 let scope = self.frames.last().and_then(|f| f.class);
@@ -4123,9 +4209,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// block goes, with what it gives back settled into the caller's. A destructor's value is let
     /// go, and then the queue lets go of its object; any other call's caller is given its value.
     fn leave(&mut self) -> Result<Flow, Refusal> {
+        let throwing = self.throw_here();
         let f = self.frames.pop().expect("a frame");
         let v = self.pop();
         self.live_calls -= 1;
+        if throwing {
+            // A destructor its variables' release ran threw: the throw goes on from its caller.
+            let line = f.code.lines[f.pc.saturating_sub(1)];
+            return self.left_throwing(f, v, line);
+        }
         let v = self.blocks.pop_call(v);
         self.blocks.returned();
         match f.kind {
@@ -4272,6 +4364,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// it, and no destructor runs after the unwinding. `finally` does not run.
     fn exit(&mut self, status: u8, page: &'static Page, line: u32) {
         self.status = status;
+        self.drop_throws();
         self.blocks.gc_ends();
         self.end_at = Some((page, line));
         if self.ending.is_some() {

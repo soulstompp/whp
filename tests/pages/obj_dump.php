@@ -28,5 +28,5 @@ echo "24:\n"; print_r((object) ['a' => (object) ['b' => [1, (object) []]]]); ech
 echo "26:\n"; $x = new stdClass; $arr = [$x, $x]; var_dump($arr);
 echo "27:\n"; $n1 = new stdClass; $n2 = new stdClass; $n1->o = $n2; $n2->o = $n1; var_dump($n1); print_r($n1); echo "\n";
 echo "28:\n"; class Pr { private ?Pr $child = null; protected array $list = []; } var_export(new Pr); echo "\n";
-// 29: at 5b1
+echo "29:\n"; $e = new Exception("m", 3); print_r(array_keys((array) $e)); echo "\n";
 // 30: in obj_dump_later.php

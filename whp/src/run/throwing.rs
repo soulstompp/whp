@@ -1,0 +1,639 @@
+// Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Throwing and catching, as the machine runs them: a throwable made with its file, its line and
+//! its trace; a throw unwinding the frames, each frame's variables let go as it is left, to the
+//! catch or the `finally` that takes it; and the `finally`s a return, a jump or a throw passes.
+
+use super::*;
+use crate::compile::{PRELUDE_CLASS, PropType, TypeOf};
+use crate::family;
+use crate::throwables::{self, Intrinsic};
+
+/// What a throw uncaught to the end meets: whp does not print it yet.
+pub(super) const UNCAUGHT: &str = "an uncaught throwable";
+
+/// A throwable thrown and not caught yet, which the machine holds one holder of: the depth of
+/// the frames it is at, and where it lands in the innermost frame once what that frame held
+/// above its try statement is let go.
+pub(super) struct Thrown {
+    obj: ObjRef,
+    depth: usize,
+    landing: Option<Landing>,
+}
+
+/// Where a throw lands: the try statement's region, at its catches or at its `finally`.
+#[derive(Clone, Copy)]
+struct Landing {
+    region: u32,
+    catch: bool,
+}
+
+/// A `finally` running: its frame, by its place, its try statement's region, where it goes when
+/// it ends, and the value a return keeps through it, one holder of which the record holds.
+pub(super) struct Fast {
+    frame: usize,
+    region: u32,
+    then: FastThen,
+    value: Option<Value>,
+}
+
+/// Where a `finally` goes when it ends: back to an instruction, or on with a throw, one holder
+/// of which the record holds.
+enum FastThen {
+    Back(usize),
+    Throw(ObjRef),
+}
+
+impl<S: Store + ?Sized> Machine<'_, S> {
+    /// How long the lists of what instructions have under way are now.
+    pub(super) fn marks(&self) -> Marks {
+        Marks {
+            pending: self.pending.len() as u32,
+            lists: self.lists.len() as u32,
+            cloning: self.cloning.len() as u32,
+            debugged: self.debugged.len() as u32,
+            texting: self.texting.len() as u32,
+        }
+    }
+
+    /// What instructions had under way since `m` let go: the calls whose arguments were running,
+    /// the lists being written, the copies `clone` and the printers were making.
+    fn cut_to(&mut self, m: Marks) {
+        for p in self.pending.split_off(m.pending as usize) {
+            for (_, c) in p.cells {
+                self.blocks.release_cell_temp(c);
+            }
+        }
+        for c in self.lists.split_off(m.lists as usize) {
+            self.blocks.release_cell_temp(c);
+        }
+        self.cloning.truncate(m.cloning as usize);
+        for d in self.debugged.split_off(m.debugged as usize) {
+            if let Some(v) = d.given {
+                self.blocks.release_temp(v);
+            }
+        }
+        self.texting.truncate(m.texting as usize);
+        if let Some(c) = self.returned.take() {
+            self.blocks.release_cell_temp(c);
+        }
+    }
+
+    /// The values the machine holds for throws and `finally`s, for the audit.
+    #[cfg(feature = "count")]
+    pub(super) fn throw_roots(&self) -> Vec<Value> {
+        let mut out: Vec<Value> = self.throws.iter().map(|t| Value::Object(t.obj)).collect();
+        out.extend(self.caught.map(Value::Object));
+        for f in &self.fasts {
+            out.extend(f.value);
+            if let FastThen::Throw(o) = f.then {
+                out.push(Value::Object(o));
+            }
+        }
+        out
+    }
+
+    /// `o`, a throwable whose holder the caller gives, thrown at the frames' depth now.
+    pub(super) fn raise(&mut self, o: ObjRef) {
+        self.throws.push(Thrown {
+            obj: o,
+            depth: self.frames.len(),
+            landing: None,
+        });
+    }
+
+    /// Whether a throw is at the innermost frame, which handles it before its next instruction.
+    pub(super) fn throw_here(&self) -> bool {
+        self.throws
+            .last()
+            .is_some_and(|t| t.depth == self.frames.len())
+    }
+
+    /// Two throws at one depth: one thrown in a destructor while another unwound, now out of the
+    /// destructor. The later replaces the earlier, which becomes the end of its chain of previous
+    /// throwables.
+    fn merge_throws(&mut self, line: u32) -> Result<(), Refusal> {
+        while let [.., a, b] = &self.throws[..]
+            && a.depth == b.depth
+        {
+            let newer = self.throws.pop().expect("a throw");
+            let older = self.throws.pop().expect("a throw");
+            self.chain(newer.obj, older.obj, line)?;
+            self.throws.push(Thrown {
+                landing: None,
+                ..newer
+            });
+        }
+        Ok(())
+    }
+
+    /// `older` set as the previous throwable at the end of `newer`'s chain, the holder the caller
+    /// gives going with it; where it is in that chain already, or `newer` in its, it is let go.
+    fn chain(&mut self, newer: ObjRef, older: ObjRef, line: u32) -> Result<(), Refusal> {
+        let previous = |b: &Blocks, o: ObjRef| match b.slot(At::Declared(o, throwables::PREVIOUS)) {
+            Some(s) => match b.deref(s) {
+                Value::Object(p) => Some(p),
+                _ => None,
+            },
+            None => None,
+        };
+        let in_chain = |b: &Blocks, from: ObjRef, o: ObjRef| {
+            let mut at = Some(from);
+            while let Some(x) = at {
+                if x == o {
+                    return true;
+                }
+                at = previous(b, x);
+            }
+            false
+        };
+        if in_chain(&self.blocks, newer, older) || in_chain(&self.blocks, older, newer) {
+            self.blocks.release(Value::Object(older));
+            return Ok(());
+        }
+        let mut last = newer;
+        while let Some(p) = previous(&self.blocks, last) {
+            last = p;
+        }
+        self.blocks.write(
+            At::Declared(last, throwables::PREVIOUS),
+            Value::Object(older),
+            line,
+        )
+    }
+
+    /// A throwable made: its file and line, where `new` ran, and its trace, the calls in progress
+    /// with their arguments as they stand, the innermost first.
+    pub(super) fn made_throwable(&mut self, o: ObjRef, line: u32) -> Result<(), Refusal> {
+        let top = self.frames.len() - 1;
+        let page = self.frames[top].page;
+        let d = self.blocks.depth();
+        let trace = self.blocks.new_array(d);
+        let key = |k: &'static [u8]| Key::Str(Str::Page(k));
+        for i in (0..=top).rev() {
+            let fr = self.frames[i];
+            if fr.kind == FrameKind::Main || fr.leaving {
+                continue;
+            }
+            let caller = (0..i).rev().map(|c| self.frames[c]).find(|c| !c.leaving);
+            let entry = self.blocks.new_array(d);
+            if let Some(c) = caller {
+                let at = c.code.lines[c.pc.saturating_sub(1)];
+                self.blocks
+                    .set(entry, key(b"file"), Value::Str(Str::Page(&c.page.path)), line)?;
+                self.blocks.set(entry, key(b"line"), Value::Int(at as i64), line)?;
+            }
+            if let Some(kind) = fr.included {
+                let name: &'static [u8] = match kind {
+                    IncludeKind::Include => b"include",
+                    IncludeKind::IncludeOnce => b"include_once",
+                    IncludeKind::Require => b"require",
+                    IncludeKind::RequireOnce => b"require_once",
+                };
+                // A run of a page the throwable was not made in shows the page it runs.
+                if i != top {
+                    let args = self.blocks.new_array(d);
+                    self.blocks
+                        .push(args, Value::Str(Str::Page(&fr.page.path)), line)?;
+                    self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
+                }
+                self.blocks
+                    .set(entry, key(b"function"), Value::Str(Str::Page(name)), line)?;
+            } else if let Some((func, argc)) = fr.func {
+                self.blocks
+                    .set(entry, key(b"function"), Value::Str(Str::Page(&func.name)), line)?;
+                if let Some(class) = fr.class {
+                    self.blocks
+                        .set(entry, key(b"class"), Value::Str(Str::Page(&class.name)), line)?;
+                    let kind: &'static [u8] = if func.is_static { b"::" } else { b"->" };
+                    self.blocks
+                        .set(entry, key(b"type"), Value::Str(Str::Page(kind)), line)?;
+                }
+                if argc as usize > func.params.len() {
+                    return Err(Refusal::at(
+                        "a trace of a call given more arguments than it names",
+                        line,
+                    ));
+                }
+                let args = self.blocks.new_array(d);
+                for &p in &func.params[..argc as usize] {
+                    let v = self
+                        .blocks
+                        .var(fr.scope, &fr.page.names[p as usize])
+                        .unwrap_or(Value::Null);
+                    self.blocks.share(v);
+                    self.blocks.push(args, v, line)?;
+                }
+                self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
+            }
+            self.blocks.push(trace, Value::Array(entry), line)?;
+        }
+        let file = Value::Str(Str::Page(&page.path));
+        self.blocks.write(At::Declared(o, throwables::FILE), file, line)?;
+        self.blocks
+            .write(At::Declared(o, throwables::LINE), Value::Int(line as i64), line)?;
+        self.blocks
+            .write(At::Declared(o, throwables::TRACE), Value::Array(trace), line)
+    }
+
+    /// The line and the page a step of the page of throwables reports at: the innermost frame
+    /// that is not that page's, as PHP reports what its own code meets at its caller's.
+    fn caller_at(&self, line: u32) -> (u32, &'static [u8]) {
+        let prelude = throwables::page();
+        self.frames
+            .iter()
+            .rev()
+            .find(|f| !std::ptr::eq(f.page, prelude))
+            .map_or((line, b"" as &[u8]), |f| {
+                (f.code.lines[f.pc.saturating_sub(1)], &f.page.path)
+            })
+    }
+
+    /// One of whp's own steps the page of throwables calls.
+    pub(super) fn intrinsic(&mut self, step: Intrinsic, line: u32) -> Result<(), Refusal> {
+        let (at, file) = self.caller_at(line);
+        let refuse = |what: &str| Err(Refusal::at(what, at).in_file(file));
+        let (of, nullable, shown): (TypeOf, bool, &[u8]) = match step {
+            Intrinsic::TraceText => return refuse("a throwable's trace as text"),
+            Intrinsic::Argc => {
+                let given = self.frames.last().and_then(|f| f.func).map_or(0, |(_, n)| n);
+                self.stack.push(Value::Int(given as i64));
+                return Ok(());
+            }
+            Intrinsic::SetPrevious => {
+                let v = self.pop();
+                let scope = self.frames.last().expect("a frame").scope;
+                let Some(Value::Object(this)) = self.blocks.var(scope, b"this") else {
+                    unreachable!("a throwable's constructor")
+                };
+                self.blocks.write(At::Declared(this, throwables::PREVIOUS), v, line)?;
+                self.stack.push(Value::Null);
+                return Ok(());
+            }
+            Intrinsic::Str => (TypeOf::Str, false, b"string"),
+            Intrinsic::Int => (TypeOf::Int, false, b"int"),
+            Intrinsic::NullableStr => (TypeOf::Str, true, b"?string"),
+            Intrinsic::NullableInt => (TypeOf::Int, true, b"?int"),
+            Intrinsic::Previous => (TypeOf::Class(b"throwable".as_slice().into()), true, b"?Throwable"),
+        };
+        let v = self.pop();
+        if matches!(v, Value::Null) && !nullable {
+            return refuse("null given to a throwable's constructor, a deprecation PHP prints");
+        }
+        let t = PropType {
+            of,
+            nullable,
+            shown: shown.into(),
+        };
+        let d = self.blocks.depth();
+        match self.fit(&t, v, d, line) {
+            Ok(v) => {
+                self.stack.push(v);
+                Ok(())
+            }
+            Err(_) => refuse("an argument a throwable's constructor does not take, an error PHP throws"),
+        }
+    }
+
+    /// `throw`: the value on top of the stack thrown, where it is a throwable.
+    pub(super) fn throw_op(&mut self, line: u32) -> Result<(), Refusal> {
+        match self.pop() {
+            Value::Object(o) if throwables::is_throwable(self.blocks.class_of(o)) => {
+                self.raise(o);
+                Ok(())
+            }
+            v => {
+                self.blocks.release_temp(v);
+                Err(Refusal::at(
+                    "a throw of something that is not a throwable, an error PHP throws",
+                    line,
+                ))
+            }
+        }
+    }
+
+    /// `catch`'s test: whether the throwable caught is of the class lowercased `key` names.
+    pub(super) fn caught_is(&self, key: &[u8]) -> bool {
+        let o = self.caught.expect("a throwable caught");
+        let find = |k: &[u8]| self.declared_class(k);
+        family::is_a(&find, self.blocks.class_of(o), key)
+    }
+
+    /// The throwable caught, pushed, or, where `on`, thrown on.
+    pub(super) fn take_caught(&mut self, on: bool) {
+        let o = self.caught.take().expect("a throwable caught");
+        match on {
+            true => self.raise(o),
+            false => self.stack.push(Value::Object(o)),
+        }
+    }
+
+    /// A `finally` run from the frame now, coming back to `back`; where `value`, the value on top
+    /// of the stack kept through it.
+    pub(super) fn fast_call(&mut self, region: u32, back: usize, value: bool) {
+        let value = value.then(|| self.pop());
+        self.fasts.push(Fast {
+            frame: self.frames.len() - 1,
+            region,
+            then: FastThen::Back(back),
+            value,
+        });
+    }
+
+    /// The end of a `finally`: back where it was run from, its value pushed again, or its throw
+    /// thrown on.
+    pub(super) fn fast_ret(&mut self, region: u32) {
+        let f = self.fasts.pop().expect("a finally running");
+        debug_assert!(f.region == region && f.frame == self.frames.len() - 1);
+        match f.then {
+            FastThen::Back(pc) => {
+                if let Some(v) = f.value {
+                    self.stack.push(v);
+                }
+                self.frame().pc = pc;
+            }
+            FastThen::Throw(o) => self.raise(o),
+        }
+    }
+
+    /// A `finally` left for good, by a return or by a throw from inside it: what it ran for is
+    /// let go, and where that was a throw and `over` is thrown now, it ends `over`'s chain.
+    fn fast_discard(&mut self, frame: usize, region: u32, over: Option<ObjRef>, line: u32) -> Result<(), Refusal> {
+        let Some(n) = self
+            .fasts
+            .iter()
+            .rposition(|f| f.frame == frame && f.region == region)
+        else {
+            return Ok(());
+        };
+        let f = self.fasts.remove(n);
+        if let Some(v) = f.value {
+            self.blocks.release_temp(v);
+        }
+        if let FastThen::Throw(o) = f.then {
+            match over {
+                Some(newer) => self.chain(newer, o, line)?,
+                None => self.blocks.release(Value::Object(o)),
+            }
+        }
+        Ok(())
+    }
+
+    /// `FastDiscard`: the innermost frame's `finally` of `region` left by a return.
+    pub(super) fn fast_leave(&mut self, region: u32, line: u32) -> Result<(), Refusal> {
+        self.fast_discard(self.frames.len() - 1, region, None, line)
+    }
+
+    /// One step of a throw at the innermost frame: where the frame has a try statement around
+    /// the instruction that threw, what the frame holds above the statement is let go and the
+    /// throw lands at its catches or its `finally`; where it has none, the frame is unwound and
+    /// left, its variables let go in the order a return lets them go.
+    pub(super) fn catch_step(&mut self, line: u32) -> Result<Flow, Refusal> {
+        self.merge_throws(line)?;
+        let Some(fi) = self.frames.len().checked_sub(1) else {
+            return Err(self.uncaught());
+        };
+        let f = self.frames[fi];
+        if f.unwound {
+            return self.throw_out(line);
+        }
+        let landing = self.throws.last().expect("a throw").landing;
+        if let Some(l) = landing {
+            let t = self.throws.pop().expect("a throw");
+            let r = f.code.tries[l.region as usize];
+            if l.catch {
+                self.caught = Some(t.obj);
+                self.frame().pc = r.catches.expect("catches") as usize;
+            } else {
+                self.fasts.push(Fast {
+                    frame: fi,
+                    region: l.region,
+                    then: FastThen::Throw(t.obj),
+                    value: None,
+                });
+                self.frame().pc = r.finally.expect("a finally").0 as usize;
+            }
+            return Ok(Flow::Go);
+        }
+        // The calls the machine was making for the instruction that threw are given up.
+        while let Some(d) = self.drives.last()
+            && d.base >= self.frames.len()
+        {
+            if d.debugging() {
+                return Err(Refusal::at(
+                    "a throw out of __debugInfo, which PHP makes a fatal error",
+                    line,
+                ));
+            }
+            self.drives.pop();
+        }
+        let at = f.pc.saturating_sub(1) as u32;
+        let obj = self.throws.last().expect("a throw").obj;
+        for (ri, r) in f.code.tries.iter().enumerate().rev() {
+            if !r.holds(at) {
+                continue;
+            }
+            let in_body = at < r.catches.unwrap_or(r.end);
+            let catch = in_body && r.catches.is_some();
+            if catch || (at < r.end && r.finally.is_some()) {
+                self.cut_frame(&f, r.stack as usize, r.walks as usize);
+                self.throws.last_mut().expect("a throw").landing = Some(Landing {
+                    region: ri as u32,
+                    catch,
+                });
+                return Ok(Flow::Go);
+            }
+            if r.finally.is_some_and(|(start, _)| at >= start) {
+                // The throw leaves a `finally` running, which ends there.
+                self.fast_discard(fi, ri as u32, Some(obj), line)?;
+            }
+        }
+        self.unwind_for_throw(fi, line)
+    }
+
+    /// What frame `f` holds above `stack` operands and `walks` walks of its own let go, and what
+    /// its instructions had under way.
+    fn cut_frame(&mut self, f: &Frame, stack: usize, walks: usize) {
+        let held: Vec<Value> = self.stack.drain((f.base + stack).min(self.stack.len())..).collect();
+        for v in held {
+            self.blocks.release_temp(v);
+        }
+        while self.walks.len() > f.walks + walks {
+            let w = self.walks.pop().expect("a walk");
+            self.end_walk(w);
+        }
+        self.cut_to(f.marks);
+    }
+
+    /// The first step of leaving frame `fi`, which has no try statement to take the throw: what
+    /// it holds is let go, a call's variables in the order a return lets them go. A constructor
+    /// that `new` called leaves its object with no destructor to run.
+    fn unwind_for_throw(&mut self, fi: usize, line: u32) -> Result<Flow, Refusal> {
+        let f = self.frames[fi];
+        match f.kind {
+            FrameKind::Main => return Err(self.uncaught()),
+            FrameKind::Collected => {
+                return Err(Refusal::at("a cycle collection PHP runs on its own", line));
+            }
+            _ => {}
+        }
+        self.frame().unwound = true;
+        self.frame().kept = None;
+        self.cut_frame(&f, 0, 0);
+        if let Some(c) = f.kept {
+            self.blocks.release_cell(c);
+        }
+        if f.kind == FrameKind::Include {
+            for (_, c) in self.page_statics.pop().expect("a page's run") {
+                self.blocks.release_cell(c);
+            }
+            return Ok(Flow::Go);
+        }
+        let this = self.blocks.remove_var(f.scope, b"this");
+        if let (Some(s), Some((func, _)), Some(caller)) = (this, f.func, fi.checked_sub(1)) {
+            let c = self.frames[caller];
+            if *func.key == *b"__construct"
+                && matches!(c.code.ops.get(c.pc.wrapping_sub(1)), Some(Op::CallMethod { keep: true, .. }))
+                && let Value::Object(o) = self.blocks.deref(s)
+            {
+                self.blocks.never_destruct(o);
+            }
+        }
+        for &n in &f.code.vars {
+            if let Some(s) = self.blocks.remove_var(f.scope, &f.page.names[n as usize]) {
+                self.blocks.release_slot_held(s);
+            }
+        }
+        for name in self.blocks.take_named(f.scope) {
+            if let Some(s) = self.blocks.remove_var(f.scope, &name) {
+                self.blocks.release_slot_held(s);
+            }
+        }
+        if self.blocks.vars_hold_object(f.scope) {
+            return Err(Refusal::at(UNKNOWN_ORDER, line));
+        }
+        self.blocks.release_vars(f.scope);
+        if let Some(this) = this {
+            match f.kind {
+                FrameKind::Destructor => self.blocks.release_slot_temp(this),
+                _ => self.blocks.release_slot_held(this),
+            }
+        }
+        Ok(Flow::Go)
+    }
+
+    /// The last step of leaving a frame a throw unwound: it goes, and the throw is at its caller,
+    /// settled into the caller's block where the frame was a call's.
+    fn throw_out(&mut self, line: u32) -> Result<Flow, Refusal> {
+        let f = self.frames.pop().expect("a frame");
+        let n = self.frames.len();
+        while self.fasts.last().is_some_and(|x| x.frame >= n) {
+            let x = self.fasts.pop().expect("a finally");
+            if let Some(v) = x.value {
+                self.blocks.release_temp(v);
+            }
+            if let FastThen::Throw(o) = x.then {
+                self.blocks.release(Value::Object(o));
+            }
+        }
+        match f.kind {
+            FrameKind::Include => self.include_ends(),
+            FrameKind::Function | FrameKind::Destructor | FrameKind::Collected => {
+                self.live_calls -= 1;
+                let t = self.throws.last().expect("a throw").obj;
+                let v = self.blocks.pop_call(Value::Object(t));
+                let Value::Object(t) = v else {
+                    unreachable!("a throwable")
+                };
+                self.throws.last_mut().expect("a throw").obj = t;
+                if f.kind == FrameKind::Destructor {
+                    let (o, owed) = self.dying.pop().expect("a running destructor");
+                    self.blocks.after_destructor(o, owed);
+                }
+            }
+            FrameKind::Main => unreachable!("the page's own frame"),
+        }
+        self.throw_left(line)
+    }
+
+    /// A throw out of the innermost frame, which went: it is at the caller.
+    fn throw_left(&mut self, line: u32) -> Result<Flow, Refusal> {
+        let t = self.throws.last_mut().expect("a throw");
+        t.depth -= 1;
+        t.landing = None;
+        self.merge_throws(line)?;
+        Ok(Flow::Go)
+    }
+
+    /// A call returning while a throw is at its frame, out of a destructor its variables' release
+    /// ran: once it has gone, its value let go, the throw is at its caller.
+    pub(super) fn left_throwing(&mut self, f: Frame, v: Value, line: u32) -> Result<Flow, Refusal> {
+        self.blocks.release_temp(v);
+        if let Some(c) = f.kept {
+            self.blocks.release_cell(c);
+        }
+        let t = self.throws.last().expect("a throw").obj;
+        let Value::Object(t) = self.blocks.pop_call(Value::Object(t)) else {
+            unreachable!("a throwable")
+        };
+        self.throws.last_mut().expect("a throw").obj = t;
+        self.blocks.returned();
+        match f.kind {
+            FrameKind::Destructor => {
+                let (o, owed) = self.dying.pop().expect("a running destructor");
+                self.blocks.after_destructor(o, owed);
+            }
+            FrameKind::Collected => {
+                return Err(Refusal::at("a cycle collection PHP runs on its own", line));
+            }
+            _ => {}
+        }
+        self.throw_left(line)
+    }
+
+    /// A throw that no frame took: whp does not print it yet, and refuses it at the line PHP
+    /// names, where it was made.
+    fn uncaught(&self) -> Refusal {
+        let t = self.throws.last().expect("a throw");
+        let at = |i: u32| self.blocks.slot(At::Declared(t.obj, i)).map(|s| self.blocks.deref(s));
+        let line = match at(throwables::LINE) {
+            Some(Value::Int(n)) => n as u32,
+            _ => 0,
+        };
+        let r = Refusal::at(UNCAUGHT, line);
+        match at(throwables::FILE) {
+            Some(Value::Str(s)) => r.in_file(self.blocks.bytes(s)),
+            _ => r,
+        }
+    }
+
+    /// `exit` lets go of every throw and every `finally` under way: none of them runs.
+    pub(super) fn drop_throws(&mut self) {
+        for t in std::mem::take(&mut self.throws) {
+            self.blocks.release(Value::Object(t.obj));
+        }
+        if let Some(o) = self.caught.take() {
+            self.blocks.release(Value::Object(o));
+        }
+        for f in std::mem::take(&mut self.fasts) {
+            if let Some(v) = f.value {
+                self.blocks.release(v);
+            }
+            if let FastThen::Throw(o) = f.then {
+                self.blocks.release(Value::Object(o));
+            }
+        }
+    }
+
+    /// The method a class's table names, and the page that declares it: one of PHP's throwables'
+    /// where the class inherits it from one.
+    pub(super) fn prelude_func(at: crate::compile::MethodRef) -> Option<(&'static Page, &'static Function)> {
+        if at.class == crate::compile::OWN_CLASS {
+            return None;
+        }
+        let k = at.class.checked_sub(PRELUDE_CLASS)? as usize;
+        let page = throwables::page();
+        Some((page, &page.classes[k].methods[at.method as usize]))
+    }
+}

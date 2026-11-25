@@ -30,7 +30,6 @@ const REJECTED: &str = "a class PHP rejects as it is declared";
 const TEMP_WRITE: &str = "a write to a temporary value";
 const CLASSES: &str = "classes";
 const OBJECTS: &str = "objects";
-const EXCEPTIONS: &str = "exceptions";
 /// What a `return` meets where its method's return type rejects it: a value from a void method,
 /// or none from one of any other type.
 const RETURN_REJECTED: &str =
@@ -324,6 +323,54 @@ pub struct MethodRef {
 /// own.
 pub const OWN_CLASS: u32 = u32::MAX;
 
+/// The first class of a [`MethodRef`] to a method of one of PHP's throwables, which a class of
+/// another page inherits: the class is this plus its place on the page of throwables.
+pub const PRELUDE_CLASS: u32 = 1 << 30;
+
+thread_local! {
+    /// Whether the thread compiles the page of PHP's throwables, which declares PHP's own names
+    /// and calls whp's own steps.
+    static PRELUDE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn in_prelude() -> bool {
+    PRELUDE.with(|p| p.get())
+}
+
+/// Whether PHP has a class of lowercased name `key` that the page being compiled does not
+/// declare: none, for the page of throwables, which declares them.
+fn php_has(key: &[u8]) -> bool {
+    !in_prelude() && builtins::php_has_class(key)
+}
+
+/// A method of a parent's table as its child on another page names it: one of PHP's throwables'
+/// by its class's place from [`PRELUDE_CLASS`] on, where `from_prelude`.
+fn exported_ref(at: MethodRef, from_prelude: bool) -> MethodRef {
+    match from_prelude && at.class != OWN_CLASS {
+        true => MethodRef {
+            class: at.class + PRELUDE_CLASS,
+            ..at
+        },
+        false => at,
+    }
+}
+
+/// An entry of a parent's table as its child names it ([`exported_ref`]).
+fn exported(m: &MethodEntry, from_prelude: bool) -> MethodEntry {
+    MethodEntry {
+        at: exported_ref(m.at, from_prelude),
+        ..m.clone()
+    }
+}
+
+/// The place on the page of throwables of the class lowercased `key` names, outside that page.
+fn prelude_at(key: &[u8]) -> Option<usize> {
+    if in_prelude() {
+        return None;
+    }
+    crate::throwables::class_at(key)
+}
+
 /// A method in a class's table: its lowercased name and its name as declared, who may call it,
 /// the classes it belongs to by lowercased name (as [`PropInfo`] has them), whether it is static,
 /// and where it is.
@@ -510,10 +557,33 @@ impl Function {
 pub struct Code {
     pub ops: Vec<Op>,
     pub lines: Vec<u32>,
+    /// Its `try` statements, in the order they begin.
+    pub tries: Vec<TryRegion>,
     /// A function's variables, by name, in the order a returning call lets them go: its
     /// parameters, then the others in the order PHP numbers them. A page's, in the order its code
     /// first names them, as the request's end walks them.
     pub vars: Vec<u32>,
+}
+
+/// A `try` statement's instructions: its body from `start`, its catches tested from `catches`,
+/// to `end`, and its `finally` from the first of `finally` to its `FastRet`, the second. A throw
+/// caught there leaves the operand stack and the walks as deep as they were at the statement,
+/// `stack` and `walks` above its frame's own.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TryRegion {
+    pub start: u32,
+    pub catches: Option<u32>,
+    pub end: u32,
+    pub finally: Option<(u32, u32)>,
+    pub stack: u32,
+    pub walks: u32,
+}
+
+impl TryRegion {
+    /// Whether the instruction at `at` is in its body, its catches or its `finally`.
+    pub fn holds(&self, at: u32) -> bool {
+        at >= self.start && at < self.finally.map_or(self.end, |(_, ret)| ret)
+    }
 }
 
 /// A literal a page holds.
@@ -668,6 +738,33 @@ pub enum Op {
     BindReturned(Path),
     /// Refuses the page when it is reached, as PHP stops or speaks only there.
     Refuse(&'static str),
+    /// `throw`: pops a throwable and throws it.
+    Throw,
+    /// One of whp's own steps the page of PHP's throwables calls: it pops its argument, if it
+    /// takes one, and pushes what it gives.
+    Intrinsic(crate::throwables::Intrinsic),
+    /// Jumps to `to` where the throwable caught is of the class lowercased name `class` names.
+    Catch {
+        class: u32,
+        to: u32,
+    },
+    /// Pushes the throwable caught: a catch took it.
+    Caught,
+    /// Throws on the throwable caught, which no catch took.
+    Rethrow,
+    /// Runs the `finally` of try statement `region`, from `to`, then comes back to the next
+    /// instruction; where `value`, the value on top of the stack is kept until it comes back.
+    FastCall {
+        to: u32,
+        region: u32,
+        value: bool,
+    },
+    /// The end of the `finally` of try statement `region`: back where it was run from, or the
+    /// throwable it ran for thrown on.
+    FastRet(u32),
+    /// Leaves the `finally` of try statement `region` running, for good: what it ran for is let
+    /// go.
+    FastDiscard(u32),
     /// `static $var = …;`, the static numbered `id` on its page: where it is set, the variable is
     /// bound to it and the initializer jumped over, to `end`. A function's statics are the
     /// request's; a page's top-level ones (`top`) belong to that run of the page.
@@ -906,7 +1003,13 @@ const WALK_PER_SYMBOL: usize = 4 * 1024;
 /// thread of its own, whose stack holds the most deeply nested page PHP parses, and compiled on
 /// another, whose stack holds the page's nesting, whatever stack the caller runs on.
 pub fn compile_page(path: &[u8], source: &[u8]) -> Result<Page, Refusal> {
-    on_thread(path, PARSE_STACK, || parsed(path, source))
+    on_thread(path, PARSE_STACK, || parsed(path, source, false))
+}
+
+/// Compiles the page of PHP's throwables, which declares PHP's own classes and calls whp's own
+/// steps by name.
+pub(crate) fn compile_prelude(source: &[u8]) -> Result<Page, Refusal> {
+    on_thread(b"", PARSE_STACK, || parsed(b"", source, true))
 }
 
 /// Runs `f` on a thread of its own with `stack`, and gives back what it gives.
@@ -935,7 +1038,7 @@ fn on_thread<T: Send>(
 
 /// Parses a page, then compiles it on a thread whose stack holds its nesting. A page refused
 /// here is let go here, on the parser's stack.
-fn parsed(path: &[u8], source: &[u8]) -> Result<Page, Refusal> {
+fn parsed(path: &[u8], source: &[u8], prelude: bool) -> Result<Page, Refusal> {
     let refuse = |what: String, line: u32| Refusal {
         what,
         file: String::from_utf8_lossy(path).into_owned(),
@@ -951,7 +1054,10 @@ fn parsed(path: &[u8], source: &[u8]) -> Result<Page, Refusal> {
         return Err(refuse(e.what.clone(), e.line));
     }
     let stack = WALK_STACK + crate::parse::deepest() as usize * WALK_PER_SYMBOL;
-    on_thread(path, stack, move || compiled(path, stmts, unparsed))
+    on_thread(path, stack, move || {
+        PRELUDE.with(|p| p.set(prelude));
+        compiled(path, stmts, unparsed)
+    })
 }
 
 /// Compiles a parsed page, and lets its tree go.
@@ -1152,6 +1258,28 @@ struct Emitter {
     null_jumps: Vec<usize>,
     /// The method's return type, which each of its returns is checked against.
     returns: Returns,
+    /// The try statements open around the next instruction, the innermost last.
+    tries: Vec<TryCtx>,
+    /// The `FastCall`s a return or a jump made through a `finally` not yet compiled: its try
+    /// statement's region, and the instruction.
+    fast_calls: Vec<(u32, usize)>,
+}
+
+/// A try statement open around the instructions being compiled: its region, how many loops were
+/// open around it, which of its parts is being compiled, and whether it has a `finally`.
+#[derive(Clone, Copy)]
+struct TryCtx {
+    region: u32,
+    loops: usize,
+    part: TryPart,
+    finally: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TryPart {
+    Body,
+    Catch,
+    Finally,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1239,6 +1367,12 @@ impl Emitter {
                 id,
                 top,
                 end: target,
+            },
+            Op::Catch { class, .. } => Op::Catch { class, to: target },
+            Op::FastCall { region, value, .. } => Op::FastCall {
+                to: target,
+                region,
+                value,
             },
             op => unreachable!("patching {op:?}"),
         };
@@ -1891,7 +2025,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 own_needs.push(n);
             } else if kind == ClassKind::Interface && matches!(&*k, b"unitenum" | b"backedenum") {
                 // Rejected as the class is linked.
-            } else if kind == ClassKind::Interface && builtins::php_has_class(&k) {
+            } else if kind == ClassKind::Interface && php_has(&k) {
                 return refuse_at(self, CLASSES, class_line);
             }
         }
@@ -1911,7 +2045,11 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                         // when the statement runs.
                         (state[j] == Linking::Done).then_some(j)
                     }
-                    Ok(None) if builtins::php_has_class(&pkey) => {
+                    // One of PHP's throwables, which every page has.
+                    Ok(None) if prelude_at(&pkey).is_some() => {
+                        prelude_at(&pkey).map(|k| PRELUDE_CLASS as usize + k)
+                    }
+                    Ok(None) if php_has(&pkey) => {
                         return refuse_at(self, CLASSES, class_line);
                     }
                     Ok(None) => {
@@ -1936,7 +2074,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         // one that names an interface is.
         let stringable = self.classes[i].methods.iter().any(|f| *f.key == *b"__tostring");
         let hoisted = self.classes[i].hoisted
-            && parent.is_none_or(|j| self.classes[j].hoisted && j < i)
+            && parent.is_none_or(|j| j >= PRELUDE_CLASS as usize || (self.classes[j].hoisted && j < i))
             && self.classes[i].kin.needs.is_empty()
             && self.classes[i].kin.kind != ClassKind::Enum
             && !stringable;
@@ -1948,6 +2086,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             c.kin.needs.remove(n);
         }
         if let Some(j) = parent
+            && j < PRELUDE_CLASS as usize
             && let Some(p) = &mut c.parent
         {
             p.on_page = Some(j as u32);
@@ -1994,7 +2133,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             .collect();
         // What it extends and implements must be of the kind it names.
         if let Some(j) = parent {
-            let p = &self.classes[j];
+            let p = self.cls(j);
             if p.kin.kind != ClassKind::Class || p.is_final {
                 return rejected(class_line);
             }
@@ -2015,7 +2154,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         // Its interfaces, in `class_implements`'s order: its parent's, then those it names, then
         // what each of those extends, nearest last.
         let mut interfaces: Vec<Named> = match parent {
-            Some(j) => self.classes[j].kin.interfaces.clone(),
+            Some(j) => self.cls(j).kin.interfaces.clone(),
             None => Vec::new(),
         };
         let add = |list: &mut Vec<Named>, k: &[u8], n: &[u8]| {
@@ -2060,14 +2199,15 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             .collect();
         let (mut props, mut info, mut defaults) = match parent {
             Some(j) => {
-                let p = &self.classes[j];
+                let p = self.cls(j);
                 (p.props.clone(), p.info.clone(), p.defaults.clone())
             }
             None => (c.props.clone(), c.info.clone(), c.defaults.clone()),
         };
         let mut table = c.table.clone();
         if let Some(j) = parent {
-            let p = &self.classes[j];
+            let p = self.cls(j);
+            let from_prelude = j >= PRELUDE_CLASS as usize;
             // Properties: the parent's first; one redeclared takes the parent's place.
             for (n, name) in c.props.iter().enumerate() {
                 let mine = &c.info[n];
@@ -2151,12 +2291,12 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 let mine = &table[n];
                 let traits = self.class_lines[i].from_trait[mine.at.method as usize];
                 if mine.is_abstract && traits && !theirs.is_abstract {
-                    table[n] = theirs.clone();
+                    table[n] = exported(theirs, from_prelude);
                     continue;
                 }
                 let line = method_line(self, mine.at);
                 let f = &c.methods[mine.at.method as usize];
-                let g = &self.classes[theirs.at.class as usize].methods[theirs.at.method as usize];
+                let g = self.method_of(exported(theirs, from_prelude).at);
                 if theirs.is_final
                     || theirs.is_static != mine.is_static
                     || rank(mine.vis) > rank(theirs.vis)
@@ -2168,7 +2308,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             }
             for theirs in &p.table {
                 if !table.iter().any(|m| m.key == theirs.key) {
-                    table.push(theirs.clone());
+                    table.push(exported(theirs, from_prelude));
                 }
             }
         }
@@ -2202,8 +2342,11 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                         if mine.is_abstract {
                             continue;
                         }
-                        let line = method_line(self, mine.at);
-                        let f = &self.classes[mine.at.class as usize].methods[mine.at.method as usize];
+                        let line = match mine.at.class >= PRELUDE_CLASS {
+                            true => class_line,
+                            false => method_line(self, mine.at),
+                        };
+                        let f = self.method_of(mine.at);
                         let g = &self.classes[j].methods[theirs.at.method as usize];
                         if theirs.is_static != mine.is_static
                             || mine.vis != Visibility::Public
@@ -2238,10 +2381,14 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             return rejected(class_line);
         }
         let (ctor, dtor) = match parent {
-            Some(j) => (c.ctor.or(self.classes[j].ctor), c.dtor.or(self.classes[j].dtor)),
+            Some(j) => {
+                let p = self.cls(j);
+                let out = |at: Option<MethodRef>| at.map(|at| exported_ref(at, j >= PRELUDE_CLASS as usize));
+                (c.ctor.or(out(p.ctor)), c.dtor.or(out(p.dtor)))
+            }
             None => (c.ctor, c.dtor),
         };
-        let dynamic = c.dynamic || parent.is_some_and(|j| self.classes[j].dynamic);
+        let dynamic = c.dynamic || parent.is_some_and(|j| self.cls(j).dynamic);
         let c = &mut self.classes[i];
         (c.props, c.info, c.defaults, c.table) = (props, info, defaults, table);
         (c.ctor, c.dtor, c.dynamic) = (ctor, dtor, dynamic);
@@ -2280,7 +2427,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             };
             for (n, theirs) in OWN[o].methods.iter().enumerate() {
                 match table.iter().position(|m| *m.key == *theirs.key) {
-                    Some(at) if table[at].is_abstract => {}
+                    // One a throwable of PHP's gives was checked as PHP declared it.
+                    Some(at) if table[at].is_abstract || table[at].at.class >= PRELUDE_CLASS => {}
                     Some(at) => {
                         let mine = &table[at];
                         let f = &self.classes[mine.at.class as usize].methods
@@ -2332,10 +2480,24 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         Ok(())
     }
 
+    /// The class at place `j`: one of the page's, or, from [`PRELUDE_CLASS`] on, one of PHP's
+    /// throwables.
+    fn cls(&self, j: usize) -> &Class {
+        match j.checked_sub(PRELUDE_CLASS as usize) {
+            Some(k) => &crate::throwables::page().classes[k],
+            None => &self.classes[j],
+        }
+    }
+
+    /// The method a class's table names, on the page or among PHP's throwables.
+    fn method_of(&self, at: MethodRef) -> &Function {
+        &self.cls(at.class as usize).methods[at.method as usize]
+    }
+
     /// The static property `name` of class `i` or of the nearest of its parents the page declares
     /// that declares it: the class's place, and the property's among its own.
     fn static_in_line(&self, i: usize, name: &[u8]) -> Option<(usize, usize)> {
-        let mut at = Some(i);
+        let mut at = Some(i).filter(|&k| k < PRELUDE_CLASS as usize);
         while let Some(k) = at {
             let c = &self.classes[k];
             if let Some(n) = c.statics.iter().position(|s| *s.name == *name) {
@@ -2349,7 +2511,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
     /// The constant `name` of class `i` or of the nearest of its parents the page declares that
     /// declares it.
     fn const_in_line(&self, i: usize, name: &[u8]) -> Option<&ClassConst> {
-        let mut at = Some(i);
+        let mut at = Some(i).filter(|&k| k < PRELUDE_CLASS as usize);
         while let Some(k) = at {
             let c = &self.classes[k];
             if let Some(found) = c.consts.iter().find(|s| *s.name == *name) {
@@ -2363,6 +2525,9 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
     /// The class that declares the constant `name` class `i`, linked, has: itself, a parent the
     /// page declares (a private one not inherited), or an interface of its.
     fn const_from(&self, i: usize, name: &[u8]) -> Option<usize> {
+        if i >= PRELUDE_CLASS as usize {
+            return None;
+        }
         let c = &self.classes[i];
         let mut at = Some(i);
         while let Some(k) = at {
@@ -2681,11 +2846,11 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 e.at_line(c.keyword);
                 e.emit(Op::DeclareClass(n));
             }
-            StmtKind::Try { .. } => {
-                let (what, line) = unrun_stmt(s, Ctx::TOP).unwrap_or((CLASSES, s.line));
-                e.at_line(line);
-                return self.refuse(e, what);
-            }
+            StmtKind::Try {
+                body,
+                catches,
+                finally,
+            } => self.try_stmt(e, body, catches, finally.as_deref())?,
             StmtKind::Html(text) => {
                 let l = self.lit(Lit::Str((*text).into()));
                 e.emit(Op::Lit(l));
@@ -2889,6 +3054,9 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             }
             StmtKind::Break(levels) => self.jump_out(e, *levels, true)?,
             StmtKind::Continue(levels) => self.jump_out(e, *levels, false)?,
+            StmtKind::Return(_) if e.returns_ref && !e.tries.is_empty() => {
+                return self.refuse(e, "a return by reference from inside a try statement");
+            }
             StmtKind::Return(x) if e.returns_ref => match x {
                 Some(x) if is_place(x) => {
                     let place = self.path(e, x, false)?;
@@ -2925,6 +3093,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     }
                 }
                 self.check_return(e);
+                // A return passes every `finally` around it, innermost first.
+                self.leave_tries(e, 0, true);
                 e.emit(Op::Return);
             }
             StmtKind::Function(_) => return self.refuse(e, "a function declared inside a block"),
@@ -3044,7 +3214,154 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         }
     }
 
-    /// `break n` or `continue n`: the walks of the loops left are popped, then the jump.
+    /// A try statement: its body, then each catch tested in turn against the throwable caught,
+    /// which a catch that takes none of them throws on, then its `finally`, which the body and
+    /// each catch run as they end, and a throw from either runs on its way out.
+    fn try_stmt(
+        &mut self,
+        e: &mut Emitter,
+        body: &[Stmt<'_>],
+        catches: &[crate::parse::Catch<'_>],
+        finally: Option<&[Stmt<'_>]>,
+    ) -> Result<(), Refusal> {
+        let region = e.code.tries.len() as u32;
+        let open = |k: LoopKind| e.loops.iter().filter(|l| l.kind == k).count() as u32;
+        let (stack, walks) = (open(LoopKind::Switch), open(LoopKind::Foreach));
+        e.code.tries.push(TryRegion {
+            start: e.here(),
+            stack,
+            walks,
+            ..TryRegion::default()
+        });
+        e.tries.push(TryCtx {
+            region,
+            loops: e.loops.len(),
+            part: TryPart::Body,
+            finally: finally.is_some(),
+        });
+        self.body(e, body)?;
+        let mut ends = Vec::new();
+        let mut fast = Vec::new();
+        let run_finally = |e: &mut Emitter, fast: &mut Vec<usize>| {
+            if finally.is_some() {
+                fast.push(e.emit(Op::FastCall {
+                    to: 0,
+                    region,
+                    value: false,
+                }));
+            }
+        };
+        run_finally(e, &mut fast);
+        ends.push(e.emit(Op::Jump(0)));
+        if !catches.is_empty() {
+            e.code.tries[region as usize].catches = Some(e.here());
+            e.tries.last_mut().expect("the try").part = TryPart::Catch;
+            let mut next: Option<usize> = None;
+            for c in catches {
+                if let Some(j) = next {
+                    let here = e.here();
+                    e.patch(j, here);
+                }
+                e.at_line(c.line);
+                let mut tests = Vec::new();
+                for t in &c.types {
+                    let key = t.strip_prefix(b"\\").unwrap_or(t).to_ascii_lowercase();
+                    let class = self.name(&key);
+                    tests.push(e.emit(Op::Catch { class, to: 0 }));
+                }
+                next = Some(e.emit(Op::Jump(0)));
+                let here = e.here();
+                for t in tests {
+                    e.patch(t, here);
+                }
+                e.emit(Op::Caught);
+                if let Some(v) = c.var {
+                    let var = self.var(e, v)?;
+                    e.emit(Op::Store(var));
+                }
+                e.emit(Op::Pop);
+                self.body(e, &c.body)?;
+                run_finally(e, &mut fast);
+                ends.push(e.emit(Op::Jump(0)));
+            }
+            let here = e.here();
+            e.patch(next.expect("a catch"), here);
+            e.emit(Op::Rethrow);
+        }
+        e.code.tries[region as usize].end = e.here();
+        if let Some(fin) = finally {
+            e.tries.last_mut().expect("the try").part = TryPart::Finally;
+            let start = e.here();
+            self.body(e, fin)?;
+            let ret = e.emit(Op::FastRet(region));
+            e.code.tries[region as usize].finally = Some((start, ret as u32));
+            let (mine, others): (Vec<_>, Vec<_>) =
+                std::mem::take(&mut e.fast_calls).into_iter().partition(|&(r, _)| r == region);
+            e.fast_calls = others;
+            for at in fast.into_iter().chain(mine.into_iter().map(|(_, at)| at)) {
+                e.patch(at, start);
+            }
+        }
+        e.tries.pop();
+        let here = e.here();
+        for j in ends {
+            e.patch(j, here);
+        }
+        Ok(())
+    }
+
+    /// Leaves the loops from the `floor`th on and the try statements inside them, innermost
+    /// first: a foreach's walk popped, a switch's subject popped, each `finally` passed run, and
+    /// a `finally` left while it runs given up. Where `value`, a return's value lies on top of the
+    /// stack, and only the loops inside the outermost try statement whose `finally` it passes are
+    /// left: the return lets go of the rest.
+    fn leave_tries(&mut self, e: &mut Emitter, floor: usize, value: bool) {
+        let acts = |t: &TryCtx| t.part == TryPart::Finally || t.finally;
+        let tries: Vec<TryCtx> = e.tries.iter().copied().filter(|t| t.loops >= floor).collect();
+        let loop_floor = match value {
+            true => match tries.iter().find(|t| acts(t)) {
+                Some(t) => t.loops,
+                None => return,
+            },
+            false => floor,
+        };
+        let (mut ti, mut l) = (tries.len(), e.loops.len());
+        loop {
+            if ti > 0 && tries[ti - 1].loops >= l {
+                ti -= 1;
+                let t = tries[ti];
+                if t.part == TryPart::Finally {
+                    e.emit(Op::FastDiscard(t.region));
+                } else if t.finally {
+                    let at = e.emit(Op::FastCall {
+                        to: 0,
+                        region: t.region,
+                        value,
+                    });
+                    e.fast_calls.push((t.region, at));
+                }
+            } else if l > loop_floor {
+                l -= 1;
+                match e.loops[l].kind {
+                    LoopKind::Foreach => {
+                        e.emit(Op::PopIter);
+                    }
+                    LoopKind::Switch if value => {
+                        e.emit(Op::Raise(1));
+                        e.emit(Op::Pop);
+                    }
+                    LoopKind::Switch => {
+                        e.emit(Op::Pop);
+                    }
+                    LoopKind::Plain => {}
+                }
+            } else {
+                break;
+            }
+        }
+    }
+
+    /// `break n` or `continue n`: the loops and try statements left are left, then the jump.
     fn jump_out(&mut self, e: &mut Emitter, levels: u32, is_break: bool) -> Result<(), Refusal> {
         let n = levels as usize;
         if n > e.loops.len() {
@@ -3054,14 +3371,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         if !is_break && e.loops[target].kind == LoopKind::Switch {
             return self.refuse(e, "continue targeting a switch, which PHP warns about");
         }
-        let left: Vec<LoopKind> = e.loops[target + 1..].iter().map(|l| l.kind).collect();
-        for kind in left {
-            match kind {
-                LoopKind::Foreach => e.emit(Op::PopIter),
-                LoopKind::Switch => e.emit(Op::Pop),
-                LoopKind::Plain => continue,
-            };
+        if e.tries.iter().any(|t| t.loops > target && t.part == TryPart::Finally) {
+            return self.refuse(e, "a break or continue out of a finally block, which PHP rejects");
         }
+        self.leave_tries(e, target + 1, false);
         let j = e.emit(Op::Jump(0));
         let lp = &mut e.loops[target];
         if is_break {
@@ -3491,6 +3804,17 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         line: u32,
         want_ref: bool,
     ) -> Result<(), Refusal> {
+        if in_prelude()
+            && let Some(step) = crate::throwables::Intrinsic::named(&name.to_ascii_lowercase())
+            && args.len() == step.argc()
+        {
+            for a in args {
+                self.expr(e, a)?;
+            }
+            e.at_line(line);
+            e.emit(Op::Intrinsic(step));
+            return Ok(());
+        }
         if name == EXIT {
             if args.len() > 1 {
                 e.at_line(line);
@@ -4009,10 +4333,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     with: with.is_some(),
                 });
             }
-            Expr::Throw(..) => {
-                let (what, line) = unrun_expr(x).unwrap_or((OBJECTS, e.line));
-                e.at_line(line);
-                return self.refuse(e, what);
+            Expr::Throw(a, line) => {
+                self.expr(e, a)?;
+                e.at_line(*line);
+                e.emit(Op::Throw);
             }
             Expr::Null => {
                 let l = self.lit(Lit::Null);
@@ -5280,7 +5604,13 @@ fn unrun_stmt(s: &Stmt<'_>, ctx: Ctx) -> Option<(&'static str, u32)> {
         // PHP rejects a class declared in a method.
         StmtKind::Class(c) if in_method() => Some((REJECTED, c.line)),
         StmtKind::Class(c) => unrun_decl(c),
-        StmtKind::Try { .. } => Some((EXCEPTIONS, s.line)),
+        StmtKind::Try {
+            body: b,
+            catches,
+            finally,
+        } => body(b)
+            .or_else(|| catches.iter().find_map(|c| body(&c.body)))
+            .or_else(|| finally.as_deref().and_then(body)),
     }
 }
 
@@ -5350,13 +5680,13 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
     };
     let php_parent = parents.iter().any(|p| {
         let key = p.to_ascii_lowercase();
-        key != b"stdclass" && builtins::php_has_class(&key)
+        key != b"stdclass" && php_has(&key) && prelude_at(&key).is_none()
     }) || interfaces.iter().any(|p| {
         let key = p.to_ascii_lowercase();
         // A class naming `UnitEnum` or `BackedEnum` is rejected as it is linked.
         let enum_iface = c.kind == ClassKind::Class
             && matches!(key.as_slice(), b"unitenum" | b"backedenum");
-        builtins::php_has_class(&key) && crate::interfaces::own(&key).is_none() && !enum_iface
+        php_has(&key) && crate::interfaces::own(&key).is_none() && !enum_iface
     });
     if (c.kind == ClassKind::Class && c.extends.len() > 1)
         || php_parent
@@ -5466,6 +5796,7 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                     || returns
                     || !method_bare(&m.modifiers)
                     || (MAGIC.contains(&key.as_slice())
+                        && !in_prelude()
                         && !(c.kind == ClassKind::Enum && enum_forbids(&key, c.backing.is_some())))
                 {
                     return Some((CLASSES, c.line));
@@ -5742,7 +6073,7 @@ fn unrun(first: Look<'_, '_>) -> Option<(&'static str, u32)> {
                 left.extend(with.as_deref().map(Look::Expr));
                 left.push(Look::Expr(subject));
             }
-            Expr::Throw(_, line) => return Some((EXCEPTIONS, *line)),
+            Expr::Throw(a, _) => left.push(Look::Expr(a)),
             Expr::Magic(..) => {}
             Expr::Prop { base, name, .. } => {
                 member(&mut left, name);
@@ -5920,8 +6251,23 @@ fn stmt_vars<'s>(s: &Stmt<'s>, out: &mut Vec<&'s [u8]>) {
         | StmtKind::Break(_)
         | StmtKind::Continue(_)
         | StmtKind::Function(_)
-        | StmtKind::Class(_)
-        | StmtKind::Try { .. } => {}
+        | StmtKind::Class(_) => {}
+        StmtKind::Try {
+            body,
+            catches,
+            finally,
+        } => {
+            named_vars(body, out);
+            for c in catches {
+                if let Some(v) = c.var {
+                    name_var(v, out);
+                }
+                named_vars(&c.body, out);
+            }
+            if let Some(b) = finally {
+                named_vars(b, out);
+            }
+        }
         StmtKind::Echo(xs) | StmtKind::Global(xs) | StmtKind::Unset(xs) => exprs(xs, out),
         StmtKind::Expr(x) => expr_vars(x, out),
         StmtKind::Return(x) => x.iter().for_each(|x| expr_vars(x, out)),

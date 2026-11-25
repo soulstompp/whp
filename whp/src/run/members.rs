@@ -30,7 +30,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         match self.classes.get(key) {
             Some(&(c, _, _)) => Some(c),
             None if key == b"stdclass" => Some(&STD_CLASS),
-            None => None,
+            None => crate::throwables::class(key),
         }
     }
 
@@ -79,6 +79,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         class: &'static Class,
         at: MethodRef,
     ) -> (&'static Page, &'static Function) {
+        if let Some(found) = Self::prelude_func(at) {
+            return found;
+        }
         let page = self.page_of(class);
         (
             page,

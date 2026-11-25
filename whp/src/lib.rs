@@ -23,10 +23,10 @@
 //! struct One(&'static Page);
 //!
 //! impl Store for One {
-//!     fn kept(&self, _path: &[u8], _from_dir: &[u8]) -> Option<&'static Page> {
+//!     fn kept(&self, _path: &[u8], _from_dir: &[u8], _cwd: &[u8]) -> Option<&'static Page> {
 //!         Some(self.0)
 //!     }
-//!     fn load(&self, _path: &[u8], _from_dir: &[u8]) -> Result<&'static Page, Refusal> {
+//!     fn load(&self, _path: &[u8], _from_dir: &[u8], _cwd: &[u8]) -> Result<&'static Page, Refusal> {
 //!         Ok(self.0)
 //!     }
 //! }
@@ -40,8 +40,8 @@
 //!     match request.resume(&mut out).unwrap() {
 //!         Step::Done(_) => break,
 //!         Step::Wait(Wait::Sleep(time)) => std::thread::sleep(time),
-//!         Step::Wait(Wait::Page { path, from_dir }) => {
-//!             let loaded = store.load(&path, &from_dir).map_err(|r| request.failed(r));
+//!         Step::Wait(Wait::Page { path, from_dir, cwd }) => {
+//!             let loaded = store.load(&path, &from_dir, &cwd).map_err(|r| request.failed(r));
 //!             request.loaded(loaded.unwrap());
 //!         }
 //!     }
@@ -66,6 +66,7 @@ mod parse;
 mod print;
 mod run;
 mod store;
+mod throwables;
 mod tree;
 mod value;
 

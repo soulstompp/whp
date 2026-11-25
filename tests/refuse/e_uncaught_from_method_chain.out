@@ -1,0 +1,8 @@
+
+Fatal error: Uncaught LogicException: three in @@WHP_CORPUS@@/e_uncaught_from_method_chain.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/e_uncaught_from_method_chain.php(2): A::three()
+#1 @@WHP_CORPUS@@/e_uncaught_from_method_chain.php(2): A->two()
+#2 @@WHP_CORPUS@@/e_uncaught_from_method_chain.php(3): A->one()
+#3 {main}
+  thrown in @@WHP_CORPUS@@/e_uncaught_from_method_chain.php on line 2

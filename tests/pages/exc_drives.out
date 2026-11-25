@@ -1,0 +1,17 @@
+0=0 1=1 1: cur
+2: og unset
+3: os
+4: oe
+5: og
+pre 6: get-foo
+7: set-bar
+8: clone
+10: arg
+11: arg
+12: arg
+13: tostr
+14: get-zz
+15: cnt
+16: agg
+17: tostr
+end

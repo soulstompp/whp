@@ -1,0 +1,6 @@
+caught, rethrowing
+
+Fatal error: Uncaught Exception: first in @@WHP_CORPUS@@/e_uncaught_rethrow.php:2
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/e_uncaught_rethrow.php on line 2

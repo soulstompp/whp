@@ -1,0 +1,29 @@
+1: t f
+2: c f
+3: fin try
+4: fin
+5: fin-wins
+6: 1f1 f2 
+7: f1 f2 
+8: 1
+9: inner-f outer-c a
+10: second prev:first
+11: t fromfin
+12: f1 r1
+13: f1 f2 inner
+14: fin catch
+15: fin from catch prev:NULL
+16: fin0 fin1 ret1
+17: caught-in-fin a
+19: w1 w2 w3 
+20: sw-fin
+21: fin-no-return try
+22: fin caught e1
+23: in1 out1 in2 out2 ret2
+24: handled-inner orig
+25: two>own-prev>one
+26: f f 2
+27: 1
+28: 2
+29: do-fin out
+30: fin-after-catch

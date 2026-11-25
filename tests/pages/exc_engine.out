@@ -1,0 +1,7 @@
+5: no error: float(NAN)
+7: no error: int(0)
+38: no error: float(9.223372036854776E+18)
+39: no error: float(0.5)
+53: no error: int(0)
+54: no error: int(0)
+70: OutOfRangeException: idx

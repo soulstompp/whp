@@ -12,22 +12,34 @@ use std::path::{Path, PathBuf};
 
 use whp::{Page, Refusal, Store, compile_page};
 
+/// Where PHP looks for a page: an absolute path as it is; `./` and `../` from the working
+/// directory; any other relative path in the working directory, then beside the page naming it.
+fn resolve(path: &[u8], from_dir: &[u8], cwd: &[u8]) -> PathBuf {
+    let p = Path::new(OsStr::from_bytes(path));
+    let cwd = Path::new(OsStr::from_bytes(cwd));
+    if p.is_absolute() {
+        return p.to_path_buf();
+    }
+    if path.starts_with(b"./") || path.starts_with(b"../") {
+        return cwd.join(p);
+    }
+    let here = cwd.join(p);
+    if here.exists() {
+        return here;
+    }
+    Path::new(OsStr::from_bytes(from_dir)).join(p)
+}
+
 /// A store that reads each page from disk when it is asked for.
 struct Disk;
 
 impl Store for Disk {
-    fn kept(&self, _path: &[u8], _from_dir: &[u8]) -> Option<&'static Page> {
+    fn kept(&self, _path: &[u8], _from_dir: &[u8], _cwd: &[u8]) -> Option<&'static Page> {
         None
     }
 
-    fn load(&self, path: &[u8], from_dir: &[u8]) -> Result<&'static Page, Refusal> {
-        let p = Path::new(OsStr::from_bytes(path));
-        let p = if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            Path::new(OsStr::from_bytes(from_dir)).join(p)
-        };
-        let real = p
+    fn load(&self, path: &[u8], from_dir: &[u8], cwd: &[u8]) -> Result<&'static Page, Refusal> {
+        let real = resolve(path, from_dir, cwd)
             .canonicalize()
             .map_err(|_| Refusal::at("a page that cannot be found", 0))?;
         let source = std::fs::read(&real)
@@ -47,7 +59,7 @@ static COUNTED: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn left_after(page: &Path) -> Option<(usize, usize, usize)> {
     let dir = page.parent().unwrap().canonicalize().unwrap();
     let entry = Disk
-        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
         .ok()?;
     let _ = whp::run(&Disk, entry, &mut Vec::new());
     Some((
@@ -101,14 +113,18 @@ fn every_request_leaves_no_cell_no_object_and_no_block_bytes() {
 fn cells_at_end(page: &Path) -> usize {
     let dir = page.parent().unwrap().canonicalize().unwrap();
     let entry = Disk
-        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
         .expect("the page compiles");
     let mut request = whp::Request::new(&Disk, entry);
     loop {
         match request.resume(&mut Vec::new()).expect("the page runs") {
             whp::Step::Done(_) => return whp::live_cells(),
-            whp::Step::Wait(whp::Wait::Page { path, from_dir }) => {
-                request.loaded(Disk.load(&path, &from_dir).expect("the page compiles"))
+            whp::Step::Wait(whp::Wait::Page {
+                    path,
+                    from_dir,
+                    cwd,
+                }) => {
+                request.loaded(Disk.load(&path, &from_dir, &cwd).expect("the page compiles"))
             }
             whp::Step::Wait(whp::Wait::Sleep(_)) => {}
         }
@@ -282,7 +298,7 @@ array(2) {
 "#;
     let dir = dir.canonicalize().unwrap();
     let entry = Disk
-        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
         .expect("the page compiles");
     whp::take_ended_cells();
     let mut out = Vec::new();

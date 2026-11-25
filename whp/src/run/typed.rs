@@ -188,7 +188,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             match classes.get(key) {
                 Some(&(c, _, _)) => Some(c),
                 None if key == b"stdclass" => Some(&STD_CLASS),
-                None => None,
+                None => crate::throwables::class(key),
             }
         };
         let is_a = |b: &Blocks, o: ObjRef, k: &[u8]| family::is_a(&find, b.class_of(o), k);

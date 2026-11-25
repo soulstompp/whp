@@ -1,0 +1,10 @@
+
+Fatal error: Uncaught InvalidArgumentException: root cause in @@WHP_CORPUS@@/e_uncaught_previous.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/e_uncaught_previous.php(3): inner()
+#1 {main}
+
+Next RuntimeException: wrapped in @@WHP_CORPUS@@/e_uncaught_previous.php:3
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/e_uncaught_previous.php on line 3

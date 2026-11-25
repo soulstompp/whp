@@ -3199,6 +3199,11 @@ impl Blocks {
         Some((o, Owed(std::mem::take(&mut self.owed.0), at)))
     }
 
+    /// Object `o`, whose constructor `new` called threw: PHP never runs its destructor.
+    pub fn never_destruct(&mut self, o: ObjRef) {
+        self.object_mut(o).destructed = true;
+    }
+
     /// Once the destructor of `o` has run and its call has gone: the queue lets go of `o`, which
     /// is freed where nothing else holds it, and then the releases `owed` behind it are done in
     /// order, up to the next destructor that falls due.

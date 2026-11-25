@@ -1,0 +1,11 @@
+try
+finally
+
+Fatal error: Uncaught Exception: from try in @@WHP_CORPUS@@/e_uncaught_in_finally.php:2
+Stack trace:
+#0 {main}
+
+Next LogicException: from finally in @@WHP_CORPUS@@/e_uncaught_in_finally.php:2
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/e_uncaught_in_finally.php on line 2

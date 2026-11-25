@@ -22,10 +22,16 @@ struct Files {
     kept: Mutex<HashMap<PathBuf, &'static Page>>,
 }
 
-fn resolve(path: &[u8], from_dir: &[u8]) -> Option<PathBuf> {
+/// Where PHP looks for a page, as its real path: an absolute path as it is; `./` and `../` from the
+/// working directory; any other relative path in the working directory, then beside the page
+/// naming it.
+fn resolve(path: &[u8], from_dir: &[u8], cwd: &[u8]) -> Option<PathBuf> {
     let p = Path::new(OsStr::from_bytes(path));
+    let cwd = Path::new(OsStr::from_bytes(cwd));
     let p = if p.is_absolute() {
         p.to_path_buf()
+    } else if path.starts_with(b"./") || path.starts_with(b"../") || cwd.join(p).exists() {
+        cwd.join(p)
     } else {
         Path::new(OsStr::from_bytes(from_dir)).join(p)
     };
@@ -33,14 +39,14 @@ fn resolve(path: &[u8], from_dir: &[u8]) -> Option<PathBuf> {
 }
 
 impl Store for Files {
-    fn kept(&self, path: &[u8], from_dir: &[u8]) -> Option<&'static Page> {
-        let real = resolve(path, from_dir)?;
+    fn kept(&self, path: &[u8], from_dir: &[u8], cwd: &[u8]) -> Option<&'static Page> {
+        let real = resolve(path, from_dir, cwd)?;
         self.kept.lock().unwrap().get(&real).copied()
     }
 
-    fn load(&self, path: &[u8], from_dir: &[u8]) -> Result<&'static Page, Refusal> {
+    fn load(&self, path: &[u8], from_dir: &[u8], cwd: &[u8]) -> Result<&'static Page, Refusal> {
         let real =
-            resolve(path, from_dir).ok_or_else(|| Refusal::at("a page that cannot be found", 0))?;
+            resolve(path, from_dir, cwd).ok_or_else(|| Refusal::at("a page that cannot be found", 0))?;
         let mut kept = self.kept.lock().unwrap();
         if let Some(page) = kept.get(&real) {
             return Ok(page);
@@ -58,7 +64,7 @@ impl Store for Files {
 
 /// Runs a page with the audit on, to its end or its refusal; a sleep is not waited.
 fn audited(store: &Files, page: &Path, dir: &Path) {
-    let Ok(entry) = store.load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes()) else {
+    let Ok(entry) = store.load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes(), dir.as_os_str().as_bytes()) else {
         return;
     };
     let mut request = Request::new(store, entry);
@@ -66,7 +72,7 @@ fn audited(store: &Files, page: &Path, dir: &Path) {
     let mut out = Vec::new();
     loop {
         match request.resume(&mut out) {
-            Ok(Step::Wait(Wait::Page { path, from_dir })) => match store.load(&path, &from_dir) {
+            Ok(Step::Wait(Wait::Page { path, from_dir, cwd })) => match store.load(&path, &from_dir, &cwd) {
                 Ok(p) => request.loaded(p),
                 Err(_) => return,
             },
@@ -164,7 +170,7 @@ $big = [new stdClass, new stdClass]; $big = null;
     let store = Files::default();
     let dir = dir.canonicalize().unwrap();
     let entry = store
-        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
         .expect("the page compiles");
     let mut request = Request::new(&store, entry);
     request.audit_counts();
@@ -230,7 +236,7 @@ Node Object
     let store = Files::default();
     let dir = dir.canonicalize().unwrap();
     let entry = store
-        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
         .expect("the page compiles");
     let mut request = Request::new(&store, entry);
     request.audit_counts();
@@ -468,7 +474,7 @@ array(0) {
     let store = Files::default();
     let dir = dir.canonicalize().unwrap();
     let entry = store
-        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
         .expect("the page compiles");
     let mut request = Request::new(&store, entry);
     request.audit_counts();
@@ -559,7 +565,7 @@ fn every_holder_count_is_exact_through_destructors() {
     let (page, dir) = destructors_page("counts_destructors");
     let store = Files::default();
     let entry = store
-        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
         .expect("the page compiles");
     let mut request = Request::new(&store, entry);
     request.audit_counts();
@@ -583,7 +589,7 @@ fn a_request_whose_destructor_sleeps_moves_between_threads() {
     let (page, dir) = destructors_page("counts_destructors_threads");
     let store = Files::default();
     let entry = store
-        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
         .expect("the page compiles");
     let request = Request::new(&store, entry);
     let mut threads = Vec::new();

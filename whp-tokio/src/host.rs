@@ -22,8 +22,9 @@ pub async fn load(
     store: &'static FileStore,
     path: Vec<u8>,
     from_dir: Vec<u8>,
+    cwd: Vec<u8>,
 ) -> Result<&'static Page, Refusal> {
-    tokio::task::spawn_blocking(move || store.load(&path, &from_dir))
+    tokio::task::spawn_blocking(move || store.load(&path, &from_dir, &cwd))
         .await
         .map_err(|e| Refusal::at(format!("loading a page: {e}"), 0))?
 }
@@ -33,24 +34,25 @@ fn flush(sink: &mut (dyn Write + Send)) -> Result<(), Refusal> {
         .map_err(|e| Refusal::at(format!("writing the page out: {e}"), 0))
 }
 
-/// Runs `page`, as the working directory names it, to its end, writing it to `sink`. Loading the
-/// page itself is one of its waits.
+/// Runs `page`, as the working directory names it, to its end, writing it to `sink`: the store's
+/// root is the working directory, the request's too. Loading the page itself is one of its waits.
 pub async fn page(
     store: &'static FileStore,
     page: &str,
     sink: &mut (dyn Write + Send),
 ) -> Result<Served, Refusal> {
-    let cwd = store.cwd().as_os_str().as_encoded_bytes().to_vec();
-    let (entry, waited) = match store.kept(page.as_bytes(), &cwd) {
+    let cwd = store.root().as_os_str().as_encoded_bytes().to_vec();
+    let (entry, waited) = match store.kept(page.as_bytes(), &cwd, &cwd) {
         Some(p) => (p, 0),
-        None => (load(store, page.as_bytes().to_vec(), cwd).await?, 1),
+        None => (load(store, page.as_bytes().to_vec(), cwd.clone(), cwd).await?, 1),
     };
     let mut served = run(store, entry, sink, false).await?;
     served.waits += waited;
     Ok(served)
 }
 
-/// Runs `entry` to its end, writing it to `sink`; `served` tells it `whp serve` serves it.
+/// Runs `entry` to its end, writing it to `sink`; `served` tells it `whp serve` serves it, where its
+/// working directory is its own directory, as PHP's server has it, and otherwise the store's root.
 pub async fn run(
     store: &'static FileStore,
     entry: &'static Page,
@@ -61,6 +63,8 @@ pub async fn run(
     let mut request = Request::new(store, entry);
     if served {
         request.served();
+    } else {
+        request.in_dir(store.root().as_os_str().as_encoded_bytes());
     }
     loop {
         match request.resume(sink)? {
@@ -73,8 +77,12 @@ pub async fn run(
                 waits += 1;
                 match wait {
                     Wait::Sleep(d) => tokio::time::sleep(d).await,
-                    Wait::Page { path, from_dir } => {
-                        let page = load(store, path, from_dir)
+                    Wait::Page {
+                        path,
+                        from_dir,
+                        cwd,
+                    } => {
+                        let page = load(store, path, from_dir, cwd)
                             .await
                             .map_err(|r| request.failed(r))?;
                         request.loaded(page);

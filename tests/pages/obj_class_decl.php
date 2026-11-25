@@ -17,7 +17,7 @@ echo "14: "; echo H1::class, "|", $o::class, "|", h1::class, "\n";
 echo "15: "; echo get_class(new \H1), "\n";
 echo "16: "; echo class_exists('H10') ? "y" : "n", "\n"; class H10 extends H1 {}
 echo "17: "; echo class_exists('H11') ? "y" : "n", "\n"; class H11 extends H12 {} class H12 extends H1 {}
-// 18: at 5b1
+echo "18: "; echo class_exists('HA') ? "y" : "n", "\n"; class HA extends Exception {}
 echo "19: "; echo class_exists('HB') ? "y" : "n", "\n"; class HB implements Countable { function count(): int { return 0; } }
 echo "20: "; echo class_exists('H6b') ? "y" : "n"; if (false) { class H6b {} } echo class_exists('H6b') ? "y" : "n", "\n";
 echo "21: "; echo implode(",", array_slice(get_declared_classes(), -3)), "\n";

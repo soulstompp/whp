@@ -10,7 +10,7 @@ echo "7: "; var_dump($b instanceof stdClass, new stdClass instanceof stdClass);
 // 8: in obj_instanceof_later.php
 echo "9: "; var_dump(new C instanceof I, new C instanceof C);
 echo "10: "; var_dump(is_a($b, 'A'), is_a('B', 'A'), is_a('B', 'A', true), is_subclass_of('B', 'A'), is_subclass_of('C', 'I'));
-// 11: at 5b1
+echo "11: "; var_dump(new Exception instanceof Throwable, new Error instanceof Exception, new TypeError instanceof Error, new ArgumentCountError instanceof TypeError, new DivisionByZeroError instanceof ArithmeticError);
 echo "12: "; var_dump($b instanceof \A);
 // 13: in obj_instanceof_later.php
 echo "14: "; $cls = 'a'; var_dump($b instanceof $cls);

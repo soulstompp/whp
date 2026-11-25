@@ -7,7 +7,7 @@ echo "5: "; $d = new stdClass; $id1 = spl_object_id($d); $d = new stdClass; echo
 echo "6: "; $x = new stdClass; $y = new stdClass; $z = new stdClass; $ix = spl_object_id($x); $iy = spl_object_id($y); unset($x); unset($y); $p = new stdClass; $q = new stdClass; echo $ix, $iy, "/", spl_object_id($p), spl_object_id($q), "\n";
 echo "7: "; var_dump(new stdClass);
 // 8: in obj_ids_later.php
-// 9: at 5b1
+echo "9: "; $e = new Exception; echo spl_object_id($e), "\n";
 echo "10: "; enum E { case A; case B; } echo spl_object_id(E::B), spl_object_id(E::A), spl_object_id(E::B), "\n";
 echo "11: "; function mk() { return new stdClass; } $m = mk(); echo spl_object_id($m), "\n";
 // 12: in obj_ids_later.php
@@ -23,7 +23,7 @@ echo "21: "; class K { public $c; function __construct() { $this->c = new stdCla
 echo "22: "; unset($k); $k1 = new stdClass; $k2 = new stdClass; echo spl_object_id($k1), spl_object_id($k2), "\n";
 // 23: in obj_ids_later.php
 echo "24: "; $cy = new stdClass; $cy->me = $cy; $cid = spl_object_id($cy); unset($cy); $nc = new stdClass; echo $cid, "/", spl_object_id($nc), "/"; gc_collect_cycles(); $nc2 = new stdClass; echo spl_object_id($nc2), "\n";
-// 25: at 5b1
+echo "25: "; try { throw new Exception("t"); } catch (Exception $ex) {} echo spl_object_id($ex), "\n";
 echo "26: "; $u1 = new stdClass; var_dump($u1); $u1 = new stdClass; var_dump($u1);
 echo "27: "; class W { public $id; function __construct(public $inner = null) { $this->id = spl_object_id($this); } } $w = new W(new W(new W)); echo $w->id, $w->inner->id, $w->inner->inner->id, "\n";
 echo "28: "; $tmp = new stdClass; $tid = spl_object_id($tmp); $tmp = null; $w2 = new W(new W); echo $tid, "/", $w2->id, $w2->inner->id, "\n";

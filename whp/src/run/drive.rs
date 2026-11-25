@@ -32,6 +32,14 @@ pub(super) struct Drive {
     then: Then,
 }
 
+impl Drive {
+    /// Whether the call it waits on is a `__debugInfo` a printer called, out of which PHP lets no
+    /// throw go on.
+    pub(super) fn debugging(&self) -> bool {
+        matches!(self.then, Then::Debug)
+    }
+}
+
 /// Where a `foreach` over an `Iterator` puts what each step finds: its variables, by name, or
 /// pushed for the places a list or an element takes.
 #[derive(Clone, Copy)]

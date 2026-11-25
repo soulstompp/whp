@@ -12,13 +12,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use whp::{Page, Refusal, Store, compile_page};
 
-/// A page as a request names it: its path as written, and the directory of the page naming it.
-type Named = (Vec<u8>, Vec<u8>);
+/// A page as a request names it: its path as written, the directory of the page naming it, and
+/// the request's working directory.
+type Named = (Vec<u8>, Vec<u8>, Vec<u8>);
 
-/// Every page a request names, kept by the path it was named by and the directory it was named
-/// from, so a later request finds it without touching the filesystem.
+/// Every page a request names, kept by the path it was named by, the directory it was named from
+/// and the working directory it was named in, so a later request finds it without touching the
+/// filesystem. Its root is the directory `whp serve` serves, or the working directory of `whp run`.
 pub struct FileStore {
-    cwd: PathBuf,
+    root: PathBuf,
     kept: Mutex<HashMap<Named, &'static Page>>,
     by_path: Mutex<HashMap<PathBuf, &'static Page>>,
     reads: AtomicU64,
@@ -26,9 +28,9 @@ pub struct FileStore {
 }
 
 impl FileStore {
-    pub fn new(cwd: PathBuf) -> Self {
+    pub fn new(root: PathBuf) -> Self {
         FileStore {
-            cwd,
+            root,
             kept: Mutex::default(),
             by_path: Mutex::default(),
             reads: AtomicU64::new(0),
@@ -45,22 +47,23 @@ impl FileStore {
         )
     }
 
-    pub fn cwd(&self) -> &Path {
-        &self.cwd
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
     /// Where PHP looks for a page: an absolute path as it is; `./` and `../` from the working
     /// directory; any other relative path in the working directory, then beside the page that
     /// names it.
-    fn resolve(&self, path: &[u8], from_dir: &[u8]) -> PathBuf {
+    fn resolve(path: &[u8], from_dir: &[u8], cwd: &[u8]) -> PathBuf {
         let p = Path::new(OsStr::from_bytes(path));
+        let cwd = Path::new(OsStr::from_bytes(cwd));
         if p.is_absolute() {
             return p.to_path_buf();
         }
         if path.starts_with(b"./") || path.starts_with(b"../") {
-            return self.cwd.join(p);
+            return cwd.join(p);
         }
-        let here = self.cwd.join(p);
+        let here = cwd.join(p);
         if here.exists() {
             return here;
         }
@@ -69,13 +72,13 @@ impl FileStore {
 }
 
 impl Store for FileStore {
-    fn kept(&self, path: &[u8], from_dir: &[u8]) -> Option<&'static Page> {
-        let named = (path.to_vec(), from_dir.to_vec());
+    fn kept(&self, path: &[u8], from_dir: &[u8], cwd: &[u8]) -> Option<&'static Page> {
+        let named = (path.to_vec(), from_dir.to_vec(), cwd.to_vec());
         self.kept.lock().expect("the store").get(&named).copied()
     }
 
-    fn load(&self, path: &[u8], from_dir: &[u8]) -> Result<&'static Page, Refusal> {
-        let named = (path.to_vec(), from_dir.to_vec());
+    fn load(&self, path: &[u8], from_dir: &[u8], cwd: &[u8]) -> Result<&'static Page, Refusal> {
+        let named = (path.to_vec(), from_dir.to_vec(), cwd.to_vec());
         if let Some(page) = self.kept.lock().expect("the store").get(&named) {
             return Ok(page);
         }
@@ -88,8 +91,7 @@ impl Store for FileStore {
                 0,
             )
         };
-        let real = self
-            .resolve(path, from_dir)
+        let real = Self::resolve(path, from_dir, cwd)
             .canonicalize()
             .map_err(unreadable)?;
         let page = {

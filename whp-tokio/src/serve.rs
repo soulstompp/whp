@@ -132,17 +132,17 @@ fn page_named(path: &str) -> Option<&str> {
 /// The page `name` names in the served directory: kept, or found there and loaded; none when the
 /// directory has no such file.
 async fn entry(store: &'static FileStore, name: &str) -> Result<Option<&'static Page>, Refusal> {
-    let cwd = store.cwd().as_os_str().as_encoded_bytes();
-    if let Some(page) = store.kept(name.as_bytes(), cwd) {
+    let root = store.root().as_os_str().as_encoded_bytes();
+    if let Some(page) = store.kept(name.as_bytes(), root, root) {
         return Ok(Some(page));
     }
     let name = name.to_owned();
-    let dir = cwd.to_vec();
+    let dir = root.to_vec();
     tokio::task::spawn_blocking(move || {
-        if !store.cwd().join(&name).is_file() {
+        if !store.root().join(&name).is_file() {
             return Ok(None);
         }
-        store.load(name.as_bytes(), &dir).map(Some)
+        store.load(name.as_bytes(), &dir, &dir).map(Some)
     })
     .await
     .map_err(|e| Refusal::at(format!("loading a page: {e}"), 0))?
@@ -201,7 +201,7 @@ pub async fn listen(server: Server, addr: SocketAddr) -> io::Result<()> {
     let listener = TcpListener::bind(addr).await?;
     eprintln!(
         "whp: serving {} at http://{}",
-        server.store.cwd().display(),
+        server.store.root().display(),
         listener.local_addr()?
     );
     loop {

@@ -2711,6 +2711,21 @@ fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             b"STR_PAD_RIGHT" => Expr::Int(1),
             b"STR_PAD_BOTH" => Expr::Int(2),
             b"M_PI" => Expr::Float(std::f64::consts::PI),
+            b"E_ERROR" => Expr::Int(1),
+            b"E_WARNING" => Expr::Int(2),
+            b"E_PARSE" => Expr::Int(4),
+            b"E_NOTICE" => Expr::Int(8),
+            b"E_CORE_ERROR" => Expr::Int(16),
+            b"E_CORE_WARNING" => Expr::Int(32),
+            b"E_COMPILE_ERROR" => Expr::Int(64),
+            b"E_COMPILE_WARNING" => Expr::Int(128),
+            b"E_USER_ERROR" => Expr::Int(256),
+            b"E_USER_WARNING" => Expr::Int(512),
+            b"E_USER_NOTICE" => Expr::Int(1024),
+            b"E_RECOVERABLE_ERROR" => Expr::Int(4096),
+            b"E_DEPRECATED" => Expr::Int(8192),
+            b"E_USER_DEPRECATED" => Expr::Int(16384),
+            b"E_ALL" => Expr::Int(32767),
             b"JSON_HEX_TAG" => Expr::Int(1),
             b"JSON_HEX_AMP" => Expr::Int(2),
             b"JSON_HEX_APOS" => Expr::Int(4),
@@ -3859,10 +3874,12 @@ mod tests {
             ("a union type".into(), 2)
         );
         assert_eq!(
-            refusal("<?php\ntry { } finally { }"),
-            ("exceptions".into(), 2)
+            refusal("<?php\nforeach ([1] as $x) {\n try { } finally { break; } }"),
+            (
+                "a break or continue out of a finally block, which PHP rejects".into(),
+                3
+            )
         );
-        assert_eq!(refusal("<?php\n\nthrow new E;"), ("exceptions".into(), 3));
         // `instanceof` runs; a constant is refused where it is compiled.
         assert_eq!(
             refusal("<?php\n$a instanceof B;\nfunction f() { return FOO; }"),

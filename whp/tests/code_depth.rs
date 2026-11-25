@@ -22,11 +22,11 @@ const COMPILES: &str = "code nested deeper than PHP compiles";
 struct One(&'static Page);
 
 impl Store for One {
-    fn kept(&self, _path: &[u8], _from_dir: &[u8]) -> Option<&'static Page> {
+    fn kept(&self, _path: &[u8], _from_dir: &[u8], _cwd: &[u8]) -> Option<&'static Page> {
         Some(self.0)
     }
 
-    fn load(&self, _path: &[u8], _from_dir: &[u8]) -> Result<&'static Page, Refusal> {
+    fn load(&self, _path: &[u8], _from_dir: &[u8], _cwd: &[u8]) -> Result<&'static Page, Refusal> {
         Ok(self.0)
     }
 }
