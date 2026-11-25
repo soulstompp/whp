@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught ValueError: 5 is not a valid backing value for enum N in /w/e_enum_from_invalid.php:3
+Stack trace:
+#0 /w/e_enum_from_invalid.php(3): N::from(5)
+#1 {main}
+  thrown in /w/e_enum_from_invalid.php on line 3

@@ -1,0 +1,5 @@
+before
+
+Fatal error: Cannot redeclare E::cases() in /w/d_enum_cases_redeclare.php on line 3
+Stack trace:
+#0 {main}

@@ -1,0 +1,8 @@
+before
+middle
+
+Fatal error: Uncaught Error: Duplicate value in enum E for cases A and B in /w/d_enum_dup_from.php:9
+Stack trace:
+#0 /w/d_enum_dup_from.php(9): E::tryFrom(1)
+#1 {main}
+  thrown in /w/d_enum_dup_from.php on line 9

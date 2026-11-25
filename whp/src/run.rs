@@ -12,7 +12,9 @@
 //! and nothing in it borrows anything of the request's, so a request moves between threads whole.
 
 mod drive;
+mod enums;
 mod members;
+mod typed;
 
 use drive::{Drive, Inner, Puts};
 
@@ -319,6 +321,8 @@ enum Callee {
     /// `iterator_to_array()`, or, where false, `iterator_count()`, which may call an iterator's
     /// methods.
     Iterate(bool),
+    /// `cases()`, `from()` or `tryFrom()` of an enum.
+    Enum(enums::EnumCall, &'static Class),
 }
 
 const REORDERING_A_WALK: &str = "reordering an array a foreach walks by reference";
@@ -377,6 +381,14 @@ struct Machine<'s, S: Store + ?Sized> {
     /// Each class's static properties, made at their first use, by the class's place: an array in
     /// the request's block the machine holds one holder of.
     static_props: HashMap<usize, ArrayRef>,
+    /// The class whose static properties each of those arrays holds, where one of them is typed.
+    static_owner: HashMap<ArrayRef, &'static Class>,
+    /// Each enum whose cases have been made, by its place: all of a backed one's are made at
+    /// once.
+    enums_made: HashSet<usize>,
+    /// The values of backed enums' cases, by their enum's place and their own among its
+    /// constants.
+    enum_values: HashMap<(usize, u32), Value>,
     /// The class constants computed, by their class's place and their own among its constants,
     /// one holder of each; and those being computed, the innermost last.
     consts: HashMap<(usize, u32), Value>,
@@ -603,6 +615,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             declared_at: Vec::new(),
             page_ranks: HashMap::new(),
             static_props: HashMap::new(),
+            static_owner: HashMap::new(),
+            enums_made: HashSet::new(),
+            enum_values: HashMap::new(),
             consts: HashMap::new(),
             const_busy: Vec::new(),
             runs: 0,
@@ -1119,6 +1134,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     .blocks
                     .deref(self.blocks.slot(slot).expect("an element"));
                 let new = stepped(&self.blocks, old, inc, line)?;
+                let new = self.fit_at(slot, new, line)?;
                 self.blocks.write(slot, new, line)?;
                 for k in keys {
                     self.blocks.release_temp(k);
@@ -1394,6 +1410,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     }
                     op => self.binary(op, a, b, line)?,
                 };
+                let r = self.fit_at(slot, r, line)?;
                 self.blocks.release_temp(b);
                 if keep {
                     self.blocks.share(r);
@@ -2128,6 +2145,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         _ => unreachable!("a static property's name"),
                     };
                     let at = self.static_place(c, &key, quiet, line)?;
+                    if let Some(at) = at
+                        && !quiet
+                        && self.blocks.slot(at).is_none()
+                        && self.guard(at).is_some()
+                    {
+                        return Err(Refusal::at(typed::NOT_INITIALIZED, line));
+                    }
                     Ok(at.and_then(|at| self.value_at(at)).unwrap_or(Value::Null))
                 })();
                 for v in [named, by].into_iter().flatten() {
@@ -2146,7 +2170,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let at = self
                     .prop_place(o, Str::Page(name(n)), false, line)?
                     .expect("a promoted property");
-                self.blocks.write(at, v, line)?;
+                // A promoted parameter's type is its parameter's too: the argument is converted
+                // as the parameter takes it.
+                let fitted = self.fit_at(at, v, line)?;
+                if std::mem::discriminant(&fitted) != std::mem::discriminant(&v) {
+                    self.blocks.set_var(f.scope, name(n), fitted);
+                }
+                self.blocks.write(at, fitted, line)?;
             }
             Op::JumpIfNull(t) => {
                 if matches!(self.top(), Value::Null) {
@@ -2250,9 +2280,17 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let mut props = Vec::with_capacity(class.defaults.len());
         for (k, info) in class.defaults.iter().zip(&class.info) {
             let v = match k {
+                Konst::Unset => {
+                    props.push(None);
+                    continue;
+                }
                 Konst::Expr(x) => {
                     let owner = self.declared_class(&info.owner).unwrap_or(class);
-                    self.eval(x, owner, line)?
+                    let v = self.eval(x, owner, line)?;
+                    match &info.ty {
+                        Some(t) => self.fit(t, v, d, line)?,
+                        None => v,
+                    }
                 }
                 k => self.konst(k, d, line)?,
             };
@@ -2265,7 +2303,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     fn konst(&mut self, k: &'static Konst, d: usize, line: u32) -> Result<Value, Refusal> {
         Ok(match k {
             Konst::Lit(l) => lit(l),
-            Konst::Expr(_) => unreachable!("a default computed in its class"),
+            Konst::Expr(_) | Konst::Unset => unreachable!("a default computed in its class"),
             Konst::Array(items) => {
                 let a = self.blocks.new_array(d);
                 for (key, v) in items {
@@ -2353,6 +2391,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         };
         match self.blocks.slot(at) {
             Some(s) => Ok(self.blocks.deref(s)),
+            None if read == Read::Loud && self.guard(at).is_some_and(|g| g.ty.is_some()) => {
+                Err(Refusal::at(typed::NOT_INITIALIZED, line))
+            }
             None if read == Read::Loud => Err(Refusal::at(
                 "reading a property that is not set, a warning PHP prints",
                 line,
@@ -2478,7 +2519,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     fn container(&mut self, at: At, why: Writing, line: u32) -> Result<ArrayRef, Refusal> {
         let home = self.blocks.value_home(at);
         let held = self.blocks.slot(at).map(|s| self.blocks.deref(s));
+        if !matches!(held, Some(Value::Object(_))) {
+            self.check_write(at, typed::Reach::Through, line)?;
+        }
         match held {
+            None | Some(Value::Null) if !self.takes_array(at) => Err(Refusal::at(
+                "an array made in a typed property that does not take one, an error PHP throws",
+                line,
+            )),
             None | Some(Value::Null) => {
                 let a = self.blocks.new_array(home);
                 self.blocks.hold(at, Value::Array(a), line)?;
@@ -2629,7 +2677,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         line: u32,
     ) -> Result<At, Refusal> {
         let (root, rest) = self.root(scope, var, path, keys, line)?;
-        self.place_at(root, rest, path.append, why, line)
+        let at = self.place_at(root, rest, path.append, why, line)?;
+        if why == Writing::Ref && self.guard(at).is_some() {
+            return Err(Refusal::at(typed::GUARDED_REF, line));
+        }
+        Ok(at)
     }
 
     /// The slot `root[k1]…[kn]` names, or `root[k1]…[]` when `append`, with its path made for a
@@ -2684,6 +2736,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         line: u32,
     ) -> Result<Value, Refusal> {
         if keys.is_empty() && !append {
+            let v = self.fit_at(root, v, line)?;
             self.blocks.share(v);
             self.blocks.write(root, v, line)?;
             return Ok(v);
@@ -2699,6 +2752,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
         if !append && props >> (keys.len() - 1) & 1 == 1 {
             let place = self.step_into(at, keys[keys.len() - 1], true, Writing::Value, line)?;
+            let v = self.fit_at(place, v, line)?;
             self.blocks.share(v);
             self.blocks.write(place, v, line)?;
             return Ok(v);
@@ -2707,6 +2761,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             if append {
                 return Err(Refusal::at("[] on a string, which PHP throws for", line));
             }
+            self.check_write(at, typed::Reach::Through, line)?;
             let b = self.write_offset(at, s, keys[keys.len() - 1], v, line)?;
             self.blocks.release_temp(v);
             return Ok(Value::Str(byte(b)));
@@ -2872,6 +2927,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             if self.blocks.slot(at).is_none() {
                 return Err(Refusal::at(
                     match why {
+                        _ if prop && self.guard(at).is_some_and(|g| g.ty.is_some()) => {
+                            typed::NOT_INITIALIZED
+                        }
                         _ if prop => "reading a property that is not set, a warning PHP prints",
                         Writing::Step => "++ or -- on an array key that is not set",
                         _ => "reading an array key that is not set",
@@ -3234,6 +3292,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     .prop_place(o, name, false, line)?
                     .expect("a property reached");
                 if last {
+                    self.check_write(place, typed::Reach::Unset, line)?;
                     if let Some(old) = self.blocks.unset_prop(place) {
                         self.blocks.release_slot_held(old);
                     }
@@ -3241,6 +3300,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
                 at = place;
                 if self.blocks.slot(at).is_none() {
+                    if self.guard(at).is_some() {
+                        return Err(Refusal::at(typed::NOT_INITIALIZED, line));
+                    }
                     return self.blocks.write(at, Value::Null, line);
                 }
                 continue;
@@ -3692,6 +3754,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.blocks.release_temp(v);
                 }
                 self.stack.push(Value::Null);
+                Ok(None)
+            }
+            Callee::Enum(call, class) => {
+                self.enum_call(call, class, at, line)?;
                 Ok(None)
             }
             Callee::Waits => self.wait(key, argc, line),

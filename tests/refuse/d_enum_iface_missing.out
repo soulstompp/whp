@@ -1,0 +1,5 @@
+before
+
+Fatal error: Enum E must implement 1 abstract method (I::m) in /w/d_enum_iface_missing.php on line 7
+Stack trace:
+#0 {main}

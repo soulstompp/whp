@@ -904,7 +904,7 @@ fn dump(b: &Blocks, v: Value, out: &mut Vec<u8>, line: u32) -> Result<(), Refusa
         return Err(Refusal::at(DUMP_TOO_DEEP, line));
     }
     let mut inside = Inside::default();
-    let mut walk: Vec<Writing<Slot>> = Vec::new();
+    let mut walk: Vec<Writing<Result<Slot, &'static [u8]>>> = Vec::new();
     dump_one(b, v, 0, out, &mut inside, &mut walk, line)?;
     while let Some(top) = walk.last_mut() {
         match top.take() {
@@ -923,6 +923,16 @@ fn dump(b: &Blocks, v: Value, out: &mut Vec<u8>, line: u32) -> Result<(), Refusa
                 }
                 out.extend_from_slice(b"]=>\n");
                 spaces(out, pad + 2);
+                // A typed property not yet written shows its type.
+                let s = match s {
+                    Ok(s) => s,
+                    Err(shown) => {
+                        out.extend_from_slice(b"uninitialized(");
+                        out.extend_from_slice(shown);
+                        out.extend_from_slice(b")\n");
+                        continue;
+                    }
+                };
                 if let Slot::Ref(c) = s
                     && b.holders(c) > 1
                 {
@@ -950,7 +960,7 @@ fn dump_one(
     pad: usize,
     out: &mut Vec<u8>,
     inside: &mut Inside,
-    walk: &mut Vec<Writing<Slot>>,
+    walk: &mut Vec<Writing<Result<Slot, &'static [u8]>>>,
     line: u32,
 ) -> Result<(), Refusal> {
     match v {
@@ -981,10 +991,17 @@ fn dump_one(
             out.extend_from_slice(b") {\n");
             walk.push(Writing {
                 of: Of::Array(a),
-                entries: b.slots(a),
+                entries: b.slots(a).into_iter().map(|(k, s)| (k, Ok(s))).collect(),
                 next: 0,
                 pad,
             });
+        }
+        Value::Object(o) if is_enum(b, o) => {
+            out.extend_from_slice(b"enum(");
+            out.extend_from_slice(&b.class_of(o).name);
+            out.extend_from_slice(b"::");
+            out.extend_from_slice(case_name(b, o));
+            out.extend_from_slice(b")\n");
         }
         Value::Object(o) => {
             if inside.objects.contains(&o) {
@@ -1001,13 +1018,26 @@ fn dump_one(
             out.extend_from_slice(b") {\n");
             walk.push(Writing {
                 of: Of::Object(o),
-                entries: b.object_props(o),
+                entries: b.dumped_props(o),
                 next: 0,
                 pad,
             });
         }
     }
     Ok(())
+}
+
+/// Whether an object is an enum's case.
+fn is_enum(b: &Blocks, o: ObjRef) -> bool {
+    b.class_of(o).kin.kind == crate::parse::ClassKind::Enum
+}
+
+/// The name of an enum's case.
+fn case_name(b: &Blocks, o: ObjRef) -> &[u8] {
+    match b.object_props(o).first() {
+        Some(&(_, Slot::Val(Value::Str(s)))) => b.bytes(s),
+        _ => b"",
+    }
 }
 
 /// A string in single quotes, as `var_export` writes it. A NUL byte is written as `"\0"` between
@@ -1113,6 +1143,12 @@ fn export_one(
         Value::Int(i) => out.extend_from_slice(Text::of_int(i).bytes()),
         Value::Float(x) => crate::print::export(x, out),
         Value::Str(s) => quoted(b.bytes(s), out),
+        Value::Object(o) if is_enum(b, o) => {
+            out.push(b'\\');
+            out.extend_from_slice(&b.class_of(o).name);
+            out.extend_from_slice(b"::");
+            out.extend_from_slice(case_name(b, o));
+        }
         Value::Object(o) => {
             if inside.objects.contains(&o) {
                 return Err(Refusal::at(
@@ -1217,7 +1253,12 @@ fn print_r_one(
         }
         Value::Object(o) => {
             out.extend_from_slice(&b.class_of(o).name);
-            out.extend_from_slice(b" Object\n");
+            match b.class_of(o).kin.backing {
+                _ if !is_enum(b, o) => out.extend_from_slice(b" Object\n"),
+                None => out.extend_from_slice(b" Enum\n"),
+                Some(crate::compile::Backing::Int) => out.extend_from_slice(b" Enum:int\n"),
+                Some(crate::compile::Backing::Str) => out.extend_from_slice(b" Enum:string\n"),
+            }
             if inside.objects.contains(&o) {
                 out.extend_from_slice(b" *RECURSION*");
                 return Ok(false);
@@ -3178,6 +3219,7 @@ pub fn find_by_class(name: &[u8]) -> Option<ClassBuiltin> {
         b"class_uses" => class_uses,
         b"class_exists" => class_exists,
         b"interface_exists" => interface_exists,
+        b"enum_exists" => enum_exists,
         b"trait_exists" => trait_exists,
         b"get_declared_classes" => get_declared_classes,
         _ => return None,
@@ -3432,10 +3474,27 @@ fn get_class_methods(
         ));
     };
     let names = b.new_array(b.depth());
-    for m in &class.table {
+    // The methods PHP gives every enum, and every backed one, follow those it declares itself,
+    // before those its traits give it.
+    let given: &[&'static [u8]] = match (class.kin.kind, class.kin.backing) {
+        (ClassKind::Enum, Some(_)) => &[b"cases", b"from", b"tryFrom"],
+        (ClassKind::Enum, None) => &[b"cases"],
+        _ => &[],
+    };
+    for (n, m) in class.table.iter().enumerate() {
+        if n == class.kin.own_methods as usize {
+            for &name in given {
+                b.push(names, Value::Str(Str::Page(name)), line)?;
+            }
+        }
         let found = crate::family::find_method(at.find, at.scope, class, &m.key);
         if matches!(found, crate::family::Method::Found(f) if f.at == m.at) {
             b.push(names, Value::Str(Str::Page(&m.name)), line)?;
+        }
+    }
+    if class.table.len() <= class.kin.own_methods as usize {
+        for &name in given {
+            b.push(names, Value::Str(Str::Page(name)), line)?;
         }
     }
     Ok(Value::Array(names))
@@ -3601,8 +3660,27 @@ fn class_exists(
     line: u32,
 ) -> Result<Value, Refusal> {
     let key = asked_name(b, args, "class_exists", line)?;
-    let declared = (at.find)(&key).is_some_and(|c| c.kin.kind == ClassKind::Class);
+    let declared = (at.find)(&key)
+        .is_some_and(|c| matches!(c.kin.kind, ClassKind::Class | ClassKind::Enum));
     Ok(Value::Bool(declared || php_class(&key)))
+}
+
+/// `enum_exists($name)`: whether an enum of the request's of that name is declared; one of PHP's
+/// own names is refused, as whp does not know which of them are enums.
+fn enum_exists(
+    b: &mut Blocks,
+    at: &ClassesAt<'_>,
+    args: &[Value],
+    line: u32,
+) -> Result<Value, Refusal> {
+    let key = asked_name(b, args, "enum_exists", line)?;
+    if let Some(c) = (at.find)(&key) {
+        return Ok(Value::Bool(c.kin.kind == ClassKind::Enum));
+    }
+    if php_has_class(&key) {
+        return Err(Refusal::at("enum_exists() of one of PHP's own", line));
+    }
+    Ok(Value::Bool(false))
 }
 
 /// `interface_exists($name)`: whether an interface of the request's of that name is declared, or

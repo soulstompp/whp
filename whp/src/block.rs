@@ -1358,6 +1358,26 @@ impl Blocks {
         out
     }
 
+    /// The properties `var_dump` shows of an object, in order: its declared ones set, and the
+    /// typed ones not yet written, by the type PHP prints for them; then those made on it.
+    pub fn dumped_props(&self, o: ObjRef) -> Vec<(Key, Result<Slot, &'static [u8]>)> {
+        let obj = self.object(o);
+        let class: &'static Class = obj.class;
+        let mut out: Vec<(Key, Result<Slot, &'static [u8]>)> = Vec::new();
+        for (s, info) in obj.props.iter().zip(&class.info) {
+            let key = Key::Str(Str::Page(&info.key[..]));
+            match (s, &info.ty) {
+                (Some(s), _) => out.push((key, Ok(*s))),
+                (None, Some(t)) => out.push((key, Err(&t.shown[..]))),
+                (None, None) => {}
+            }
+        }
+        if let Some(d) = obj.dynamic {
+            out.extend(self.slots(d).into_iter().map(|(k, s)| (k, Ok(s))));
+        }
+        out
+    }
+
     /// How many properties an object holds.
     pub fn object_len(&self, o: ObjRef) -> usize {
         let obj = self.object(o);
@@ -1419,6 +1439,12 @@ impl Blocks {
             && self.find(d, key, self.hash_key(key)).is_some()
         {
             return self.set_slot(d, key, s, line);
+        }
+        if class.kin.is_readonly || class.kin.kind == crate::parse::ClassKind::Enum {
+            return Err(Refusal::at(
+                "a property made on an object of a readonly class or an enum, an error PHP throws",
+                line,
+            ));
         }
         if !class.dynamic {
             return Err(Refusal::at(
@@ -1806,7 +1832,56 @@ impl Blocks {
             }
             At::Elem(r, key) => self.set_slot(r, key, s, line),
             At::Prop(o, name) => self.put_prop(o, name, s, line),
-            At::Declared(o, i) => Ok(self.object_mut(o).props[i as usize].replace(s)),
+            At::Declared(o, i) => {
+                self.keeps_declaration(o, i as usize, s, line)?;
+                Ok(self.object_mut(o).props[i as usize].replace(s))
+            }
+        }
+    }
+
+    /// Whether slot `s` may go in declared property `i` of object `o` as the machine writes it,
+    /// which has converted a value to the property's type and checked who writes it: a
+    /// reference never goes in a typed or readonly property, a readonly one is written once, and
+    /// a typed one holds a value of its type.
+    fn keeps_declaration(&self, o: ObjRef, i: usize, s: Slot, line: u32) -> Result<(), Refusal> {
+        use crate::compile::TypeOf;
+        let obj = self.object(o);
+        let info = &obj.class.info[i];
+        if info.ty.is_none() && !info.readonly {
+            return Ok(());
+        }
+        let v = match s {
+            Slot::Ref(_) => {
+                return Err(Refusal::at("a reference to a typed or readonly property", line));
+            }
+            Slot::Val(v) => v,
+        };
+        if info.readonly && obj.props[i].is_some() {
+            return Err(Refusal::at(
+                "a write to a readonly property already written, an error PHP throws",
+                line,
+            ));
+        }
+        let Some(t) = &info.ty else {
+            return Ok(());
+        };
+        let fits = match (v, &t.of) {
+            (Value::Null, _) => t.nullable || t.of == TypeOf::Mixed,
+            (_, TypeOf::Mixed) => true,
+            (Value::Int(_), TypeOf::Int) => true,
+            (Value::Float(_), TypeOf::Float) => true,
+            (Value::Str(_), TypeOf::Str) => true,
+            (Value::Bool(_), TypeOf::Bool) => true,
+            (Value::Array(_), TypeOf::Array) => true,
+            (Value::Object(_), TypeOf::Object | TypeOf::Class(_)) => true,
+            _ => false,
+        };
+        match fits {
+            true => Ok(()),
+            false => Err(Refusal::at(
+                "a value a typed property does not take, an error PHP throws",
+                line,
+            )),
         }
     }
 
@@ -3212,6 +3287,10 @@ mod tests {
                 owner: b"node".as_slice().into(),
                 root: b"node".as_slice().into(),
                 key: b"next".as_slice().into(),
+                ty: None,
+                readonly: false,
+                set_vis: None,
+                is_final: false,
             }],
             defaults: Vec::new(),
             dynamic: false,
@@ -3227,6 +3306,7 @@ mod tests {
             hoisted: true,
             is_final: false,
             kin: Default::default(),
+            cases: Vec::new(),
         }))
     }
 

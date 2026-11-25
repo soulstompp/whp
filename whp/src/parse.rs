@@ -740,11 +740,7 @@ fn construct(t: &Tok<'_>, next: Option<&Tok<'_>>) -> Option<&'static str> {
         {
             "closures"
         }
-        Kind::String
-            if t.text.eq_ignore_ascii_case(b"enum") && matches!(next_kind, Some(Kind::String)) =>
-        {
-            "enums"
-        }
+        Kind::Enum => "enums",
         Kind::Keyword(Kw::Function) if next_kind == Some(Kind::Char(b'(')) => "closures",
         Kind::Keyword(k) => match k {
             Kw::Class | Kw::Interface | Kw::Trait | Kw::Abstract | Kw::Final | Kw::Readonly => {
@@ -1436,10 +1432,7 @@ fn class_ahead(i: &In<'_, '_>) -> bool {
     match t.kind {
         Kind::Attribute => k == 0,
         Kind::Keyword(Kw::Class | Kw::Interface | Kw::Trait) => true,
-        Kind::String => {
-            t.text.eq_ignore_ascii_case(b"enum")
-                && i.get(k + 1).is_some_and(|n| n.kind == Kind::String)
-        }
+        Kind::Enum => true,
         _ => false,
     }
 }
@@ -1469,7 +1462,7 @@ fn class_declaration<'s>(i: &mut In<'_, 's>) -> PResult<Class<'s>> {
         Kind::Keyword(Kw::Class) => ClassKind::Class,
         Kind::Keyword(Kw::Interface) => ClassKind::Interface,
         Kind::Keyword(Kw::Trait) => ClassKind::Trait,
-        Kind::String if t.text.eq_ignore_ascii_case(b"enum") => ClassKind::Enum,
+        Kind::Enum => ClassKind::Enum,
         _ => return fail.parse_next(i),
     };
     let name = kind(Kind::String).parse_next(i)?.text;
@@ -1539,6 +1532,20 @@ fn modifiers(i: &mut In<'_, '_>) -> PResult<Modifiers> {
             }
             *set = true;
         };
+        let set = match t.kind {
+            Kind::PublicSet => Some(Visibility::Public),
+            Kind::ProtectedSet => Some(Visibility::Protected),
+            Kind::PrivateSet => Some(Visibility::Private),
+            _ => None,
+        };
+        if let Some(v) = set {
+            any.parse_next(i)?;
+            if m.set_visibility.is_some() && m.repeated.is_none() {
+                m.repeated = Some(t.line);
+            }
+            m.set_visibility = Some(v);
+            continue;
+        }
         let visibility = match t.kind {
             Kind::Keyword(Kw::Public | Kw::Var) => Some(Visibility::Public),
             Kind::Keyword(Kw::Protected) => Some(Visibility::Protected),
@@ -1565,23 +1572,10 @@ fn modifiers(i: &mut In<'_, '_>) -> PResult<Modifiers> {
         let Some(v) = visibility else {
             continue;
         };
-        if let [open, set, close, ..] = **i
-            && open.kind == Kind::Char(b'(')
-            && set.kind == Kind::String
-            && set.text.eq_ignore_ascii_case(b"set")
-            && close.kind == Kind::Char(b')')
-        {
-            (any, any, any).parse_next(i)?;
-            if m.set_visibility.is_some() && m.repeated.is_none() {
-                m.repeated = Some(t.line);
-            }
-            m.set_visibility = Some(v);
-        } else {
-            if m.visibility.is_some() && m.repeated.is_none() {
-                m.repeated = Some(t.line);
-            }
-            m.visibility = Some(v);
+        if m.visibility.is_some() && m.repeated.is_none() {
+            m.repeated = Some(t.line);
         }
+        m.visibility = Some(v);
     }
     Ok(m)
 }
@@ -3838,7 +3832,10 @@ mod tests {
             refusal("<?php\nif (1) {\n class A implements JsonSerializable {} }"),
             ("classes".into(), 3)
         );
-        assert_eq!(refusal("<?php\nenum E { case A; }"), ("enums".into(), 2));
+        assert_eq!(
+            refusal("<?php\nenum E implements JsonSerializable { case A; }"),
+            ("classes".into(), 2)
+        );
         assert_eq!(refusal("<?php\n#[X]\nclass A {}"), ("attributes".into(), 2));
         assert_eq!(
             refusal("<?php echo 1;\n$a = new static(1);"),
@@ -3858,8 +3855,8 @@ mod tests {
         );
         assert_eq!(refusal("<?php\n$a = &$b\n->c;"), ("objects".into(), 3));
         assert_eq!(
-            refusal("<?php\nclass C { const int X = 1; }"),
-            ("classes".into(), 2)
+            refusal("<?php\nclass C { const iterable X = []; }"),
+            ("a union type".into(), 2)
         );
         assert_eq!(
             refusal("<?php\ntry { } finally { }"),

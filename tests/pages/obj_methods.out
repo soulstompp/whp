@@ -3,6 +3,15 @@
 3: y
 4: sss
 5: 55
+10: 12c
+11: object(M2)#2 (3) {
+  ["a"]=>
+  int(3)
+  ["b":protected]=>
+  int(4)
+  ["c":"M2":private]=>
+  string(1) "z"
+}
 12: c7
 13: plain
 14: 1
@@ -16,6 +25,7 @@
 24: y
 25: 5s
 27: ctor 
+28: 2
 29: 3
 30: NULL
 31: NULL

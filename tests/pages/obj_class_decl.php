@@ -11,7 +11,7 @@ echo "8: "; echo class_exists('H7') ? "y" : "n", "\n"; class H7 implements HI1 {
 echo "9: "; function mk() { class H8 {} } echo class_exists('H8') ? "y" : "n"; mk(); echo class_exists('H8') ? "y" : "n", "\n";
 echo "10: "; echo trait_exists('HT') ? "y" : "n", "\n"; trait HT {}
 echo "11: "; echo class_exists('H9') ? "y" : "n", "\n"; class H9 { use HT; }
-// 12: at 5a4
+echo "12: "; echo enum_exists('HE') ? "y" : "n", "\n"; enum HE {}
 echo "13: "; $n = 'H1'; $o = new $n; echo get_class($o), "\n";
 echo "14: "; echo H1::class, "|", $o::class, "|", h1::class, "\n";
 echo "15: "; echo get_class(new \H1), "\n";

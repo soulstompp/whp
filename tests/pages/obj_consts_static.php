@@ -21,7 +21,7 @@ echo "17: "; S::$arr['k'] = 'v'; echo S::$arr['k'], "\n";
 echo "18: "; echo isset(S::$n) ? "y" : "n", isset(S::$nope) ? "y" : "n", "\n";
 echo "19: "; class K7 { const A = K8::B . "!"; } class K8 { const B = "b"; } echo K7::A, "\n";
 echo "20: "; echo defined('K::A') ? "y" : "n", defined('K::Z') ? "y" : "n", defined('K::D') ? "y" : "n", "\n";
-// 21: at 5a4
+echo "21: "; enum KE: int { case One = 1; const ALIAS = self::One; } echo KE::ALIAS->value, "\n";
 echo "22: "; class K9 { const C = 'k9'; } $o = new K9; echo $o::C, "\n";
 echo "23: "; echo K::class, "\n";
 echo "24: "; class SS { static $x = 'a'; } class ST extends SS { } ST::$x = 'b'; echo SS::$x, "\n";
@@ -32,4 +32,4 @@ echo "28: "; class SZ { function f() { static $n = 0; return ++$n; } } $a = new 
 echo "29: "; class KA { const LIST = ['a' => [1, 2]]; } echo KA::LIST['a'][1], count(KA::LIST), "\n";
 echo "30: "; class KB { const X = 2 ** 3 . "x"; const Y = PHP_EOL === "\n" ? "nl" : "other"; const Z = KB::X . KB::Y; } echo KB::Z, "\n";
 echo "31: "; var_dump(S::$arr);
-// 32: at 5a4
+echo "32: "; class KC { public static ?KC $inst = null; static function get() { return self::$inst ??= new self; } } var_dump(KC::get() === KC::get());

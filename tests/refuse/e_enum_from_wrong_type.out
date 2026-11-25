@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught TypeError: N::from(): Argument #1 ($value) must be of type int, string given in /w/e_enum_from_wrong_type.php:3
+Stack trace:
+#0 /w/e_enum_from_wrong_type.php(3): N::from('abc')
+#1 {main}
+  thrown in /w/e_enum_from_wrong_type.php on line 3

@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Object of class E could not be converted to string in /w/e_enum_to_string.php:3
+Stack trace:
+#0 {main}
+  thrown in /w/e_enum_to_string.php on line 3

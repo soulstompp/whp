@@ -210,6 +210,8 @@ impl Blocks {
     pub(super) fn kept_value(&mut self, v: Value, kept: Kept) {
         match v {
             Value::Array(r) => self.kept_array(r, kept),
+            // An enum's case never enters PHP's buffer.
+            Value::Object(o) if self.object(o).class.kin.kind == crate::parse::ClassKind::Enum => {}
             Value::Object(o) => self.root_event(Root::Object(o), kept),
             _ => {}
         }

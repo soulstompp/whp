@@ -1,0 +1,4 @@
+
+Fatal error: Static property P::$x cannot be readonly in /w/e_readonly_static.php on line 2
+Stack trace:
+#0 {main}

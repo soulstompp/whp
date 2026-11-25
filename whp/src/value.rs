@@ -673,7 +673,14 @@ fn compare_on(
         Float(f) => Some(Num::Float(f)),
         _ => None,
     };
+    let is_enum = |o: ObjRef| b.class_of(o).kin.kind == crate::parse::ClassKind::Enum;
     Ok(Some(match (x, y) {
+        // An enum's case is equal only to itself, and has no order against anything else but a
+        // bool or null, which compare with it as true.
+        (Object(p), Object(q)) if is_enum(p) || is_enum(q) => {
+            (p == q).then_some(std::cmp::Ordering::Equal)
+        }
+        (Object(o), w) | (w, Object(o)) if is_enum(o) && !matches!(w, Bool(_) | Null) => None,
         (Object(_), Int(_) | Float(_)) | (Int(_) | Float(_), Object(_)) => {
             return Err(Refusal::at(
                 "an object compared with a number, a notice PHP prints",

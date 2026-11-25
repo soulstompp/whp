@@ -12,7 +12,7 @@ use crate::interfaces::OWN;
 use crate::lex::lex;
 use crate::parse::{
     AsValue, Attribute, BinOp, CastTo, ClassKind, ClassRef, Expr, IncludeKind, Item, Member,
-    MemberName, Modifiers, Param, Part, Pattern, Stmt, StmtKind, Target, UnOp, Visibility,
+    MemberName, Modifiers, Param, Part, Pattern, Stmt, StmtKind, Target, Type, UnOp, Visibility,
     EXIT, TOO_DEEP, parse_page, significant,
 };
 
@@ -26,6 +26,8 @@ enum Step<'a, 's> {
 const REFERENCES: &str = "references";
 const LONG_PLACE: &str = "a place of more than 32 elements and properties";
 const REJECTED: &str = "a class PHP rejects as it is declared";
+/// What a write through a property of a temporary object meets: PHP's compile error.
+const TEMP_WRITE: &str = "a write to a temporary value";
 const CLASSES: &str = "classes";
 const OBJECTS: &str = "objects";
 const EXCEPTIONS: &str = "exceptions";
@@ -207,6 +209,8 @@ pub struct Class {
     pub is_final: bool,
     /// Its kind, and what it is beside its members.
     pub kin: Kin,
+    /// An enum's cases, in the order it declares them.
+    pub cases: Vec<EnumCase>,
 }
 
 /// What a class is beside its members: its kind, whether it is abstract, the interfaces it
@@ -218,6 +222,12 @@ pub struct Kin {
     /// Every interface it implements, those it inherits among them, by lowercased name and as
     /// declared, in the order `class_implements` lists them. An interface's are those it extends.
     pub interfaces: Vec<Named>,
+    /// Whether it is declared `readonly`, every property of it so.
+    pub is_readonly: bool,
+    /// An enum's backing type, where it is backed.
+    pub backing: Option<Backing>,
+    /// How many of its own methods it declares itself, before those its traits give it.
+    pub own_methods: u32,
     /// The traits it uses itself, by name as declared, in the order it uses them.
     pub traits: Vec<Box<[u8]>>,
     /// The interfaces and traits its statement must find declared.
@@ -260,6 +270,53 @@ pub struct PropInfo {
     pub owner: Box<[u8]>,
     pub root: Box<[u8]>,
     pub key: Box<[u8]>,
+    /// Its declared type, if any.
+    pub ty: Option<PropType>,
+    /// Whether it is `readonly`: written once, from code that may set it.
+    pub readonly: bool,
+    /// Who may write it, where that is narrower than who may read it: `private(set)`,
+    /// `protected(set)`, or what `readonly` implies.
+    pub set_vis: Option<Visibility>,
+    /// Whether no subclass may redeclare it: `final`, or `private(set)`.
+    pub is_final: bool,
+}
+
+/// A property's declared type: one type, or its nullable form, and the type as PHP prints it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PropType {
+    pub of: TypeOf,
+    pub nullable: bool,
+    pub shown: Box<[u8]>,
+}
+
+/// The one type a property declares.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TypeOf {
+    Int,
+    Float,
+    Str,
+    Bool,
+    Array,
+    Object,
+    Mixed,
+    /// A class, an interface or an enum, by its lowercased name.
+    Class(Box<[u8]>),
+}
+
+/// An enum's backing type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backing {
+    Int,
+    Str,
+}
+
+/// An enum's case: its name, its value where the enum is backed, and its place among the enum's
+/// constants.
+#[derive(Debug)]
+pub struct EnumCase {
+    pub name: Box<[u8]>,
+    pub value: Option<CExpr>,
+    pub konst: u32,
 }
 
 /// A method as a class has it: the class that declares it, by its place among the page's
@@ -300,6 +357,8 @@ pub struct ClassConst {
     pub is_final: bool,
     pub value: CExpr,
     pub line: u32,
+    /// Its declared type, if any.
+    pub ty: Option<PropType>,
 }
 
 /// A static property: its name, who may reach it, and its default, computed at the class's first
@@ -308,7 +367,14 @@ pub struct ClassConst {
 pub struct StaticProp {
     pub name: Box<[u8]>,
     pub vis: Visibility,
-    pub default: CExpr,
+    /// None for a typed one declared without a default, which is not set until written.
+    pub default: Option<CExpr>,
+    /// Its declared type, if any.
+    pub ty: Option<PropType>,
+    /// Who may write it, where narrower than who may read it.
+    pub set_vis: Option<Visibility>,
+    /// Whether no subclass may redeclare it.
+    pub is_final: bool,
 }
 
 /// A constant expression, as a class constant, a static property's default or a property's
@@ -329,6 +395,15 @@ pub enum CExpr {
         class: Box<[u8]>,
         parent: bool,
         name: Box<[u8]>,
+        line: u32,
+    },
+    /// An enum's case, by its place among the enum's cases.
+    Case(u32),
+    /// A property of an object, `->` or `?->`: an enum case's name or value.
+    Prop {
+        base: Box<CExpr>,
+        name: Box<[u8]>,
+        nullsafe: bool,
         line: u32,
     },
 }
@@ -367,6 +442,7 @@ pub static STD_CLASS: std::sync::LazyLock<Class> = std::sync::LazyLock::new(|| C
     hoisted: true,
     is_final: false,
     kin: Kin::default(),
+    cases: Vec::new(),
 });
 
 /// A property's default: a literal, an array of them, or a constant expression computed when an
@@ -377,7 +453,10 @@ pub enum Konst {
     /// The items in order, each with its key where it names one.
     Array(Vec<(Option<Lit>, Konst)>),
     Expr(CExpr),
+    /// No default: a typed property is not set until written.
+    Unset,
 }
+
 
 #[derive(Debug)]
 pub struct Function {
@@ -1320,14 +1399,24 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         let mut defaults = Vec::new();
         let mut methods = Vec::new();
         let mut consts = Vec::new();
+        let mut cases = Vec::new();
         let mut statics = Vec::new();
         let mut ctor = None;
         let mut dtor = None;
-        let own = |vis: Visibility, name: &[u8]| PropInfo {
-            vis,
-            owner: key.clone(),
-            root: key.clone(),
-            key: mangled(vis, c.name, name),
+        let class_readonly = c.modifiers.is_readonly;
+        let own = |m: &Modifiers, ty: Option<&Type<'_>>, name: &[u8]| {
+            let vis = vis_of(m);
+            let readonly = m.is_readonly || class_readonly;
+            PropInfo {
+                vis,
+                owner: key.clone(),
+                root: key.clone(),
+                key: mangled(vis, c.name, name),
+                ty: ty.and_then(|t| prop_type(t, c.name).ok()),
+                readonly,
+                set_vis: set_vis_of(m, readonly),
+                is_final: m.is_final || m.set_visibility == Some(Visibility::Private),
+            }
         };
         // A trait's own members are copied into each class that uses it, and kept there.
         let members: &[Member<'_>] = match c.kind {
@@ -1338,6 +1427,13 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         let mut sources: Vec<(Option<&[u8]>, &Member<'_>)> =
             members.iter().map(|m| (None, m)).collect();
         let mut trait_methods = Vec::new();
+        // An enum takes no property from a trait.
+        if c.kind == ClassKind::Enum
+            && taken.members.iter().any(|(_, m)| matches!(m, Member::Property(_)))
+            && rejected.is_none()
+        {
+            rejected = Some((REJECTED, c.keyword));
+        }
         for (from, m) in &taken.members {
             match m {
                 Member::Method(_) => {}
@@ -1383,26 +1479,39 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                             continue;
                         }
                         own_props.push(((*name).into(), from, is_static));
+                        let ty = p
+                            .ty
+                            .as_ref()
+                            .and_then(|t| prop_type(t, c.name).ok());
                         if is_static {
                             let default = match default {
-                                Some(d) => self.cexpr(&at_member, d, 0)?,
-                                None => CExpr::Lit(Lit::Null),
+                                Some(d) => Some(match self.fold(&at_member, d) {
+                                    Some(Konst::Lit(l)) => CExpr::Lit(typed_lit(l, ty.as_ref())),
+                                    _ => self.cexpr(&at_member, d, 0)?,
+                                }),
+                                None if ty.is_some() => None,
+                                None => Some(CExpr::Lit(Lit::Null)),
                             };
                             statics.push(StaticProp {
                                 name: (*name).into(),
                                 vis,
                                 default,
+                                set_vis: set_vis_of(&p.modifiers, false),
+                                is_final: p.modifiers.is_final,
+                                ty,
                             });
                             continue;
                         }
                         props.push((*name).into());
-                        info.push(own(vis, name));
+                        info.push(own(&p.modifiers, p.ty.as_ref(), name));
                         lines.props.push(p.line);
                         defaults.push(match default {
                             Some(d) => match self.fold(&at_member, d) {
+                                Some(Konst::Lit(l)) => Konst::Lit(typed_lit(l, ty.as_ref())),
                                 Some(k) => k,
                                 None => Konst::Expr(self.cexpr(&at_member, d, 0)?),
                             },
+                            None if ty.is_some() => Konst::Unset,
                             None => Konst::Lit(Lit::Null),
                         });
                     }
@@ -1431,12 +1540,21 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                             }
                             continue;
                         }
+                        let ty = k
+                            .ty
+                            .as_ref()
+                            .and_then(|t| prop_type(t, c.name).ok());
+                        let value = match value {
+                            CExpr::Lit(l) => CExpr::Lit(typed_lit(l, ty.as_ref())),
+                            v => v,
+                        };
                         consts.push(ClassConst {
                             name: (*name).into(),
                             vis,
                             is_final: k.modifiers.is_final,
                             value,
                             line: k.line,
+                            ty,
                         });
                         lines.consts.push(k.line);
                     }
@@ -1450,34 +1568,59 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                         dtor = Some(methods.len());
                     }
                     for p in m.params.iter().filter(|p| p.modifiers.any()) {
-                        let vis = p.modifiers.visibility.unwrap_or(Visibility::Public);
                         props.push(p.param.name.into());
-                        info.push(own(vis, p.param.name));
+                        info.push(own(&p.modifiers, p.ty.as_ref(), p.param.name));
                         lines.props.push(p.param.line);
-                        defaults.push(Konst::Lit(Lit::Null));
+                        defaults.push(match p.ty {
+                            Some(_) => Konst::Unset,
+                            None => Konst::Lit(Lit::Null),
+                        });
                         own_props.push((p.param.name.into(), None, false));
                     }
                     lines.methods.push(m.keyword);
                     lines.from_trait.push(false);
                     methods.push((f, m.modifiers.is_final, m.modifiers.is_abstract || m.body.is_none()));
                 }
-                Member::Use(_) | Member::Case { .. } => {}
+                Member::Case { name, value, line } => {
+                    let value = match value {
+                        Some(v) => Some(self.cexpr(&at_member, v, 0)?),
+                        None => None,
+                    };
+                    cases.push(EnumCase {
+                        name: (*name).into(),
+                        value,
+                        konst: consts.len() as u32,
+                    });
+                    consts.push(ClassConst {
+                        name: (*name).into(),
+                        vis: Visibility::Public,
+                        is_final: true,
+                        value: CExpr::Case(cases.len() as u32 - 1),
+                        line: *line,
+                        ty: None,
+                    });
+                    lines.consts.push(*line);
+                }
+                Member::Use(_) => {}
             }
         }
+        let declared_methods = methods.len() as u32;
         for t in trait_methods {
             let m = t.method;
             let f = self.method(c, index, &key, m, Some(t), parent.as_ref())?;
             if *f.key == *b"__construct" {
                 ctor = Some(methods.len());
                 for p in m.params.iter().filter(|p| p.modifiers.any()) {
-                    let vis = p.modifiers.visibility.unwrap_or(Visibility::Public);
                     if own_props.iter().any(|(n, _, _)| **n == *p.param.name) {
                         continue;
                     }
                     props.push(p.param.name.into());
-                    info.push(own(vis, p.param.name));
+                    info.push(own(&p.modifiers, p.ty.as_ref(), p.param.name));
                     lines.props.push(p.param.line);
-                    defaults.push(Konst::Lit(Lit::Null));
+                    defaults.push(match p.ty {
+                        Some(_) => Konst::Unset,
+                        None => Konst::Lit(Lit::Null),
+                    });
                 }
             }
             if *f.key == *b"__destruct" {
@@ -1507,6 +1650,38 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             })
             .collect();
         let methods = methods.into_iter().map(|(f, _, _)| f).collect();
+        let backing = c.backing.map(|b| match b.name.eq_ignore_ascii_case(b"int") {
+            true => Backing::Int,
+            false => Backing::Str,
+        });
+        // An enum's case holds its name and, where the enum is backed, its value, each a public
+        // readonly property.
+        if c.kind == ClassKind::Enum {
+            let mut add = |name: &'static [u8], of: TypeOf, shown: &'static [u8]| {
+                props.push(name.into());
+                info.push(PropInfo {
+                    vis: Visibility::Public,
+                    owner: key.clone(),
+                    root: key.clone(),
+                    key: name.into(),
+                    ty: Some(PropType {
+                        of,
+                        nullable: false,
+                        shown: shown.into(),
+                    }),
+                    readonly: true,
+                    set_vis: Some(Visibility::Private),
+                    is_final: true,
+                });
+                defaults.push(Konst::Unset);
+            };
+            add(b"name", TypeOf::Str, b"string");
+            match backing {
+                Some(Backing::Int) => add(b"value", TypeOf::Int, b"int"),
+                Some(Backing::Str) => add(b"value", TypeOf::Str, b"string"),
+                None => {}
+            }
+        }
         let place = std::ptr::from_ref(c) as usize;
         self.class_at.insert(place, index);
         self.class_lines.push(lines);
@@ -1530,11 +1705,15 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 kind: c.kind,
                 is_abstract: c.modifiers.is_abstract,
                 interfaces: Vec::new(),
+                is_readonly: c.modifiers.is_readonly,
+                backing,
+                own_methods: declared_methods,
                 traits,
                 needs,
                 rejected,
                 order: self.order.get(&place).copied().unwrap_or(u32::MAX),
             },
+            cases,
         });
         Ok(())
     }
@@ -1549,7 +1728,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         from: Option<&[u8]>,
         name: &[u8],
     ) -> bool {
-        let decl = |this: &Self, t: Option<&[u8]>| -> Option<(Modifiers, Option<Lit>, bool)> {
+        type Decl = (Modifiers, Option<Lit>, Option<(Vec<u8>, bool)>);
+        let decl = |this: &Self, t: Option<&[u8]>| -> Option<Decl> {
             let members: Vec<&Member<'_>> = match t {
                 None => c.members.iter().collect(),
                 Some(t) => {
@@ -1570,7 +1750,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                             _ => None,
                         },
                     };
-                    Some((p.modifiers, lit, p.ty.is_some()))
+                    let ty = p.ty.map(|t| (t.name.to_ascii_lowercase(), t.nullable));
+                    Some((p.modifiers, lit, ty))
                 }
                 _ => None,
             })
@@ -1580,10 +1761,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         };
         a.0.visibility.unwrap_or(Visibility::Public) == b.0.visibility.unwrap_or(Visibility::Public)
             && a.0.is_static == b.0.is_static
+            && a.0.is_readonly == b.0.is_readonly
             && a.1.is_some()
             && a.1 == b.1
-            && !a.2
-            && !b.2
+            && a.2 == b.2
     }
 
     /// One method of class `c`, numbered `index`, with its lowercased name `key`: its own, or one
@@ -1691,6 +1872,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             {
                 ifaces.push(Iface::Own(o));
                 own_needs.push(n);
+            } else if kind == ClassKind::Interface && matches!(&*k, b"unitenum" | b"backedenum") {
+                // Rejected as the class is linked.
             } else if kind == ClassKind::Interface && builtins::php_has_class(&k) {
                 return refuse_at(self, CLASSES, class_line);
             }
@@ -1738,6 +1921,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         let hoisted = self.classes[i].hoisted
             && parent.is_none_or(|j| self.classes[j].hoisted && j < i)
             && self.classes[i].kin.needs.is_empty()
+            && self.classes[i].kin.kind != ClassKind::Enum
             && !stringable;
         let checked = self.link_checks(i, parent, &ifaces, stringable);
         let c = &mut self.classes[i];
@@ -1797,6 +1981,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             if p.kin.kind != ClassKind::Class || p.is_final {
                 return rejected(class_line);
             }
+            // A readonly class extends only a readonly class, and a readonly class only another.
+            if p.kin.is_readonly != c.kin.is_readonly {
+                return rejected(class_line);
+            }
         }
         for &j in &ifaces {
             if self.classes[j].kin.kind != ClassKind::Interface {
@@ -1826,6 +2014,13 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         }
         if stringable {
             add(&mut interfaces, b"stringable", b"Stringable");
+        }
+        // An enum is a `UnitEnum`, and a backed one a `BackedEnum`.
+        if c.kin.kind == ClassKind::Enum {
+            add(&mut interfaces, b"unitenum", b"UnitEnum");
+            if c.kin.backing.is_some() {
+                add(&mut interfaces, b"backedenum", b"BackedEnum");
+            }
         }
         for n in named {
             match *n {
@@ -1868,7 +2063,17 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     .find(|&k| props[k] == *name && info[k].vis != Visibility::Private)
                 {
                     Some(k) => {
-                        if rank(mine.vis) > rank(info[k].vis) {
+                        // One redeclared keeps the parent's reach or widens it, who may set it
+                        // likewise, its type and whether it is readonly; a final one is never
+                        // redeclared.
+                        let theirs = &info[k];
+                        let sets = |p: &PropInfo| rank(p.set_vis.unwrap_or(p.vis));
+                        if rank(mine.vis) > rank(theirs.vis)
+                            || theirs.is_final
+                            || mine.readonly != theirs.readonly
+                            || !same_type(mine.ty.as_ref(), theirs.ty.as_ref())
+                            || sets(mine) > sets(theirs)
+                        {
                             return rejected(class_line);
                         }
                         info[k] = PropInfo {
@@ -1891,16 +2096,23 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 }
                 if let Some((k, at)) = self.static_in_line(j, &s.name) {
                     let theirs = &self.classes[k].statics[at];
-                    if theirs.vis != Visibility::Private && rank(s.vis) > rank(theirs.vis) {
+                    if theirs.vis != Visibility::Private
+                        && (rank(s.vis) > rank(theirs.vis)
+                            || theirs.is_final
+                            || !same_type(s.ty.as_ref(), theirs.ty.as_ref()))
+                    {
                         return rejected(class_line);
                     }
                 }
             }
-            // Constants: a final one is never redeclared, and one redeclared keeps its reach.
+            // Constants: a final one is never redeclared, and one redeclared keeps its reach and
+            // its type.
             for k in &c.consts {
                 if let Some(theirs) = self.const_in_line(j, &k.name)
                     && theirs.vis != Visibility::Private
-                    && (theirs.is_final || rank(k.vis) > rank(theirs.vis))
+                    && (theirs.is_final
+                        || rank(k.vis) > rank(theirs.vis)
+                        || (theirs.ty.is_some() && !same_type(k.ty.as_ref(), theirs.ty.as_ref())))
                 {
                     return rejected(class_line);
                 }
@@ -1987,9 +2199,22 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 }
             }
         }
+        // An enum declares no magic method but `__call`, `__callStatic` and `__invoke`, and none
+        // of the methods PHP gives it.
+        if c.kin.kind == ClassKind::Enum
+            && c.methods.iter().any(|f| enum_forbids(&f.key, c.kin.backing.is_some()))
+        {
+            return rejected(class_line);
+        }
+        // Only an enum is a `UnitEnum` or a `BackedEnum`.
+        if c.kin.kind != ClassKind::Enum
+            && c.kin.needs.iter().any(|n| matches!(&*n.key, b"unitenum" | b"backedenum"))
+        {
+            return rejected(class_line);
+        }
         self.own_checks(i, &interfaces, &mut table)?;
-        // An abstract method left in a class not declared abstract.
-        if c.kin.kind == ClassKind::Class
+        // An abstract method left in a class not declared abstract, or in an enum.
+        if matches!(c.kin.kind, ClassKind::Class | ClassKind::Enum)
             && !c.kin.is_abstract
             && table.iter().any(|m| m.is_abstract)
         {
@@ -2266,6 +2491,18 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     line: *line,
                 }
             }
+            // An enum case's `->name` or `->value`, or `?->`.
+            Expr::Prop {
+                base,
+                name: MemberName::Named(name),
+                nullsafe,
+                line,
+            } => CExpr::Prop {
+                base: sub(self, base)?,
+                name: (*name).into(),
+                nullsafe: *nullsafe,
+                line: *line,
+            },
             _ => return self.refuse(&at, REJECTED),
         })
     }
@@ -4496,6 +4733,122 @@ fn vis_of(m: &Modifiers) -> Visibility {
     m.visibility.unwrap_or(Visibility::Public)
 }
 
+/// Who may write a property its modifiers declare, where narrower than who may read it: its
+/// `private(set)` or `protected(set)`, or, for a `readonly` one without, `protected(set)` where
+/// it is public.
+fn set_vis_of(m: &Modifiers, readonly: bool) -> Option<Visibility> {
+    m.set_visibility.or_else(|| {
+        readonly.then(|| match vis_of(m) {
+            Visibility::Public => Visibility::Protected,
+            v => v,
+        })
+    })
+}
+
+/// Whether PHP rejects a property's modifiers and type as it compiles its class, `readonly`
+/// where the class is: a type no property takes; `readonly`, `private(set)` or
+/// `protected(set)` without a type, or on a static property; a set visibility wider than the
+/// property's own; `final` with `private`.
+fn prop_rejected(m: &Modifiers, ty: Option<&Type<'_>>, class_readonly: bool) -> bool {
+    let readonly = m.is_readonly || class_readonly;
+    let narrowed = readonly || m.set_visibility.is_some();
+    ty.is_some_and(rejected_prop_type)
+        || (narrowed && (ty.is_none() || m.is_static))
+        || (m.is_final && vis_of(m) == Visibility::Private)
+        || m.set_visibility
+            .is_some_and(|s| rank(s) < rank(vis_of(m)))
+}
+
+/// Whether two properties' declared types are the one type.
+fn same_type(a: Option<&PropType>, b: Option<&PropType>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a.of == b.of && a.nullable == b.nullable,
+        _ => false,
+    }
+}
+
+/// Whether an enum may not declare the method lowercased `key`: a magic method but `__call`,
+/// `__callStatic` and `__invoke`, or one PHP gives the enum, `cases`, and for a backed one
+/// `from` and `tryFrom`.
+fn enum_forbids(key: &[u8], backed: bool) -> bool {
+    let magic = key == b"__construct"
+        || key == b"__destruct"
+        || MAGIC_SHAPES.iter().any(|s| *s.0 == *key);
+    let allowed = matches!(key, b"__call" | b"__callstatic" | b"__invoke");
+    (magic && !allowed) || key == b"cases" || (backed && matches!(key, b"from" | b"tryfrom"))
+}
+
+/// A type PHP rejects on a property as it compiles the class.
+fn rejected_prop_type(t: &Type<'_>) -> bool {
+    let lower = t.name.to_ascii_lowercase();
+    matches!(
+        lower.as_slice(),
+        b"static" | b"callable" | b"void" | b"never"
+    ) || (t.nullable && lower == b"mixed")
+}
+
+/// A property's type as whp runs it, declared in class `class` (by its name as declared): a type
+/// of one name, or its nullable form, `self` naming the class. What whp does not run is named.
+pub(crate) fn prop_type(t: &Type<'_>, class: &[u8]) -> Result<PropType, &'static str> {
+    let name = t.name.strip_prefix(b"\\").unwrap_or(t.name);
+    let lower = name.to_ascii_lowercase();
+    let (of, shown): (TypeOf, &[u8]) = match lower.as_slice() {
+        _ if rejected_prop_type(t) => return Err(REJECTED),
+        b"int" => (TypeOf::Int, b"int"),
+        b"float" => (TypeOf::Float, b"float"),
+        b"string" => (TypeOf::Str, b"string"),
+        b"bool" => (TypeOf::Bool, b"bool"),
+        b"array" => (TypeOf::Array, b"array"),
+        b"object" => (TypeOf::Object, b"object"),
+        b"mixed" => (TypeOf::Mixed, b"mixed"),
+        b"self" => (TypeOf::Class(class.to_ascii_lowercase().into()), class),
+        b"iterable" => return Err("a union type"),
+        b"parent" => return Err("a property typed parent"),
+        b"null" | b"false" | b"true" => return Err("a property typed null, false or true"),
+        _ if name.contains(&b'\\') => return Err("namespaces"),
+        _ => (TypeOf::Class(lower.clone().into()), name),
+    };
+    let mut s = Vec::with_capacity(shown.len() + 1);
+    if t.nullable {
+        s.push(b'?');
+    }
+    s.extend_from_slice(shown);
+    Ok(PropType {
+        of,
+        nullable: t.nullable,
+        shown: s.into(),
+    })
+}
+
+/// A typed property's literal default as PHP keeps it: an int for a float property becomes the
+/// float.
+fn typed_lit(l: Lit, ty: Option<&PropType>) -> Lit {
+    match (l, ty) {
+        (Lit::Int(i), Some(t)) if t.of == TypeOf::Float => Lit::Float((i as f64).to_bits()),
+        (l, _) => l,
+    }
+}
+
+/// Whether a literal default fits a property's type as PHP checks it as it compiles the class:
+/// a value of the type, null for a nullable one, an int for a float one, anything for `mixed`.
+fn default_fits(t: &PropType, x: &Expr<'_>) -> Option<bool> {
+    let k = konst(x)?;
+    Some(match k {
+        Konst::Lit(Lit::Null) => t.nullable || t.of == TypeOf::Mixed,
+        Konst::Lit(l) => matches!(
+            (&t.of, l),
+            (TypeOf::Mixed, _)
+                | (TypeOf::Int, Lit::Int(_))
+                | (TypeOf::Float, Lit::Int(_) | Lit::Float(_))
+                | (TypeOf::Str, Lit::Str(_))
+                | (TypeOf::Bool, Lit::Bool(_))
+        ),
+        Konst::Array(_) => matches!(t.of, TypeOf::Array | TypeOf::Mixed),
+        _ => return None,
+    })
+}
+
 /// The line of the first modifier PHP rejects as it reads the page, before it compiles any of
 /// it: one written twice or a second visibility, `static` or `abstract` on a constant, and
 /// `final` with `abstract` on a class or a method.
@@ -4572,12 +4925,25 @@ fn own_error(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                 {
                     return rejected(p.line);
                 }
+                if prop_rejected(&p.modifiers, p.ty.as_ref(), c.modifiers.is_readonly) {
+                    return rejected(p.line);
+                }
+                let readonly = p.modifiers.is_readonly || c.modifiers.is_readonly;
                 for (name, default) in &p.items {
                     if props.contains(name) {
                         return rejected(p.line);
                     }
                     props.push(name);
                     if default.as_ref().and_then(new_line).is_some() {
+                        return rejected(p.line);
+                    }
+                    if readonly && default.is_some() {
+                        return rejected(p.line);
+                    }
+                    if let (Some(t), Some(d)) = (p.ty.as_ref(), default.as_ref())
+                        && let Ok(t) = prop_type(t, c.name)
+                        && default_fits(&t, d) == Some(false)
+                    {
                         return rejected(p.line);
                     }
                 }
@@ -4593,6 +4959,13 @@ fn own_error(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                     if name.eq_ignore_ascii_case(b"class")
                         || consts.contains(name)
                         || new_line(value).is_some()
+                    {
+                        return rejected(k.line);
+                    }
+                    if let Some(t) = &k.ty
+                        && (rejected_prop_type(t)
+                            || prop_type(t, c.name)
+                                .is_ok_and(|t| default_fits(&t, value) == Some(false)))
                     {
                         return rejected(k.line);
                     }
@@ -4665,6 +5038,11 @@ fn own_error(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                     && (key != b"__construct" || m.body.is_none())
                 {
                     return rejected(p.param.line);
+                }
+                for p in m.params.iter().filter(|p| p.modifiers.any()) {
+                    if prop_rejected(&p.modifiers, p.ty.as_ref(), c.modifiers.is_readonly) {
+                        return rejected(p.param.line);
+                    }
                 }
                 if md.is_final && vis == Visibility::Private && key != b"__construct" {
                     return Some((WARNING, line));
@@ -4824,23 +5202,23 @@ fn allows_dynamic(a: &Attribute<'_>) -> bool {
     a.name.eq_ignore_ascii_case(b"AllowDynamicProperties") && a.args.is_empty()
 }
 
-/// A class declaration whp does not run: what it is, and its line. whp runs a class, abstract or
-/// final or neither, an interface and a trait, marked by no attribute but
-/// `#[AllowDynamicProperties]`, extending none of PHP's own but `stdClass` and implementing none
-/// of PHP's own but those [`crate::interfaces`] has, whose members are traits used, properties
-/// and constants with no type, static or not, and methods with untyped parameters, static,
-/// abstract or final or not, of any visibility, the constructor's promoted parameters among
-/// them; a method declares no return type but the one a method of PHP's interfaces of its name
-/// returns, and no attribute but `#[\ReturnTypeWillChange]`; the magic methods but
-/// `__construct`, `__destruct` and `__toString` left out. Then its methods' bodies, in order.
+/// A class declaration whp does not run: what it is, and its line. whp runs a class, abstract,
+/// final or readonly or none of them, an interface, a trait and an enum, pure or backed, marked
+/// by no attribute but `#[AllowDynamicProperties]`, extending none of PHP's own but `stdClass`
+/// and implementing none of PHP's own but those [`crate::interfaces`] has, whose members are
+/// traits used, an enum's cases, properties and constants of one type or its nullable form or
+/// none, static or not, properties `readonly`, `final`, `private(set)` or `protected(set)` or
+/// not, and methods with untyped parameters, static, abstract or final or not, of any
+/// visibility, the constructor's promoted parameters, typed or not, among them; a method
+/// declares no return type but the one a method of PHP's interfaces of its name returns, and no
+/// attribute but `#[\ReturnTypeWillChange]`; the magic methods but `__construct`, `__destruct`
+/// and `__toString` left out. A method PHP rejects as it links the class is let through to that
+/// check. Then its methods' bodies, in order.
 fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
     if let Some(a) = c.attributes.first()
         && !c.attributes.iter().all(allows_dynamic)
     {
         return Some(("attributes", a.line));
-    }
-    if c.kind == ClassKind::Enum {
-        return Some(("enums", c.line));
     }
     if RESERVED.contains(&c.name.to_ascii_lowercase().as_slice()) {
         return Some((REJECTED, c.line));
@@ -4848,6 +5226,7 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
     let plain = Modifiers {
         is_final: c.modifiers.is_final,
         is_abstract: c.modifiers.is_abstract,
+        is_readonly: c.modifiers.is_readonly,
         ..Modifiers::default()
     };
     if c.kind != ClassKind::Class && c.modifiers.any() {
@@ -4868,11 +5247,14 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
         key != b"stdclass" && builtins::php_has_class(&key)
     }) || interfaces.iter().any(|p| {
         let key = p.to_ascii_lowercase();
-        builtins::php_has_class(&key) && crate::interfaces::own(&key).is_none()
+        // A class naming `UnitEnum` or `BackedEnum` is rejected as it is linked.
+        let enum_iface = c.kind == ClassKind::Class
+            && matches!(key.as_slice(), b"unitenum" | b"backedenum");
+        builtins::php_has_class(&key) && crate::interfaces::own(&key).is_none() && !enum_iface
     });
     if (c.kind == ClassKind::Class && c.extends.len() > 1)
         || php_parent
-        || c.backing.is_some()
+        || (c.backing.is_some() && c.kind != ClassKind::Enum)
         || c.modifiers != plain
     {
         return Some((CLASSES, c.line));
@@ -4899,8 +5281,21 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
     for m in &c.members {
         match m {
             Member::Property(p) => {
-                if !p.attributes.is_empty() || p.ty.is_some() || !bare(&p.modifiers) {
+                // A property may be typed, `readonly`, `final`, and `private(set)` or
+                // `protected(set)`.
+                let typed = Modifiers {
+                    is_readonly: false,
+                    set_visibility: None,
+                    is_final: false,
+                    ..p.modifiers
+                };
+                if !p.attributes.is_empty() || !bare(&typed) {
                     return Some((CLASSES, c.line));
+                }
+                if let Some(t) = &p.ty
+                    && let Err(what) = prop_type(t, c.name)
+                {
+                    return Some((what, t.line));
                 }
                 for (name, default) in &p.items {
                     let seen = match p.modifiers.is_static {
@@ -4924,8 +5319,13 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                     is_final: false,
                     ..k.modifiers
                 };
-                if !k.attributes.is_empty() || k.ty.is_some() || plain != Modifiers::default() {
+                if !k.attributes.is_empty() || plain != Modifiers::default() {
                     return Some((CLASSES, c.line));
+                }
+                if let Some(t) = &k.ty
+                    && let Err(what) = prop_type(t, c.name)
+                {
+                    return Some((what, t.line));
                 }
                 for (_, value) in &k.items {
                     if new_line(value).is_some() {
@@ -4935,6 +5335,16 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
             }
             Member::Method(m) => {
                 let key = m.name.to_ascii_lowercase();
+                // A method PHP rejects as it links the class, whatever it declares: an enum's of
+                // a name PHP gives every enum or forbids it, or any of a class naming `UnitEnum`.
+                let unit = c.kind == ClassKind::Class
+                    && c.implements.iter().any(|i| {
+                        matches!(i.to_ascii_lowercase().as_slice(), b"unitenum" | b"backedenum")
+                    });
+                if unit || (c.kind == ClassKind::Enum && enum_forbids(&key, c.backing.is_some())) {
+                    methods.push(key);
+                    continue;
+                }
                 // A return type runs only where a method of PHP's interfaces of that name returns
                 // it, in a class that may implement that interface: `__toString`'s anywhere,
                 // the rest where the class names a parent or an interface.
@@ -4949,7 +5359,8 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                     || m.refused.is_some()
                     || returns
                     || !method_bare(&m.modifiers)
-                    || MAGIC.contains(&key.as_slice())
+                    || (MAGIC.contains(&key.as_slice())
+                        && !(c.kind == ClassKind::Enum && enum_forbids(&key, c.backing.is_some())))
                 {
                     return Some((CLASSES, c.line));
                 }
@@ -4980,10 +5391,16 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                     }
                     let vis = Modifiers {
                         visibility: p.modifiers.visibility,
+                        set_visibility: p.modifiers.set_visibility,
+                        is_readonly: p.modifiers.is_readonly,
                         ..Modifiers::default()
                     };
+                    if let Some(t) = &p.ty
+                        && let Err(what) = prop_type(t, c.name)
+                    {
+                        return Some((what, t.line));
+                    }
                     if p.modifiers != vis
-                        || p.ty.is_some()
                         || !p.attributes.is_empty()
                         || p.param.by_ref.is_some()
                     {
@@ -4996,7 +5413,9 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                 }
                 methods.push(key);
             }
-            Member::Use(_) if matches!(c.kind, ClassKind::Class | ClassKind::Trait) => {}
+            Member::Use(_)
+                if matches!(c.kind, ClassKind::Class | ClassKind::Trait | ClassKind::Enum) => {}
+            Member::Case { .. } if c.kind == ClassKind::Enum => {}
             _ => return Some((CLASSES, c.line)),
         }
     }
@@ -5282,6 +5701,11 @@ fn write<'a, 's>(left: &mut Vec<Look<'a, 's>>, x: &'a Expr<'s>) {
             }
             _ => break,
         }
+    }
+    // A write through a property of an object `new` makes is PHP's compile error.
+    if let Expr::New { line, .. } = at {
+        left.push(Look::Found(TEMP_WRITE, *line));
+        return;
     }
     let rooted = match at {
         Expr::Var(name, _) => (*name != b"this" || in_method()) && *name != GLOBALS,

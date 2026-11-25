@@ -170,6 +170,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 line,
             ));
         }
+        if let Some(call) = super::enums::EnumCall::of(class, key) {
+            return Ok(Callee::Enum(call, class));
+        }
         let find = |k: &[u8]| self.declared_class(k);
         let m = match family::find_method(&find, f.class, class, key) {
             Method::Found(m) if m.is_abstract => {
@@ -279,22 +282,36 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         let mut values = Vec::with_capacity(class.statics.len());
         for s in &class.statics {
-            let v = match self.eval(&s.default, class, line) {
+            // A typed one declared without a default is not set until written.
+            let Some(default) = &s.default else {
+                values.push(None);
+                continue;
+            };
+            let v = self.eval(default, class, line).and_then(|v| match &s.ty {
+                Some(t) => self.fit(t, v, 0, line),
+                None => Ok(v),
+            });
+            let v = match v {
                 Ok(v) => v,
                 Err(e) => {
-                    for v in values {
+                    for v in values.into_iter().flatten() {
                         self.blocks.release(v);
                     }
                     return Err(e);
                 }
             };
-            values.push(self.blocks.settle(v, 0));
+            values.push(Some(self.blocks.settle(v, 0)));
         }
         let a = self.blocks.new_array(0);
         for (s, v) in class.statics.iter().zip(values) {
-            self.blocks.set(a, Key::Str(Str::Page(&s.name)), v, line)?;
+            if let Some(v) = v {
+                self.blocks.set(a, Key::Str(Str::Page(&s.name)), v, line)?;
+            }
         }
         self.static_props.insert(id, a);
+        if class.statics.iter().any(|s| s.ty.is_some()) {
+            self.static_owner.insert(a, class);
+        }
         Ok(a)
     }
 
@@ -333,6 +350,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             self.blocks.share(v);
             return Ok(v);
         }
+        if let CExpr::Case(c) = k.value {
+            return self.enum_case(decl, c, line);
+        }
         if self.const_busy.contains(&id) {
             return Err(Refusal::at(
                 "a class constant whose value needs itself, an error PHP throws",
@@ -348,6 +368,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.const_busy.push(id);
         let v = self.eval(&k.value, decl, k.line);
         self.const_busy.pop();
+        let v = match (v, &k.ty) {
+            (Ok(v), Some(t)) => self.fit_const(t, v, line),
+            (v, _) => v,
+        };
         let v = self.blocks.settle(v?, 0);
         self.consts.insert(id, v);
         self.blocks.share(v);
@@ -476,6 +500,24 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     c = family::parent_of(&find, c).ok_or_else(|| Refusal::at(REJECTED, *line))?;
                 }
                 self.class_const(c, name, Some(home), *line)?
+            }
+            CExpr::Case(i) => self.enum_case(home, *i, line)?,
+            CExpr::Prop {
+                base,
+                name,
+                nullsafe,
+                line,
+            } => {
+                let b = self.eval(base, home, *line)?;
+                if *nullsafe && matches!(b, Value::Null) {
+                    return Ok(Value::Null);
+                }
+                let v = self.property(b, Value::Str(Str::Page(name)), Read::Loud, *line);
+                if let Ok(v) = v {
+                    self.blocks.share(v);
+                }
+                self.blocks.release_temp(b);
+                v?
             }
         })
     }

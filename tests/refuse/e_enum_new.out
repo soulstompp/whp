@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Cannot instantiate enum E in /w/e_enum_new.php:3
+Stack trace:
+#0 {main}
+  thrown in /w/e_enum_new.php on line 3

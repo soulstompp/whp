@@ -1,0 +1,7 @@
+before
+middle
+
+Fatal error: Uncaught TypeError: Cannot assign string to class constant A::X of type int in /w/d_const_type_expr_first_use.php:9
+Stack trace:
+#0 {main}
+  thrown in /w/d_const_type_expr_first_use.php on line 9

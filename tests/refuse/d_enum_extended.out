@@ -1,0 +1,5 @@
+before
+
+Fatal error: Class C cannot extend enum E in /w/d_enum_extended.php on line 7
+Stack trace:
+#0 {main}

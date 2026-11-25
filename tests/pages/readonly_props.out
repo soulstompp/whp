@@ -1,0 +1,168 @@
+12
+object(C)#1 (2) {
+  ["x"]=>
+  int(1)
+  ["a"]=>
+  uninitialized(array)
+  ["p":protected]=>
+  int(2)
+  ["self"]=>
+  uninitialized(?P)
+}
+array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+}
+int(9)
+bool(false)
+string(4) "none"
+object(P)#3 (0) {
+  ["x"]=>
+  uninitialized(int)
+  ["a"]=>
+  uninitialized(array)
+  ["p":protected]=>
+  uninitialized(int)
+  ["self"]=>
+  uninitialized(?P)
+}
+4
+object(RC)#4 (3) {
+  ["a"]=>
+  int(1)
+  ["l"]=>
+  array(1) {
+    ["k"]=>
+    object(stdClass)#5 (0) {
+    }
+  }
+  ["s"]=>
+  string(1) "s"
+}
+5
+object(RD)#6 (4) {
+  ["a"]=>
+  int(1)
+  ["l"]=>
+  array(1) {
+    ["k"]=>
+    object(stdClass)#7 (0) {
+    }
+  }
+  ["s"]=>
+  string(1) "t"
+  ["g"]=>
+  float(2)
+}
+221
+q
+object(W)#6 (5) {
+  ["n"]=>
+  int(1)
+  ["m":protected]=>
+  int(2)
+  ["items"]=>
+  array(2) {
+    [0]=>
+    int(1)
+    ["k"]=>
+    int(2)
+  }
+  ["s"]=>
+  string(1) "z"
+  ["next"]=>
+  object(V)#7 (5) {
+    ["n"]=>
+    int(0)
+    ["m":protected]=>
+    int(0)
+    ["items"]=>
+    array(0) {
+    }
+    ["s"]=>
+    string(1) "q"
+    ["next"]=>
+    NULL
+  }
+}
+W Object
+(
+    [n] => 1
+    [m:protected] => 2
+    [items] => Array
+        (
+            [0] => 1
+            [k] => 2
+        )
+
+    [s] => z
+    [next] => V Object
+        (
+            [n] => 0
+            [m:protected] => 0
+            [items] => Array
+                (
+                )
+
+            [s] => q
+            [next] => 
+        )
+
+)
+
+\W::__set_state(array(
+   'n' => 1,
+   'm' => 2,
+   'items' => 
+  array (
+    0 => 1,
+    'k' => 2,
+  ),
+   's' => 'z',
+   'next' => 
+  \V::__set_state(array(
+     'n' => 0,
+     'm' => 0,
+     'items' => 
+    array (
+    ),
+     's' => 'q',
+     'next' => NULL,
+  )),
+))
+array(4) {
+  ["n"]=>
+  int(1)
+  ["items"]=>
+  array(2) {
+    [0]=>
+    int(1)
+    ["k"]=>
+    int(2)
+  }
+  ["s"]=>
+  string(1) "z"
+  ["next"]=>
+  object(V)#7 (5) {
+    ["n"]=>
+    int(0)
+    ["m":protected]=>
+    int(0)
+    ["items"]=>
+    array(0) {
+    }
+    ["s"]=>
+    string(1) "q"
+    ["next"]=>
+    NULL
+  }
+}
+object(Ob)#8 (1) {
+  ["o"]=>
+  object(stdClass)#9 (1) {
+    ["k"]=>
+    int(2)
+  }
+}

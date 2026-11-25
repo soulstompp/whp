@@ -1,0 +1,4 @@
+
+Fatal error: Readonly property A::$x cannot have default value in /w/d_readonly_default.php on line 5
+Stack trace:
+#0 {main}

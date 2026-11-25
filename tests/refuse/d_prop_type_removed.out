@@ -1,0 +1,4 @@
+
+Fatal error: Type of B::$x must be int (as in class A) in /w/d_prop_type_removed.php on line 7
+Stack trace:
+#0 {main}

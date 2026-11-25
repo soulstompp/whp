@@ -1,0 +1,6 @@
+before
+
+Fatal error: Uncaught Error: Duplicate value in enum E for cases A and B in /w/e_enum_duplicate_value.php:4
+Stack trace:
+#0 {main}
+  thrown in /w/e_enum_duplicate_value.php on line 4

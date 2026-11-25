@@ -9,8 +9,8 @@ echo "5: "; $f = 'get'; echo $m->$f(), $m->{'g' . 'et'}(), "\n";
 // 7: in obj_methods_later.php
 // 8: in obj_methods_later.php
 // 9: in obj_methods_later.php
-// 10: at 5a4
-// 11: at 5a4
+echo "10: "; class M2 { function __construct(public int $a, protected $b = 2, private readonly string $c = "c") {} function all() { return $this->a . $this->b . $this->c; } } echo (new M2(1))->all(), "\n";
+echo "11: "; var_dump(new M2(3, 4, "z"));
 echo "12: "; class M3 { public $log = ""; function __construct($v) { $this->log = "c$v"; } } echo (new M3(7))->log, "\n";
 echo "13: "; class M4 { function M4() { return "plain"; } } $o = new M4; echo $o->M4(), "\n";
 echo "14: "; echo (new M1())->x, "\n";
@@ -27,7 +27,7 @@ echo "24: "; echo method_exists('M1', 'GET') ? "y" : "n", "\n";
 echo "25: "; echo $m->GET(), M1::S(), "\n";
 // 26: in obj_methods_later.php
 echo "27: "; class MA { function __construct() { echo "ctor "; } } $x = new MA; echo "\n";
-// 28: at 5a4
+echo "28: "; class MB { public function __construct(public array $list = []) {} } echo count((new MB([1, 2]))->list), "\n";
 echo "29: "; echo (new M1)->set(3)?->get(), "\n";
 echo "30: "; $n = null; var_dump($n?->get());
 echo "31: "; var_dump($n?->a->b);

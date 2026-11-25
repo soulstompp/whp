@@ -1,0 +1,6 @@
+
+Deprecated: Implicit conversion from float-string "1.5" to int loses precision in /w/e_prop_floatstring_int.php on line 4
+int(1)
+
+Deprecated: Implicit conversion from float 7.5 to int loses precision in /w/e_prop_floatstring_int.php on line 6
+int(7)

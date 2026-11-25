@@ -1,0 +1,5 @@
+before
+
+Fatal error: Enum E cannot include properties in /w/d_enum_trait_property.php on line 7
+Stack trace:
+#0 {main}

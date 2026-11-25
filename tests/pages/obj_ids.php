@@ -8,7 +8,7 @@ echo "6: "; $x = new stdClass; $y = new stdClass; $z = new stdClass; $ix = spl_o
 echo "7: "; var_dump(new stdClass);
 // 8: in obj_ids_later.php
 // 9: at 5b1
-// 10: at 5a4
+echo "10: "; enum E { case A; case B; } echo spl_object_id(E::B), spl_object_id(E::A), spl_object_id(E::B), "\n";
 echo "11: "; function mk() { return new stdClass; } $m = mk(); echo spl_object_id($m), "\n";
 // 12: in obj_ids_later.php
 echo "13: "; unset($arr); $n1 = new stdClass; $n2 = new stdClass; $n3 = new stdClass; echo spl_object_id($n1), spl_object_id($n2), spl_object_id($n3), "\n";

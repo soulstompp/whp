@@ -15,7 +15,7 @@ echo "9: "; echo IC::C, I2::C, "\n";
 // 10: in obj_abstract_iface_later.php
 echo "11: "; echo interface_exists('I2') ? "y" : "n", class_exists('I2') ? "y" : "n", "\n";
 echo "12: "; echo (new IC) instanceof Stringable ? "y" : "n", "\n";
-// 13: at 5a4
+echo "13: "; class TS { function __toString(): string { return "ts"; } } echo (new TS) instanceof Stringable ? "y" : "n", implode(",", class_implements('TS')), "\n";
 echo "14: "; abstract class AF { function concrete() { return "concrete"; } static function sf() { return "static-on-abstract"; } } echo AF::sf(), "\n";
 echo "15: "; class AG extends AF {} echo (new AG)->concrete(), "\n";
 echo "16: "; abstract class AH { function __construct(public $v) {} abstract function get(); } class AI extends AH { function get() { return $this->v; } } echo (new AI(4))->get(), "\n";
