@@ -29,8 +29,13 @@ const OUT_OF_SET_REACH: &str =
 const READONLY_INSIDE: &str =
     "a write inside a readonly property's value, an error PHP throws";
 
-/// What a reference to a property that keeps to its declaration meets.
-pub(super) const GUARDED_REF: &str = "a reference to a typed or readonly property";
+/// What a reference meets to a typed static property, a property typed with a class, or one
+/// declared `private(set)` or `protected(set)`.
+pub(super) const GUARDED_REF: &str =
+    "a reference to a static typed, class-typed or asymmetric property";
+
+/// What a reference to a `readonly` property meets.
+const READONLY_REF: &str = "a reference to a readonly property, which PHP throws for or takes";
 
 /// How a write reaches a property.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -92,6 +97,23 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
     }
 
+    /// Whether a reference may be taken to the property at `at`: one typed with a scalar type, an
+    /// array, `object` or `mixed` keeps its type through the reference; a `readonly` one, a typed
+    /// static one, one typed with a class, and one `private(set)` or `protected(set)` are refused.
+    pub(super) fn check_ref(&self, at: At, line: u32) -> Result<(), Refusal> {
+        let Some(g) = self.guard(at) else {
+            return Ok(());
+        };
+        if g.readonly {
+            return Err(Refusal::at(READONLY_REF, line));
+        }
+        let class_typed = g.ty.is_some_and(|t| matches!(t.of, TypeOf::Class(_)));
+        if !matches!(at, At::Declared(..)) || g.set_vis.is_some() || class_typed {
+            return Err(Refusal::at(GUARDED_REF, line));
+        }
+        Ok(())
+    }
+
     /// Whether the running code may set a property its guard `g` names.
     fn may_set(&self, g: &Guard) -> bool {
         let Some(vis) = g.set_vis else {
@@ -111,6 +133,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         if g.readonly {
             match how {
+                // A copy `clone` is making may set each of its readonly properties once more.
+                Reach::Assign if g.set && self.reopens(at) => {}
                 Reach::Assign | Reach::Unset if g.set => {
                     return Err(Refusal::at(READONLY_WRITTEN, line));
                 }
@@ -126,12 +150,19 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// holder.
     pub(super) fn fit_at(&mut self, at: At, v: Value, line: u32) -> Result<Value, Refusal> {
         self.check_write(at, Reach::Assign, line)?;
-        let Some(ty) = self.guard(at).and_then(|g| g.ty) else {
-            return Ok(v);
+        if self.guard(at).is_some_and(|g| g.readonly && g.set) {
+            self.reopen(at);
+        }
+        let v = match self.guard(at).and_then(|g| g.ty) {
+            Some(ty) => {
+                let home = self.blocks.value_home(at);
+                // Only a scalar is converted, and a scalar holds nothing to let go of.
+                self.fit(ty, v, home, line)?
+            }
+            None => v,
         };
-        let home = self.blocks.value_home(at);
-        // Only a scalar is converted, and a scalar holds nothing to let go of.
-        self.fit(ty, v, home, line)
+        // Through a reference a typed property holds, the value is converted as it takes it.
+        self.blocks.fit_for(at, v, line)
     }
 
     /// Whether a typed property's slot at `at`, unset or null, may be made an array by a write
@@ -152,59 +183,80 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         home: usize,
         line: u32,
     ) -> Result<Value, Refusal> {
-        let wrong = || Refusal::at(NOT_ITS_TYPE, line);
-        let nan = || Refusal::at("NAN written to a typed property, a warning PHP prints", line);
-        Ok(match (v, &t.of) {
-            (Value::Null, _) if t.nullable => v,
-            (_, TypeOf::Mixed) => v,
-            (Value::Null, _) => return Err(wrong()),
-            (Value::Int(_), TypeOf::Int)
-            | (Value::Float(_), TypeOf::Float)
-            | (Value::Str(_), TypeOf::Str)
-            | (Value::Bool(_), TypeOf::Bool)
-            | (Value::Array(_), TypeOf::Array)
-            | (Value::Object(_), TypeOf::Object) => v,
-            (Value::Object(o), TypeOf::Class(k)) => {
-                let find = |key: &[u8]| self.declared_class(key);
-                match family::is_a(&find, self.blocks.class_of(o), k) {
-                    true => v,
-                    false => return Err(wrong()),
-                }
+        let classes = &self.classes;
+        let find = |key: &[u8]| -> Option<&'static Class> {
+            match classes.get(key) {
+                Some(&(c, _, _)) => Some(c),
+                None if key == b"stdclass" => Some(&STD_CLASS),
+                None => None,
             }
-            (Value::Bool(b), TypeOf::Int) => Value::Int(b as i64),
-            (Value::Float(x), TypeOf::Int) => whole(x, false, line)?,
-            (Value::Str(s), TypeOf::Int) => match numeric(self.blocks.bytes(s)) {
-                Numeric::Int(i) => Value::Int(i),
-                Numeric::Float(x) => whole(x, true, line)?,
-                _ => return Err(wrong()),
-            },
-            (Value::Int(i), TypeOf::Float) => Value::Float(i as f64),
-            (Value::Bool(b), TypeOf::Float) => Value::Float(b as i64 as f64),
-            (Value::Str(s), TypeOf::Float) => match numeric(self.blocks.bytes(s)) {
-                Numeric::Int(i) => Value::Float(i as f64),
-                Numeric::Float(x) => Value::Float(x),
-                _ => return Err(wrong()),
-            },
-            (Value::Float(x), TypeOf::Str) if x.is_nan() => return Err(nan()),
-            (Value::Int(_) | Value::Float(_) | Value::Bool(_), TypeOf::Str) => {
-                match text_piece(&self.blocks, v, line)? {
-                    Piece::Str(s) => Value::Str(s),
-                    Piece::Text(t) => Value::Str(self.blocks.adopt(home, t.bytes().to_vec())),
-                }
-            }
-            (Value::Float(x), TypeOf::Bool) if x.is_nan() => return Err(nan()),
-            (Value::Int(_) | Value::Float(_) | Value::Str(_), TypeOf::Bool) => {
-                Value::Bool(truthy(&self.blocks, v, line)?)
-            }
-            (Value::Object(_), TypeOf::Str) => {
-                return Err(Refusal::at(
-                    "an object written to a string property, which PHP converts or throws for",
-                    line,
-                ));
-            }
-            _ => return Err(wrong()),
-        })
+        };
+        let is_a = |b: &Blocks, o: ObjRef, k: &[u8]| family::is_a(&find, b.class_of(o), k);
+        fit_value(&mut self.blocks, t, v, home, line, &is_a)
     }
+}
+
+/// `v` as a property of type `t` takes it, a string made in block `home`: a value of the type
+/// as it is, and a scalar converted as PHP converts an argument outside strict types. `is_a`
+/// says whether an object is of the class a lowercased name names. What PHP throws for,
+/// deprecates or warns about is refused.
+pub(crate) fn fit_value(
+    b: &mut Blocks,
+    t: &PropType,
+    v: Value,
+    home: usize,
+    line: u32,
+    is_a: &dyn Fn(&Blocks, ObjRef, &[u8]) -> bool,
+) -> Result<Value, Refusal> {
+    let wrong = || Refusal::at(NOT_ITS_TYPE, line);
+    let nan = || Refusal::at("NAN written to a typed property, a warning PHP prints", line);
+    Ok(match (v, &t.of) {
+        (Value::Null, _) if t.nullable => v,
+        (_, TypeOf::Mixed) => v,
+        (Value::Null, _) => return Err(wrong()),
+        (Value::Int(_), TypeOf::Int)
+        | (Value::Float(_), TypeOf::Float)
+        | (Value::Str(_), TypeOf::Str)
+        | (Value::Bool(_), TypeOf::Bool)
+        | (Value::Array(_), TypeOf::Array)
+        | (Value::Object(_), TypeOf::Object) => v,
+        (Value::Object(o), TypeOf::Class(k)) => match is_a(b, o, k) {
+            true => v,
+            false => return Err(wrong()),
+        },
+        (Value::Bool(x), TypeOf::Int) => Value::Int(x as i64),
+        (Value::Float(x), TypeOf::Int) => whole(x, false, line)?,
+        (Value::Str(s), TypeOf::Int) => match numeric(b.bytes(s)) {
+            Numeric::Int(i) => Value::Int(i),
+            Numeric::Float(x) => whole(x, true, line)?,
+            _ => return Err(wrong()),
+        },
+        (Value::Int(i), TypeOf::Float) => Value::Float(i as f64),
+        (Value::Bool(x), TypeOf::Float) => Value::Float(x as i64 as f64),
+        (Value::Str(s), TypeOf::Float) => match numeric(b.bytes(s)) {
+            Numeric::Int(i) => Value::Float(i as f64),
+            Numeric::Float(x) => Value::Float(x),
+            _ => return Err(wrong()),
+        },
+        (Value::Float(x), TypeOf::Str) if x.is_nan() => return Err(nan()),
+        (Value::Int(_) | Value::Float(_) | Value::Bool(_), TypeOf::Str) => {
+            match text_piece(b, v, line)? {
+                Piece::Str(s) => Value::Str(s),
+                Piece::Text(t) => Value::Str(b.adopt(home, t.bytes().to_vec())),
+            }
+        }
+        (Value::Float(x), TypeOf::Bool) if x.is_nan() => return Err(nan()),
+        (Value::Int(_) | Value::Float(_) | Value::Str(_), TypeOf::Bool) => {
+            Value::Bool(truthy(b, v, line)?)
+        }
+        (Value::Object(_), TypeOf::Str) => {
+            return Err(Refusal::at(
+                "an object written to a string property, which PHP converts or throws for",
+                line,
+            ));
+        }
+        _ => return Err(wrong()),
+    })
 }
 
 /// A float, or a numeric string read as one, as a typed place takes it for an int: a whole one

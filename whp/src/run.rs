@@ -11,12 +11,17 @@
 //! its host what it waits on, and resumes there. The machine owns everything the request made,
 //! and nothing in it borrows anything of the request's, so a request moves between threads whole.
 
+mod cloning;
 mod drive;
 mod enums;
+mod magic;
 mod members;
 mod typed;
 
 use drive::{Drive, Inner, Puts};
+use magic::{Asking, Hook};
+
+pub(crate) use typed::fit_value;
 
 use std::io::Write;
 use std::time::Duration;
@@ -244,6 +249,9 @@ struct Frame {
     called: Option<&'static Class>,
     /// What a call the machine makes for an instruction does with its value.
     inner: Inner,
+    /// The hook the frame runs for a property, with its object and the property's name: PHP calls
+    /// that hook for that property of that object again only once it has returned.
+    hook: Option<(ObjRef, Str, Hook)>,
 }
 
 /// A `foreach` walking an array or an object: by value, the array or the object it holds; by
@@ -323,6 +331,18 @@ enum Callee {
     Iterate(bool),
     /// `cases()`, `from()` or `tryFrom()` of an enum.
     Enum(enums::EnumCall, &'static Class),
+    /// A method its class does not have, or the running code may not reach: its class's
+    /// `__call`, with the object where there is one, or `__callStatic`, given the name as the page
+    /// wrote it and the arguments as an array. Where `under`, the object lies under the
+    /// arguments, as a `->` call leaves it.
+    Hooked {
+        page: &'static Page,
+        func: &'static Function,
+        name: Str,
+        this: Option<ObjRef>,
+        called: &'static Class,
+        under: bool,
+    },
 }
 
 const REORDERING_A_WALK: &str = "reordering an array a foreach walks by reference";
@@ -439,6 +459,15 @@ struct Machine<'s, S: Store + ?Sized> {
     /// Whether a class declared implements `ArrayAccess`, so that a write through `[]` may call
     /// its methods.
     array_access: bool,
+    /// The copies `clone` is making, the innermost last, each with the places of its `readonly`
+    /// properties set again while it is made.
+    cloning: Vec<(ObjRef, Vec<u32>)>,
+    /// The `var_dump` and `print_r` calls whose arguments' `__debugInfo` are being called, the
+    /// innermost last.
+    debugged: Vec<magic::Debugging>,
+    /// The copies of arrays a built-in's call made to write the `__toString` of their objects
+    /// into before it runs.
+    texting: Vec<ArrayRef>,
     /// Whether the holder counts are audited as the request runs, and the instructions it ran.
     #[cfg(feature = "count")]
     audits: bool,
@@ -639,6 +668,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             collection: None,
             drives: Vec::new(),
             array_access: false,
+            cloning: Vec::new(),
+            debugged: Vec::new(),
+            texting: Vec::new(),
             #[cfg(feature = "count")]
             audits: false,
             #[cfg(feature = "count")]
@@ -797,6 +829,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             inner: Inner::No,
             class: None,
             called: None,
+            hook: None,
         });
         self.page_statics.push(Vec::new());
         // The request's variables are walked at its end in the order the entry page's code first
@@ -869,6 +902,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         for o in self.blocks.collection_holds() {
             roots.push((Slot::Val(Value::Object(o)), "a cycle collection's hold"));
         }
+        roots.extend(
+            self.debugged
+                .iter()
+                .filter_map(|d| d.given)
+                .map(|v| (Slot::Val(v), "what __debugInfo gave")),
+        );
         if let Some(d) = self.blocks.audit(&roots) {
             panic!(
                 "{d}, after the instruction at {}:{line}",
@@ -1060,9 +1099,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 bound?;
             }
             Op::Store(n) => {
-                let v = self.top();
+                // Through a typed property's reference, the assignment gives the value converted.
+                let v = self.pop();
+                let v = self.blocks.fit_for(At::Var(f.scope, name(n)), v, line)?;
+                self.stack.push(v);
                 self.blocks.share(v);
-                self.blocks.set_var(f.scope, name(n), v);
+                self.blocks.write(At::Var(f.scope, name(n)), v, line)?;
             }
             Op::Dim | Op::DimQuiet | Op::DimAsk | Op::DimIsset => {
                 let key = self.pop();
@@ -1097,6 +1139,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     }
                     return set.map(|()| Flow::Go);
                 }
+                if let Some((o, n)) =
+                    self.hook_target(root, rest, props, place.append, Hook::Set, line)?
+                {
+                    let set = self.hook_set(o, n, v, line);
+                    for k in keys {
+                        self.blocks.release_temp(k);
+                    }
+                    return set.map(|()| Flow::Go);
+                }
                 let v = self.store_at(root, rest, props, place.append, v, line)?;
                 for k in keys {
                     self.blocks.release_temp(k);
@@ -1114,7 +1165,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     ));
                 };
                 let new = stepped(&self.blocks, old, inc, line)?;
-                self.blocks.set_var(f.scope, name(var), new);
+                let new = self.blocks.fit_for(At::Var(f.scope, name(var)), new, line)?;
+                self.blocks.write(At::Var(f.scope, name(var)), new, line)?;
                 self.stack.push(if pre { new } else { old });
             }
             Op::IncDecDim { place, pre, inc } => {
@@ -1128,6 +1180,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         "++ or -- on an element of an ArrayAccess object, a notice PHP prints",
                         line,
                     ));
+                }
+                if let Some(target) =
+                    self.hook_target(root, rest, props, place.append, Hook::Get, line)?
+                {
+                    let step = self.hook_step(target, (pre, inc), line);
+                    for k in keys {
+                        self.blocks.release_temp(k);
+                    }
+                    return step.map(|()| Flow::Go);
                 }
                 let slot = self.op_place(root, rest, props, place.append, Writing::Step, line)?;
                 let old = self
@@ -1149,6 +1210,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 if let Some(own) = self.own_container(root, rest, props, place.append, line)? {
                     return self
                         .own_coalesce(own, (end, place.keys() as u32), line)
+                        .map(|()| Flow::Go);
+                }
+                if let Some(target) =
+                    self.hook_target(root, rest, props, place.append, Hook::Isset, line)?
+                {
+                    return self
+                        .hook_coalesce(target, (end, place.keys() as u32), line)
                         .map(|()| Flow::Go);
                 }
                 let mut v = self.value_at(root).unwrap_or(Value::Null);
@@ -1180,7 +1248,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let props = rest_props(place, &keys, rest);
                 let unset = match self.own_container(root, rest, props, place.append, line)? {
                     Some((o, key)) => self.own_unset(o, key, line),
-                    None => self.unset(root, rest, props, line),
+                    None => match self.hook_target(root, rest, props, false, Hook::Unset, line)? {
+                        Some((o, n)) => self.hook_unset(o, n, line),
+                        None => self.unset(root, rest, props, line),
+                    },
                 };
                 for k in keys {
                     self.blocks.release_temp(k);
@@ -1358,11 +1429,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     op => self.binary(op, a, b, line)?,
                 };
                 self.blocks.release_temp(b);
+                let r = self.blocks.fit_for(At::Var(f.scope, name(var)), r, line)?;
                 if keep {
                     self.blocks.share(r);
                     self.stack.push(r);
                 }
-                self.blocks.set_var(f.scope, name(var), r);
+                self.blocks.write(At::Var(f.scope, name(var)), r, line)?;
             }
             Op::CompoundDim { place, op, keep } => {
                 let b = self.pop();
@@ -1373,6 +1445,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let props = rest_props(place, &keys, rest);
                 if let Some(own) = self.own_container(root, rest, props, place.append, line)? {
                     let done = self.own_compound(own, b, (op, keep), line);
+                    for k in keys {
+                        self.blocks.release_temp(k);
+                    }
+                    return done.map(|()| Flow::Go);
+                }
+                if let Some(target) =
+                    self.hook_target(root, rest, props, place.append, Hook::Get, line)?
+                {
+                    let done = self.hook_compound(target, b, (op, keep), line);
                     for k in keys {
                         self.blocks.release_temp(k);
                     }
@@ -1585,23 +1666,23 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.blocks.share_cell(c);
                 self.blocks.bind(At::Var(f.scope, name(var)), c, line)?;
             }
-            // `strval()` and `strlen()` of an object with `__toString` take its string.
+            // A built-in that takes an object with `__toString` as a string takes its string,
+            // and `var_dump` and `print_r` print what `__debugInfo` gives.
+            Op::Call { name: n, argc, .. } if self.own_text_args(name(n), argc as usize, line)? => {}
             Op::Call { name: n, argc, .. }
-                if matches!(name(n), b"strval" | b"strlen")
-                    && matches!(
-                        self.pending.last(),
-                        Some(Pending {
-                            callee: Callee::Builtin(_),
-                            ..
-                        })
-                    )
-                    && self.own_text_among(argc as usize, line)? => {}
+                if self.debug_due(name(n), argc as usize, sink, line)? => {}
             Op::Call {
                 name: n,
                 argc,
                 want_ref,
             } => {
-                if let Some(w) = self.call(name(n), argc as usize, want_ref, false, line)? {
+                self.texting.clear();
+                let debugged = self.take_debugged();
+                let called = self.call(name(n), argc as usize, want_ref, false, line);
+                if let Some(d) = debugged {
+                    self.drop_debugged(d);
+                }
+                if let Some(w) = called? {
                     return Ok(Flow::Wait(w));
                 }
                 if !self.printed.is_empty() {
@@ -1732,7 +1813,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         self.stack.truncate(at);
                         let c = self
                             .root(f.scope, var(place), place, &keys, line)
-                            .and_then(|(root, rest)| self.walked_cell(root, rest, line));
+                            .and_then(|(root, rest)| {
+                                let props = rest_props(place, &keys, rest);
+                                self.walked_cell(root, rest, props, line)
+                            });
                         for k in keys {
                             self.blocks.release_temp(k);
                         }
@@ -1779,9 +1863,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 None => self.frame().pc = end as usize,
                 Some((k, v)) => {
                     self.blocks.share(v);
-                    self.blocks.set_var(f.scope, name(value), v);
+                    self.blocks.write(At::Var(f.scope, name(value)), v, line)?;
                     if let Some(key) = key {
-                        self.blocks.set_var(f.scope, name(key), k.value());
+                        self.blocks.write(At::Var(f.scope, name(key)), k.value(), line)?;
                     }
                 }
             },
@@ -1924,6 +2008,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         inner: Inner::No,
                         class: f.class,
                         called: f.called,
+                        hook: None,
                     });
                     self.page_statics.push(Vec::new());
                     // At the top level the included page's names join the request's, after those
@@ -1938,7 +2023,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
             }
             Op::Unmatched => return Err(Refusal::at("a match with no arm for its value", line)),
-            Op::Prop | Op::PropQuiet | Op::PropAsk => {
+            Op::Prop | Op::PropQuiet | Op::PropAsk | Op::PropIsset | Op::PropEmpty => {
                 let n = self.pop();
                 let base = self.pop();
                 let read = match op {
@@ -1946,6 +2031,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Op::PropQuiet => Read::Quiet,
                     _ => Read::Ask,
                 };
+                let asking = match op {
+                    Op::Prop => Asking::Loud,
+                    Op::PropIsset => Asking::Isset,
+                    Op::PropEmpty => Asking::Empty,
+                    _ => Asking::Quiet,
+                };
+                if self.hook_read(base, n, asking, line)? {
+                    return Ok(Flow::Go);
+                }
                 let v = self.property(base, n, read, line)?;
                 self.blocks.share(v);
                 self.blocks.release_temp(base);
@@ -1997,12 +2091,18 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
                 self.make(class?, line)?;
             }
-            Op::FindMethod(n) => {
+            Op::FindMethod { key: n, spelled } => {
                 let named = match n {
                     Some(_) => Value::Null,
                     None => self.pop(),
                 };
-                let found = self.method(named, n.map(name), line);
+                let spelled = match named {
+                    Value::Str(s) => s,
+                    _ => Str::Page(name(spelled)),
+                };
+                let found = self
+                    .method(named, n.map(name), line)
+                    .or_else(|e| self.missing_method(spelled).ok_or(e));
                 self.blocks.release_temp(named);
                 let callee = found?;
                 self.pending.push(Pending {
@@ -2015,7 +2115,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     return Ok(Flow::Wait(w));
                 }
             }
-            Op::FindStatic { class, name: n } => {
+            Op::FindStatic {
+                class,
+                name: n,
+                spelled,
+            } => {
                 let named = match n {
                     Some(_) => None,
                     None => Some(self.pop()),
@@ -2023,9 +2127,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let by = (class == ClassSpec::Dynamic).then(|| self.pop());
                 let found = (|| {
                     let c = self.spec_class(&f, class, by, line)?;
-                    let key = match (n, named) {
-                        (Some(n), _) => name(n).to_vec(),
-                        (None, Some(Value::Str(s))) => self.blocks.bytes(s).to_ascii_lowercase(),
+                    let (key, spelled) = match (n, named) {
+                        (Some(n), _) => (name(n).to_vec(), Str::Page(name(spelled))),
+                        (None, Some(Value::Str(s))) => {
+                            (self.blocks.bytes(s).to_ascii_lowercase(), s)
+                        }
                         _ => {
                             return Err(Refusal::at(
                                 "a method's name that is not a string, an error PHP throws",
@@ -2034,6 +2140,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         }
                     };
                     self.static_method(&f, class, c, &key, line)
+                        .or_else(|e| self.missing_static(&f, c, &key, spelled).ok_or(e))
                 })();
                 for v in [named, by].into_iter().flatten() {
                     self.blocks.release_temp(v);
@@ -2188,6 +2295,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     return Err(Refusal::at("a property passed by reference", line));
                 }
             }
+            Op::JumpIfByRef { n, to } => {
+                if self.takes_ref(n) {
+                    self.frame().pc = to as usize;
+                }
+            }
+            Op::Clone { with } => self.clone_op(with, line)?,
         }
         Ok(Flow::Go)
     }
@@ -2677,40 +2790,57 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         line: u32,
     ) -> Result<At, Refusal> {
         let (root, rest) = self.root(scope, var, path, keys, line)?;
-        let at = self.place_at(root, rest, path.append, why, line)?;
-        if why == Writing::Ref && self.guard(at).is_some() {
+        let props = rest_props(path, keys, rest);
+        if why == Writing::Ref && rest.is_empty() && self.guard(root).is_some() {
             return Err(Refusal::at(typed::GUARDED_REF, line));
+        }
+        let at = self.place_at(root, rest, props, path.append, why, line)?;
+        if why == Writing::Ref {
+            self.check_ref(at, line)?;
         }
         Ok(at)
     }
 
     /// The slot `root[k1]…[kn]` names, or `root[k1]…[]` when `append`, with its path made for a
-    /// write: the arrays on the way made or copied, and `[]` appending a null.
+    /// write: the arrays on the way made or copied, a property where its bit in `props` is set
+    /// reached on the object its step holds, and `[]` appending a null. A property `__get` gives
+    /// PHP reaches through the value it returns, which whp does not.
     fn place_at(
         &mut self,
         root: At,
         keys: &[Value],
+        props: u32,
         append: bool,
         why: Writing,
         line: u32,
     ) -> Result<At, Refusal> {
         let mut at = root;
-        if keys.is_empty() && !append {
-            return Ok(at);
+        for (n, &k) in keys.iter().enumerate() {
+            if props >> n & 1 == 0 {
+                let arr = self.container(at, why, line)?;
+                at = At::Elem(arr, to_key(&self.blocks, k, line)?);
+                continue;
+            }
+            if let Some(Value::Object(o)) = self.value_at(at) {
+                let name = self.prop_name(k, line)?;
+                if self.hooked(o, name, Hook::Get) {
+                    let last = n + 1 == keys.len() && !append;
+                    return Err(Refusal::at(
+                        match (last, why) {
+                            (true, Writing::Ref) => magic::HOOKED_REF,
+                            _ => magic::INSIDE_HOOKED,
+                        },
+                        line,
+                    ));
+                }
+            }
+            at = self.step_into(at, k, true, why, line)?;
         }
-        let (walk, last) = match append {
-            true => (keys, None),
-            false => (&keys[..keys.len() - 1], Some(keys[keys.len() - 1])),
-        };
-        for k in walk {
+        if append {
             let arr = self.container(at, why, line)?;
-            at = At::Elem(arr, to_key(&self.blocks, *k, line)?);
+            at = At::Elem(arr, self.blocks.push(arr, Value::Null, line)?);
         }
-        let arr = self.container(at, why, line)?;
-        Ok(match last {
-            Some(k) => At::Elem(arr, to_key(&self.blocks, k, line)?),
-            None => At::Elem(arr, self.blocks.push(arr, Value::Null, line)?),
-        })
+        Ok(at)
     }
 
     /// `place += from` where both are arrays: the place's array made writable in its home and
@@ -2772,6 +2902,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         } else {
             At::Elem(arr, to_key(&self.blocks, keys[keys.len() - 1], line)?)
         };
+        // Through a reference a typed property holds, the value is converted as it takes it.
+        let v = self.blocks.fit_for(place, v, line)?;
         self.blocks.share(v);
         self.blocks.write(place, v, line)?;
         Ok(v)
@@ -2970,8 +3102,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// write, the array it holds made writable in its home, and its slot made a cell if it holds
     /// a value. A place that holds an object is made a cell as it is. A place that holds neither
     /// is refused, as PHP warns.
-    fn walked_cell(&mut self, root: At, keys: &[Value], line: u32) -> Result<CellRef, Refusal> {
-        let at = self.place_at(root, keys, false, Writing::Ref, line)?;
+    fn walked_cell(
+        &mut self,
+        root: At,
+        keys: &[Value],
+        props: u32,
+        line: u32,
+    ) -> Result<CellRef, Refusal> {
+        let at = self.place_at(root, keys, props, false, Writing::Ref, line)?;
+        self.check_ref(at, line)?;
         let held = self.blocks.slot(at).map(|s| self.blocks.deref(s));
         match held {
             Some(Value::Array(_)) => {
@@ -3054,7 +3193,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         };
         self.blocks.bind(At::Var(scope, value), element, line)?;
         if let Some(key) = key {
-            self.blocks.set_var(scope, key, k.value());
+            self.blocks.write(At::Var(scope, key), k.value(), line)?;
         }
         Ok(true)
     }
@@ -3651,6 +3790,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             inner: Inner::No,
             class: func.class_at.map(|i| &page.classes[i as usize]),
             called,
+            hook: None,
         });
         Ok(())
     }
@@ -3740,6 +3880,32 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.enter(page, func, at, cells, want_ref, (this, Some(class)), line)?;
                 if !keep {
                     // The call's frame holds the object now; the stack lets go of it.
+                    let base = self.stack.remove(at - 1);
+                    self.blocks.release_temp(base);
+                    self.frame().base -= 1;
+                }
+                Ok(None)
+            }
+            Callee::Hooked {
+                page,
+                func,
+                name,
+                this,
+                called,
+                under,
+            } => {
+                for (_, c) in cells {
+                    self.blocks.release_cell(c);
+                }
+                let args = self.stack.split_off(at);
+                let a = self.blocks.new_array(self.blocks.depth());
+                for v in args {
+                    self.blocks.push(a, v, line)?;
+                }
+                self.stack.push(Value::Str(name));
+                self.stack.push(Value::Array(a));
+                self.enter(page, func, at, Vec::new(), want_ref, (this, Some(called)), line)?;
+                if under && !keep {
                     let base = self.stack.remove(at - 1);
                     self.blocks.release_temp(base);
                     self.frame().base -= 1;

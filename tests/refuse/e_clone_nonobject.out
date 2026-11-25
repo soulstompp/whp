@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught TypeError: clone(): Argument #1 ($object) must be of type object, int given in /w/e_clone_nonobject.php:3
+Stack trace:
+#0 {main}
+  thrown in /w/e_clone_nonobject.php on line 3

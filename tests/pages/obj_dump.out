@@ -82,6 +82,19 @@ stdClass Object
 
 )
 
+7:
+object(Dbg)#4 (1) {
+  ["shown"]=>
+  int(2)
+}
+Dbg Object
+(
+    [shown] => 2
+)
+
+\Dbg::__set_state(array(
+   's' => 1,
+))
 8:
 array(2) {
   [0]=>
@@ -171,8 +184,21 @@ object(stdClass)#5 (3) {
    '1x' => 'b',
    'quo\'te' => 'c',
 )
+16:
+object(stdClass)#6 (1) {
+  ["r"]=>
+  &int(5)
+}
+stdClass Object
+(
+    [r] => 5
+)
+
+(object) array(
+   'r' => 5,
+)
 17:
-object(F)#6 (5) {
+object(F)#7 (5) {
   ["a"]=>
   int(1)
   ["p":"E":private]=>
@@ -201,7 +227,7 @@ F Object
    'q' => 3,
 ))
 18:
-object(G)#6 (3) {
+object(G)#7 (3) {
   ["z"]=>
   int(4)
   ["a"]=>
@@ -249,16 +275,16 @@ stdClass Object
 26:
 array(2) {
   [0]=>
-  object(stdClass)#10 (0) {
+  object(stdClass)#11 (0) {
   }
   [1]=>
-  object(stdClass)#10 (0) {
+  object(stdClass)#11 (0) {
   }
 }
 27:
-object(stdClass)#9 (1) {
+object(stdClass)#10 (1) {
   ["o"]=>
-  object(stdClass)#8 (1) {
+  object(stdClass)#9 (1) {
     ["o"]=>
     *RECURSION*
   }

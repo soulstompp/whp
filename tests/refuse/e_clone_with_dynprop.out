@@ -1,0 +1,8 @@
+
+Deprecated: Creation of dynamic property Cl::$nope is deprecated in /w/e_clone_with_dynprop.php on line 3
+object(Cl)#2 (2) {
+  ["a"]=>
+  int(1)
+  ["nope"]=>
+  int(1)
+}

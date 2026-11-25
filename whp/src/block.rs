@@ -739,6 +739,15 @@ pub struct Blocks {
     listed: HashSet<Box<[u8]>>,
     /// Whether the request's end has stopped running destructors: none falls due after it.
     destructors_stopped: bool,
+    /// The typed properties unset after they were written, by object and place: PHP calls an
+    /// object's `__get` and its kin for those, and not for one never written.
+    cleared: Vec<(ObjRef, u32)>,
+    /// The typed properties that hold a reference, each with its cell: a write through the cell
+    /// is one each property's type must take.
+    typed_refs: Vec<(CellRef, ObjRef, u32)>,
+    /// What `__debugInfo` gave for each argument of the `var_dump` or `print_r` about to run, by
+    /// position: none for an argument with no `__debugInfo`.
+    debug: Vec<Option<ArrayRef>>,
 }
 
 impl Blocks {
@@ -779,6 +788,9 @@ impl Blocks {
             globals: Vec::new(),
             listed: HashSet::new(),
             destructors_stopped: false,
+            cleared: Vec::new(),
+            typed_refs: Vec::new(),
+            debug: Vec::new(),
         }
     }
 
@@ -1239,6 +1251,61 @@ impl Blocks {
         o
     }
 
+    /// A shallow copy of object `o`, homed in block `home`, with one holder: whoever made it. Its
+    /// properties share their values with `o`'s, and a reference with `o` where another slot holds
+    /// it too; a reference only `o` holds is copied as its value. It takes its id as `new` does.
+    pub fn clone_object(&mut self, o: ObjRef, home: usize) -> ObjRef {
+        let obj = self.object(o);
+        let (class, dynamic) = (obj.class, obj.dynamic);
+        let slots = obj.props.clone();
+        let mut props = Vec::with_capacity(slots.len());
+        let mut refs = Vec::new();
+        for (i, s) in slots.into_iter().enumerate() {
+            props.push(s.map(|s| match s {
+                Slot::Val(v) => {
+                    self.share(v);
+                    Slot::Val(v)
+                }
+                Slot::Ref(c) if self.cell(c).holders == 1 => {
+                    let v = self.cell(c).value;
+                    self.share(v);
+                    Slot::Val(v)
+                }
+                Slot::Ref(c) => {
+                    self.cell_mut(c).holders += 1;
+                    refs.push((c, i as u32));
+                    Slot::Ref(c)
+                }
+            }));
+        }
+        let cleared: Vec<u32> = self
+            .cleared
+            .iter()
+            .filter(|&&(c, _)| c == o)
+            .map(|&(_, i)| i)
+            .collect();
+        let copy = self.new_object(class, props, home);
+        for (c, i) in refs {
+            if class.info[i as usize].ty.is_some() {
+                self.typed_refs.push((c, copy, i));
+            }
+        }
+        for i in cleared {
+            self.cleared.push((copy, i));
+        }
+        if let Some(d) = dynamic {
+            let made = self.copy_apart(home, d);
+            self.object_mut(copy).dynamic = Some(made);
+        }
+        copy
+    }
+
+    /// Takes the slot of declared property `i` of object `o` out, as a write that may set a
+    /// readonly property again first does, giving it back to release.
+    pub fn reopen(&mut self, o: ObjRef, i: u32) -> Option<Slot> {
+        self.object_mut(o).props[i as usize].take()
+    }
+
     /// Lists object `o` among those homed in block `d`. A full list is first tidied of the objects
     /// since freed or moved out.
     fn list_object(&mut self, d: usize, o: ObjRef) {
@@ -1279,6 +1346,12 @@ impl Blocks {
     /// Frees the place of an object whose properties have gone.
     fn free_place(&mut self, o: ObjRef) {
         self.forget_root(collect::Root::Object(o));
+        if !self.cleared.is_empty() {
+            self.cleared.retain(|&(c, _)| c != o);
+        }
+        if !self.typed_refs.is_empty() {
+            self.typed_refs.retain(|&(_, c, _)| c != o);
+        }
         let before = self.table_bytes();
         let obj = self.object_mut(o);
         obj.holders = 0;
@@ -1389,6 +1462,26 @@ impl Blocks {
         self.object(o).props.iter().any(Option::is_none)
     }
 
+    /// Whether the typed property at place `i` of object `o` was unset after it was written.
+    pub fn cleared(&self, o: ObjRef, i: u32) -> bool {
+        self.cleared.contains(&(o, i))
+    }
+
+    /// Sets what `__debugInfo` gave for each argument of the printer about to run.
+    pub fn set_debug(&mut self, debug: Vec<Option<ArrayRef>>) {
+        self.debug = debug;
+    }
+
+    /// What `__debugInfo` gave for the printer's argument at `n`, if it has one.
+    pub fn debug_of(&self, n: usize) -> Option<ArrayRef> {
+        self.debug.get(n).copied().flatten()
+    }
+
+    /// Whether the class of object `o` has a `__debugInfo`.
+    pub fn debugs(&self, o: ObjRef) -> bool {
+        self.class_of(o).method(b"__debuginfo").is_some()
+    }
+
     /// Whether object `o` has a property made on it by this name.
     pub fn has_made_prop(&self, o: ObjRef, name: &[u8]) -> bool {
         self.object(o).dynamic.is_some_and(|d| {
@@ -1468,7 +1561,13 @@ impl Blocks {
     /// release. A declared one is left unset in its place.
     pub fn unset_prop(&mut self, at: At) -> Option<Slot> {
         match at {
-            At::Declared(o, i) => self.object_mut(o).props[i as usize].take(),
+            At::Declared(o, i) => {
+                let s = self.object_mut(o).props[i as usize].take();
+                if s.is_some() && self.object(o).class.info[i as usize].ty.is_some() {
+                    self.cleared.push((o, i));
+                }
+                s
+            }
             At::Prop(o, name) => {
                 let d = self.object(o).dynamic?;
                 self.remove(d, Key::Str(name))
@@ -1697,6 +1796,9 @@ impl Blocks {
 
     /// Frees a cell's place, giving back the value it held, for the caller to release.
     fn free_cell_place(&mut self, c: CellRef) -> Value {
+        if !self.typed_refs.is_empty() {
+            self.typed_refs.retain(|&(held, _, _)| held != c);
+        }
         let cell = self.cell_mut(c);
         let v = std::mem::replace(&mut cell.value, Value::Null);
         cell.holders = 0;
@@ -1834,15 +1936,68 @@ impl Blocks {
             At::Prop(o, name) => self.put_prop(o, name, s, line),
             At::Declared(o, i) => {
                 self.keeps_declaration(o, i as usize, s, line)?;
+                if !self.cleared.is_empty() {
+                    self.cleared.retain(|&e| e != (o, i));
+                }
+                if let Slot::Ref(c) = s
+                    && self.object(o).class.info[i as usize].ty.is_some()
+                    && !self.typed_refs.contains(&(c, o, i))
+                {
+                    self.typed_refs.push((c, o, i));
+                }
                 Ok(self.object_mut(o).props[i as usize].replace(s))
             }
         }
     }
 
+    /// The types of the typed properties that hold cell `c` now.
+    fn ref_types(&self, c: CellRef) -> Vec<&'static crate::compile::PropType> {
+        self.typed_refs
+            .iter()
+            .filter(|&&(held, o, i)| {
+                held == c
+                    && self.live_object(o).is_some_and(|obj| {
+                        matches!(obj.props[i as usize], Some(Slot::Ref(r)) if r == c)
+                    })
+            })
+            .filter_map(|&(_, o, i)| {
+                let class: &'static Class = self.object(o).class;
+                class.info[i as usize].ty.as_ref()
+            })
+            .collect()
+    }
+
+    /// `v` as the slot at `at` takes it: where it holds a cell a typed property holds too,
+    /// converted as that property's type converts it, a string made in the cell's home; as it is
+    /// otherwise. What a write there stores, and what the assignment gives.
+    pub fn fit_for(&mut self, at: At, v: Value, line: u32) -> Result<Value, Refusal> {
+        match self.slot(at) {
+            Some(Slot::Ref(c)) if self.typed_cell(c) => self.fit_cell(c, v, line),
+            _ => Ok(v),
+        }
+    }
+
+    /// Whether a typed property holds cell `c`.
+    pub fn typed_cell(&self, c: CellRef) -> bool {
+        !self.typed_refs.is_empty() && !self.ref_types(c).is_empty()
+    }
+
+    /// `v` as every typed property that holds cell `c` takes it, a string made in the cell's
+    /// home: converted as a property of its type converts it.
+    fn fit_cell(&mut self, c: CellRef, v: Value, line: u32) -> Result<Value, Refusal> {
+        let types = self.ref_types(c);
+        let home = self.cell(c).home as usize;
+        let mut fitted = v;
+        for t in types {
+            fitted = crate::run::fit_value(self, t, fitted, home, line, &|_, _, _| false)?;
+        }
+        Ok(fitted)
+    }
+
     /// Whether slot `s` may go in declared property `i` of object `o` as the machine writes it,
     /// which has converted a value to the property's type and checked who writes it: a
-    /// reference never goes in a typed or readonly property, a readonly one is written once, and
-    /// a typed one holds a value of its type.
+    /// reference never goes in a readonly property, a readonly one is written once, and a typed
+    /// one holds a value of its type, its reference's too.
     fn keeps_declaration(&self, o: ObjRef, i: usize, s: Slot, line: u32) -> Result<(), Refusal> {
         use crate::compile::TypeOf;
         let obj = self.object(o);
@@ -1851,9 +2006,10 @@ impl Blocks {
             return Ok(());
         }
         let v = match s {
-            Slot::Ref(_) => {
-                return Err(Refusal::at("a reference to a typed or readonly property", line));
+            Slot::Ref(_) if info.readonly => {
+                return Err(Refusal::at("a reference to a readonly property", line));
             }
+            Slot::Ref(c) => self.cell(c).value,
             Slot::Val(v) => v,
         };
         if info.readonly && obj.props[i].is_some() {
@@ -1876,9 +2032,14 @@ impl Blocks {
             (Value::Object(_), TypeOf::Object | TypeOf::Class(_)) => true,
             _ => false,
         };
-        match fits {
-            true => Ok(()),
-            false => Err(Refusal::at(
+        match (fits, s) {
+            (true, _) => Ok(()),
+            (false, Slot::Ref(_)) => Err(Refusal::at(
+                "a reference bound to a typed property that does not take its value as it is, \
+                 which PHP converts or throws for",
+                line,
+            )),
+            (false, Slot::Val(_)) => Err(Refusal::at(
                 "a value a typed property does not take, an error PHP throws",
                 line,
             )),
@@ -1971,6 +2132,10 @@ impl Blocks {
     /// holds one), giving back the value it held, for its holder to release.
     pub fn hold(&mut self, at: At, v: Value, line: u32) -> Result<Option<Value>, Refusal> {
         if let Some(Slot::Ref(c)) = self.slot(at) {
+            let v = match self.typed_cell(c) {
+                true => self.fit_cell(c, v, line)?,
+                false => v,
+            };
             return Ok(Some(std::mem::replace(&mut self.cell_mut(c).value, v)));
         }
         Ok(self
@@ -1999,7 +2164,10 @@ impl Blocks {
                     _ => Value::Null,
                 };
                 let c = self.new_cell(v, self.slot_home(at));
-                self.put_slot(at, Slot::Ref(c), line)?;
+                if let Err(e) = self.put_slot(at, Slot::Ref(c), line) {
+                    self.free_cell_place(c);
+                    return Err(e);
+                }
                 c
             }
         };

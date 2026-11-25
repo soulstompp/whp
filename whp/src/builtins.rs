@@ -151,6 +151,80 @@ pub fn find(name: &[u8]) -> Option<Builtin> {
     })
 }
 
+/// Which arguments of a built-in PHP takes as strings, so that an object with `__toString` is
+/// written as its string before the built-in runs.
+pub enum Texts {
+    None,
+    /// The arguments at these positions.
+    Args(&'static [usize]),
+    /// `implode`'s: its separator, then each element of what it joins.
+    Joined,
+    /// `sprintf`'s and `printf`'s: the format, then each argument it writes with `%s`.
+    Format,
+    /// `in_array`'s and `array_search`'s: each element compared with a string, until one is
+    /// equal, where the comparison is not strict.
+    Search,
+}
+
+/// Which arguments the built-in of lowercased `name` takes as strings.
+pub fn text_params(name: &[u8]) -> Texts {
+    Texts::Args(match name {
+        b"strlen" | b"strval" | b"str_repeat" | b"htmlspecialchars" | b"strtoupper"
+        | b"strtolower" | b"ucfirst" | b"lcfirst" | b"substr" | b"ord" => &[0],
+        b"trim" | b"ltrim" | b"rtrim" | b"str_contains" | b"str_starts_with"
+        | b"str_ends_with" | b"strpos" | b"explode" | b"strcmp" => &[0, 1],
+        b"str_pad" => &[0, 2],
+        b"implode" => return Texts::Joined,
+        b"sprintf" | b"printf" => return Texts::Format,
+        b"in_array" | b"array_search" => return Texts::Search,
+        _ => return Texts::None,
+    })
+}
+
+/// The conversion of each of a format's specifiers, in order, where each takes the next argument;
+/// none where one names its argument by position or takes its width from one.
+pub fn format_specs(f: &[u8]) -> Option<Vec<u8>> {
+    let mut specs = Vec::new();
+    let mut i = 0;
+    while i < f.len() {
+        if f[i] != b'%' {
+            i += 1;
+            continue;
+        }
+        i += 1;
+        if f.get(i) == Some(&b'%') {
+            i += 1;
+            continue;
+        }
+        let digits = f[i..].iter().take_while(|c| c.is_ascii_digit()).count();
+        if digits > 0 && f.get(i + digits) == Some(&b'$') {
+            return None;
+        }
+        loop {
+            match f.get(i) {
+                Some(b'-' | b'+' | b' ' | b'0') => i += 1,
+                Some(b'\'') => i += 2,
+                _ => break,
+            }
+        }
+        while f.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        if f.get(i) == Some(&b'.') {
+            i += 1;
+            while f.get(i).is_some_and(u8::is_ascii_digit) {
+                i += 1;
+            }
+        }
+        match f.get(i) {
+            Some(b'*') | None => return None,
+            Some(&c) => specs.push(c),
+        }
+        i += 1;
+    }
+    Some(specs)
+}
+
 /// A built-in that takes its first argument by reference. Each is handed its arguments, the first
 /// a null standing in for that variable.
 #[derive(Clone, Copy)]
@@ -896,16 +970,43 @@ fn nested_past(b: &Blocks, v: Value, limit: usize) -> bool {
     }
 }
 
-/// A value as `var_dump` writes it. An element or a property held by reference from more than
-/// one place is marked `&`. The arrays and objects being written are kept on a list of the
-/// walk's own, never on the thread's stack.
-fn dump(b: &Blocks, v: Value, out: &mut Vec<u8>, line: u32) -> Result<(), Refusal> {
+/// What a printer meets inside the value it prints: an object whose `__debugInfo` PHP calls as
+/// it prints, which whp calls only for the value it is given.
+const DEBUG_INSIDE: &str =
+    "an object with __debugInfo inside what var_dump or print_r prints";
+
+/// The properties a printer shows of object `o`: those `__debugInfo` gave, `debug`, where it
+/// has one.
+fn shown_props(
+    b: &Blocks,
+    o: ObjRef,
+    debug: Option<ArrayRef>,
+    line: u32,
+) -> Result<Option<ArrayRef>, Refusal> {
+    match debug {
+        Some(d) => Ok(Some(d)),
+        None if b.debugs(o) => Err(Refusal::at(DEBUG_INSIDE, line)),
+        None => Ok(None),
+    }
+}
+
+/// A value as `var_dump` writes it, an object shown by what its `__debugInfo` gave, `debug`,
+/// where it has one. An element or a property held by reference from more than one place is
+/// marked `&`. The arrays and objects being written are kept on a list of the walk's own, never
+/// on the thread's stack.
+pub(crate) fn dump(
+    b: &Blocks,
+    v: Value,
+    debug: Option<ArrayRef>,
+    out: &mut Vec<u8>,
+    line: u32,
+) -> Result<(), Refusal> {
     if nested_past(b, v, PHP_DUMPS) {
         return Err(Refusal::at(DUMP_TOO_DEEP, line));
     }
     let mut inside = Inside::default();
     let mut walk: Vec<Writing<Result<Slot, &'static [u8]>>> = Vec::new();
-    dump_one(b, v, 0, out, &mut inside, &mut walk, line)?;
+    dump_one(b, v, debug, 0, out, &mut inside, &mut walk, line)?;
     while let Some(top) = walk.last_mut() {
         match top.take() {
             Some((k, s)) => {
@@ -938,7 +1039,7 @@ fn dump(b: &Blocks, v: Value, out: &mut Vec<u8>, line: u32) -> Result<(), Refusa
                 {
                     out.push(b'&');
                 }
-                dump_one(b, b.deref(s), pad + 2, out, &mut inside, &mut walk, line)?;
+                dump_one(b, b.deref(s), None, pad + 2, out, &mut inside, &mut walk, line)?;
             }
             None => {
                 let done = walk.pop().expect("a walk");
@@ -953,10 +1054,13 @@ fn dump(b: &Blocks, v: Value, out: &mut Vec<u8>, line: u32) -> Result<(), Refusa
 
 /// Writes `v` as `var_dump` writes it, its later lines indented by `pad`: all of it, or, for an
 /// array or an object, its first line, with the array or object put on `walk` to write what it
-/// holds and its closing brace.
+/// holds and its closing brace. An object is shown by what its `__debugInfo` gave, `debug`,
+/// where it has one.
+#[allow(clippy::too_many_arguments)]
 fn dump_one(
     b: &Blocks,
     v: Value,
+    debug: Option<ArrayRef>,
     pad: usize,
     out: &mut Vec<u8>,
     inside: &mut Inside,
@@ -1008,17 +1112,23 @@ fn dump_one(
                 out.extend_from_slice(b"*RECURSION*\n");
                 return Ok(());
             }
+            let shown = shown_props(b, o, debug, line)?;
             inside.objects.insert(o);
             out.extend_from_slice(b"object(");
             out.extend_from_slice(&b.class_of(o).name);
             out.extend_from_slice(b")#");
             out.extend_from_slice(Text::of_int(b.shown_id(o, line)?).bytes());
             out.extend_from_slice(b" (");
-            out.extend_from_slice(Text::of_int(b.object_len(o) as i64).bytes());
+            let len = shown.map_or_else(|| b.object_len(o), |d| b.len(d));
+            out.extend_from_slice(Text::of_int(len as i64).bytes());
             out.extend_from_slice(b") {\n");
+            let entries = match shown {
+                Some(d) => b.slots(d).into_iter().map(|(k, s)| (k, Ok(s))).collect(),
+                None => b.dumped_props(o),
+            };
             walk.push(Writing {
                 of: Of::Object(o),
-                entries: b.dumped_props(o),
+                entries,
                 next: 0,
                 pad,
             });
@@ -1194,10 +1304,16 @@ fn export_one(
 
 /// A value as `print_r` writes it. A text that grows past [`TEXT_LIMIT`] is refused. The arrays
 /// and objects being written are kept on a list of the walk's own, never on the thread's stack.
-fn print_r_text(b: &Blocks, v: Value, out: &mut Vec<u8>, line: u32) -> Result<(), Refusal> {
+fn print_r_text(
+    b: &Blocks,
+    v: Value,
+    debug: Option<ArrayRef>,
+    out: &mut Vec<u8>,
+    line: u32,
+) -> Result<(), Refusal> {
     let mut inside = Inside::default();
     let mut walk: Vec<Writing<Value>> = Vec::new();
-    print_r_one(b, v, 0, out, &mut inside, &mut walk, line)?;
+    print_r_one(b, v, debug, 0, out, &mut inside, &mut walk, line)?;
     while let Some(top) = walk.last_mut() {
         if out.len() > TEXT_LIMIT {
             return Err(Refusal::at(PRINT_R_TOO_LONG, line));
@@ -1212,7 +1328,7 @@ fn print_r_text(b: &Blocks, v: Value, out: &mut Vec<u8>, line: u32) -> Result<()
                     Of::Array(_) => key_text(b, k, out),
                 }
                 out.extend_from_slice(b"] => ");
-                if !print_r_one(b, e, pad + 8, out, &mut inside, &mut walk, line)? {
+                if !print_r_one(b, e, None, pad + 8, out, &mut inside, &mut walk, line)? {
                     out.push(b'\n');
                 }
             }
@@ -1235,10 +1351,13 @@ fn print_r_text(b: &Blocks, v: Value, out: &mut Vec<u8>, line: u32) -> Result<()
 
 /// Writes `v` as `print_r` writes it, an array's lines indented by `pad`: all of it, or, for an
 /// array or an object, its opening lines, with the array or object put on `walk` to write what
-/// it holds and its closing line. Gives back whether it put one there.
+/// it holds and its closing line; an object shown by what its `__debugInfo` gave, `debug`, where
+/// it has one. Gives back whether it put one there.
+#[allow(clippy::too_many_arguments)]
 fn print_r_one(
     b: &Blocks,
     v: Value,
+    debug: Option<ArrayRef>,
     pad: usize,
     out: &mut Vec<u8>,
     inside: &mut Inside,
@@ -1263,12 +1382,16 @@ fn print_r_one(
                 out.extend_from_slice(b" *RECURSION*");
                 return Ok(false);
             }
+            let shown = shown_props(b, o, debug, line)?;
             inside.objects.insert(o);
-            let entries = b
-                .object_props(o)
-                .into_iter()
-                .map(|(k, s)| (k, b.deref(s)))
-                .collect();
+            let entries = match shown {
+                Some(d) => b.entries(d),
+                None => b
+                    .object_props(o)
+                    .into_iter()
+                    .map(|(k, s)| (k, b.deref(s)))
+                    .collect(),
+            };
             (Of::Object(o), entries)
         }
         v => {
@@ -1305,7 +1428,7 @@ fn var_dump(
         return Err(Refusal::at("var_dump() with 0 arguments", line));
     }
     for v in args {
-        dump(b, *v, out, line)?;
+        dump(b, *v, None, out, line)?;
     }
     Ok(Value::Null)
 }
@@ -1329,7 +1452,7 @@ fn var_export(
 fn print_r(b: &mut Blocks, args: &[Value], out: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
     arity(args, 1, 2, "print_r", line)?;
     let mut text = Vec::new();
-    print_r_text(b, args[0], &mut text, line)?;
+    print_r_text(b, args[0], b.debug_of(0), &mut text, line)?;
     if returns_text(b, args, line)? {
         return Ok(Value::Str(b.adopt(b.depth(), text)));
     }

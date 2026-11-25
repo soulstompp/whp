@@ -12,8 +12,8 @@ echo "6: "; class R2 { public readonly int $y; function init($v) { $this->y = $v
 echo "10: "; readonly class R3 { function __construct(public int $a, public string $b) {} } $t = new R3(1, "b"); echo $t->a, $t->b, "\n";
 // 11: at 5b2
 echo "12: "; class R4 { public function __construct(public readonly object $o) {} } $u = new R4(new stdClass); $u->o->z = 5; echo $u->o->z, "\n";
-// 13: at 5a4
-// 14: at 5a4
+echo "13: "; $c = clone $r; echo $c->x, "\n";
+echo "14: "; class R5 { public function __construct(public readonly int $v) {} function __clone() { $this->v = 9; } } $d = clone new R5(1); echo $d->v, "\n";
 echo "15: "; var_dump($r);
 // 16: at 5b2
 // 17: at 5b2

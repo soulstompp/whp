@@ -6,7 +6,7 @@ echo "3:\n"; var_export(new D); echo "\n";
 echo "4:\n"; $o = new stdClass; $o->self = $o; var_dump($o);
 echo "5:\n"; print_r($o); echo "\n";
 echo "6:\n"; $p = new stdClass; $p->a = new stdClass; $p->b = $p->a; var_dump($p); print_r($p); echo "\n";
-// 7: at 5a4
+echo "7:\n"; class Dbg { private $s = 1; function __debugInfo() { return ['shown' => 2]; } } var_dump(new Dbg); print_r(new Dbg); echo "\n"; var_export(new Dbg); echo "\n";
 echo "8:\n"; var_dump([new stdClass, 'k' => (object) ['x' => [1]]]);
 echo "9:\n"; var_export((object) ['a' => 1, 'b' => [1]]); echo "\n";
 echo "10:\n"; var_export([(object) [], 'k' => (object) ['z' => null]]); echo "\n";
@@ -15,7 +15,7 @@ echo "12:\n"; echo print_r(new stdClass, true), "|\n";
 echo "13:\n"; $d = new D; $d->n = $d; print_r($d); echo "\n";
 echo "14:\n"; var_dump((object) ['x' => 1.0, 'y' => null, 'z' => false, 'w' => -0.0, 'v' => 1e100]);
 echo "15:\n"; $q = new stdClass; $q->{'0'} = 'a'; $q->{'1x'} = 'b'; $q->{"quo'te"} = 'c'; var_dump($q); var_export($q); echo "\n";
-// 16: at 5a4
+echo "16:\n"; $r = 5; $s = new stdClass; $s->r = &$r; var_dump($s); print_r($s); echo "\n"; var_export($s); echo "\n";
 echo "17:\n"; class E { public $a = 1; private $p = 'E'; } class F extends E { public $b = 2; private $p = 'F'; protected $q = 3; } var_dump(new F); print_r(new F); echo "\n"; var_export(new F); echo "\n";
 echo "18:\n"; #[AllowDynamicProperties] class G { public $z = 1; public $a = 2; } $g = new G; $g->dyn = 3; unset($g->z); $g->z = 4; var_dump($g);
 echo "19:\n"; enum En: string { case A = 'a'; } var_dump([En::A]); print_r([En::A]); echo "\n"; var_export([En::A]); echo "\n";

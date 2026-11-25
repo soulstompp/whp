@@ -112,22 +112,14 @@ const RESERVED: &[&[u8]] = &[
     b"self",
     b"parent",
 ];
-/// The magic methods whp does not run yet; `__construct`, `__destruct` and `__toString` it runs.
+/// The magic methods whp does not run yet. `__invoke` a class may declare; calling an object as a
+/// function is refused where a page does it.
 const MAGIC: &[&[u8]] = &[
-    b"__call",
-    b"__callstatic",
-    b"__get",
-    b"__set",
-    b"__isset",
-    b"__unset",
     b"__sleep",
     b"__wakeup",
     b"__serialize",
     b"__unserialize",
-    b"__invoke",
     b"__set_state",
-    b"__clone",
-    b"__debuginfo",
 ];
 pub(crate) const NON_VARIABLE_RETURNED: &str = "a non-variable returned by reference";
 
@@ -756,8 +748,12 @@ pub enum Op {
     /// defaults, pushed, and its constructor found for the arguments after it.
     New(ClassSpec),
     /// Pops a method's name where none is given, and finds the method of the object on the
-    /// stack it names, before the call's arguments run.
-    FindMethod(Option<u32>),
+    /// stack it names by its lowercased name `key`, before the call's arguments run; `spelled` is
+    /// the name as the page writes it, which `__call` is given.
+    FindMethod {
+        key: Option<u32>,
+        spelled: u32,
+    },
     /// Calls the method [`Op::FindMethod`] or [`Op::New`] found, on the object under its `argc`
     /// arguments, which it pops unless `keep`, as `new` keeps its object.
     CallMethod {
@@ -766,10 +762,30 @@ pub enum Op {
     },
     /// `C::name(…)`: finds the method the class has by the lowercased name given, or by the name
     /// it pops, before the call's arguments run; a class named by a value is popped before the
-    /// name.
+    /// name. `spelled` is the name as the page writes it, which `__call` and `__callStatic` are
+    /// given.
     FindStatic {
         class: ClassSpec,
         name: Option<u32>,
+        spelled: u32,
+    },
+    /// Pops the array of properties `clone($o, [...])` sets where `with`, and the value under it,
+    /// and pushes a shallow copy of that object: its `__clone` run on the copy first, then the
+    /// properties set.
+    Clone {
+        with: bool,
+    },
+    /// As [`Op::PropAsk`], for the last property `isset` asks after: of an object whose class has
+    /// `__isset`, only what that says, true or null.
+    PropIsset,
+    /// As [`Op::PropAsk`], for the last property `empty` asks after: of an object whose class has
+    /// `__isset`, what `__get` gives where that says it is there; of one without, null.
+    PropEmpty,
+    /// Jumps where the function the innermost running call found takes the argument at position
+    /// `n` by reference: to the code that passes a property as its place.
+    JumpIfByRef {
+        n: u32,
+        to: u32,
     },
     /// Calls the method [`Op::FindStatic`] found with the `argc` arguments on the stack.
     CallStatic(u32),
@@ -1210,6 +1226,7 @@ impl Emitter {
             Op::JumpIfNotNullKeep(_) => Op::JumpIfNotNullKeep(target),
             Op::JumpIfNull(_) => Op::JumpIfNull(target),
             Op::JumpIfBound(p, _) => Op::JumpIfBound(p, target),
+            Op::JumpIfByRef { n, .. } => Op::JumpIfByRef { n, to: target },
             Op::IterNext { key, value, .. } => Op::IterNext {
                 key,
                 value,
@@ -2779,7 +2796,9 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 match by_ref {
                     // A variable or an element is walked in its slot; anything else is a
                     // temporary the walk holds alone.
-                    true if is_place(subject) => {
+                    true if is_place(subject)
+                        || (through_prop(subject) && place_rooted(e, subject)) =>
+                    {
                         let place = self.path(e, subject, false)?;
                         e.at_line(s.line);
                         e.emit(Op::IterInitRef(Some(place)));
@@ -3319,7 +3338,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         }
         match value {
             x if is_globals(x) => self.refuse(e, GLOBALS_REFERENCE),
-            x if is_place(x) => {
+            x if is_place(x) || (through_prop(x) && place_rooted(e, x)) => {
                 let source = self.path(e, x, false)?;
                 e.at_line(line);
                 e.emit(Op::ListSource(source));
@@ -3513,6 +3532,21 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 Expr::Call { name, args, line } => {
                     self.call(e, name, args, *line, true)?;
                     e.emit(Op::ArgCall(at));
+                }
+                // A property, or an element of one, is read where the function takes it by
+                // value, and passed as its place where it takes it by reference.
+                a if through_prop(a) && place_rooted(e, a) => {
+                    let by_ref = e.emit(Op::JumpIfByRef { n: at, to: 0 });
+                    self.expr(e, a)?;
+                    let done = e.emit(Op::Jump(0));
+                    let here = e.here();
+                    e.patch(by_ref, here);
+                    let line = e.line;
+                    let place = self.place(e, a)?;
+                    e.at_line(line);
+                    e.emit(Op::Arg { n: at, place });
+                    let here = e.here();
+                    e.patch(done, here);
                 }
                 a if through_prop(a) => {
                     self.expr(e, a)?;
@@ -3744,12 +3778,19 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     match name {
                         MemberName::Named(n) => {
                             let k = self.name(&n.to_ascii_lowercase());
-                            e.emit(Op::FindMethod(Some(k)));
+                            let spelled = self.name(n);
+                            e.emit(Op::FindMethod {
+                                key: Some(k),
+                                spelled,
+                            });
                         }
                         MemberName::Dynamic(n) => {
                             self.expr(e, n)?;
                             e.at_line(line);
-                            e.emit(Op::FindMethod(None));
+                            e.emit(Op::FindMethod {
+                                key: None,
+                                spelled: 0,
+                            });
                         }
                     }
                     self.args(e, args)?;
@@ -3889,15 +3930,21 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 if let ClassRef::Dynamic(c) = class {
                     self.expr(e, c)?;
                 }
-                let name = match name {
-                    MemberName::Named(n) => Some(self.name(&n.to_ascii_lowercase())),
+                let (name, spelled) = match name {
+                    MemberName::Named(n) => {
+                        (Some(self.name(&n.to_ascii_lowercase())), self.name(n))
+                    }
                     MemberName::Dynamic(n) => {
                         self.expr(e, n)?;
-                        None
+                        (None, 0)
                     }
                 };
                 e.at_line(*line);
-                e.emit(Op::FindStatic { class: spec, name });
+                e.emit(Op::FindStatic {
+                    class: spec,
+                    name,
+                    spelled,
+                });
                 self.args(e, args)?;
                 e.at_line(*line);
                 e.emit(Op::CallStatic(args.len() as u32));
@@ -3948,7 +3995,21 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 let l = self.lit(Lit::Str(magic(e, *m).into()));
                 e.emit(Op::Lit(l));
             }
-            Expr::Clone { .. } | Expr::Throw(..) => {
+            Expr::Clone {
+                subject,
+                with,
+                line,
+            } => {
+                self.expr(e, subject)?;
+                if let Some(w) = with {
+                    self.expr(e, w)?;
+                }
+                e.at_line(*line);
+                e.emit(Op::Clone {
+                    with: with.is_some(),
+                });
+            }
+            Expr::Throw(..) => {
                 let (what, line) = unrun_expr(x).unwrap_or((OBJECTS, e.line));
                 e.at_line(line);
                 return self.refuse(e, what);
@@ -4223,6 +4284,12 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     {
                         *last = Op::DimIsset;
                     }
+                    if let Some(last) = e.code.ops.last_mut()
+                        && matches!(p, Expr::Prop { .. })
+                        && *last == Op::PropAsk
+                    {
+                        *last = Op::PropIsset;
+                    }
                     e.emit(Op::NotNull);
                     if n + 1 < places.len() {
                         shorts.push(e.emit(Op::JumpIfFalse(0)));
@@ -4242,6 +4309,13 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             }
             Expr::Empty(x) => {
                 self.ask(e, x)?;
+                // The last property `empty` asks after is asked as `isset` asks, then read.
+                if let Some(last) = e.code.ops.last_mut()
+                    && matches!(**x, Expr::Prop { .. })
+                    && *last == Op::PropAsk
+                {
+                    *last = Op::PropEmpty;
+                }
                 e.emit(Op::Unary(UnOp::Not));
             }
             Expr::Include(kind, path, line) => {
@@ -4343,6 +4417,38 @@ fn is_globals(x: &Expr<'_>) -> bool {
 /// Whether an expression is `$this` itself.
 fn is_this(x: &Expr<'_>) -> bool {
     matches!(x, Expr::Var(b"this", _))
+}
+
+/// Whether a place through a property starts where the body `e` compiles can name it as a
+/// place: at a variable, `$this` in a method that is not static, `$$name`, a static property, or
+/// `$GLOBALS[k]`.
+fn place_rooted(e: &Emitter, x: &Expr<'_>) -> bool {
+    let mut at = x;
+    let mut first_key = false;
+    loop {
+        match at {
+            Expr::Dim(base, key, _) => {
+                first_key = key.is_some();
+                at = base;
+            }
+            Expr::Prop {
+                base,
+                nullsafe: false,
+                ..
+            } => {
+                first_key = false;
+                at = base;
+            }
+            _ => break,
+        }
+    }
+    match at {
+        Expr::Var(name, _) if *name == GLOBALS => first_key,
+        Expr::Var(b"this", _) => e.class.is_some() && !e.is_static,
+        Expr::Var(name, _) => !PREDEFINED.contains(name),
+        Expr::VarVar(..) | Expr::StaticProp { .. } => true,
+        _ => false,
+    }
 }
 
 /// Whether an expression is a property, or an element of one at any depth.
@@ -5211,9 +5317,9 @@ fn allows_dynamic(a: &Attribute<'_>) -> bool {
 /// not, and methods with untyped parameters, static, abstract or final or not, of any
 /// visibility, the constructor's promoted parameters, typed or not, among them; a method
 /// declares no return type but the one a method of PHP's interfaces of its name returns, and no
-/// attribute but `#[\ReturnTypeWillChange]`; the magic methods but `__construct`, `__destruct`
-/// and `__toString` left out. A method PHP rejects as it links the class is let through to that
-/// check. Then its methods' bodies, in order.
+/// attribute but `#[\ReturnTypeWillChange]`; the magic methods of [`MAGIC`] left out. A method
+/// PHP rejects as it links the class is let through to that check. Then its methods' bodies, in
+/// order.
 fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
     if let Some(a) = c.attributes.first()
         && !c.attributes.iter().all(allows_dynamic)
@@ -5511,9 +5617,13 @@ fn unrun(first: Look<'_, '_>) -> Option<(&'static str, u32)> {
                 write(&mut left, x);
                 continue;
             }
-            Look::Ref(Expr::Prop { base, line, .. }) => {
-                left.push(Look::Found(OBJECTS, *line));
-                left.push(Look::Ref(base));
+            Look::Ref(x @ Expr::Prop { base, line, .. }) => {
+                if rooted(x) {
+                    write(&mut left, x);
+                } else {
+                    left.push(Look::Found(OBJECTS, *line));
+                    left.push(Look::Ref(base));
+                }
                 continue;
             }
             Look::Ref(Expr::Dim(base, key, _)) => {
@@ -5628,7 +5738,10 @@ fn unrun(first: Look<'_, '_>) -> Option<(&'static str, u32)> {
                     class(&mut left, c);
                 }
             },
-            Expr::Clone { line, .. } => return Some((OBJECTS, *line)),
+            Expr::Clone { subject, with, .. } => {
+                left.extend(with.as_deref().map(Look::Expr));
+                left.push(Look::Expr(subject));
+            }
             Expr::Throw(_, line) => return Some((EXCEPTIONS, *line)),
             Expr::Magic(..) => {}
             Expr::Prop { base, name, .. } => {
@@ -5728,6 +5841,36 @@ fn write<'a, 's>(left: &mut Vec<Look<'a, 's>>, x: &'a Expr<'s>) {
     }
     if let Expr::VarVar(..) | Expr::StaticProp { .. } = at {
         left.push(Look::Expr(at));
+    }
+}
+
+/// Whether a place through a property starts where [`write`] runs one: at a variable (not
+/// `$this` outside a method), `$$name`, a static property, or `$GLOBALS[k]`.
+fn rooted(x: &Expr<'_>) -> bool {
+    let mut at = x;
+    let mut first_key = false;
+    loop {
+        match at {
+            Expr::Dim(base, key, _) => {
+                first_key = key.is_some();
+                at = base;
+            }
+            Expr::Prop {
+                base,
+                nullsafe: false,
+                ..
+            } => {
+                first_key = false;
+                at = base;
+            }
+            _ => break,
+        }
+    }
+    match at {
+        Expr::Var(name, _) if *name == GLOBALS => first_key,
+        Expr::Var(name, _) => *name != b"this" || in_method(),
+        Expr::VarVar(..) | Expr::StaticProp { .. } => true,
+        _ => false,
     }
 }
 

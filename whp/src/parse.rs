@@ -3853,7 +3853,7 @@ mod tests {
             refusal("<?php\necho ($a?->b)\n->c;"),
             ("a ?-> chain in parentheses with more after it".into(), 3)
         );
-        assert_eq!(refusal("<?php\n$a = &$b\n->c;"), ("objects".into(), 3));
+        assert_eq!(refusal("<?php\n$a = &f()\n->c;"), ("objects".into(), 3));
         assert_eq!(
             refusal("<?php\nclass C { const iterable X = []; }"),
             ("a union type".into(), 2)
@@ -3863,10 +3863,6 @@ mod tests {
             ("exceptions".into(), 2)
         );
         assert_eq!(refusal("<?php\n\nthrow new E;"), ("exceptions".into(), 3));
-        assert_eq!(
-            refusal("<?php\nif (1) { $x = clone $y; }"),
-            ("objects".into(), 2)
-        );
         // `instanceof` runs; a constant is refused where it is compiled.
         assert_eq!(
             refusal("<?php\n$a instanceof B;\nfunction f() { return FOO; }"),

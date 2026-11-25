@@ -1,0 +1,167 @@
+// Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! `clone`: a shallow copy of an object, its own id taken as `new` takes one, its properties
+//! sharing what the original's hold; then its class's `__clone` run on the copy, and PHP 8.5's
+//! `clone($o, [...])` setting the properties it names after that, as the code calling `clone()`
+//! sets them. While a copy is being made, each of its `readonly` properties may be set once more.
+
+use super::magic::Hook;
+use super::*;
+use crate::family::{self, Method};
+
+/// What `clone` of a value that is not an object meets.
+const NOT_AN_OBJECT: &str = "clone() of a value that is not an object, an error PHP throws";
+
+/// What `clone` of an enum's case meets.
+const ENUM_CLONED: &str = "an enum's case cloned, an error PHP throws";
+
+/// What `clone($o, $props)` meets where `$props` is not an array.
+const NOT_AN_ARRAY: &str = "clone() given properties that are not an array, an error PHP throws";
+
+/// What `clone($o, $props)` meets where a key of `$props` is an int.
+const INT_NAMED: &str = "clone() given a property named by an int key";
+
+impl<S: Store + ?Sized> Machine<'_, S> {
+    /// `clone`: pops the properties to set where `with`, and the value under them, and pushes
+    /// the copy once its `__clone` has run and those properties are set.
+    pub(super) fn clone_op(&mut self, with: bool, line: u32) -> Result<(), Refusal> {
+        let props = with.then(|| self.pop());
+        let v = self.pop();
+        let refused = match (v, props) {
+            (Value::Object(o), _)
+                if self.blocks.class_of(o).kin.kind == ClassKind::Enum =>
+            {
+                Some(ENUM_CLONED)
+            }
+            (Value::Object(_), None | Some(Value::Array(_))) => None,
+            (Value::Object(_), Some(_)) => Some(NOT_AN_ARRAY),
+            _ => Some(NOT_AN_OBJECT),
+        };
+        if let Some(what) = refused {
+            self.blocks.release_temp(v);
+            if let Some(p) = props {
+                self.blocks.release_temp(p);
+            }
+            return Err(Refusal::at(what, line));
+        }
+        let Value::Object(o) = v else {
+            unreachable!("an object")
+        };
+        let class = self.blocks.class_of(o);
+        let hook = class.method(b"__clone").is_some();
+        if hook {
+            let find = |k: &[u8]| self.declared_class(k);
+            if let Method::Hidden(private) =
+                family::find_method(&find, self.scope_class(), class, b"__clone")
+            {
+                self.blocks.release_temp(v);
+                if let Some(p) = props {
+                    self.blocks.release_temp(p);
+                }
+                return Err(Refusal::at(
+                    format!(
+                        "a {} __clone called from outside its reach, an error PHP throws",
+                        match private {
+                            true => "private",
+                            false => "protected",
+                        }
+                    ),
+                    line,
+                ));
+            }
+        }
+        let d = self.blocks.depth();
+        let copy = self.blocks.clone_object(o, d);
+        self.blocks.release_temp(v);
+        self.stack.push(Value::Object(copy));
+        if let Some(p) = props {
+            self.stack.push(p);
+        }
+        self.cloning.push((copy, Vec::new()));
+        if hook {
+            self.dup(Value::Object(copy));
+            self.after_clone(with, None, line);
+            return self.call_own(b"__clone", 0, false, line);
+        }
+        self.cloned(with, line)
+    }
+
+    /// The copy's `__clone` has run, or it has none: the properties `clone()` sets are set, where
+    /// `with`, and the copy is done.
+    pub(super) fn cloned(&mut self, with: bool, line: u32) -> Result<(), Refusal> {
+        match with {
+            true => self.clone_with(0, line),
+            false => {
+                self.cloning.pop();
+                Ok(())
+            }
+        }
+    }
+
+    /// Sets the properties of the array on top of the stack, from place `pos`, on the copy under
+    /// it, each as the code calling `clone()` sets it: through `__set` where PHP calls it, which
+    /// the rest wait on.
+    pub(super) fn clone_with(&mut self, mut pos: usize, line: u32) -> Result<(), Refusal> {
+        loop {
+            let n = self.stack.len();
+            let (Value::Object(o), Value::Array(a)) = (self.stack[n - 2], self.stack[n - 1]) else {
+                unreachable!("a copy and the properties clone() sets")
+            };
+            let (entry, len) = self.blocks.at(a, pos);
+            if pos >= len {
+                let p = self.pop();
+                self.blocks.release_temp(p);
+                self.cloning.pop();
+                return Ok(());
+            }
+            pos += 1;
+            let Some((k, v)) = entry else {
+                continue;
+            };
+            let Key::Str(name) = k else {
+                return Err(Refusal::at(INT_NAMED, line));
+            };
+            if self.hooked(o, name, Hook::Set) {
+                self.dup(Value::Object(o));
+                self.stack.push(Value::Str(name));
+                self.dup(v);
+                self.after_clone(true, Some(pos), line);
+                return self.call_hook(Hook::Set, 2, false, line);
+            }
+            let at = self
+                .prop_place(o, name, false, line)?
+                .expect("a property reached");
+            self.blocks.share(v);
+            let v = self.fit_at(at, v, line)?;
+            self.blocks.write(at, v, line)?;
+        }
+    }
+
+    /// Where the property at `at` is a `readonly` one of a copy being made, set already and not
+    /// yet set again: whether it may be.
+    pub(super) fn reopens(&self, at: At) -> bool {
+        let At::Declared(o, i) = at else {
+            return false;
+        };
+        self.cloning
+            .iter()
+            .rev()
+            .find(|(c, _)| *c == o)
+            .is_some_and(|(_, done)| !done.contains(&i))
+    }
+
+    /// A `readonly` property of a copy being made, about to be set again: its value let go, and
+    /// the property not to be set again while the copy is made.
+    pub(super) fn reopen(&mut self, at: At) {
+        let At::Declared(o, i) = at else {
+            return;
+        };
+        if let Some((_, done)) = self.cloning.iter_mut().rev().find(|(c, _)| *c == o) {
+            done.push(i);
+        }
+        if let Some(old) = self.blocks.reopen(o, i) {
+            self.blocks.release_slot_held(old);
+        }
+    }
+}

@@ -67,17 +67,31 @@ pub(super) enum Collecting {
 enum Then {
     /// `offsetExists`'s answer on top, the object and the key under it: where `get`, as `??`,
     /// `empty` and a step of `isset` ask, `offsetGet` is called where it is true, and null pushed
-    /// otherwise; else, as the last element `isset` asks after, true or null.
-    Exists { get: bool },
+    /// otherwise; else, as the last element `isset` asks after, true or null. Where `hook`, the
+    /// answer is `__isset`'s for a property, and `__get` is called.
+    Exists { get: bool, hook: bool },
     /// `offsetExists`'s answer for `??=`, the object and the key under it, the place's `keys`
-    /// under those: `offsetGet` called where it is true.
-    CoalesceExists { end: u32, keys: u32 },
+    /// under those: `offsetGet` called where it is true; or, where `hook`, `__isset`'s and
+    /// `__get`.
+    CoalesceExists { end: u32, keys: u32, hook: bool },
     /// `offsetGet`'s answer for `??=`, the place's `keys` under it: where it is not null, the
     /// assignment is jumped past with it.
     CoalesceGot { end: u32, keys: u32 },
     /// `offsetGet`'s answer for a compound assignment, the value assigned under it, the object
-    /// and the key under that: the result set back by `offsetSet`, and kept where `keep`.
-    Compound { op: BinOp, keep: bool },
+    /// and the key under that: the result set back by `offsetSet`, and kept where `keep`; or,
+    /// where `hook`, `__get`'s and `__set`.
+    Compound { op: BinOp, keep: bool, hook: bool },
+    /// `__get`'s answer for a `++` or `--`, the object and the property's name under it.
+    Step { pre: bool, inc: bool },
+    /// A `__clone` has returned, the copy on the stack, under the properties `clone()` sets where
+    /// `with`.
+    Cloned { with: bool },
+    /// A `__set` that `clone()` called has returned: the properties it sets from place `pos` of
+    /// the array on top of the stack, the copy under it.
+    CloneWith { pos: usize },
+    /// `__debugInfo`'s answer, for the next argument of a `var_dump` or `print_r`: the
+    /// instruction then runs again.
+    Debug,
     /// `count()`'s answer, made an int.
     Count,
     /// `getIterator`'s answer, for a `foreach`.
@@ -94,6 +108,9 @@ enum Then {
     /// `__toString`'s answer, which takes the place of its object at `at` on the stack: the
     /// instruction then runs again.
     Text { at: usize },
+    /// `__toString`'s answer, which takes the place of its object under `key` in the array at
+    /// `at` on the stack: the instruction then runs again.
+    TextElem { at: usize, key: Key },
 }
 
 /// Where `iterator_to_array()` and `iterator_count()` stand: `getIterator`, `rewind` or `next`,
@@ -136,15 +153,61 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// Pushes `v`, with one more holder.
-    fn dup(&mut self, v: Value) {
+    pub(super) fn dup(&mut self, v: Value) {
         self.blocks.share(v);
         self.stack.push(v);
+    }
+
+    /// Leaves what follows `__isset` for a property: `__get` where `get`.
+    pub(super) fn after_exists(&mut self, get: bool, line: u32) {
+        self.after(Then::Exists { get, hook: true }, line);
+    }
+
+    /// Leaves what follows `__get` for a compound assignment, or `offsetGet` where not `hook`.
+    pub(super) fn after_compound(&mut self, op: BinOp, keep: bool, hook: bool, line: u32) {
+        self.after(Then::Compound { op, keep, hook }, line);
+    }
+
+    /// Leaves what follows `__get` for a `++` or `--`.
+    pub(super) fn after_step(&mut self, pre: bool, inc: bool, line: u32) {
+        self.after(Then::Step { pre, inc }, line);
+    }
+
+    /// Leaves what follows `__isset` for `??=`, or `offsetExists` where not `hook`.
+    pub(super) fn after_coalesce(&mut self, end: u32, keys: u32, hook: bool, line: u32) {
+        self.after(Then::CoalesceExists { end, keys, hook }, line);
+    }
+
+    /// Leaves what follows `__get` for `??=`.
+    pub(super) fn after_coalesce_got(&mut self, end: u32, keys: u32, line: u32) {
+        self.after(Then::CoalesceGot { end, keys }, line);
+    }
+
+    /// Leaves what follows a `__clone`, or a `__set` that `clone()` called from place `pos` of
+    /// its properties where `pos` is given.
+    pub(super) fn after_clone(&mut self, with: bool, pos: Option<usize>, line: u32) {
+        let then = match pos {
+            Some(pos) => Then::CloneWith { pos },
+            None => Then::Cloned { with },
+        };
+        self.after(then, line);
+    }
+
+    /// Leaves what follows a `__debugInfo` for a printer's argument.
+    pub(super) fn after_debug(&mut self, line: u32) {
+        self.after(Then::Debug, line);
     }
 
     /// Calls the method lowercased `key` names on the object under its `argc` arguments on the
     /// stack, as the machine calls a method of PHP's interfaces: the call's frame holds the
     /// object in its place, and its value is pushed where `keep`, else let go.
-    fn call_own(&mut self, key: &[u8], argc: usize, keep: bool, line: u32) -> Result<(), Refusal> {
+    pub(super) fn call_own(
+        &mut self,
+        key: &[u8],
+        argc: usize,
+        keep: bool,
+        line: u32,
+    ) -> Result<(), Refusal> {
         let at = self.stack.len() - argc;
         let Value::Object(o) = self.stack[at - 1] else {
             unreachable!("an object to call a method on")
@@ -192,7 +255,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         self.dup(container);
         self.dup(key);
-        self.after(Then::Exists { get: !isset }, line);
+        self.after(
+            Then::Exists {
+                get: !isset,
+                hook: false,
+            },
+            line,
+        );
         self.call_own(b"offsetexists", 1, true, line)?;
         Ok(true)
     }
@@ -282,7 +351,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.stack.push(v);
         self.dup(Value::Object(o));
         self.dup(key);
-        self.after(Then::Compound { op, keep }, line);
+        self.after_compound(op, keep, false, line);
         self.call_own(b"offsetget", 1, true, line)
     }
 
@@ -298,7 +367,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             self.dup(Value::Object(o));
             self.dup(key);
         }
-        self.after(Then::CoalesceExists { end, keys }, line);
+        self.after_coalesce(end, keys, false, line);
         self.call_own(b"offsetexists", 1, true, line)
     }
 
@@ -498,11 +567,31 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.call_own(key, 0, keep, line)
     }
 
+    /// The value `??=` read, `v`, the place's `keys` under it: where it is not null, the
+    /// assignment is jumped past with it.
+    fn coalesce_got(&mut self, v: Value, end: u32, keys: u32) {
+        if matches!(v, Value::Null) {
+            return;
+        }
+        let at = self.stack.len() - keys as usize;
+        for k in self.stack.split_off(at) {
+            self.blocks.release_temp(k);
+        }
+        self.stack.push(v);
+        self.frame().pc = end as usize;
+    }
+
     /// The next part of the instruction whose call has just returned.
     pub(super) fn drive_step(&mut self) -> Result<Flow, Refusal> {
         let Drive { line, then, .. } = self.drives.pop().expect("a drive");
         match then {
-            Then::Exists { get } => {
+            Then::Exists { get, hook: true } => {
+                let r = self.pop();
+                let exists = truthy(&self.blocks, r, line);
+                self.blocks.release_temp(r);
+                self.hook_exists(exists?, get, line)?;
+            }
+            Then::Exists { get, hook: false } => {
                 let r = self.pop();
                 let exists = truthy(&self.blocks, r, line);
                 self.blocks.release_temp(r);
@@ -520,13 +609,35 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     });
                 }
             }
-            Then::CoalesceExists { end, keys } => {
+            Then::CoalesceExists { end, keys, hook } => {
                 let r = self.pop();
                 let exists = truthy(&self.blocks, r, line);
                 self.blocks.release_temp(r);
                 if exists? {
-                    self.after(Then::CoalesceGot { end, keys }, line);
-                    self.call_own(b"offsetget", 1, true, line)?;
+                    let n = self.stack.len();
+                    let hooked = match (self.stack[n - 2], self.stack[n - 1]) {
+                        (Value::Object(o), Value::Str(name)) if hook => {
+                            self.hooked(o, name, Hook::Get)
+                        }
+                        _ => false,
+                    };
+                    if !hook || hooked {
+                        self.after(Then::CoalesceGot { end, keys }, line);
+                        match hook {
+                            true => self.call_hook(Hook::Get, 1, true, line)?,
+                            false => self.call_own(b"offsetget", 1, true, line)?,
+                        }
+                        return Ok(Flow::Go);
+                    }
+                    // `__isset` said it is there, and no `__get` is called for it: it is read
+                    // as it is.
+                    let name = self.pop();
+                    let o = self.pop();
+                    let v = self.property(o, name, Read::Quiet, line);
+                    self.blocks.release_temp(o);
+                    let v = v?;
+                    self.blocks.share(v);
+                    self.coalesce_got(v, end, keys);
                 } else {
                     let key = self.pop();
                     let o = self.pop();
@@ -536,17 +647,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             Then::CoalesceGot { end, keys } => {
                 let v = self.pop();
-                if matches!(v, Value::Null) {
-                    return Ok(Flow::Go);
-                }
-                let at = self.stack.len() - keys as usize;
-                for k in self.stack.split_off(at) {
-                    self.blocks.release_temp(k);
-                }
-                self.stack.push(v);
-                self.frame().pc = end as usize;
+                self.coalesce_got(v, end, keys);
             }
-            Then::Compound { op, keep } => {
+            Then::Step { pre, inc } => self.hook_stepped(pre, inc, line)?,
+            Then::Cloned { with } => self.cloned(with, line)?,
+            Then::CloneWith { pos } => self.clone_with(pos, line)?,
+            Then::Debug => {
+                let r = self.pop();
+                self.debugged(r, line)?;
+            }
+            Then::Compound { op, keep, hook } => {
                 let old = self.pop();
                 let v = self.pop();
                 let r = match op {
@@ -566,7 +676,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     self.stack.insert(at, r);
                 }
                 self.stack.push(r);
-                self.call_own(b"offsetset", 2, false, line)?;
+                match hook {
+                    true => self.call_hook(Hook::Set, 2, false, line)?,
+                    false => self.call_own(b"offsetset", 2, false, line)?,
+                }
             }
             Then::Count => {
                 let r = self.pop();
@@ -608,18 +721,25 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             Then::Current(w) => {
                 let v = self.pop();
-                self.walked(w, v, None);
+                self.walked(w, v, None, line)?;
             }
             Then::Key(w) => {
                 let k = self.pop();
                 let v = self.pop();
-                self.walked(w, v, Some(k));
+                self.walked(w, v, Some(k), line)?;
             }
             Then::Collect(c, stage) => self.collect_step(c, stage, line)?,
             Then::Text { at } => {
-                let s = self.pop();
+                let s = self.text_returned(line)?;
                 let o = std::mem::replace(&mut self.stack[at], s);
                 self.blocks.release_temp(o);
+            }
+            Then::TextElem { at, key } => {
+                let s = self.text_returned(line)?;
+                let Value::Array(a) = self.stack[at] else {
+                    unreachable!("an array whose elements are written as text")
+                };
+                self.blocks.set(a, key, s, line)?;
             }
         }
         Ok(Flow::Go)
@@ -627,14 +747,14 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// What one step of a `foreach` over an `Iterator` found, its value and key, put where the
     /// loop takes them: its variables, the value first, or pushed, the key first.
-    fn walked(&mut self, w: Walking, v: Value, k: Option<Value>) {
+    fn walked(&mut self, w: Walking, v: Value, k: Option<Value>, line: u32) -> Result<(), Refusal> {
         match w.into {
             Puts::Vars { key, value } => {
                 let f = *self.frames.last().expect("a frame");
                 let name = |i: u32| -> &'static [u8] { &f.page.names[i as usize] };
-                self.blocks.set_var(f.scope, name(value), v);
+                self.blocks.write(At::Var(f.scope, name(value)), v, line)?;
                 if let (Some(key), Some(k)) = (key, k) {
-                    self.blocks.set_var(f.scope, name(key), k);
+                    self.blocks.write(At::Var(f.scope, name(key)), k, line)?;
                 }
             }
             Puts::Push { .. } => {
@@ -644,6 +764,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.stack.push(v);
             }
         }
+        Ok(())
     }
 
     /// One step of `iterator_to_array()` or `iterator_count()`, the iterator on the stack under
@@ -734,6 +855,149 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         Ok(true)
     }
 
+    /// What `__toString` returned, popped: a string. A scalar is converted as a return type
+    /// outside strict types converts it, and anything else PHP throws for.
+    fn text_returned(&mut self, line: u32) -> Result<Value, Refusal> {
+        match self.pop() {
+            s @ Value::Str(_) => Ok(s),
+            v @ (Value::Int(_) | Value::Float(_) | Value::Bool(_)) => {
+                Ok(match text_piece(&self.blocks, v, line)? {
+                    Piece::Str(s) => Value::Str(s),
+                    Piece::Text(t) => {
+                        let d = self.blocks.depth();
+                        Value::Str(self.blocks.adopt(d, t.bytes().to_vec()))
+                    }
+                })
+            }
+            v => {
+                self.blocks.release_temp(v);
+                Err(Refusal::at(
+                    "a __toString that returns no string, an error PHP throws",
+                    line,
+                ))
+            }
+        }
+    }
+
+    /// Where the array at place `at` on the stack holds an object with `__toString` before any
+    /// element loosely equal to `stop`: that object's `__toString` called, its answer to take its
+    /// place in the array (a copy of it, made first, where it is not one already), and the
+    /// instruction running to be run again. Gives back whether it was one.
+    pub(super) fn own_text_elem(
+        &mut self,
+        at: usize,
+        stop: Option<Value>,
+        line: u32,
+    ) -> Result<bool, Refusal> {
+        let Value::Array(a) = self.stack[at] else {
+            return Ok(false);
+        };
+        let mut found = None;
+        for (k, v) in self.blocks.entries(a) {
+            if let Value::Object(o) = v
+                && crate::value::stringable(&self.blocks, o)
+            {
+                found = Some((k, v));
+                break;
+            }
+            if let Some(n) = stop
+                && matches!(loose_equal(&self.blocks, n, v, line), Ok(true))
+            {
+                break;
+            }
+        }
+        let Some((k, v)) = found else {
+            return Ok(false);
+        };
+        if !self.texting.contains(&a) {
+            let copy = self.blocks.copy_apart(self.blocks.depth(), a);
+            let old = std::mem::replace(&mut self.stack[at], Value::Array(copy));
+            self.blocks.release_temp(old);
+            self.texting.push(copy);
+        }
+        self.frame().pc -= 1;
+        self.dup(v);
+        self.after(Then::TextElem { at, key: k }, line);
+        self.call_own(b"__tostring", 0, true, line)?;
+        Ok(true)
+    }
+
+    /// Before a call of PHP's built-in `key`, its `argc` arguments on the stack: where PHP takes
+    /// one with `__toString` as a string, its `__toString` called as [`Machine::own_text`] calls
+    /// it, the arguments in order: those a string parameter takes, the elements of what `implode`
+    /// joins, those `sprintf` and `printf` write with `%s`, and those `in_array` and
+    /// `array_search` compare with a string until one is found. Gives back whether it was one.
+    pub(super) fn own_text_args(
+        &mut self,
+        key: &[u8],
+        argc: usize,
+        line: u32,
+    ) -> Result<bool, Refusal> {
+        if !matches!(
+            self.pending.last(),
+            Some(Pending {
+                callee: Callee::Builtin(_),
+                ..
+            })
+        ) {
+            return Ok(false);
+        }
+        let at = self.stack.len() - argc;
+        let depth = |p: usize| argc - 1 - p;
+        match builtins::text_params(key) {
+            builtins::Texts::None => Ok(false),
+            builtins::Texts::Args(ps) => {
+                for &p in ps.iter().filter(|&&p| p < argc) {
+                    if self.own_text(depth(p), line)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            builtins::Texts::Joined => {
+                if argc == 2 && self.own_text(depth(0), line)? {
+                    return Ok(true);
+                }
+                let pieces = if argc == 2 { at + 1 } else { at };
+                if argc == 0 || argc > 2 {
+                    return Ok(false);
+                }
+                self.own_text_elem(pieces, None, line)
+            }
+            builtins::Texts::Format => {
+                if argc == 0 || self.own_text(depth(0), line)? {
+                    return Ok(argc > 0);
+                }
+                let Value::Str(f) = self.stack[at] else {
+                    return Ok(false);
+                };
+                let Some(specs) = builtins::format_specs(self.blocks.bytes(f)) else {
+                    return Ok(false);
+                };
+                for (i, spec) in specs.into_iter().enumerate() {
+                    if i + 1 < argc && spec == b's' && self.own_text(depth(i + 1), line)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            builtins::Texts::Search => {
+                if argc < 2 {
+                    return Ok(false);
+                }
+                let strict = match self.stack.get(at + 2) {
+                    Some(&v) => truthy(&self.blocks, v, line).unwrap_or(true),
+                    None => false,
+                };
+                let needle = self.stack[at];
+                if strict || !matches!(needle, Value::Str(_)) {
+                    return Ok(false);
+                }
+                self.own_text_elem(at + 1, Some(needle), line)
+            }
+        }
+    }
+
     /// Where `op` compares an object with `__toString` and a string, the two on top of the stack:
     /// as [`Machine::own_text`], for the object.
     pub(super) fn own_compared(&mut self, op: BinOp, line: u32) -> Result<bool, Refusal> {
@@ -778,8 +1042,15 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// Whether the value on top of the stack, which a method returns, is of its return type.
-    pub(super) fn check_return(&self, returns: Returns, line: u32) -> Result<(), Refusal> {
+    pub(super) fn check_return(&mut self, returns: Returns, line: u32) -> Result<(), Refusal> {
         let v = self.top();
+        // A string return type takes a scalar converted, as a return outside strict types does.
+        if returns == Returns::Str && matches!(v, Value::Int(_) | Value::Float(_) | Value::Bool(_))
+        {
+            let s = self.text_returned(line)?;
+            self.stack.push(s);
+            return Ok(());
+        }
         let fits = match returns {
             Returns::Bool => matches!(v, Value::Bool(_)),
             Returns::Int => matches!(v, Value::Int(_)),

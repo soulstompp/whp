@@ -34,7 +34,7 @@ echo "29: "; class PA { public string $s = "x"; } $w = new PA; $w->s = 5; var_du
 // 32: in obj_props_later.php
 echo "33: "; #[AllowDynamicProperties] class PD {} $pd = new PD; $pd->dyn = 1; var_dump($pd);
 echo "34: "; $st = new stdClass; $st->dyn = 1; echo $st->dyn, "\n";
-// 35: at 5a4
+echo "35: "; class PE { function __set($n, $v) { echo "set $n "; } } $pe = new PE; $pe->dyn = 1; echo "\n";
 echo "36: "; class PF { public int $i; } $pf = new PF; var_dump($pf); print_r($pf); echo "\n"; var_export($pf); echo "\n";
 echo "37: "; class PG { public $x = PHP_INT_MAX; public $y = PG::class; public $z = [self::class => 1]; } $pg = new PG; echo $pg->x, $pg->y, key($pg->z), "\n";
 // 38: at 5b2
