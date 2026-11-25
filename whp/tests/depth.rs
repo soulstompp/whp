@@ -144,9 +144,9 @@ fn encoding_arrays_runs_to_phps_depth_and_no_further() {
             ],
         )
     };
-    runs(encode(21_650), "43302\ndone\n");
+    runs(encode(22_550), "45102\ndone\n");
     refused(
-        encode(21_651),
+        encode(22_551),
         "json_encode() of arrays nested deeper than PHP can",
         5,
         "",
@@ -259,4 +259,20 @@ fn chains_of_objects_are_freed_and_printed_without_the_threads_stack() {
         out.starts_with(b"object(Node)#1500 (1) {\n  [\"next\"]=>\n  object(Node)#1499 (1) {\n")
     );
     assert!(out.ends_with(b"  }\n}\ndone\n"));
+}
+
+#[test]
+fn calls_run_to_phps_depth_and_no_further() {
+    let calls = |n: usize| {
+        format!("<?php\nfunction f() {{ static $n = {n}; if (--$n) f(); }} f(); echo \"ok\\n\";\n")
+    };
+    let (out, refused_at) = run(calls(915_009));
+    assert_eq!((String::from_utf8_lossy(&out).as_ref(), refused_at), ("ok\n", None));
+    let (out, refused_at) = run(calls(915_010));
+    let r = refused_at.expect("refused");
+    assert_eq!(
+        (r.what.as_str(), r.line),
+        ("a call deeper than PHP's memory_limit allows", 2)
+    );
+    assert_eq!(out, b"");
 }

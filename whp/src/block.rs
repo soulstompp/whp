@@ -622,8 +622,8 @@ impl Drop for Blocks {
         // its variables, its functions' statics, then what its arrays still hold. A cell live
         // after that was held more often than counted.
         if self.list.len() == 1 {
-            // Nothing falls due as the request goes: a destructor owed was refused already, and
-            // the releases owed behind one are done here.
+            // Nothing falls due as the request goes: its end ran every destructor, or a refusal
+            // stopped it, and the releases owed behind one are done here.
             self.sweeping = true;
             if let Some((o, owed)) = self.take_due() {
                 self.release(Value::Object(o));
@@ -701,6 +701,12 @@ pub struct Blocks {
     /// What a walk met that PHP cannot do, past its stack: the request stops at the instruction
     /// that met it.
     too_deep: Option<&'static str>,
+    /// The names of the request's variables in the order its end walks them, each once, and
+    /// the same names as a set.
+    globals: Vec<Box<[u8]>>,
+    listed: HashSet<Box<[u8]>>,
+    /// Whether the request's end has stopped running destructors: none falls due after it.
+    destructors_stopped: bool,
 }
 
 impl Blocks {
@@ -734,6 +740,9 @@ impl Blocks {
             destructor_bases: Vec::new(),
             free_budget: FREE_BUDGET,
             too_deep: None,
+            globals: Vec::new(),
+            listed: HashSet::new(),
+            destructors_stopped: false,
         }
     }
 
@@ -1705,13 +1714,68 @@ impl Blocks {
             Some(held) => (Some(std::mem::replace(held, s)), 0),
             None => {
                 let kept = name.held();
+                if d == 0 && !self.listed.contains(name.bytes()) {
+                    let n: Box<[u8]> = name.bytes().into();
+                    self.listed.insert(n.clone());
+                    self.globals.push(n);
+                }
+                let vars = &mut self.list[d].vars;
                 vars.insert(name, s);
                 (None, kept)
             }
         };
-        let after = vars.allocation_size() + kept;
+        let after = self.list[d].vars.allocation_size() + kept;
         self.resized(d, before, after);
         old
+    }
+
+    /// Lists `names` among the request's variables in the order its end walks them, after those
+    /// listed already, each not listed already: the names listed now.
+    pub fn list_globals<'n>(&mut self, names: impl Iterator<Item = &'n [u8]>) -> Vec<Box<[u8]>> {
+        let mut now = Vec::new();
+        for n in names {
+            if !self.listed.contains(n) {
+                let n: Box<[u8]> = n.into();
+                self.listed.insert(n.clone());
+                self.globals.push(n.clone());
+                now.push(n);
+            }
+        }
+        now
+    }
+
+    /// Takes those of `names` the request holds no variable by off its list, so one made later
+    /// is listed last.
+    pub fn unlist_unset_globals(&mut self, names: Vec<Box<[u8]>>) {
+        let unset: HashSet<Box<[u8]>> = names
+            .into_iter()
+            .filter(|n| !self.list[0].vars.contains_key(&**n))
+            .collect();
+        if unset.is_empty() {
+            return;
+        }
+        self.globals.retain(|n| !unset.contains(n));
+        for n in &unset {
+            self.listed.remove(n);
+        }
+    }
+
+    /// The names of the request's variables in the order its end walks them, from the first.
+    pub fn globals_order(&self) -> Vec<Box<[u8]>> {
+        self.globals.clone()
+    }
+
+    /// Where the request's variable `name` holds an object nothing else holds, releases it,
+    /// giving back whether it did.
+    pub fn release_sole_object(&mut self, name: &[u8]) -> bool {
+        match self.list[0].vars.get(name) {
+            Some(&Slot::Val(Value::Object(o))) if self.object(o).holders == 1 => {
+                let s = self.remove_var(0, name).expect("the variable");
+                self.release_slot(s);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// The name of the request's variable a key names, as `$GLOBALS[key]` names it: an int key
@@ -2655,14 +2719,15 @@ impl Blocks {
             }
             Value::Object(o) => {
                 let sweeping = self.sweeping;
+                let stopped = self.destructors_stopped;
                 let obj = self.object_mut(o);
                 let n = obj.holders;
                 debug_assert!(n > 0, "an object released more often than shared");
-                if n == 1 && obj.class.dtor.is_some() && !obj.destructed && !sweeping {
+                if n == 1 && obj.class.dtor.is_some() && !obj.destructed && !sweeping && !stopped {
                     obj.destructed = true;
                     self.due = Some(o);
                     self.due_at = at;
-                    if at.entered(false).saturating_add(DESTRUCTOR_CALL) > self.free_budget {
+                    if at.entered(false).saturating_add(DESTRUCTOR_CALL) > FREE_BUDGET {
                         self.met_too_deep(DESTRUCTOR_TOO_DEEP);
                     }
                     return;
@@ -2695,7 +2760,7 @@ impl Blocks {
     }
 
     /// Lets go of every variable of the request's scope as the request ends, against the stack
-    /// PHP's release has then. Nothing falls due: no live object has a destructor left to run.
+    /// PHP's release has then. Nothing falls due: the request's end has run every destructor.
     /// The releases are not PHP's moment for its cycle collection, which is past.
     pub fn release_at_the_end(&mut self) {
         let (kept, cycle) = (self.kept_releases, self.cycle_object);
@@ -2752,13 +2817,34 @@ impl Blocks {
         }
     }
 
-    /// Whether an object still live has a destructor that has not run.
-    pub fn destructor_owed(&self) -> bool {
-        self.due.is_some()
-            || self
-                .objects
-                .iter()
-                .any(|obj| obj.holders > 0 && obj.class.dtor.is_some() && !obj.destructed)
+    /// The first object alive at or past place `from` whose destructor has not run, its place,
+    /// and the queue's holder of it, with no release owed after it: the request's end runs its
+    /// destructor, as it runs every one left, by id. The object is not freed by it.
+    pub fn next_destructor(&mut self, from: usize) -> Option<(usize, ObjRef, Owed)> {
+        let at = (from..self.objects.len()).find(|&i| {
+            let obj = &self.objects[i];
+            obj.holders > 0 && obj.class.dtor.is_some() && !obj.destructed
+        })?;
+        let obj = &mut self.objects[at];
+        obj.destructed = true;
+        obj.holders += 1;
+        let o = ObjRef {
+            index: at as u32,
+            generation: obj.generation,
+        };
+        self.destructor_bases.push(Reach::ROOT.entered(false));
+        Some((at, o, Owed(VecDeque::new(), Reach::ROOT)))
+    }
+
+    /// The request's end begins: its releases take the stack PHP's release has then.
+    pub fn at_the_end(&mut self) {
+        self.free_budget = FREE_BUDGET_AT_THE_END;
+    }
+
+    /// No destructor falls due from now on: the request's end has run them, or an `exit` stopped
+    /// it.
+    pub fn stop_destructors(&mut self) {
+        self.destructors_stopped = true;
     }
 
     /// The object whose destructor is due, and the releases owed, as holders, for the audit.

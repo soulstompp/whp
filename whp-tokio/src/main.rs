@@ -6,9 +6,9 @@
 //! `whp serve <dir> [--addr <addr>]`: serves the pages under `<dir>` over HTTP/1.1, each HTTP
 //! request one request, until the process is stopped.
 //!
-//! `whp` exits 0 when the page went out whole, 3 when whp refused it (the refusal, its page and
-//! its line, on stderr), and 2 when it could not start: a wrong argument, or a directory it
-//! cannot serve.
+//! `whp run` exits with the page's status when the page went out whole (0, or what its `exit`
+//! gave), 3 when whp refused it (the refusal, its page and its line, on stderr), and 2 when it
+//! could not start: a wrong argument, or a directory it cannot serve.
 //!
 //! Built with the `round` feature, `run` also takes `--repeat N`, N requests one after another;
 //! `--concurrent N`, one request and then N at once, each of which must give the same bytes; and
@@ -63,7 +63,8 @@ fn usage() -> ExitCode {
         eprintln!("       whp serve <dir> [--addr <addr>] [--workers W] [--round <file.jsonl>]");
     }
     eprintln!(
-        "exits 0 when the page went out whole, 3 when whp refused it, 2 when it cannot start"
+        "exits with the page's status when it went out whole, 3 when whp refused it, 2 when it \
+         cannot start"
     );
     ExitCode::from(2)
 }
@@ -170,14 +171,16 @@ fn run(args: Args) -> ExitCode {
             let _ = &args;
             tokio::spawn(async move {
                 let mut out = std::io::BufWriter::new(std::io::stdout());
-                host::page(store, page, &mut out).await.map(|_| ())
+                host::page(store, page, &mut out)
+                    .await
+                    .map(|s| s.outcome.status)
             })
             .await
             .map_err(|e| whp::Refusal::at(format!("the request's task: {e}"), 0))?
         }
     });
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(status) => ExitCode::from(status),
         Err(r) => {
             eprintln!("{r}");
             ExitCode::from(REFUSED)

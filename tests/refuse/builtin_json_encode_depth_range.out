@@ -1,0 +1,6 @@
+33: false false '[1]' 
+Fatal error: Uncaught ValueError: json_encode(): Argument #3 ($depth) must be between -2147483648 and 2147483647 in /w/builtin_json_encode_depth_range.php:3
+Stack trace:
+#0 /w/builtin_json_encode_depth_range.php(3): json_encode(Array, 0, 2147483648)
+#1 {main}
+  thrown in /w/builtin_json_encode_depth_range.php on line 3

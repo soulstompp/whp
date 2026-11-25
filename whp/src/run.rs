@@ -43,9 +43,6 @@ const OBJECT_AS_ARRAY: &str = "an object used as an array, an error PHP throws";
 /// not know, holding an object.
 const UNKNOWN_ORDER: &str = "a call's variables released in an order whp does not know";
 
-/// What a request meets reaching its end with an object alive whose destructor has not run.
-const END_WITH_DESTRUCTORS: &str = "the end of a request with destructors to run";
-
 /// What a `new` or an `instanceof` meets naming its class by a value that is neither a string nor
 /// an object.
 const NOT_A_CLASS_NAME: &str =
@@ -69,6 +66,8 @@ pub struct Outcome {
     pub calls: u64,
     /// The bytes the largest block of a call held.
     pub call_block_max: usize,
+    /// The status PHP's process ends with: 0, or what `exit` gave it, as the process keeps it.
+    pub status: u8,
 }
 
 /// What a request waits on before it can go on.
@@ -120,6 +119,7 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
                 peak_bytes: self.machine.blocks.peak_bytes(),
                 calls: self.machine.calls,
                 call_block_max: self.machine.blocks.call_block_max(),
+                status: self.machine.status,
             })),
         }
     }
@@ -174,9 +174,24 @@ pub fn run<S: Store + ?Sized>(
     }
 }
 
-/// The first number of calls in progress at which PHP 8.5 runs out of its default `memory_limit`,
-/// on the cheapest call that can stop: a call that would make this many is refused.
-const DEEPEST: usize = 915_135;
+/// The first number of calls in progress at which PHP 8.5.13 runs out of its default
+/// `memory_limit`, on the cheapest call that can stop (`static $n = N; if (--$n) f();`): a call
+/// that would make this many is refused.
+const DEEPEST: usize = 915_010;
+
+/// Where the request's end stands, once its page has run, or `exit` has unwound every frame.
+/// Its shutdown functions are refused before it.
+enum Ending {
+    /// The walk over the request's variables, from the last back: the names in order, the next
+    /// to look at counting down, and whether this walk has released any.
+    Walk {
+        names: Vec<Box<[u8]>>,
+        next: usize,
+        released: bool,
+    },
+    /// The destructor of every object still alive, by id: the place to look from.
+    Objects(usize),
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FrameKind {
@@ -207,6 +222,9 @@ struct Frame {
     leaving: bool,
     /// The cell a returning call hands its caller by reference, with one holder.
     kept: Option<CellRef>,
+    /// Whether `exit` is unwinding the frame, and whether what it holds has been let go.
+    unwinding: bool,
+    unwound: bool,
 }
 
 /// A `foreach` walking an array or an object: by value, the array or the object it holds; by
@@ -326,6 +344,20 @@ struct Machine<'s, S: Store + ?Sized> {
     /// The destructors running, the innermost last: each one's object, with the queue's holder of
     /// it, and the releases owed after it.
     dying: Vec<(ObjRef, Owed)>,
+    /// For each run of a page included in progress, the request's variables its names listed
+    /// first, the innermost last.
+    include_names: Vec<Vec<Box<[u8]>>>,
+    /// The request's end, once begun.
+    ending: Option<Ending>,
+    /// Whether the request's end has run to its last phase.
+    ended: bool,
+    /// The page and the line the request's end stands at: the entry page's last, or the `exit`
+    /// that ended it.
+    end_at: Option<(&'static Page, u32)>,
+    /// The status the request ends with, as `exit` gave it.
+    status: u8,
+    /// Whether an `exit` came once the request's end had begun: no destructor runs after it.
+    stopped: bool,
     /// Whether the holder counts are audited as the request runs, and the instructions it ran.
     #[cfg(feature = "count")]
     audits: bool,
@@ -508,6 +540,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             statics: HashMap::new(),
             page_statics: Vec::new(),
             dying: Vec::new(),
+            include_names: Vec::new(),
+            ending: None,
+            ended: false,
+            end_at: None,
+            status: 0,
+            stopped: false,
             #[cfg(feature = "count")]
             audits: false,
             #[cfg(feature = "count")]
@@ -584,8 +622,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             run: 0,
             leaving: false,
             kept: None,
+            unwinding: false,
+            unwound: false,
         });
         self.page_statics.push(Vec::new());
+        // The request's variables are walked at its end in the order the entry page's code first
+        // names them, then those made while it runs.
+        self.blocks
+            .list_globals(entry.main.vars.iter().map(|&n| &*entry.names[n as usize]));
+        self.end_at = Some((entry, 0));
     }
 
     /// Stops the request where an array's, a cell's or an object's count differs from the holders
@@ -654,21 +699,29 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             self.included.insert(&entry.path);
         }
         loop {
-            let Some(&f) = self.frames.last() else {
-                return Ok(None);
-            };
+            let top = self.frames.last().copied();
+            let (end_page, end_line) = self.end_at.expect("a request started");
+            let page = top.map_or(end_page, |f| f.page);
             // A destructor that fell due runs before the next instruction of the frame whose
-            // release made it due; a returning call goes once its variables are let go.
+            // release made it due; a returning call goes once its variables are let go; a frame
+            // `exit` unwinds lets go of what it holds, then goes. With no frame left, the
+            // request's end runs.
             let (flow, line) = if let Some((o, owed)) = self.blocks.take_due() {
-                let line = f.code.lines[f.pc.saturating_sub(1)];
+                let line = top.map_or(end_line, |f| f.code.lines[f.pc.saturating_sub(1)]);
                 (self.destruct(o, owed, line).map(|()| Flow::Go), line)
-            } else if f.leaving {
-                (self.leave(), f.code.lines[f.pc - 1])
+            } else if let Some(f) = top {
+                if f.unwinding {
+                    (self.unwind(), f.code.lines[f.pc.saturating_sub(1)])
+                } else if f.leaving {
+                    (self.leave(), f.code.lines[f.pc - 1])
+                } else {
+                    let op = f.code.ops[f.pc];
+                    let line = f.code.lines[f.pc];
+                    self.frame().pc += 1;
+                    (self.step(op, f, line, sink), line)
+                }
             } else {
-                let op = f.code.ops[f.pc];
-                let line = f.code.lines[f.pc];
-                self.frame().pc += 1;
-                (self.step(op, f, line, sink), line)
+                (self.end_step(end_line), end_line)
             };
             let flow = match flow {
                 // A walk that went deeper than PHP's stack lets PHP go stops the page there.
@@ -688,14 +741,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     || (self.ran <= 1_000_000 && self.ran.is_multiple_of(1_000))
                     || self.ran.is_multiple_of(100_000)
                 {
-                    self.audit(f.page, line);
+                    self.audit(page, line);
                 }
             }
             match flow {
                 Ok(Flow::Go) => {}
                 Ok(Flow::Done) => return Ok(None),
                 Ok(Flow::Wait(w)) => return Ok(Some(w)),
-                Err(r) => return Err(r.in_file(&f.page.path)),
+                Err(r) => return Err(r.in_file(&page.path)),
             }
         }
     }
@@ -1290,6 +1343,17 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
             }
             Op::Return => return self.ret(None, line),
+            Op::Exit(given) => {
+                let status = if given {
+                    let v = self.pop();
+                    let status = self.exit_status(v, sink, line);
+                    self.blocks.release(v);
+                    status?
+                } else {
+                    0
+                };
+                self.exit(status, f.page, line);
+            }
             Op::NewArray => {
                 let a = self.blocks.new_array(self.blocks.depth());
                 self.stack.push(Value::Array(a));
@@ -1548,8 +1612,19 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         run: self.runs,
                         leaving: false,
                         kept: None,
+                        unwinding: false,
+                        unwound: false,
                     });
                     self.page_statics.push(Vec::new());
+                    // At the top level the included page's names join the request's, after those
+                    // listed already, as its code first names them.
+                    let names = if f.scope == 0 {
+                        let names = page.main.vars.iter().map(|&n| &*page.names[n as usize]);
+                        self.blocks.list_globals(names)
+                    } else {
+                        Vec::new()
+                    };
+                    self.include_names.push(names);
                 }
             }
             Op::Unmatched => return Err(Refusal::at("a match with no arm for its value", line)),
@@ -2988,6 +3063,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             run: 0,
             leaving: false,
             kept: None,
+            unwinding: false,
+            unwound: false,
         });
         Ok(())
     }
@@ -3122,13 +3199,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             for (_, c) in self.page_statics.pop().expect("a page's run") {
                 self.blocks.release_cell(c);
             }
+            if f.kind == FrameKind::Include {
+                self.include_ends();
+            }
             if f.kind == FrameKind::Main || self.frames.is_empty() {
+                // The request's end runs once no frame is left.
                 self.blocks.release(v);
-                if self.blocks.destructor_owed() {
-                    return Err(Refusal::at(END_WITH_DESTRUCTORS, line));
-                }
-                self.blocks.release_at_the_end();
-                return Ok(Flow::Done);
+                self.end_at = Some((f.page, line));
+                return Ok(Flow::Go);
             }
             self.stack.push(v);
             return Ok(Flow::Go);
@@ -3151,10 +3229,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         };
         // A value the caller throws away (its next instruction pops it) is let go before the
         // call's variables, as PHP does: the caller is given null in its place.
-        let caller = self.frames[self.frames.len() - 2];
+        // A destructor the request's end runs has no caller.
+        let caller = self.frames.len().checked_sub(2).map(|n| self.frames[n]);
         let v = if f.kind == FrameKind::Function
             && kept.is_none()
-            && matches!(caller.code.ops.get(caller.pc), Some(Op::Pop))
+            && caller.is_some_and(|c| matches!(c.code.ops.get(c.pc), Some(Op::Pop)))
         {
             self.blocks.release(v);
             Value::Null
@@ -3228,5 +3307,207 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         )?;
         self.frame().kind = FrameKind::Destructor;
         Ok(())
+    }
+
+    /// The end of a top-level run of an included page: those of its names it listed among the
+    /// request's variables that it left unset are taken off the list again, so one made later
+    /// comes last.
+    fn include_ends(&mut self) {
+        let names = self.include_names.pop().expect("an include's run");
+        self.blocks.unlist_unset_globals(names);
+    }
+
+    /// What `exit` makes of the value it was given: a string goes to the page and the status is
+    /// 0, an int or a bool is the status, kept as the process keeps it, its low byte.
+    fn exit_status(&mut self, v: Value, sink: &mut dyn Write, line: u32) -> Result<u8, Refusal> {
+        Ok(match v {
+            Value::Str(s) => {
+                emit(&self.blocks, &mut self.out_bytes, sink, Piece::Str(s), line)?;
+                0
+            }
+            Value::Int(i) => i as u8,
+            Value::Bool(b) => b as u8,
+            Value::Float(x) if x.fract() == 0.0 && x >= -(2f64.powi(63)) && x < 2f64.powi(63) => {
+                x as i64 as u8
+            }
+            Value::Float(_) => {
+                return Err(Refusal::at(
+                    "exit() given a float that is not a whole int, which PHP deprecates",
+                    line,
+                ));
+            }
+            Value::Null => {
+                return Err(Refusal::at("exit() given null, which PHP deprecates", line));
+            }
+            _ => {
+                return Err(Refusal::at(
+                    "exit() given something other than an int or a string, an error PHP throws",
+                    line,
+                ));
+            }
+        })
+    }
+
+    /// `exit`, at `line` of `page`: the request ends with `status`. Every frame is unwound, the
+    /// innermost first, and then the request's end runs; an `exit` once that end has begun stops
+    /// it, and no destructor runs after the unwinding. `finally` does not run.
+    fn exit(&mut self, status: u8, page: &'static Page, line: u32) {
+        self.status = status;
+        self.end_at = Some((page, line));
+        if self.ending.is_some() {
+            self.stopped = true;
+        }
+        for f in &mut self.frames {
+            f.unwinding = true;
+        }
+        for p in std::mem::take(&mut self.pending) {
+            for (_, c) in p.cells {
+                self.blocks.release_cell(c);
+            }
+        }
+        for c in std::mem::take(&mut self.lists) {
+            self.blocks.release_cell(c);
+        }
+        if let Some(c) = self.returned.take() {
+            self.blocks.release_cell(c);
+        }
+    }
+
+    /// One step of `exit`'s unwinding of the innermost frame. First what it holds is let go: its
+    /// operand stack from the bottom, its walks, and a call's variables in the order a return lets
+    /// them go, each destructor that falls due running before the next release. A page's run keeps
+    /// its variables, which are the request's, and its statics, for the request's end. Then the
+    /// frame goes.
+    fn unwind(&mut self) -> Result<Flow, Refusal> {
+        let f = *self.frames.last().expect("a frame");
+        let line = f.code.lines[f.pc.saturating_sub(1)];
+        if !f.unwound {
+            let frame = self.frame();
+            frame.unwound = true;
+            frame.kept = None;
+            let held: Vec<Value> = self.stack.drain(f.base..).collect();
+            for v in held {
+                self.blocks.release(v);
+            }
+            while self.walks.len() > f.walks {
+                let w = self.walks.pop().expect("a walk");
+                self.end_walk(w);
+            }
+            if let Some(c) = f.kept {
+                self.blocks.release_cell(c);
+            }
+            if matches!(f.kind, FrameKind::Function | FrameKind::Destructor) {
+                let this = self.blocks.remove_var(f.scope, b"this");
+                for &n in &f.code.vars {
+                    if let Some(s) = self.blocks.remove_var(f.scope, &f.page.names[n as usize]) {
+                        self.blocks.release_slot(s);
+                    }
+                }
+                for name in self.blocks.take_named(f.scope) {
+                    if let Some(s) = self.blocks.remove_var(f.scope, &name) {
+                        self.blocks.release_slot(s);
+                    }
+                }
+                if self.blocks.vars_hold_object(f.scope) {
+                    return Err(Refusal::at(UNKNOWN_ORDER, line));
+                }
+                self.blocks.release_vars(f.scope);
+                if let Some(this) = this {
+                    self.blocks.release_slot(this);
+                }
+            }
+            return Ok(Flow::Go);
+        }
+        self.frames.pop();
+        match f.kind {
+            FrameKind::Main => {}
+            FrameKind::Include => self.include_ends(),
+            FrameKind::Function | FrameKind::Destructor => {
+                self.live_calls -= 1;
+                let v = self.blocks.pop_call(Value::Null);
+                self.blocks.release(v);
+                if f.kind == FrameKind::Destructor {
+                    let (o, owed) = self.dying.pop().expect("a running destructor");
+                    self.blocks.after_destructor(o, owed);
+                }
+            }
+        }
+        Ok(Flow::Go)
+    }
+
+    /// One step of the request's end, once no frame is left (its shutdown functions are
+    /// refused before it, as `register_shutdown_function` is). First the request's variables are
+    /// walked from the last back, and each holding an object nothing else holds is released; a
+    /// variable holding anything else, an object held twice or a reference among them, is passed
+    /// over. The walk repeats while it releases something. Then every object still alive has its
+    /// destructor run, by id, freeing nothing itself. Then what is left goes with no destructor
+    /// run.
+    fn end_step(&mut self, line: u32) -> Result<Flow, Refusal> {
+        if self.ended {
+            return Ok(Flow::Done);
+        }
+        if self.stopped {
+            return Ok(self.finish());
+        }
+        match self.ending.take() {
+            None => {
+                self.blocks.at_the_end();
+                let names = self.blocks.globals_order();
+                self.ending = Some(Ending::Walk {
+                    next: names.len(),
+                    names,
+                    released: false,
+                });
+            }
+            Some(Ending::Walk {
+                names,
+                mut next,
+                mut released,
+            }) => {
+                while next > 0 {
+                    next -= 1;
+                    if self.blocks.release_sole_object(&names[next]) {
+                        released = true;
+                        break;
+                    }
+                }
+                // A walk that released something is taken again, over the variables then, once
+                // the destructors it made due have run.
+                self.ending = if next > 0 {
+                    Some(Ending::Walk {
+                        names,
+                        next,
+                        released,
+                    })
+                } else if released {
+                    None
+                } else {
+                    Some(Ending::Objects(0))
+                };
+            }
+            Some(Ending::Objects(from)) => match self.blocks.next_destructor(from) {
+                Some((at, o, owed)) => {
+                    self.ending = Some(Ending::Objects(at + 1));
+                    self.destruct(o, owed, line)?;
+                }
+                None => return Ok(self.finish()),
+            },
+        }
+        Ok(Flow::Go)
+    }
+
+    /// The last of the request's end: the pages' statics still kept and the request's variables
+    /// are let go, and no destructor runs again.
+    fn finish(&mut self) -> Flow {
+        self.ended = true;
+        self.ending = None;
+        self.blocks.stop_destructors();
+        for run in std::mem::take(&mut self.page_statics) {
+            for (_, c) in run {
+                self.blocks.release_cell(c);
+            }
+        }
+        self.blocks.release_at_the_end();
+        Flow::Done
     }
 }

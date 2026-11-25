@@ -110,7 +110,7 @@ async fn request(
     batch: u64,
     alone: bool,
     t0: Instant,
-) -> (Result<Vec<u8>, whp::Refusal>, Row) {
+) -> (Result<(Vec<u8>, u8), whp::Refusal>, Row) {
     let polls = Arc::new(AtomicU32::new(0));
     let moves = Arc::new(AtomicU32::new(0));
     let task = Counted {
@@ -159,7 +159,7 @@ async fn request(
                 hwm_kb_after: -1,
                 ..Row::default()
             };
-            (result.map(|_| kept_out), row)
+            (result.map(|s| (kept_out, s.outcome.status)), row)
         }),
         polls: polls.clone(),
         moves: moves.clone(),
@@ -194,20 +194,24 @@ pub async fn drive(
     store: &'static FileStore,
     page: &'static str,
     args: &Args,
-) -> Result<(), whp::Refusal> {
+) -> Result<u8, whp::Refusal> {
     let t0 = Instant::now();
     // Every row is written before the first request, so filling them moves no memory.
     let mut rows = vec![Row::default(); (args.repeat + args.concurrent) as usize];
     let mut filled = 0;
     let mut failed = None;
+    let mut status = 0;
     for n in 0..args.repeat {
         let (result, mut row) = request(store, page, n, 0, true, t0).await;
         settle(&mut row).await;
         rows[filled] = row;
         filled += 1;
-        if let Err(r) = result {
-            failed = Some(r);
-            break;
+        match result {
+            Ok((_, s)) => status = s,
+            Err(r) => {
+                failed = Some(r);
+                break;
+            }
         }
     }
     if args.concurrent > 0 && failed.is_none() {
@@ -220,7 +224,7 @@ pub async fn drive(
             rows[filled] = row;
             filled += 1;
             match result {
-                Ok(bytes) => match &first {
+                Ok((bytes, _)) => match &first {
                     None => first = Some(bytes),
                     Some(f) if *f != bytes => {
                         failed = Some(whp::Refusal::at(
@@ -243,7 +247,7 @@ pub async fn drive(
     }
     match failed {
         Some(r) => Err(r),
-        None => Ok(()),
+        None => Ok(status),
     }
 }
 

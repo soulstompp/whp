@@ -26,6 +26,9 @@ type PResult<T> = winnow::Result<T, ContextError>;
 /// What a page is refused as when its code nests deeper than PHP's parser takes.
 pub const TOO_DEEP: &str = "code nested deeper than PHP parses";
 
+/// The name `exit` and `die` are called by.
+pub const EXIT: &[u8] = b"exit";
+
 /// The most symbols PHP's parser holds at once, counted from a page's top level, read off the
 /// oracle: each construct holds the tokens and the finished parts written before the part being
 /// read, and a page that would hold more is a parse error.
@@ -522,6 +525,8 @@ pub enum Expr<'s> {
         what: &'static str,
         line: u32,
     },
+    /// A constant PHP has and whp does not, by its name, and its line.
+    Constant(&'static str, u32),
     /// `new C(args)`, and the line of `new`.
     New {
         class: ClassRef<'s>,
@@ -751,7 +756,6 @@ fn construct(t: &Tok<'_>, next: Option<&Tok<'_>>) -> Option<&'static str> {
             Kw::Goto => "goto",
             Kw::Declare | Kw::EndDeclare => "declare",
             Kw::Eval => "eval",
-            Kw::Exit | Kw::Die => "exit",
             Kw::Const => "constants",
             _ => return None,
         },
@@ -2595,6 +2599,23 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             any.parse_next(i)?;
             Ok(Expr::Magic(m, t.line))
         }
+        // `exit` and `die`, with or without their parentheses: a call of `exit`, which no page can
+        // declare.
+        Kind::Keyword(Kw::Exit | Kw::Die) => {
+            any.parse_next(i)?;
+            let args = if opt(ch(b'(')).parse_next(i)?.is_some() {
+                let args = args_after(i, 1)?;
+                ch(b')').parse_next(i)?;
+                args
+            } else {
+                Vec::new()
+            };
+            Ok(Expr::Call {
+                name: EXIT,
+                args,
+                line: t.line,
+            })
+        }
         Kind::Keyword(Kw::New) => new_expr(i),
         Kind::Keyword(Kw::Clone) => clone_expr(i),
         Kind::Keyword(Kw::Static)
@@ -2696,9 +2717,12 @@ fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             b"JSON_ERROR_UNSUPPORTED_TYPE" => Expr::Int(8),
             b"JSON_ERROR_INVALID_PROPERTY_NAME" => Expr::Int(9),
             b"JSON_ERROR_UTF16" => Expr::Int(10),
-            _ => Expr::Refused {
-                what: "constants",
-                line: t.line,
+            _ => match crate::builtins::php_constant(text) {
+                Some(name) => Expr::Constant(name, t.line),
+                None => Expr::Refused {
+                    what: "constants",
+                    line: t.line,
+                },
             },
         },
     })
@@ -3821,6 +3845,11 @@ mod tests {
         assert_eq!(
             refusal("<?php\n$a instanceof B;\nfunction f() { return FOO; }"),
             ("constants".into(), 3)
+        );
+        // A constant PHP has and whp does not is refused by its name.
+        assert_eq!(
+            refusal("<?php\necho PHP_OS;"),
+            ("the constant PHP_OS".into(), 2)
         );
         assert_eq!(
             refusal("<?php\nfunction f($a = (object) []) {}"),

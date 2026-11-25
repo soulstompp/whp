@@ -30,4 +30,4 @@ echo "29: ", json_encode("\xc3"), "|", json_encode("\xed\xa0\x80"), "|", json_en
 echo "30: ", json_encode([1 => 1, 2 => 2], JSON_PRETTY_PRINT), "\n";
 echo "31: ", json_encode(["x" => ["y" => [1, 2]]], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
 echo "32: ", json_encode([0.1, 1e-7, 1e21, 1e20, 123e-20, 5e-324, 1.7976931348623157e308]), "\n";
-echo "33: ", v(json_encode([1], 0, 0)), " ", v(json_encode([1], 0, -1)), " ", v(json_encode([1], 0, 2147483647)), " ", v(json_encode([1], 0, 2147483648)), " ", v(json_encode([1], 0, PHP_INT_MAX)), " ", v(json_encode([1], 0, 4294967297)), " ", v(json_encode(1, 0, 0)), " ", v(json_encode(1, 0, -1)), "\n";
+// 33: in ../refuse/builtin_json_encode_depth_range.php

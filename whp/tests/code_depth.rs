@@ -174,3 +174,16 @@ fn a_chain_in_a_function_s_body() {
     );
     runs(page, "51950\n");
 }
+
+/// `if (false) { $x = $o<steps>; }` on line 2, then `ok`, as the oracle's edge pages write it.
+fn unrun_chain(step: &str, steps: usize) -> String {
+    format!("<?php\nif (false) {{ $x = $o{}; }} echo \"ok\\n\";\n", step.repeat(steps))
+}
+
+#[test]
+fn members_in_code_not_run_to_php_s_compiler_edge() {
+    runs(unrun_chain("->p", 30_560), "ok\n");
+    refused(unrun_chain("->p", 30_561), COMPILES);
+    runs(unrun_chain("->m()", 9_610), "ok\n");
+    refused(unrun_chain("->m()", 9_611), COMPILES);
+}

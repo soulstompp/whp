@@ -170,7 +170,7 @@ fn refused_at(src: &str) -> Option<u32> {
 }
 
 /// Every page of the refusal corpus gives PHP's bytes, as `tests/refuse/<page>.out` holds them
-/// with an exit status of 0, or is refused at the line it marks.
+/// with the exit status `.exit` holds, or is refused at the line it marks.
 #[test]
 fn every_refusal_page_gives_phps_bytes_or_is_refused_at_its_line() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -203,11 +203,13 @@ fn every_refusal_page_gives_phps_bytes_or_is_refused_at_its_line() {
             (Some(line), Ok(_)) => {
                 wrong.push(format!("{name}: ran, where it is refused at {line}"))
             }
-            (None, Ok(_)) if got == want && exit.trim() == "0" => {}
-            (None, Ok(_)) => wrong.push(format!(
-                "{name}: gave {:?}, where PHP gave {:?}",
+            (None, Ok(o)) if got == want && exit.trim() == o.status.to_string() => {}
+            (None, Ok(o)) => wrong.push(format!(
+                "{name}: gave {:?} and {}, where PHP gave {:?} and {}",
                 String::from_utf8_lossy(&got),
-                String::from_utf8_lossy(&want)
+                o.status,
+                String::from_utf8_lossy(&want),
+                exit.trim()
             )),
             (None, Err(r)) => wrong.push(format!(
                 "{name}: refused, where PHP's bytes are wanted: {r}"
@@ -437,4 +439,22 @@ p4f: k=2 -5=1 0=2
     let mut got = Vec::new();
     whp::run(&store, page, &mut got).unwrap();
     assert_eq!(String::from_utf8_lossy(&got), want);
+}
+
+/// `exit` ends the request with its status, as PHP's process keeps it, after the frames' and the
+/// request's destructors; a page that runs to its end ends with 0.
+#[test]
+fn exit_gives_its_status() {
+    let status = |src: &[u8]| {
+        let page: &'static Page = Box::leak(Box::new(compile_page(b"/t.php", src).unwrap()));
+        let mut got = Vec::new();
+        let outcome = whp::run(&Files::default(), page, &mut got).unwrap();
+        (String::from_utf8_lossy(&got).into_owned(), outcome.status)
+    };
+    let d = "class D { function __destruct() { echo \"~D\\n\"; } }";
+    let page = format!("<?php {d} $d = new D; echo \"a\\n\"; exit(3);");
+    assert_eq!(status(page.as_bytes()), ("a\n~D\n".into(), 3));
+    assert_eq!(status(b"<?php exit(1000);"), ("".into(), 232));
+    assert_eq!(status(b"<?php die(\"bye\");"), ("bye".into(), 0));
+    assert_eq!(status(b"<?php echo 1;"), ("1".into(), 0));
 }

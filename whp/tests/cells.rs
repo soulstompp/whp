@@ -292,3 +292,35 @@ array(2) {
     assert_eq!(ended.left, 0, "the request left {} cells", ended.left);
     assert_eq!(whp::live_cells(), 0);
 }
+
+/// A request ended by `exit` deep in its calls, inside an include, a walk and a destructor, with
+/// references, statics and objects held by objects, leaves no cell, no object and no block bytes.
+#[test]
+fn a_request_ended_by_exit_leaves_nothing() {
+    let _counted = COUNTED.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cells_exit");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("inc.php"),
+        "<?php $i = new D('i'); $r = &$i; foreach ([new D('w')] as $v) { f(new D('arg')); }\n",
+    )
+    .unwrap();
+    let page = dir.join("exit.php");
+    std::fs::write(
+        &page,
+        concat!(
+            "<?php\n",
+            "#[AllowDynamicProperties] class D { function __construct(public $n) {} ",
+            "function __destruct() { echo '~', $this->n, \"\\n\"; ",
+            "if ($this->n === 'l') { $GLOBALS['late'] = new D('late'); } } }\n",
+            "function f($a) { static $s; $s = new D('s'); $l = new D('l'); ",
+            "$l->kid = new D('kid'); ",
+            "$x = [new D('t0'), g()]; }\n",
+            "function g() { global $gl; $gl = new D('gl'); exit(4); }\n",
+            "$g = new D('g'); $g2 = $g;\n",
+            "include 'inc.php';\n",
+        ),
+    )
+    .unwrap();
+    assert_eq!(left_after(&page), Some((0, 0, 0)));
+}

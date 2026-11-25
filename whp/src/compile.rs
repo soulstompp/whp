@@ -12,7 +12,7 @@ use crate::lex::lex;
 use crate::parse::{
     AsValue, Attribute, BinOp, CastTo, ClassKind, ClassRef, Expr, IncludeKind, Item, Member,
     MemberName, Modifiers, Param, Part, Pattern, Stmt, StmtKind, Target, UnOp, Visibility,
-    TOO_DEEP, parse_page, significant,
+    EXIT, TOO_DEEP, parse_page, significant,
 };
 
 /// One step of a place, from its variable outward: an element's key (none for `[]`), or a
@@ -197,7 +197,8 @@ pub struct Code {
     pub ops: Vec<Op>,
     pub lines: Vec<u32>,
     /// A function's variables, by name, in the order a returning call lets them go: its
-    /// parameters, then the others in the order PHP numbers them.
+    /// parameters, then the others in the order PHP numbers them. A page's, in the order its code
+    /// first names them, as the request's end walks them.
     pub vars: Vec<u32>,
 }
 
@@ -323,6 +324,9 @@ pub enum Op {
         argc: u32,
         want_ref: bool,
     },
+    /// `exit`: ends the request, with the value on the stack as its status or its message where
+    /// it was given one.
+    Exit(bool),
     Return,
     /// `return place;` in a function that returns by reference, the place's keys on the stack:
     /// the place made for a write, and its cell returned.
@@ -599,7 +603,11 @@ fn compiled(
         let one = pc.lit(Lit::Int(1));
         main.emit(Op::Lit(one));
         main.emit(Op::Return);
-        Ok(main.code)
+        let mut named: Vec<&[u8]> = Vec::new();
+        named_vars(&stmts, &mut named);
+        let mut code = main.code;
+        code.vars = named.into_iter().map(|n| pc.name(n)).collect();
+        Ok(code)
     })();
     let main = result.map_err(|r: Refusal| Refusal {
         file: String::from_utf8_lossy(path).into_owned(),
@@ -1628,7 +1636,7 @@ impl PageCompiler {
                 ));
                 Ok(())
             }
-            Expr::Refused { .. } => self.expr(e, value),
+            Expr::Refused { .. } | Expr::Constant(..) => self.expr(e, value),
             _ => self.refuse(
                 e,
                 "a list bound by reference to a value that is not a place, which PHP refuses",
@@ -1763,6 +1771,18 @@ impl PageCompiler {
         line: u32,
         want_ref: bool,
     ) -> Result<(), Refusal> {
+        if name == EXIT {
+            if args.len() > 1 {
+                e.at_line(line);
+                return self.refuse(e, "exit() given more than one argument, an error PHP throws");
+            }
+            for a in args {
+                self.expr(e, a)?;
+            }
+            e.at_line(line);
+            e.emit(Op::Exit(!args.is_empty()));
+            return Ok(());
+        }
         e.at_line(line);
         let n = self.name(&name.to_ascii_lowercase());
         e.emit(Op::Find(n));
@@ -2466,6 +2486,10 @@ impl PageCompiler {
                 e.at_line(*line);
                 return self.refuse(e, *what);
             }
+            Expr::Constant(name, line) => {
+                e.at_line(*line);
+                return self.refuse(e, format!("the constant {name}"));
+            }
         }
         Ok(())
     }
@@ -2486,6 +2510,7 @@ fn constant(x: &Expr<'_>) -> bool {
             | Expr::File
             | Expr::Line(_)
             | Expr::Refused { .. }
+            | Expr::Constant(..)
             | Expr::InstanceOf(..)
             | Expr::ObjectCast(..) => {}
             Expr::Interp(text, _) if text.iter().all(|p| matches!(p, Part::Text(_))) => {}
@@ -3036,7 +3061,8 @@ fn unrun(first: Look<'_, '_>) -> Option<(&'static str, u32)> {
             | Expr::Dir
             | Expr::File
             | Expr::Line(_)
-            | Expr::Refused { .. } => {}
+            | Expr::Refused { .. }
+            | Expr::Constant(..) => {}
             Expr::VarVar(name, _) => left.push(Look::Expr(name)),
             Expr::Interp(parts, _) => {
                 for p in parts.iter().rev() {
@@ -3374,7 +3400,8 @@ fn vars<'a, 's>(first: Names<'a, 's>, out: &mut Vec<&'s [u8]>) {
             | Expr::File
             | Expr::Line(_)
             | Expr::Magic(..)
-            | Expr::Refused { .. } => {}
+            | Expr::Refused { .. }
+            | Expr::Constant(..) => {}
             Expr::Var(n, _) => name_var(n, out),
             Expr::VarVar(a, _)
             | Expr::Unary(_, a, _)

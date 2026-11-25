@@ -26,12 +26,14 @@ mod longest {
     pub const AND: u64 = 57_730;
     /// `$a ?: $a ?: …`, counted in ternaries.
     pub const TERNARY: u64 = 39_961;
-    /// `$o->p->p…`.
-    pub const PROP: u64 = 32_470;
+    /// `$o->p->p…`: 30,560 inside `if (false) { … }`, PHP 8.5.13, and one more as a statement of
+    /// its own.
+    pub const PROP: u64 = 30_561;
     /// `$s[0][0]…`.
     pub const DIM: u64 = 43_300;
-    /// `$o->m()->m()…`.
-    pub const METHOD: u64 = 9_624;
+    /// `$o->m()->m()…`: 9,610 inside `if (false) { … }`, PHP 8.5.13, and one more as a statement
+    /// of its own.
+    pub const METHOD: u64 = 9_611;
 }
 
 /// A statement, an operator or any other part with parts of its own, where no kind of its own was
@@ -67,6 +69,7 @@ fn node_weight(n: Node<'_, '_>) -> u64 {
         | Expr::File
         | Expr::Line(_)
         | Expr::Refused { .. }
+        | Expr::Constant(..)
         | Expr::Magic(..) => 0,
         Expr::Bin(BinOp::And | BinOp::Or, ..) => weight(longest::AND),
         Expr::Bin(BinOp::Concat, ..) => weight(longest::CONCAT),
@@ -134,6 +137,7 @@ fn expr_parts<'a, 's>(x: &'a Expr<'s>, f: &mut impl FnMut(&'a Expr<'s>)) {
         | Expr::File
         | Expr::Line(_)
         | Expr::Refused { .. }
+        | Expr::Constant(..)
         | Expr::Magic(..) => {}
         Expr::Interp(parts, _) => {
             for p in parts {
@@ -419,6 +423,7 @@ fn take_parts<'s>(x: &mut Expr<'s>, out: &mut Vec<Expr<'s>>) {
         | Expr::File
         | Expr::Line(_)
         | Expr::Refused { .. }
+        | Expr::Constant(..)
         | Expr::Magic(..) => {}
         Expr::Interp(parts, _) => {
             for p in parts.drain(..) {

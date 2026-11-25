@@ -49,6 +49,20 @@ pub fn php_has_class(name: &[u8]) -> bool {
     PHP_CLASSES.contains(name)
 }
 
+/// The constants PHP has, by name, as PHP 8.5.13 lists them (`constants.txt`).
+static PHP_CONSTANTS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
+    include_str!("constants.txt")
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .collect()
+});
+
+/// The name of the constant PHP has by this name, if it has one.
+pub fn php_constant(name: &[u8]) -> Option<&'static str> {
+    let name = std::str::from_utf8(name).ok()?;
+    PHP_CONSTANTS.get(name).copied()
+}
+
 /// A built-in: its blocks, its arguments, the bytes it writes to the page, and its line.
 pub type Builtin = fn(&mut Blocks, &[Value], &mut Vec<u8>, u32) -> Result<Value, Refusal>;
 
@@ -2986,13 +3000,13 @@ struct Encoding {
 const JSON_TOO_DEEP: &str = "json_encode() of arrays nested deeper than PHP can";
 
 /// The most arrays inside one another `json_encode` wrote in every run, read off the oracle (PHP
-/// 8.5.11, its default 8 MiB stack): 21,650 around an empty one. Past it PHP stops with
+/// 8.5.13, its default 8 MiB stack): 22,550 around an empty one. Past it PHP stops with
 /// "Maximum stack depth exceeded", whatever depth it was given.
-const PHP_ENCODES_ARRAYS: usize = 21_650 + 1;
+const PHP_ENCODES_ARRAYS: usize = 22_550 + 1;
 
 /// `json_encode($v, $flags, $depth)`: the value as JSON text, or false where it meets an error
 /// and `JSON_PARTIAL_OUTPUT_ON_ERROR` is not given; `json_last_error` then gives the error, and 0
-/// after a call that met none. The depth is read as a 32-bit number. `JSON_THROW_ON_ERROR` and
+/// after a call that met none. A depth outside a 32-bit int's range, `JSON_THROW_ON_ERROR` and
 /// any flag whp does not encode by are refused.
 fn json_encode(
     b: &mut Blocks,
@@ -3007,8 +3021,14 @@ fn json_encode(
     };
     let depth = match args.get(2) {
         None => 512,
-        Some(&v) => int_arg(b, v, line)? as i32 as i64,
+        Some(&v) => int_arg(b, v, line)?,
     };
+    if i32::try_from(depth).is_err() {
+        return Err(Refusal::at(
+            "a json_encode depth outside an int's range, which PHP throws on",
+            line,
+        ));
+    }
     if flags & !JSON_FLAGS != 0 {
         return Err(Refusal::at(
             "json_encode() with JSON_THROW_ON_ERROR or a flag whp does not encode by",
