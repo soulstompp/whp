@@ -87,7 +87,7 @@ pub struct ArrayRef {
 
 /// A reference, named by its place in the request's table of cells and the generation it was
 /// made in: a cell freed and made again has a new generation, so an old name of it never reads it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CellRef {
     pub index: u32,
     pub generation: u32,

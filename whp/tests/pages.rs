@@ -458,3 +458,35 @@ fn exit_gives_its_status() {
     assert_eq!(status(b"<?php die(\"bye\");"), ("bye".into(), 0));
     assert_eq!(status(b"<?php echo 1;"), ("1".into(), 0));
 }
+
+/// Under `whp serve`, an object id that came back from a return that freed two or more objects
+/// at once is refused where the page prints it, since PHP's server gives it in OPcache's order;
+/// `whp run` gives the command line's bytes.
+#[test]
+fn an_id_a_return_freed_is_refused_only_where_the_request_is_served() {
+    let dir = corpus();
+    let page = dir.join("obj_release_order.php");
+    let want = std::fs::read(page.with_extension("out")).unwrap();
+    let store = Files::default();
+    let entry = store
+        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        .unwrap();
+    let mut got = Vec::new();
+    whp::run(&store, entry, &mut got).unwrap();
+    assert_eq!(got, want);
+
+    let mut got = Vec::new();
+    let mut request = whp::Request::new(&store, entry);
+    request.served();
+    let err = loop {
+        match request.resume(&mut got) {
+            Ok(whp::Step::Done(_)) => panic!("a served page ran to its end"),
+            Ok(whp::Step::Wait(whp::Wait::Sleep(_))) => {}
+            Ok(whp::Step::Wait(whp::Wait::Page { .. })) => panic!("an include"),
+            Err(r) => break r,
+        }
+    };
+    assert_eq!(err.what, "an object id PHP's server gives in OPcache's order");
+    assert_eq!(err.line, 6);
+    assert_eq!(got, b"f1:\n");
+}

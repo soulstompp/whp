@@ -1,4 +1,4 @@
-# The functions PHP 8.5.11 has, by get_defined_functions(): php@sha256:01a109229f4465bc9ef042d9198f09a4d9da7775a825dbd8572dcdbd8756c4d3
+# The functions PHP 8.5.13 has, by get_defined_functions(): php@sha256:dbf32b33595283b79fd1a37ebc1614bdf1b83d3750daad9a57d67dbb9b96ec16
 abs
 acos
 acosh

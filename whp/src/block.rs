@@ -31,6 +31,10 @@ use std::mem::size_of;
 
 use hashbrown::{DefaultHashBuilder, HashMap, HashSet, HashTable};
 
+mod collect;
+
+pub use collect::{CYCLE_COLLECTION, Held, Kept};
+
 use crate::Refusal;
 use crate::compile::Class;
 use crate::value::{
@@ -166,6 +170,8 @@ pub struct Array {
     /// PHP shares the array with a holder whp copied it apart for, so PHP may copy it before a
     /// write that whp makes in place.
     twin: bool,
+    /// How PHP holds it, for its buffer of possible cycles.
+    held: Held,
 }
 
 /// The pointer of an array where whp cannot tell where PHP has it: off the array when PHP may
@@ -206,6 +212,7 @@ impl Array {
             keyed: false,
             used: 0,
             twin: false,
+            held: Held::Own,
         }
     }
 
@@ -298,17 +305,21 @@ struct Object {
     destructed: bool,
 }
 
-/// A release put off because a destructor runs first: one holder of what a slot holds, let go,
-/// with where the release stood when it was put off; or the place of an object whose properties
-/// have gone, freed.
+/// A release put off because a destructor or a cycle collection runs first: one holder of what a
+/// slot holds, let go, with where the release stood when it was put off and what it does to PHP's
+/// roots; or the place of an object whose properties have gone, freed.
 #[derive(Clone, Copy, Debug)]
 enum Work {
-    Release(Slot, Reach),
+    Release(Slot, Reach, Kept),
     Free(ObjRef),
 }
 
 /// What freeing a value nested deeper than PHP frees meets: PHP's own release runs out of stack.
 pub const FREEING_TOO_DEEP: &str = "freeing values nested deeper than PHP can";
+
+/// What printing an object's id meets under `whp serve` where the id came back from a return
+/// that freed two or more objects at once.
+pub const OPCACHE_ID: &str = "an object id PHP's server gives in OPcache's order";
 
 /// What a destructor that falls due deeper inside a release than PHP can call one meets: PHP
 /// throws its error for running out of stack there.
@@ -401,8 +412,14 @@ impl Reach {
 
 /// An array or an object a release is letting go of what it holds, one slot after another.
 enum Freeing {
-    /// An array nobody holds: the next position to let go, and the stack used once inside it.
-    Array { r: ArrayRef, next: usize, used: u64 },
+    /// An array nobody holds: the next position to let go, the stack used once inside it, and
+    /// what letting go of its elements does to PHP's roots.
+    Array {
+        r: ArrayRef,
+        next: usize,
+        used: u64,
+        inner: Kept,
+    },
     /// An object nobody holds: its declared properties, taken from it, the next to let go, the
     /// array of those made on it, and the stack used once inside it.
     Object {
@@ -424,7 +441,7 @@ impl Owed {
     #[cfg(feature = "count")]
     pub fn slots(&self) -> impl Iterator<Item = Slot> + '_ {
         self.0.iter().filter_map(|w| match w {
-            Work::Release(s, _) => Some(*s),
+            Work::Release(s, _, _) => Some(*s),
             Work::Free(_) => None,
         })
     }
@@ -486,6 +503,8 @@ struct Block {
     /// The names of the variables of a call made by a name made while it ran (`$$name`), in the
     /// order made, a name made again listed again.
     named: Vec<Box<[u8]>>,
+    /// How many of the block's arrays are in PHP's buffer of possible cycles.
+    rooted: u32,
     /// The bytes the block holds.
     held: usize,
 }
@@ -503,6 +522,7 @@ impl Block {
             homed: Vec::new(),
             objects: Vec::new(),
             named: Vec::new(),
+            rooted: 0,
             held: 0,
         }
     }
@@ -625,6 +645,7 @@ impl Drop for Blocks {
             // Nothing falls due as the request goes: its end ran every destructor, or a refusal
             // stopped it, and the releases owed behind one are done here.
             self.sweeping = true;
+            self.gc_dropped();
             if let Some((o, owed)) = self.take_due() {
                 self.release(Value::Object(o));
                 self.owed = owed;
@@ -679,11 +700,19 @@ pub struct Blocks {
     made_object: bool,
     /// Whether a call's block going is letting go of what only a cycle held.
     sweeping: bool,
-    /// Whether a call's block going freed an object only a cycle held, or let go of an array
-    /// that holds one: PHP keeps such an object until its cycle collection runs.
+    /// Whether a call's block going freed an object only a cycle of references held, or let go
+    /// of an array that holds one: PHP keeps such an object until its cycle collection runs.
     cycle_object: bool,
-    /// The releases that left an array or an object still held.
-    kept_releases: u64,
+    /// PHP's buffer of possible cycles and its collector.
+    gc: collect::Collector,
+    /// Served by `whp serve`: the objects freed since each returning call in progress began
+    /// letting go of its variables, by place, and where each call's began; and the places such a
+    /// return that freed two or more objects freed, whose objects' ids PHP's server may give in
+    /// another order.
+    served: bool,
+    returns: Vec<usize>,
+    freed_places: Vec<u32>,
+    opcache_places: HashSet<u32>,
     /// The error the last `json_encode` left, as `json_last_error` gives it.
     json_error: i64,
     /// An object whose last holder went and whose destructor is to run before anything else is
@@ -732,7 +761,11 @@ impl Blocks {
             made_object: false,
             sweeping: false,
             cycle_object: false,
-            kept_releases: 0,
+            gc: collect::Collector::new(),
+            served: false,
+            returns: Vec::new(),
+            freed_places: Vec::new(),
+            opcache_places: HashSet::new(),
             json_error: 0,
             due: None,
             owed: Owed::default(),
@@ -809,9 +842,9 @@ impl Blocks {
     /// Lets the innermost call's block go, with `v`, what the call gives back, settled into the
     /// caller's block first. The call's variables are released already. An object still homed in
     /// the block and still held is held only by what the block holds, and moves home to the
-    /// request's block with what it holds. One whose destructor has not run waits for PHP's
-    /// cycle collection, which the request meets here. Then an array of the block still counted
-    /// as held gives up its references, and every cell still homed in the block is freed with it.
+    /// request's block with what it holds, to wait there for PHP's cycle collection. Then an
+    /// array of the block still counted as held gives up its references, and every cell still
+    /// homed in the block is freed with it.
     pub fn pop_call(&mut self, v: Value) -> Value {
         let d = self.depth();
         let v = self.settle(v, d - 1);
@@ -820,10 +853,6 @@ impl Blocks {
             if let Some(obj) = self.live_object(o)
                 && obj.home as usize == d
             {
-                // Its destructor waits for PHP's cycle collection.
-                if obj.class.dtor.is_some() && !obj.destructed {
-                    self.cycle_object = true;
-                }
                 self.settle_walk(Settle::Object(o), 0);
             }
         }
@@ -859,6 +888,7 @@ impl Blocks {
                 }
             }
         }
+        self.block_goes(d);
         let left = self.list.pop().expect("a call's block");
         self.live -= left.held;
         self.call_max = self.call_max.max(left.held);
@@ -876,7 +906,7 @@ impl Blocks {
                 let e = &mut self.list[d].arrays[slot].entries[pos];
                 if let Some((k, Slot::Ref(c))) = *e {
                     *e = Some((k, Slot::Val(Value::Null)));
-                    self.release_cell(c);
+                    self.release_cell_temp(c);
                 }
             }
         }
@@ -1106,12 +1136,14 @@ impl Blocks {
             } => {
                 new.next = src_next;
                 self.array(r).carry_to(&mut new, false);
+                new.held = self.array(r).held;
                 if shared {
                     new.twin = true;
                     self.array_mut(r).twin = true;
                 }
                 let a = self.adopt_array(h, *new);
-                self.release(Value::Array(r));
+                self.moved_array(r, a);
+                self.release_temp(Value::Array(r));
                 Value::Array(a)
             }
             Settling::Object { o, .. } => Value::Object(o),
@@ -1197,6 +1229,7 @@ impl Blocks {
         let after = self.table_bytes();
         self.resized(0, before, after);
         self.made_object = true;
+        self.object_made();
         #[cfg(feature = "count")]
         LIVE_OBJECTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.list_object(home, o);
@@ -1225,15 +1258,15 @@ impl Blocks {
 
     /// The end of freeing an object nobody holds, once its declared properties have been
     /// released in their order, then the ones made on it: its place is freed, its generation up by
-    /// one so an old name of it never reads it again. Where a destructor fell due on the way, the
-    /// place is freed once the releases owed before it are done.
+    /// one so an old name of it never reads it again. Where a destructor or a cycle collection
+    /// fell due on the way, the place is freed once the releases owed before it are done.
     fn object_emptied(&mut self, o: ObjRef, props: Vec<Option<Slot>>) {
         let before = self.table_bytes();
         self.prop_bytes -= props.capacity() * size_of::<Option<Slot>>();
         drop(props);
         let after = self.table_bytes();
         self.resized(0, before, after);
-        if self.due.is_some() {
+        if self.waits() {
             self.owed.0.push_back(Work::Free(o));
         } else {
             self.free_place(o);
@@ -1242,10 +1275,15 @@ impl Blocks {
 
     /// Frees the place of an object whose properties have gone.
     fn free_place(&mut self, o: ObjRef) {
+        self.forget_root(collect::Root::Object(o));
         let before = self.table_bytes();
         let obj = self.object_mut(o);
+        obj.holders = 0;
         obj.generation = obj.generation.wrapping_add(1);
         self.free_objects.push(o.index);
+        if self.served && !self.returns.is_empty() {
+            self.freed_places.push(o.index);
+        }
         let after = self.table_bytes();
         self.resized(0, before, after);
         #[cfg(feature = "count")]
@@ -1261,6 +1299,43 @@ impl Blocks {
     pub fn object_id(&self, o: ObjRef) -> i64 {
         self.object(o);
         o.index as i64 + 1
+    }
+
+    /// An object's id, as a page prints it: under `whp serve`, one PHP's server may give in
+    /// another order is refused.
+    pub fn shown_id(&self, o: ObjRef, line: u32) -> Result<i64, Refusal> {
+        if self.served && self.opcache_places.contains(&o.index) {
+            return Err(Refusal::at(OPCACHE_ID, line));
+        }
+        Ok(self.object_id(o))
+    }
+
+    /// The request is served by `whp serve`, where PHP's server runs with OPcache on.
+    pub fn serve(&mut self) {
+        self.served = true;
+    }
+
+    /// A returning call begins letting go of its variables.
+    pub fn returning(&mut self) {
+        if self.served {
+            self.returns.push(self.freed_places.len());
+        }
+    }
+
+    /// The returning call that began last has let go of its variables, and every destructor that
+    /// fell due on the way has run. Where it freed two or more objects, PHP's server may have freed
+    /// them in another order, so the ids the next objects take there may differ.
+    pub fn returned(&mut self) {
+        let Some(from) = self.returns.pop() else {
+            return;
+        };
+        if self.freed_places.len() - from >= 2 {
+            self.opcache_places
+                .extend(self.freed_places[from..].iter().copied());
+        }
+        if self.returns.is_empty() {
+            self.freed_places.clear();
+        }
     }
 
     /// Every property an object holds, in order: its declared ones still set, then those made on
@@ -1391,7 +1466,7 @@ impl Blocks {
             };
             let s = self.shared_slot(s);
             if let Err(e) = self.set_slot(a, k, s, line) {
-                self.release_slot(s);
+                self.release_slot_temp(s);
                 return Err(e);
             }
         }
@@ -1415,7 +1490,7 @@ impl Blocks {
             };
             let s = self.shared_slot(s);
             if let Err(e) = self.set_slot(props, Key::Str(name), s, line) {
-                self.release_slot(s);
+                self.release_slot_temp(s);
                 return Err(e);
             }
         }
@@ -1440,13 +1515,6 @@ impl Blocks {
                 Slot::Ref(c)
             }
         }
-    }
-
-    /// Whether PHP would have run its cycle collection by now: the request has made an object,
-    /// and released an array or an object that stayed held more than 10,000 times. Or whether
-    /// an object only a cycle held has met a call's block going, which PHP keeps until then.
-    pub fn collection_due(&self) -> bool {
-        self.cycle_object || (self.made_object && self.kept_releases > 10_000)
     }
 
     /// Whether `v` is an object, or an array that holds one, through its elements and the cells
@@ -1562,7 +1630,7 @@ impl Blocks {
     /// never reads it again.
     fn free_cell(&mut self, c: CellRef) {
         let v = self.free_cell_place(c);
-        self.release(v);
+        self.release_temp(v);
     }
 
     /// Frees a cell's place, giving back the value it held, for the caller to release.
@@ -1611,9 +1679,14 @@ impl Blocks {
     }
 
     /// One holder fewer of a cell; one nobody holds is freed. While a destructor is due, the
-    /// release is owed.
+    /// release is owed. Where the cell stays held, what that does to PHP's roots is not known.
     pub fn release_cell(&mut self, c: CellRef) {
-        self.release_from(Slot::Ref(c), self.root());
+        self.release_from(Slot::Ref(c), self.root(), Kept::Doubt);
+    }
+
+    /// As [`Blocks::release_cell`], for a holder PHP lets go of without a word to its collector.
+    pub fn release_cell_temp(&mut self, c: CellRef) {
+        self.release_from(Slot::Ref(c), self.root(), Kept::Temp);
     }
 
     /// The value a cell holds.
@@ -1771,7 +1844,7 @@ impl Blocks {
         match self.list[0].vars.get(name) {
             Some(&Slot::Val(Value::Object(o))) if self.object(o).holders == 1 => {
                 let s = self.remove_var(0, name).expect("the variable");
-                self.release_slot(s);
+                self.release_slot_held(s);
                 true
             }
             _ => false,
@@ -1799,11 +1872,11 @@ impl Blocks {
     }
 
     /// Writes `v` to the slot at `at`: settled into its home, through its cell where it holds
-    /// one, the value it held released. It takes one holder of `v`.
+    /// one, the value it held released, as a slot lets go of it. It takes one holder of `v`.
     pub fn write(&mut self, at: At, v: Value, line: u32) -> Result<(), Refusal> {
         let v = self.settle(v, self.value_home(at));
         if let Some(old) = self.hold(at, v, line)? {
-            self.release(old);
+            self.release_held(old);
         }
         Ok(())
     }
@@ -1833,12 +1906,12 @@ impl Blocks {
         if let Some(Slot::Ref(held)) = self.slot(at)
             && held == c
         {
-            self.release_cell(c);
+            self.release_cell_temp(c);
             return Ok(());
         }
         self.settle_cell(c, self.slot_home(at));
         if let Some(old) = self.put_slot(at, Slot::Ref(c), line)? {
-            self.release_slot(old);
+            self.release_slot_held(old);
         }
         Ok(())
     }
@@ -1847,7 +1920,7 @@ impl Blocks {
     pub fn push_ref(&mut self, r: ArrayRef, c: CellRef, line: u32) -> Result<(), Refusal> {
         self.settle_cell(c, r.block as usize);
         if let Err(e) = self.push_slot(r, Slot::Ref(c), line) {
-            self.release_cell(c);
+            self.release_cell_temp(c);
             return Err(e);
         }
         Ok(())
@@ -1906,7 +1979,7 @@ impl Blocks {
     pub fn release_vars(&mut self, d: usize) {
         let vars = std::mem::take(&mut self.list[d].vars);
         for s in vars.values() {
-            self.release_slot(*s);
+            self.release_slot_held(*s);
         }
     }
 
@@ -2253,16 +2326,26 @@ impl Blocks {
         a.packed = false;
         a.sparse |= sparse;
         a.used = a.used.max(used);
+        a.held = Held::Unsure;
     }
 
     /// Array `r`, nobody else holding it in whp, is about to be written in place. Where PHP shares
     /// it with a copy whp made, PHP may copy it first, and a pointer off the array is no longer
-    /// told.
+    /// told. One the page's code wrote out whole PHP copies first, so it is the page's own after.
     pub fn writing(&mut self, r: ArrayRef) {
         let a = self.array_mut(r);
         if a.twin && a.off() {
             a.pos = LOST;
         }
+        if matches!(a.held, Held::Empty | Held::Literal(_)) {
+            a.held = Held::Own;
+        }
+    }
+
+    /// Says how PHP holds array `r`, made just now: as the page's code writes it out whole, or
+    /// in a way whp cannot tell.
+    pub fn mark_array(&mut self, r: ArrayRef, held: Held) {
+        self.array_mut(r).held = held;
     }
 
     /// Puts `s` under `key` as it is; the slot it replaces is given back to release. A new key
@@ -2282,6 +2365,9 @@ impl Blocks {
                 "an array with more elements than PHP's memory_limit holds",
                 line,
             ));
+        }
+        if matches!(a.held, Held::Empty | Held::Literal(_)) {
+            a.held = Held::Own;
         }
         let append_key = a.next.unwrap_or(0);
         if let Key::Int(i) = key {
@@ -2355,6 +2441,9 @@ impl Blocks {
         let hash = self.hash_key(key);
         let pos = self.find(r, key, hash)?;
         let a = self.array_mut(r);
+        if matches!(a.held, Held::Empty | Held::Literal(_)) {
+            a.held = Held::Own;
+        }
         if let Ok(e) = a.index.find_entry(hash, |&p| p == pos) {
             e.remove();
         }
@@ -2505,6 +2594,9 @@ impl Blocks {
         let apart = self.array(r).refs > 1;
         let a = self.copy_with(d, r, apart);
         if !apart {
+            // PHP writes its one array in place: the copy stands for it among PHP's roots.
+            self.array_mut(a).held = self.array(r).held;
+            self.moved_array(r, a);
             self.writing(a);
         }
         a
@@ -2570,7 +2662,7 @@ impl Blocks {
                 k => k,
             };
             if let Err(e) = self.set_slot(r, k, s, line) {
-                self.release_slot(s);
+                self.release_slot_temp(s);
                 return Err(e);
             }
         }
@@ -2588,14 +2680,38 @@ impl Blocks {
 
     /// One holder fewer. An array nobody holds lets go of its elements; an object nobody holds
     /// is freed, or, where its class has a destructor that has not run, falls due: the queue
-    /// keeps its holder, and every release after it is owed until its destructor has run.
+    /// keeps its holder, and every release after it is owed until its destructor has run. Where
+    /// the value stays held, what that does to PHP's roots is not known.
     pub fn release(&mut self, v: Value) {
-        self.release_from(Slot::Val(v), self.root());
+        self.release_from(Slot::Val(v), self.root(), Kept::Doubt);
     }
 
-    /// Releases what a slot held: its value, or its holder of a cell.
+    /// As [`Blocks::release`], for an operand PHP lets go of without a word to its collector,
+    /// or a copy only whp made.
+    pub fn release_temp(&mut self, v: Value) {
+        self.release_from(Slot::Val(v), self.root(), Kept::Temp);
+    }
+
+    /// As [`Blocks::release`], for a variable, an element or a property let go: what it leaves
+    /// held becomes one of PHP's roots.
+    pub fn release_held(&mut self, v: Value) {
+        self.release_from(Slot::Val(v), self.root(), Kept::Root);
+    }
+
+    /// Releases what a slot held: its value, or its holder of a cell. Where it stays held, what
+    /// that does to PHP's roots is not known.
     pub fn release_slot(&mut self, s: Slot) {
-        self.release_from(s, self.root());
+        self.release_from(s, self.root(), Kept::Doubt);
+    }
+
+    /// As [`Blocks::release_slot`], for a slot PHP lets go of without a word to its collector.
+    pub fn release_slot_temp(&mut self, s: Slot) {
+        self.release_from(s, self.root(), Kept::Temp);
+    }
+
+    /// As [`Blocks::release_slot`], for a variable, an element or a property let go.
+    pub fn release_slot_held(&mut self, s: Slot) {
+        self.release_from(s, self.root(), Kept::Root);
     }
 
     /// Where a release made now starts: at a statement, or inside the destructor running.
@@ -2616,23 +2732,35 @@ impl Blocks {
         self.too_deep.get_or_insert(what);
     }
 
+    /// Whether a release is put off now: a destructor or a cycle collection runs first.
+    fn waits(&self) -> bool {
+        self.due.is_some() || self.gc.due()
+    }
+
     /// Releases `s`, standing at `at`, and everything it lets go of in turn, in the order the
     /// release meets them: each array's elements in order and each object's declared properties
-    /// then the ones made on it, all of one before the next. The walk keeps the arrays and
-    /// objects it is inside on a list of its own, never on the thread's stack.
-    fn release_from(&mut self, s: Slot, at: Reach) {
+    /// then the ones made on it, all of one before the next. `kept` says what the first release
+    /// does to PHP's roots where it leaves what it releases held; a release of what a freed array,
+    /// object or cell held puts it among them. The walk keeps the arrays and objects it is inside
+    /// on a list of its own, never on the thread's stack.
+    fn release_from(&mut self, s: Slot, at: Reach, kept: Kept) {
         let mut inside = Vec::new();
-        self.let_go(s, at, &mut inside);
+        self.let_go(s, at, kept, &mut inside);
         loop {
             let next = match inside.last_mut() {
                 None => return,
-                Some(Freeing::Array { r, next, used }) => {
-                    let (r, used) = (*r, *used);
+                Some(Freeing::Array {
+                    r,
+                    next,
+                    used,
+                    inner,
+                }) => {
+                    let (r, used, inner) = (*r, *used, *inner);
                     let at = *next;
                     if at < self.array(r).entries.len() {
                         *next += 1;
                         self.array(r).entries[at]
-                            .map(|(_, s)| (s, Reach::inside(used, Holder::Array)))
+                            .map(|(_, s)| (s, Reach::inside(used, Holder::Array), inner))
                     } else {
                         inside.pop();
                         continue;
@@ -2648,9 +2776,9 @@ impl Blocks {
                     let at = Reach::inside(*used, Holder::Object);
                     if *next < props.len() {
                         *next += 1;
-                        props[*next - 1].map(|s| (s, at))
+                        props[*next - 1].map(|s| (s, at, Kept::Root))
                     } else if let Some(d) = dynamic.take() {
-                        Some((Slot::Val(Value::Array(d)), at))
+                        Some((Slot::Val(Value::Array(d)), at, Kept::Root))
                     } else {
                         let Some(Freeing::Object { o, props, .. }) = inside.pop() else {
                             unreachable!("an object")
@@ -2660,26 +2788,28 @@ impl Blocks {
                     }
                 }
             };
-            if let Some((s, at)) = next {
-                self.let_go(s, at, &mut inside);
+            if let Some((s, at, kept)) = next {
+                self.let_go(s, at, kept, &mut inside);
             }
         }
     }
 
     /// One holder fewer of what `s` holds, standing at `at`. An array or an object nobody holds
     /// any more is put on `inside`, to let go of what it holds; a cell nobody holds is freed, and
-    /// its value let go.
-    fn let_go(&mut self, s: Slot, at: Reach, inside: &mut Vec<Freeing>) {
+    /// its value let go. What is left held does to PHP's roots what `kept` says.
+    fn let_go(&mut self, s: Slot, at: Reach, kept: Kept, inside: &mut Vec<Freeing>) {
         let v = match s {
             Slot::Ref(c) => {
-                if self.due.is_some() {
-                    self.owed.0.push_back(Work::Release(s, at));
+                if self.waits() {
+                    self.owed.0.push_back(Work::Release(s, at, kept));
                     return;
                 }
                 let cell = self.cell_mut(c);
                 debug_assert!(cell.holders > 0, "a cell released more often than held");
                 cell.holders = cell.holders.saturating_sub(1);
                 if cell.holders > 0 {
+                    let v = cell.value;
+                    self.kept_value(v, kept);
                     return;
                 }
                 let v = self.free_cell_place(c);
@@ -2689,13 +2819,14 @@ impl Blocks {
                         through_cell: true,
                         ..at
                     },
+                    Kept::Root,
                     inside,
                 );
             }
             Slot::Val(v) => v,
         };
-        if self.due.is_some() && matches!(v, Value::Array(_) | Value::Object(_)) {
-            self.owed.0.push_back(Work::Release(s, at));
+        if self.waits() && matches!(v, Value::Array(_) | Value::Object(_)) {
+            self.owed.0.push_back(Work::Release(s, at, kept));
             return;
         }
         match v {
@@ -2705,9 +2836,11 @@ impl Blocks {
                 debug_assert!(n > 0, "an array released more often than shared");
                 a.refs = n.saturating_sub(1);
                 if n != 1 {
-                    self.kept_releases += 1;
+                    self.kept_array(r, kept);
                     return;
                 }
+                let inner = self.array_freed(r, kept);
+                let a = self.array(r);
                 if a.entries.is_empty() {
                     return;
                 }
@@ -2715,7 +2848,12 @@ impl Blocks {
                 if used > self.free_budget {
                     self.met_too_deep(FREEING_TOO_DEEP);
                 }
-                inside.push(Freeing::Array { r, next: 0, used });
+                inside.push(Freeing::Array {
+                    r,
+                    next: 0,
+                    used,
+                    inner,
+                });
             }
             Value::Object(o) => {
                 let sweeping = self.sweeping;
@@ -2734,7 +2872,7 @@ impl Blocks {
                 }
                 obj.holders = n.saturating_sub(1);
                 if n != 1 {
-                    self.kept_releases += 1;
+                    self.kept_value(v, kept);
                     return;
                 }
                 if self.sweeping {
@@ -2763,12 +2901,10 @@ impl Blocks {
     /// PHP's release has then. Nothing falls due: the request's end has run every destructor.
     /// The releases are not PHP's moment for its cycle collection, which is past.
     pub fn release_at_the_end(&mut self) {
-        let (kept, cycle) = (self.kept_releases, self.cycle_object);
+        self.gc_ends();
         self.free_budget = FREE_BUDGET_AT_THE_END;
         self.release_vars(0);
         self.free_budget = FREE_BUDGET;
-        self.kept_releases = kept;
-        self.cycle_object = cycle;
     }
 
     // -----------------------------------------------------------------------------------------
@@ -2788,7 +2924,7 @@ impl Blocks {
     /// order, up to the next destructor that falls due.
     pub fn after_destructor(&mut self, o: ObjRef, owed: Owed) {
         self.destructor_bases.pop();
-        self.release_from(Slot::Val(Value::Object(o)), owed.1);
+        self.release_from(Slot::Val(Value::Object(o)), owed.1, Kept::Temp);
         self.owed_before(owed.0);
         self.run_owed();
     }
@@ -2810,7 +2946,7 @@ impl Blocks {
             };
             let rest = std::mem::take(&mut self.owed.0);
             match w {
-                Work::Release(s, at) => self.release_from(s, at),
+                Work::Release(s, at, kept) => self.release_from(s, at, kept),
                 Work::Free(o) => self.free_place(o),
             }
             self.owed_before(rest);
@@ -2838,6 +2974,7 @@ impl Blocks {
 
     /// The request's end begins: its releases take the stack PHP's release has then.
     pub fn at_the_end(&mut self) {
+        self.gc_ends();
         self.free_budget = FREE_BUDGET_AT_THE_END;
     }
 
@@ -2854,6 +2991,7 @@ impl Blocks {
             .map(|o| Slot::Val(Value::Object(o)))
             .into_iter()
             .chain(self.owed.slots())
+            .chain(self.gc_parked())
     }
 }
 

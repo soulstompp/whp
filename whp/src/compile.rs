@@ -213,6 +213,15 @@ pub enum Lit {
     Str(Box<[u8]>),
 }
 
+/// How PHP holds an array literal: one written out whole of literals, `[]`, or one of
+/// constant expressions PHP may hold either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArrayLit {
+    Whole,
+    Empty,
+    Unsure,
+}
+
 /// whp's instructions. Values move through an operand stack; names and literals are the page's,
 /// by index.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -357,6 +366,9 @@ pub enum Op {
         top: bool,
     },
     NewArray,
+    /// Says how PHP holds the array literal on top of the stack, just made: as an array the
+    /// page's code writes out whole, as `[]`, or in a way whp cannot tell.
+    MarkArray(ArrayLit),
     ArrayPush,
     ArraySet,
     /// Pops the keys of `place`, then of `source`, from under them: makes the source a reference,
@@ -2370,6 +2382,13 @@ impl PageCompiler {
                             e.emit(Op::ArrayPush);
                         }
                     }
+                }
+                if items.is_empty() {
+                    e.emit(Op::MarkArray(ArrayLit::Empty));
+                } else if konst(x).is_some() {
+                    e.emit(Op::MarkArray(ArrayLit::Whole));
+                } else if constant(x) {
+                    e.emit(Op::MarkArray(ArrayLit::Unsure));
                 }
             }
             Expr::Match {

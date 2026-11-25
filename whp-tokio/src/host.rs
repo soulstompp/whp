@@ -45,19 +45,23 @@ pub async fn page(
         Some(p) => (p, 0),
         None => (load(store, page.as_bytes().to_vec(), cwd).await?, 1),
     };
-    let mut served = run(store, entry, sink).await?;
+    let mut served = run(store, entry, sink, false).await?;
     served.waits += waited;
     Ok(served)
 }
 
-/// Runs `entry` to its end, writing it to `sink`.
+/// Runs `entry` to its end, writing it to `sink`; `served` tells it `whp serve` serves it.
 pub async fn run(
     store: &'static FileStore,
     entry: &'static Page,
     sink: &mut (dyn Write + Send),
+    served: bool,
 ) -> Result<Served, Refusal> {
     let mut waits = 0;
     let mut request = Request::new(store, entry);
+    if served {
+        request.served();
+    }
     loop {
         match request.resume(sink)? {
             Step::Done(outcome) => {

@@ -17,10 +17,10 @@ use std::time::Duration;
 use hashbrown::{HashMap, HashSet};
 
 use crate::Refusal;
-use crate::block::{At, Blocks, Owed};
+use crate::block::{At, Blocks, CYCLE_COLLECTION, Held, Owed};
 use crate::builtins;
 use crate::compile::{
-    Class, Code, Function, Konst, Lit, Op, PREDEFINED, Page, Path, Root, STD_CLASS,
+    ArrayLit, Class, Code, Function, Konst, Lit, Op, PREDEFINED, Page, Path, Root, STD_CLASS,
 };
 use crate::parse::{BinOp, CastTo, IncludeKind, UnOp};
 use crate::store::Store;
@@ -29,9 +29,6 @@ use crate::value::{
     identical, loose_equal, numeric, piece, spaceship, to_float, to_int, to_int_operand, to_key,
     to_number, truthy, type_name,
 };
-
-/// What a page meets once PHP would have run its cycle collection, which whp does not run yet.
-const CYCLE_COLLECTION: &str = "a cycle collection PHP runs on its own";
 
 /// What a class declared where another of its name is already declared meets.
 const REJECTED: &str = "a class PHP rejects as it is declared";
@@ -124,6 +121,12 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
         }
     }
 
+    /// Tells the request it is served by `whp serve`, as PHP's server serves a page: an object id
+    /// that server may give in another order is refused where the page prints it.
+    pub fn served(&mut self) {
+        self.machine.blocks.serve();
+    }
+
     /// Hands the request the page it waited on, which its include runs when it resumes. The
     /// request never asks the store for it again, so a store need not keep what it loads.
     pub fn loaded(&mut self, page: &'static Page) {
@@ -200,6 +203,8 @@ enum FrameKind {
     Include,
     /// A destructor's call, run when its object's last holder went.
     Destructor,
+    /// A destructor's call that a cycle collection runs.
+    Collected,
 }
 
 #[derive(Clone, Copy)]
@@ -281,6 +286,8 @@ enum Callee {
     Classes(builtins::ClassBuiltin),
     /// The constructor of a class that declares none: its arguments run and are let go.
     NoCtor,
+    /// `gc_collect_cycles()`, whose collection may run destructors.
+    Collect,
 }
 
 const REORDERING_A_WALK: &str = "reordering an array a foreach walks by reference";
@@ -297,6 +304,16 @@ enum Flow {
     Go,
     Done,
     Wait(Wait),
+}
+
+/// A cycle collection whose destructors run as frames: the objects whose destructors it runs, in
+/// PHP's order, the next to run, the frames there were when it began, and whether
+/// `gc_collect_cycles()` called it, which is given its count.
+struct Collection {
+    dtors: Vec<ObjRef>,
+    next: usize,
+    base: usize,
+    manual: bool,
 }
 
 struct Machine<'s, S: Store + ?Sized> {
@@ -358,6 +375,8 @@ struct Machine<'s, S: Store + ?Sized> {
     status: u8,
     /// Whether an `exit` came once the request's end had begun: no destructor runs after it.
     stopped: bool,
+    /// A cycle collection running its destructors.
+    collection: Option<Collection>,
     /// Whether the holder counts are audited as the request runs, and the instructions it ran.
     #[cfg(feature = "count")]
     audits: bool,
@@ -546,6 +565,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             end_at: None,
             status: 0,
             stopped: false,
+            collection: None,
             #[cfg(feature = "count")]
             audits: false,
             #[cfg(feature = "count")]
@@ -681,6 +701,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         for f in &self.frames {
             roots.extend(f.kept.map(|c| (Slot::Ref(c), "a returning call's cell")));
         }
+        for o in self.blocks.collection_holds() {
+            roots.push((Slot::Val(Value::Object(o)), "a cycle collection's hold"));
+        }
         if let Some(d) = self.blocks.audit(&roots) {
             panic!(
                 "{d}, after the instruction at {}:{line}",
@@ -706,9 +729,19 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             // release made it due; a returning call goes once its variables are let go; a frame
             // `exit` unwinds lets go of what it holds, then goes. With no frame left, the
             // request's end runs.
+            // A cycle collection PHP runs on its own runs before the next instruction too, its
+            // destructors one by one, as frames.
+            let here = top.map_or(end_line, |f| f.code.lines[f.pc.saturating_sub(1)]);
             let (flow, line) = if let Some((o, owed)) = self.blocks.take_due() {
-                let line = top.map_or(end_line, |f| f.code.lines[f.pc.saturating_sub(1)]);
-                (self.destruct(o, owed, line).map(|()| Flow::Go), line)
+                (self.destruct(o, owed, here).map(|()| Flow::Go), here)
+            } else if self
+                .collection
+                .as_ref()
+                .is_some_and(|c| self.frames.len() == c.base)
+            {
+                (self.collection_step(here), here)
+            } else if self.blocks.collection_due() {
+                (self.begin_collection(false, here), here)
             } else if let Some(f) = top {
                 if f.unwinding {
                     (self.unwind(), f.code.lines[f.pc.saturating_sub(1)])
@@ -729,9 +762,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.blocks.too_deep().expect("a walk too deep"),
                     line,
                 )),
-                // whp does not run PHP's cycle collection yet: a page that reaches its moment
-                // stops there.
-                Ok(_) if self.blocks.collection_due() => Err(Refusal::at(CYCLE_COLLECTION, line)),
+                // What PHP's collector does that whp has not read stops the page there.
+                Ok(_) if self.blocks.gc_refused().is_some() => Err(Refusal::at(
+                    self.blocks.gc_refused().expect("a refusal"),
+                    line,
+                )),
                 flow => flow,
             };
             #[cfg(feature = "count")]
@@ -801,7 +836,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     }
                 };
                 self.blocks.share(v);
-                self.blocks.release(key);
+                self.blocks.release_temp(key);
                 self.stack.push(v);
             }
             Op::GlobalBind(n) => {
@@ -828,7 +863,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                             line,
                         )),
                     });
-                self.blocks.release(n);
+                self.blocks.release_temp(n);
                 let v = v?;
                 self.blocks.share(v);
                 self.stack.push(v);
@@ -849,7 +884,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     let c = self.blocks.cell_at(global, line)?;
                     self.blocks.bind(At::Named(f.scope, key), c, line)
                 });
-                self.blocks.release(n);
+                self.blocks.release_temp(n);
                 bound?;
             }
             Op::Store(n) => {
@@ -867,8 +902,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 };
                 let v = self.element(container, key, read, line)?;
                 self.blocks.share(v);
-                self.blocks.release(container);
-                self.blocks.release(key);
+                self.blocks.release_temp(container);
+                self.blocks.release_temp(key);
                 self.stack.push(v);
             }
             Op::StoreDim(place) => {
@@ -882,7 +917,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let props = rest_props(place, &keys, rest);
                 let v = self.store_at(root, rest, props, place.append, v, line)?;
                 for k in keys {
-                    self.blocks.release(k);
+                    self.blocks.release_temp(k);
                 }
                 self.stack.push(v);
             }
@@ -913,7 +948,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let new = stepped(&self.blocks, old, inc, line)?;
                 self.blocks.write(slot, new, line)?;
                 for k in keys {
-                    self.blocks.release(k);
+                    self.blocks.release_temp(k);
                 }
                 self.stack.push(if pre { new } else { old });
             }
@@ -932,7 +967,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 if !matches!(v, Value::Null) {
                     self.blocks.share(v);
                     for k in self.stack.drain(at..) {
-                        self.blocks.release(k);
+                        self.blocks.release_temp(k);
                     }
                     self.stack.push(v);
                     self.frame().pc = end as usize;
@@ -940,7 +975,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Op::NotNull => {
                 let v = self.pop();
-                self.blocks.release(v);
+                self.blocks.release_temp(v);
                 self.stack.push(Value::Bool(!matches!(v, Value::Null)));
             }
             Op::Unset(place) => {
@@ -951,7 +986,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let props = rest_props(place, &keys, rest);
                 self.unset(root, rest, props, line)?;
                 for k in keys {
-                    self.blocks.release(k);
+                    self.blocks.release_temp(k);
                 }
             }
             Op::Echo => {
@@ -963,7 +998,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     piece(v, line)?,
                     line,
                 )?;
-                self.blocks.release(v);
+                self.blocks.release_temp(v);
             }
             Op::Print => {
                 let v = self.pop();
@@ -974,12 +1009,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     piece(v, line)?,
                     line,
                 )?;
-                self.blocks.release(v);
+                self.blocks.release_temp(v);
                 self.stack.push(Value::Int(1));
             }
             Op::Pop => {
                 let v = self.pop();
-                self.blocks.release(v);
+                self.blocks.release_temp(v);
             }
             Op::Dup => {
                 let v = self.top();
@@ -990,8 +1025,32 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let b = self.pop();
                 let a = self.pop();
                 let r = self.binary(op, a, b, line)?;
-                self.blocks.release(a);
-                self.blocks.release(b);
+                // Comparing two objects puts both among PHP's roots, and comparing arrays puts
+                // nothing there; comparing an object with anything else may.
+                let compares = matches!(
+                    op,
+                    BinOp::Equal
+                        | BinOp::NotEqual
+                        | BinOp::Less
+                        | BinOp::LessOrEqual
+                        | BinOp::Greater
+                        | BinOp::GreaterOrEqual
+                        | BinOp::Spaceship
+                );
+                match (a, b) {
+                    (Value::Object(x), Value::Object(y)) if compares && x != y => {
+                        self.blocks.release_held(a);
+                        self.blocks.release_held(b);
+                    }
+                    (Value::Object(_), _) | (_, Value::Object(_)) if compares => {
+                        self.blocks.release(a);
+                        self.blocks.release(b);
+                    }
+                    _ => {
+                        self.blocks.release_temp(a);
+                        self.blocks.release_temp(b);
+                    }
+                }
                 self.stack.push(r);
             }
             Op::Unary(op) => {
@@ -1021,12 +1080,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         }
                     },
                 };
-                self.blocks.release(a);
+                self.blocks.release_temp(a);
                 self.stack.push(r);
             }
             Op::ToBool => {
                 let a = self.pop();
-                self.blocks.release(a);
+                self.blocks.release_temp(a);
                 self.stack.push(Value::Bool(truthy(&self.blocks, a, line)?));
             }
             Op::Cast(to) => {
@@ -1062,7 +1121,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     (v, r),
                     (Value::Array(_), Value::Array(_)) | (Value::Str(_), Value::Str(_))
                 ) {
-                    self.blocks.release(v);
+                    self.blocks.release_temp(v);
                 }
                 self.stack.push(r);
             }
@@ -1079,7 +1138,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.pieces = pieces;
                 let joined = joined?;
                 for k in at..self.stack.len() {
-                    self.blocks.release(self.stack[k]);
+                    self.blocks.release_temp(self.stack[k]);
                 }
                 self.stack.truncate(at);
                 self.stack.push(Value::Str(joined));
@@ -1099,7 +1158,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     && let (Value::Array(_), Value::Array(from)) = (a, b)
                 {
                     let r = self.union_at(At::Var(f.scope, name(var)), from, line)?;
-                    self.blocks.release(b);
+                    self.blocks.release_temp(b);
                     if keep {
                         self.blocks.share(r);
                         self.stack.push(r);
@@ -1114,7 +1173,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     }
                     op => self.binary(op, a, b, line)?,
                 };
-                self.blocks.release(b);
+                self.blocks.release_temp(b);
                 if keep {
                     self.blocks.share(r);
                     self.stack.push(r);
@@ -1137,13 +1196,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     && let (Value::Array(_), Value::Array(from)) = (a, b)
                 {
                     let r = self.union_at(slot, from, line)?;
-                    self.blocks.release(b);
+                    self.blocks.release_temp(b);
                     if keep {
                         self.blocks.share(r);
                         self.stack.push(r);
                     }
                     for k in keys {
-                        self.blocks.release(k);
+                        self.blocks.release_temp(k);
                     }
                     return Ok(Flow::Go);
                 }
@@ -1157,27 +1216,27 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     }
                     op => self.binary(op, a, b, line)?,
                 };
-                self.blocks.release(b);
+                self.blocks.release_temp(b);
                 if keep {
                     self.blocks.share(r);
                     self.stack.push(r);
                 }
                 self.blocks.write(slot, r, line)?;
                 for k in keys {
-                    self.blocks.release(k);
+                    self.blocks.release_temp(k);
                 }
             }
             Op::Jump(t) => self.frame().pc = t as usize,
             Op::JumpIfFalse(t) => {
                 let v = self.pop();
-                self.blocks.release(v);
+                self.blocks.release_temp(v);
                 if !truthy(&self.blocks, v, line)? {
                     self.frame().pc = t as usize;
                 }
             }
             Op::JumpIfTrue(t) => {
                 let v = self.pop();
-                self.blocks.release(v);
+                self.blocks.release_temp(v);
                 if truthy(&self.blocks, v, line)? {
                     self.frame().pc = t as usize;
                 }
@@ -1187,7 +1246,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.frame().pc = t as usize;
                 } else {
                     let v = self.pop();
-                    self.blocks.release(v);
+                    self.blocks.release_temp(v);
                 }
             }
             Op::JumpIfNotNullKeep(t) => {
@@ -1215,7 +1274,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.truncate(at);
                 let v = self.arg(f.scope, n, (var(place), place, &keys), line);
                 for k in keys {
-                    self.blocks.release(k);
+                    self.blocks.release_temp(k);
                 }
                 self.stack.push(v?);
             }
@@ -1237,7 +1296,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     }
                     Some(c) => {
                         let v = self.pop();
-                        self.blocks.release(v);
+                        self.blocks.release_temp(v);
                         self.stack.push(Value::Null);
                         self.pending
                             .last_mut()
@@ -1261,7 +1320,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     .place_of(f.scope, var(place), place, &keys, Writing::Ref, line)
                     .and_then(|slot| self.blocks.cell_at(slot, line));
                 for k in keys {
-                    self.blocks.release(k);
+                    self.blocks.release_temp(k);
                 }
                 let c = c?;
                 let v = self.blocks.cell_value(c);
@@ -1290,7 +1349,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     .place_of(f.scope, var(place), place, &keys, Writing::Ref, line)
                     .and_then(|dst| self.blocks.bind(dst, c, line));
                 for k in keys {
-                    self.blocks.release(k);
+                    self.blocks.release_temp(k);
                 }
                 bound?;
                 self.stack.push(v);
@@ -1308,7 +1367,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let c = match self.static_cell(f.page, id, top) {
                     // A call made while the initializer ran set it first, and is kept.
                     Some(c) => {
-                        self.blocks.release(v);
+                        self.blocks.release_temp(v);
                         c
                     }
                     None => {
@@ -1343,11 +1402,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
             }
             Op::Return => return self.ret(None, line),
+            Op::Exit(_) if self.collection.is_some() => {
+                return Err(Refusal::at(CYCLE_COLLECTION, line));
+            }
             Op::Exit(given) => {
                 let status = if given {
                     let v = self.pop();
                     let status = self.exit_status(v, sink, line);
-                    self.blocks.release(v);
+                    self.blocks.release_temp(v);
                     status?
                 } else {
                     0
@@ -1357,6 +1419,24 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Op::NewArray => {
                 let a = self.blocks.new_array(self.blocks.depth());
                 self.stack.push(Value::Array(a));
+            }
+            Op::MarkArray(lit) => {
+                let Value::Array(a) = self.top() else {
+                    unreachable!("an array literal")
+                };
+                // An include's code is PHP's anew for each run of it; a function's is one.
+                let run = match f.kind {
+                    FrameKind::Main | FrameKind::Include => f.run,
+                    _ => 0,
+                };
+                let held = match lit {
+                    ArrayLit::Whole => {
+                        Held::Literal((std::ptr::from_ref(f.code) as usize, run, f.pc as u32))
+                    }
+                    ArrayLit::Empty => Held::Empty,
+                    ArrayLit::Unsure => Held::Unsure,
+                };
+                self.blocks.mark_array(a, held);
             }
             Op::ArrayPush => {
                 let v = self.pop();
@@ -1386,7 +1466,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     line,
                 );
                 for k in keys {
-                    self.blocks.release(k);
+                    self.blocks.release_temp(k);
                 }
                 self.stack.push(v?);
             }
@@ -1404,12 +1484,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Some(k) => {
                         let key = to_key(&self.blocks, k, line)?;
                         self.blocks.bind(At::Elem(a, key), c, line)?;
-                        self.blocks.release(k);
+                        self.blocks.release_temp(k);
                     }
                     None => self.blocks.push_ref(a, c, line)?,
                 }
                 for k in keys {
-                    self.blocks.release(k);
+                    self.blocks.release_temp(k);
                 }
             }
             Op::IterInit => {
@@ -1440,14 +1520,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                             .root(f.scope, var(place), place, &keys, line)
                             .and_then(|(root, rest)| self.walked_cell(root, rest, line));
                         for k in keys {
-                            self.blocks.release(k);
+                            self.blocks.release_temp(k);
                         }
                         c?
                     }
                     None => {
                         let v = self.pop();
                         if !matches!(v, Value::Array(_) | Value::Object(_)) {
-                            self.blocks.release(v);
+                            self.blocks.release_temp(v);
                             return Err(Refusal::at(NOT_AN_ARRAY_BY_REF, line));
                         }
                         self.blocks.new_ref(v, self.blocks.depth())
@@ -1514,7 +1594,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let key = self.pop();
                 let v = self.list_read(self.top(), key, line)?;
                 self.blocks.share(v);
-                self.blocks.release(key);
+                self.blocks.release_temp(key);
                 self.stack.push(v);
             }
             Op::ListSource(place) => {
@@ -1523,7 +1603,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.truncate(at);
                 let src = self.place_of(f.scope, var(place), place, &keys, Writing::Ref, line);
                 for k in keys {
-                    self.blocks.release(k);
+                    self.blocks.release_temp(k);
                 }
                 let c = self.blocks.cell_at(src?, line)?;
                 self.lists.push(c);
@@ -1533,7 +1613,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let source = *self.lists.last().expect("a list's source");
                 let arr = self.list_array(source, line)?;
                 let k = to_key(&self.blocks, key, line)?;
-                self.blocks.release(key);
+                self.blocks.release_temp(key);
                 let c = self.blocks.cell_at(At::Elem(arr, k), line)?;
                 self.lists.push(c);
             }
@@ -1543,7 +1623,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let held = self.blocks.cell_value(source);
                 let v = self.list_read(held, key, line)?;
                 self.blocks.share(v);
-                self.blocks.release(key);
+                self.blocks.release_temp(key);
                 self.stack.push(v);
             }
             Op::ListBind(place) => {
@@ -1553,12 +1633,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let c = self.lists.pop().expect("a list's element");
                 let to = self.place_of(f.scope, var(place), place, &keys, Writing::Ref, line);
                 for k in keys {
-                    self.blocks.release(k);
+                    self.blocks.release_temp(k);
                 }
                 match to {
                     Ok(to) => self.blocks.bind(to, c, line)?,
                     Err(r) => {
-                        self.blocks.release_cell(c);
+                        self.blocks.release_cell_temp(c);
                         return Err(r);
                     }
                 }
@@ -1570,7 +1650,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.blocks.share(v);
                     self.stack.push(v);
                 }
-                self.blocks.release_cell(c);
+                self.blocks.release_cell_temp(c);
             }
             Op::Include(kind) => {
                 let path: Vec<u8> = match piece(self.top(), line)? {
@@ -1591,7 +1671,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     }));
                 };
                 let p = self.pop();
-                self.blocks.release(p);
+                self.blocks.release_temp(p);
                 let once = matches!(kind, IncludeKind::IncludeOnce | IncludeKind::RequireOnce);
                 if once && self.included.contains(&*page.path) {
                     self.stack.push(Value::Bool(true));
@@ -1638,8 +1718,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 };
                 let v = self.property(base, n, read, line)?;
                 self.blocks.share(v);
-                self.blocks.release(base);
-                self.blocks.release(n);
+                self.blocks.release_temp(base);
+                self.blocks.release_temp(n);
                 self.stack.push(v);
             }
             Op::ObjectCast => {
@@ -1649,7 +1729,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Value::Object(_) => v,
                     Value::Array(a) => {
                         let o = self.blocks.array_to_object(a, d, line)?;
-                        self.blocks.release(v);
+                        self.blocks.release_temp(v);
                         Value::Object(o)
                     }
                     Value::Null => Value::Object(self.blocks.new_object(&STD_CLASS, Vec::new(), d)),
@@ -1691,7 +1771,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Value::Object(o) => Ok(self.blocks.class_of(o)),
                     _ => Err(Refusal::at(NOT_A_CLASS_NAME, line)),
                 };
-                self.blocks.release(named);
+                self.blocks.release_temp(named);
                 self.make(class?, line)?;
             }
             Op::FindMethod(n) => {
@@ -1700,7 +1780,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     None => self.pop(),
                 };
                 let found = self.method(named, n.map(name), line);
-                self.blocks.release(named);
+                self.blocks.release_temp(named);
                 let callee = found?;
                 self.pending.push(Pending {
                     callee,
@@ -1728,13 +1808,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                             Value::Object(o) => Ok(self.blocks.class_of(o).key.to_vec()),
                             _ => Err(Refusal::at(NOT_A_CLASS_NAME, line)),
                         };
-                        self.blocks.release(c);
+                        self.blocks.release_temp(c);
                         key?
                     }
                 };
                 let v = self.pop();
                 let is = matches!(v, Value::Object(o) if *self.blocks.class_of(o).key == *key);
-                self.blocks.release(v);
+                self.blocks.release_temp(v);
                 self.stack.push(Value::Bool(is));
             }
             Op::Promote(n) => {
@@ -1758,6 +1838,17 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
         }
         Ok(Flow::Go)
+    }
+
+    /// An empty array a built-in made, which PHP may give as its shared empty array: how PHP
+    /// holds it is not known.
+    fn unsure_if_empty(&mut self, r: Value, args: &[Value]) {
+        if let Value::Array(a) = r
+            && self.blocks.len(a) == 0
+            && !args.iter().any(|v| matches!(v, Value::Array(b) if *b == a))
+        {
+            self.blocks.mark_array(a, Held::Unsure);
+        }
     }
 
     /// `new`: an object of `class` pushed, and its constructor found for the arguments that come
@@ -1855,6 +1946,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         }
                     }
                 }
+                // PHP keeps a default with its class, the same array for every object.
+                let held = if items.is_empty() {
+                    Held::Empty
+                } else {
+                    Held::Literal((std::ptr::from_ref(k) as usize, u32::MAX, 0))
+                };
+                self.blocks.mark_array(a, held);
                 Value::Array(a)
             }
         })
@@ -2057,7 +2155,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.follow(c, a, copy);
                 }
                 if let Some(old) = self.blocks.hold(at, Value::Array(copy), line)? {
-                    self.blocks.release(old);
+                    self.blocks.release_temp(old);
                 }
                 Ok(copy)
             }
@@ -2254,7 +2352,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 return Err(Refusal::at("[] on a string, which PHP throws for", line));
             }
             let b = self.write_offset(at, s, keys[keys.len() - 1], v, line)?;
-            self.blocks.release(v);
+            self.blocks.release_temp(v);
             return Ok(Value::Str(byte(b)));
         }
         let arr = self.container(at, Writing::Value, line)?;
@@ -2625,7 +2723,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Value::Null | Value::Bool(false) => {
                 let a = self.blocks.new_array(self.blocks.cell_home(c));
                 let old = self.blocks.hold_cell(c, Value::Array(a));
-                self.blocks.release(old);
+                self.blocks.release_temp(old);
                 Ok(a)
             }
             Value::Str(_) => Err(Refusal::at("references to a string offset", line)),
@@ -2659,7 +2757,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let copy = self.blocks.copy(home, a);
         self.follow(c, a, copy);
         let old = self.blocks.hold_cell(c, Value::Array(copy));
-        self.blocks.release(old);
+        self.blocks.release_temp(old);
         copy
     }
 
@@ -2677,9 +2775,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// Lets a walk go: its array or its object, or its holder of its cell.
     fn end_walk(&mut self, w: Walk) {
         match (w.cell, w.on) {
-            (Some(c), _) => self.blocks.release_cell(c),
-            (None, On::Array(a)) => self.blocks.release(Value::Array(a)),
-            (None, On::Object(o, _)) => self.blocks.release(Value::Object(o)),
+            (Some(c), _) => self.blocks.release_cell_temp(c),
+            (None, On::Array(a)) => self.blocks.release_temp(Value::Array(a)),
+            (None, On::Object(o, _)) => self.blocks.release_temp(Value::Object(o)),
         }
     }
 
@@ -2700,7 +2798,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 At::Elem(..) | At::Prop(..) => unreachable!("a root is a variable"),
             };
             if let Some(old) = old {
-                self.blocks.release_slot(old);
+                self.blocks.release_slot_held(old);
             }
             return Ok(());
         }
@@ -2729,7 +2827,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             let key = to_key(&self.blocks, *k, line)?;
             if n + 1 == keys.len() {
                 if let Some(old) = self.blocks.remove(arr, key) {
-                    self.blocks.release_slot(old);
+                    self.blocks.release_slot_held(old);
                 }
                 return Ok(());
             }
@@ -2765,7 +2863,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let name = self.prop_name(k, line)?;
                 if last {
                     if let Some(old) = self.blocks.unset_prop(o, name) {
-                        self.blocks.release_slot(old);
+                        self.blocks.release_slot_held(old);
                     }
                     return Ok(());
                 }
@@ -2794,7 +2892,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             let key = to_key(&self.blocks, k, line)?;
             if last {
                 if let Some(old) = self.blocks.remove(arr, key) {
-                    self.blocks.release_slot(old);
+                    self.blocks.release_slot_held(old);
                 }
                 return Ok(());
             }
@@ -2895,7 +2993,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             return Err(Refusal::at(format!("{name}() with {argc} arguments"), line));
         }
         let v = self.pop();
-        self.blocks.release(v);
+        self.blocks.release_temp(v);
         let Value::Int(n) = v else {
             return Err(Refusal::at(
                 format!("{name}() given something other than an int"),
@@ -2923,6 +3021,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
         if builtins::waits(key) {
             return Ok(Callee::Waits);
+        }
+        if key == b"gc_collect_cycles" {
+            return Ok(Callee::Collect);
         }
         if let Some(b) = builtins::find_by_ref(key) {
             return Ok(Callee::ByRef(b));
@@ -3096,7 +3197,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 if !keep {
                     // The call's frame holds the object now; the stack lets go of it.
                     let base = self.stack.remove(at - 1);
-                    self.blocks.release(base);
+                    self.blocks.release_temp(base);
                     self.frame().base -= 1;
                 }
                 Ok(None)
@@ -3106,19 +3207,30 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.blocks.release_cell(c);
                 }
                 for v in self.stack.split_off(at) {
-                    self.blocks.release(v);
+                    self.blocks.release_temp(v);
                 }
                 self.stack.push(Value::Null);
                 Ok(None)
             }
             Callee::Waits => self.wait(key, argc, line),
+            Callee::Collect => {
+                if argc != 0 {
+                    return Err(Refusal::at(
+                        format!("gc_collect_cycles() with {argc} arguments"),
+                        line,
+                    ));
+                }
+                self.begin_collection(true, line)?;
+                Ok(None)
+            }
             Callee::Builtin(builtin) => {
                 let args: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
                 self.printed.clear();
                 let r = builtin(&mut self.blocks, &args, &mut self.printed, line)?;
+                self.unsure_if_empty(r, &args);
                 for a in args {
-                    self.blocks.release(a);
+                    self.blocks.release_temp(a);
                 }
                 self.stack.push(r);
                 Ok(None)
@@ -3136,8 +3248,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     }
                 };
                 let r = builtin(&mut self.blocks, &find, &args, line)?;
+                self.unsure_if_empty(r, &args);
                 for a in args {
-                    self.blocks.release(a);
+                    self.blocks.release_temp(a);
                 }
                 self.stack.push(r);
                 Ok(None)
@@ -3165,9 +3278,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         run(&mut self.blocks, a, &args, line)?
                     }
                 };
-                self.blocks.release_cell(c);
+                self.blocks.release_cell_temp(c);
                 for a in args {
-                    self.blocks.release(a);
+                    self.blocks.release_temp(a);
                 }
                 self.stack.push(r);
                 Ok(None)
@@ -3188,7 +3301,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
         while self.stack.len() > f.base {
             let left = self.pop();
-            self.blocks.release(left);
+            self.blocks.release_temp(left);
         }
         while self.walks.len() > f.walks {
             let w = self.walks.pop().expect("a walk");
@@ -3204,7 +3317,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             if f.kind == FrameKind::Main || self.frames.is_empty() {
                 // The request's end runs once no frame is left.
-                self.blocks.release(v);
+                self.blocks.release_temp(v);
                 self.end_at = Some((f.page, line));
                 return Ok(Flow::Go);
             }
@@ -3216,7 +3329,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Some(c) if f.want_ref => {
                 self.blocks.settle_cell(c, f.scope - 1);
                 kept = Some(c);
-                self.blocks.release(v);
+                self.blocks.release_temp(v);
                 let v = self.blocks.cell_value(c);
                 self.blocks.share(v);
                 v
@@ -3227,6 +3340,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             None => v,
         };
+        self.blocks.returning();
         // A value the caller throws away (its next instruction pops it) is let go before the
         // call's variables, as PHP does: the caller is given null in its place.
         // A destructor the request's end runs has no caller.
@@ -3235,7 +3349,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             && kept.is_none()
             && caller.is_some_and(|c| matches!(c.code.ops.get(c.pc), Some(Op::Pop)))
         {
-            self.blocks.release(v);
+            self.blocks.release_temp(v);
             Value::Null
         } else {
             v
@@ -3247,20 +3361,27 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let this = self.blocks.remove_var(f.scope, b"this");
         for &n in &f.code.vars {
             if let Some(s) = self.blocks.remove_var(f.scope, &f.page.names[n as usize]) {
-                self.blocks.release_slot(s);
+                self.blocks.release_slot_held(s);
             }
         }
         for name in self.blocks.take_named(f.scope) {
             if let Some(s) = self.blocks.remove_var(f.scope, &name) {
-                self.blocks.release_slot(s);
+                self.blocks.release_slot_held(s);
             }
         }
         if self.blocks.vars_hold_object(f.scope) {
             return Err(Refusal::at(UNKNOWN_ORDER, line));
         }
         self.blocks.release_vars(f.scope);
+        // A destructor's `$this` goes without a word to PHP's collector; a method's is let go as
+        // a variable is.
         if let Some(this) = this {
-            self.blocks.release_slot(this);
+            match f.kind {
+                FrameKind::Destructor | FrameKind::Collected => {
+                    self.blocks.release_slot_temp(this)
+                }
+                _ => self.blocks.release_slot_held(this),
+            }
         }
         self.stack.push(v);
         let frame = self.frame();
@@ -3277,14 +3398,81 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let v = self.pop();
         self.live_calls -= 1;
         let v = self.blocks.pop_call(v);
-        if f.kind == FrameKind::Destructor {
-            self.blocks.release(v);
-            let (o, owed) = self.dying.pop().expect("a running destructor");
-            self.blocks.after_destructor(o, owed);
-            return Ok(Flow::Go);
+        self.blocks.returned();
+        match f.kind {
+            FrameKind::Destructor => {
+                self.blocks.release_temp(v);
+                let (o, owed) = self.dying.pop().expect("a running destructor");
+                self.blocks.after_destructor(o, owed);
+                return Ok(Flow::Go);
+            }
+            FrameKind::Collected => {
+                self.blocks.release_temp(v);
+                self.blocks.collection_destructor_ends();
+                return Ok(Flow::Go);
+            }
+            _ => {}
         }
         self.returned = f.kept;
         self.stack.push(v);
+        Ok(Flow::Go)
+    }
+
+    /// Begins a cycle collection, PHP's own (due now) or `gc_collect_cycles()`'s (`manual`): its
+    /// destructors run as frames, then it ends ([`Machine::collection_step`]). One with nothing to
+    /// collect gives `gc_collect_cycles()` 0 at once.
+    fn begin_collection(&mut self, manual: bool, line: u32) -> Result<Flow, Refusal> {
+        let walking = !self.walks.is_empty();
+        match self.blocks.collect_begin(manual, walking) {
+            Err(what) => Err(Refusal::at(what, line)),
+            Ok(None) => {
+                if manual {
+                    self.stack.push(Value::Int(0));
+                }
+                Ok(Flow::Go)
+            }
+            Ok(Some(dtors)) => {
+                self.collection = Some(Collection {
+                    dtors,
+                    next: 0,
+                    base: self.frames.len(),
+                    manual,
+                });
+                Ok(Flow::Go)
+            }
+        }
+    }
+
+    /// The next step of the cycle collection running, once its last destructor has gone: the next
+    /// destructor, or its end, which `gc_collect_cycles()` is given the count of.
+    fn collection_step(&mut self, line: u32) -> Result<Flow, Refusal> {
+        let c = self.collection.as_mut().expect("a collection");
+        if let Some(&o) = c.dtors.get(c.next) {
+            c.next += 1;
+            let class = self.blocks.class_of(o);
+            let func = &class.methods[class.dtor.expect("a class with a destructor")];
+            let page = self.page_of(class);
+            self.blocks.collection_destructor_begins();
+            self.enter(
+                page,
+                func,
+                self.stack.len(),
+                Vec::new(),
+                false,
+                Some(o),
+                line,
+            )?;
+            self.frame().kind = FrameKind::Collected;
+            return Ok(Flow::Go);
+        }
+        let c = self.collection.take().expect("a collection");
+        let n = self
+            .blocks
+            .collect_finish()
+            .map_err(|what| Refusal::at(what, line))?;
+        if c.manual {
+            self.stack.push(Value::Int(n));
+        }
         Ok(Flow::Go)
     }
 
@@ -3353,6 +3541,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// it, and no destructor runs after the unwinding. `finally` does not run.
     fn exit(&mut self, status: u8, page: &'static Page, line: u32) {
         self.status = status;
+        self.blocks.gc_ends();
         self.end_at = Some((page, line));
         if self.ending.is_some() {
             self.stopped = true;
@@ -3362,14 +3551,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
         for p in std::mem::take(&mut self.pending) {
             for (_, c) in p.cells {
-                self.blocks.release_cell(c);
+                self.blocks.release_cell_temp(c);
             }
         }
         for c in std::mem::take(&mut self.lists) {
-            self.blocks.release_cell(c);
+            self.blocks.release_cell_temp(c);
         }
         if let Some(c) = self.returned.take() {
-            self.blocks.release_cell(c);
+            self.blocks.release_cell_temp(c);
         }
     }
 
@@ -3396,7 +3585,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             if let Some(c) = f.kept {
                 self.blocks.release_cell(c);
             }
-            if matches!(f.kind, FrameKind::Function | FrameKind::Destructor) {
+            if matches!(f.kind, FrameKind::Function | FrameKind::Destructor | FrameKind::Collected) {
                 let this = self.blocks.remove_var(f.scope, b"this");
                 for &n in &f.code.vars {
                     if let Some(s) = self.blocks.remove_var(f.scope, &f.page.names[n as usize]) {
@@ -3422,7 +3611,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         match f.kind {
             FrameKind::Main => {}
             FrameKind::Include => self.include_ends(),
-            FrameKind::Function | FrameKind::Destructor => {
+            FrameKind::Function | FrameKind::Destructor | FrameKind::Collected => {
                 self.live_calls -= 1;
                 let v = self.blocks.pop_call(Value::Null);
                 self.blocks.release(v);

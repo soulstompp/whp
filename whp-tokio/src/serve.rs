@@ -172,7 +172,7 @@ async fn answer(server: Server, req: Request<Incoming>) -> Result<Response<Body>
     let mut sink = Frames::new(to);
     let store = server.store;
     let request = async move {
-        let result = host::run(store, entry, &mut sink).await;
+        let result = host::run(store, entry, &mut sink, true).await;
         match &result {
             Ok(_) => sink.end(),
             Err(r) => {

@@ -1,0 +1,32 @@
+1: ~1 after
+2: ~2 after
+3: ~3 after
+4: ~4 after
+5: in ~5 after
+6: ~6 after
+7: held ~6 after
+8: mid ~8 after
+9: ~91 ~92 ~93 after
+10: ~101 ~102 after
+11: ~11 ~111 ~112 after
+12: after ~12 1 gc
+13: ~13 ret
+14: ~14 14 after
+16: ~16.1 after ~16.2 
+17: ~17 manual ~17 after
+20: mid ~20 after
+22: ~22 after
+23: same ~23 after
+24: ~24 after
+25: ~25 after
+26: ~262 popped ~261 after
+28: ~DO ~DN after
+29: reassigned ~29 mid ~290 after
+30: kept ~30 after
+31: ~311 item-holds ~312 after
+32: ~32 after
+34: ~DR mid after
+35: ~35 after
+36: swapped ~36b mid ~36a after
+end
+~33 

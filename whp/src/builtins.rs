@@ -138,6 +138,10 @@ pub fn find(name: &[u8]) -> Option<Builtin> {
         b"is_object" => is_object,
         b"spl_object_id" => spl_object_id,
         b"spl_object_hash" => spl_object_hash,
+        b"gc_status" => gc_status,
+        b"gc_enable" => gc_enable,
+        b"gc_disable" => gc_disable,
+        b"gc_enabled" => gc_enabled,
         b"get_class" => get_class,
         b"get_object_vars" => get_object_vars,
         b"array_search" => array_search,
@@ -951,7 +955,7 @@ fn dump_one(
             out.extend_from_slice(b"object(");
             out.extend_from_slice(&b.class_of(o).name);
             out.extend_from_slice(b")#");
-            out.extend_from_slice(Text::of_int(b.object_id(o)).bytes());
+            out.extend_from_slice(Text::of_int(b.shown_id(o, line)?).bytes());
             out.extend_from_slice(b" (");
             out.extend_from_slice(Text::of_int(b.object_len(o) as i64).bytes());
             out.extend_from_slice(b") {\n");
@@ -3173,7 +3177,7 @@ fn spl_object_id(
 ) -> Result<Value, Refusal> {
     arity(args, 1, 1, "spl_object_id", line)?;
     let o = object_arg(args[0], "spl_object_id", line)?;
-    Ok(Value::Int(b.object_id(o)))
+    Ok(Value::Int(b.shown_id(o, line)?))
 }
 
 /// `spl_object_hash($o)`: the object's id in sixteen hex digits, then sixteen zeros, as PHP
@@ -3186,8 +3190,44 @@ fn spl_object_hash(
 ) -> Result<Value, Refusal> {
     arity(args, 1, 1, "spl_object_hash", line)?;
     let o = object_arg(args[0], "spl_object_hash", line)?;
-    let hash = format!("{:016x}{:016x}", b.object_id(o), 0);
+    let hash = format!("{:016x}{:016x}", b.shown_id(o, line)?, 0);
     Ok(made(b, hash.into_bytes()))
+}
+
+/// `gc_status()`: PHP's collector's counts and times.
+fn gc_status(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 0, 0, "gc_status", line)?;
+    b.gc_status(line)
+}
+
+/// `gc_enable()`: PHP collects cycles on its own again.
+fn gc_enable(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    arity(args, 0, 0, "gc_enable", line)?;
+    b.gc_set_enabled(true);
+    Ok(Value::Null)
+}
+
+/// `gc_disable()`: PHP no longer collects cycles on its own, and still counts its roots.
+fn gc_disable(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 0, 0, "gc_disable", line)?;
+    b.gc_set_enabled(false);
+    Ok(Value::Null)
+}
+
+/// `gc_enabled()`: whether PHP collects cycles on its own.
+fn gc_enabled(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    arity(args, 0, 0, "gc_enabled", line)?;
+    Ok(Value::Bool(b.gc_enabled()))
 }
 
 /// `get_class($o)`: the name of the object's class, as declared. With no argument, PHP

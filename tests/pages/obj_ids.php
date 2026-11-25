@@ -22,7 +22,7 @@ echo "20: "; $big = []; for ($i = 0; $i < 3; $i++) { $big[] = new stdClass; } $b
 echo "21: "; class K { public $c; function __construct() { $this->c = new stdClass; } } $k = new K; echo spl_object_id($k), spl_object_id($k->c), "\n";
 echo "22: "; unset($k); $k1 = new stdClass; $k2 = new stdClass; echo spl_object_id($k1), spl_object_id($k2), "\n";
 // 23: in obj_ids_later.php
-// 24: at 5a2
+echo "24: "; $cy = new stdClass; $cy->me = $cy; $cid = spl_object_id($cy); unset($cy); $nc = new stdClass; echo $cid, "/", spl_object_id($nc), "/"; gc_collect_cycles(); $nc2 = new stdClass; echo spl_object_id($nc2), "\n";
 // 25: at 5b1
 echo "26: "; $u1 = new stdClass; var_dump($u1); $u1 = new stdClass; var_dump($u1);
 echo "27: "; class W { public $id; function __construct(public $inner = null) { $this->id = spl_object_id($this); } } $w = new W(new W(new W)); echo $w->id, $w->inner->id, $w->inner->inner->id, "\n";
