@@ -61,6 +61,7 @@ mod compile;
 mod family;
 mod http;
 mod interfaces;
+mod json;
 pub mod lex;
 mod math;
 mod number;
