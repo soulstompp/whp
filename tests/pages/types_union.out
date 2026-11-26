@@ -1,0 +1,53 @@
+1: int(5)
+2: float(5)
+3: int(5)
+4: int(5)
+5: float(5)
+6: float(100)
+7: float(9.223372036854776E+18)
+8: int(1)
+9: TypeError: i_f(): Argument #1 ($x) must be of type int|float, string given, called in @@WHP_CORPUS@@/types_union.php on line 15
+10: int(5)
+11: int(5)
+12: string(7) "1.0E+20"
+13: string(3) "INF"
+14: string(1) "5"
+15: int(1)
+16: int(0)
+17: float(5)
+18: string(1) "5"
+19: float(1)
+20: int(5)
+21: int(5)
+22: int(100)
+23: bool(true)
+24: bool(true)
+25: bool(true)
+26: bool(false)
+27: bool(true)
+28: float(5)
+29: float(5)
+30: bool(true)
+31: string(1) "5"
+32: string(3) "1.5"
+33: bool(true)
+34: int(5)
+35: float(5.5)
+36: bool(true)
+37: bool(false)
+38: int(1)
+39: TypeError: i_false(): Argument #1 ($x) must be of type int|false, string given, called in @@WHP_CORPUS@@/types_union.php on line 45
+40: TypeError: i_false(): Argument #1 ($x) must be of type int|false, float given, called in @@WHP_CORPUS@@/types_union.php on line 46
+41: bool(true)
+42: int(0)
+43: bool(false)
+44: string(1) "1"
+45: string(1) "5"
+46: int(5)
+47: array(0) {
+}
+48: TypeError: i_arr(): Argument #1 ($x) must be of type array|int, string given, called in @@WHP_CORPUS@@/types_union.php on line 54
+49: bool(true)
+50: bool(false)
+51: TypeError: i_f(): Argument #1 ($x) must be of type int|float, null given, called in @@WHP_CORPUS@@/types_union.php on line 57
+52: TypeError: i_s(): Argument #1 ($x) must be of type string|int, null given, called in @@WHP_CORPUS@@/types_union.php on line 58

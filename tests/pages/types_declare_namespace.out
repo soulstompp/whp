@@ -1,0 +1,1 @@
+1: TypeError: A\i(): Argument #1 ($x) must be of type int, string given, called in @@WHP_CORPUS@@/types_declare_namespace.php on line 6

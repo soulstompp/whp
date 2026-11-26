@@ -376,7 +376,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             shown: shown.into(),
         };
         let d = self.blocks.depth();
+        let strict = self.frames.last().is_some_and(|f| f.strict_call);
         match self.fit(&t, v, d, line) {
+            // A call from code in strict mode converts nothing.
+            Ok(new) if strict && std::mem::discriminant(&new) != std::mem::discriminant(&v) => {
+                refuse("a throwable's constructor given another type under strict types")
+            }
             Ok(v) => {
                 self.stack.push(v);
                 Ok(())

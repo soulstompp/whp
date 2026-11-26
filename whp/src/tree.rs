@@ -138,6 +138,19 @@ pub fn classes<'a, 's>(stmts: &'a [Stmt<'s>]) -> Vec<&'a crate::parse::Class<'s>
     out
 }
 
+/// Every statement a page holds, wherever it stands, in the order the page writes them.
+pub fn statements<'a, 's>(stmts: &'a [Stmt<'s>]) -> Vec<&'a Stmt<'s>> {
+    let mut out = Vec::new();
+    let mut stack: Vec<&'a Stmt<'s>> = stmts.iter().rev().collect();
+    let mut inner = Vec::new();
+    while let Some(s) = stack.pop() {
+        out.push(s);
+        stmt_bodies(s, &mut |b| inner.push(b));
+        stack.extend(inner.drain(..).rev());
+    }
+    out
+}
+
 /// The parts of a node with parts of their own, in no order.
 fn children<'a, 's>(n: Node<'a, 's>, out: &mut Vec<Node<'a, 's>>) {
     match n {
@@ -366,6 +379,7 @@ fn stmt_parts<'a, 's>(s: &'a Stmt<'s>, f: &mut impl FnMut(&'a Expr<'s>)) {
             }
         }
         StmtKind::Try { .. } => {}
+        StmtKind::Declare { directives, .. } => directives.iter().for_each(|d| f(&d.value)),
     }
 }
 
@@ -383,7 +397,8 @@ fn stmt_bodies<'a, 's>(s: &'a Stmt<'s>, f: &mut impl FnMut(&'a Stmt<'s>)) {
         | StmtKind::DoWhile { body: b, .. }
         | StmtKind::For { body: b, .. }
         | StmtKind::Foreach { body: b, .. }
-        | StmtKind::Block(b) => body(b),
+        | StmtKind::Block(b)
+        | StmtKind::Declare { block: Some(b), .. } => body(b),
         StmtKind::Function(func) => body(&func.body),
         StmtKind::Switch { cases, .. } => cases.iter().for_each(|(_, b)| body(b)),
         StmtKind::Class(c) => {
@@ -418,7 +433,8 @@ fn stmt_bodies<'a, 's>(s: &'a Stmt<'s>, f: &mut impl FnMut(&'a Stmt<'s>)) {
         | StmtKind::Const(_)
         | StmtKind::Namespace { .. }
         | StmtKind::NamespaceEnd
-        | StmtKind::Use(_) => {}
+        | StmtKind::Use(_)
+        | StmtKind::Declare { block: None, .. } => {}
     }
 }
 
@@ -716,6 +732,10 @@ fn stmt_parts_mut<'a, 's>(
             bodies.extend(f.body.iter_mut());
         }
         StmtKind::Block(b) => bodies.extend(b.iter_mut()),
+        StmtKind::Declare { directives, block, .. } => {
+            out.extend(directives.iter_mut().map(|d| &mut d.value));
+            bodies.extend(block.iter_mut().flatten());
+        }
         StmtKind::Switch { subject, cases } => {
             out.push(subject);
             for (c, b) in cases {

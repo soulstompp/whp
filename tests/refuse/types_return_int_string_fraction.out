@@ -1,0 +1,5 @@
+a
+
+Deprecated: Implicit conversion from float-string "2.5" to int loses precision in @@WHP_CORPUS@@/types_return_int_string_fraction.php on line 2
+int(2)
+b

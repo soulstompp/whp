@@ -14,6 +14,9 @@ use crate::parse::Visibility;
 /// What a value a property's type does not take meets, where the property is not known.
 pub(super) const NOT_ITS_TYPE: &str = "a value a typed property does not take, an error PHP throws";
 
+/// What a value a typed property takes only converted meets, written from code in strict mode.
+const STRICT_PROPERTY: &str = "a value converted to a typed property under strict types";
+
 /// What a float past the int range meets, taken as an int.
 const PAST_THE_RANGE: &str = "a float past the int range taken as an int, an error PHP throws";
 
@@ -183,10 +186,19 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Some(ty) => {
                 let home = self.blocks.value_home(at);
                 // Only a scalar is converted, and a scalar holds nothing to let go of.
+                let strict = self.frames.last().is_some_and(|f| f.page.strict);
                 match self.fit(ty, v, home, line) {
                     Err(r) if r.what == NOT_ITS_TYPE || r.what == PAST_THE_RANGE => {
                         let named = self.prop_shown(at);
                         return Err(misfit(&self.blocks, b"property", &named, ty, v, line));
+                    }
+                    // Code in strict mode converts nothing but an int to a float.
+                    Ok(new)
+                        if strict
+                            && std::mem::discriminant(&new) != std::mem::discriminant(&v)
+                            && !matches!((v, new), (Value::Int(_), Value::Float(_))) =>
+                    {
+                        return Err(Refusal::at(STRICT_PROPERTY, line));
                     }
                     r => r?,
                 }

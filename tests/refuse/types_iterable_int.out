@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: it(): Argument #1 ($x) must be of type Traversable|array, int given, called in @@WHP_CORPUS@@/types_iterable_int.php on line 4 and defined in @@WHP_CORPUS@@/types_iterable_int.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/types_iterable_int.php(4): it(1)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_iterable_int.php on line 2

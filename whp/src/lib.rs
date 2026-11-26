@@ -75,6 +75,7 @@ mod strings;
 mod text;
 mod throwables;
 mod tree;
+mod types;
 mod value;
 
 pub use compile::{Page, compile_page};

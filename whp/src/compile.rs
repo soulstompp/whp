@@ -12,6 +12,7 @@ use crate::builtins;
 use crate::interfaces::OWN;
 use crate::lex::lex;
 use crate::opcache::{Dropped, Plain};
+use crate::types::Declared;
 use crate::parse::{
     AsValue, Attribute, BinOp, CastTo, ClassKind, ClassRef, Expr, Form, IncludeKind, Item, Member,
     MemberName, Modifiers, Param, Part, Pattern, Stmt, StmtKind, Target, Type, UnOp, Visibility,
@@ -181,6 +182,12 @@ pub struct Page {
     /// The superglobals the page names, in the order PHP's compiler meets them: those a request
     /// makes only once a page names them are made as the page begins.
     pub(crate) superglobals: Vec<&'static [u8]>,
+    /// Whether its file declares `strict_types=1`: the mode of every call and return its code
+    /// makes.
+    pub(crate) strict: bool,
+    /// What PHP's server rejects in a page whose shebang line its command line skips: a
+    /// declaration that must come first, after it, and the line.
+    pub(crate) served_unrun: Option<(&'static str, u32)>,
 }
 
 impl Page {
@@ -641,6 +648,10 @@ pub struct Function {
     pub returns_ref: bool,
     /// Its return type.
     pub returns: Returns,
+    /// A function's declared type of each parameter, where it declares one.
+    pub types: Vec<Option<Declared>>,
+    /// A function's declared return type, where it declares one.
+    pub ret: Option<Declared>,
     pub code: Code,
 }
 
@@ -830,6 +841,17 @@ pub enum Op {
     JumpIfNotNullKeep(u32),
     /// Jumps when the parameter was given; its default is computed otherwise.
     JumpIfBound(u32, u32),
+    /// Converts the parameter at this position to its declared type, in the mode of the call,
+    /// once it has taken its default.
+    CheckParam(u32),
+    /// Converts the value about to be returned to the function's declared return type, in the
+    /// mode of the function's file; true where the `return` is written across lines.
+    Returned(bool),
+    /// Runs off the end of a function typed other than `void`: of a `never` one where true.
+    OffTheEnd(bool),
+    /// A page's shebang line, by its literal: printed by PHP's server, skipped by its command
+    /// line.
+    Shebang(u32),
     /// `$this` read where there is none, which PHP throws for.
     NoThis,
     /// Pushes the constant named by its key, `key` (its namespace part lowercased, its last part
@@ -1224,6 +1246,9 @@ fn compiled(
     let resolved = crate::names::resolve(&mut stmts);
     let mut stmts: Vec<Stmt<'_>> = stmts;
     crate::names::write(&mut stmts, &resolved);
+    let shebang = shebang_line(&mut stmts);
+    let (strict, declare_error) = declares(&stmts);
+    let served_unrun = shebang.and_then(|_| served_unrun(&stmts));
     let refuse = |what: String, line: u32| Refusal {
         what,
         file: String::from_utf8_lossy(path).into_owned(),
@@ -1250,6 +1275,7 @@ fn compiled(
         first_unrun(&stmts),
         namespace_error(&stmts),
         resolved.error,
+        declare_error,
     ]
     .into_iter()
     .flatten()
@@ -1280,6 +1306,11 @@ fn compiled(
             top: true,
             ..Default::default()
         };
+        if let Some(line) = shebang {
+            main.at_line(1);
+            let l = pc.lit(Lit::Str(line.into()));
+            main.emit(Op::Shebang(l));
+        }
         let mut hoisted = Vec::new();
         top_classes(&stmts, &mut None, &mut hoisted);
         for (c, ns) in hoisted {
@@ -1325,7 +1356,95 @@ fn compiled(
         modified: None,
         whole,
         superglobals,
+        strict,
+        served_unrun,
     })
+}
+
+/// What a page's `declare(strict_types=…)` and its other directives say, and what PHP rejects in
+/// them, or warns about, with the line: strict mode where one among the page's first statements
+/// is 1; any other placement, a value but a literal 0 or 1, and block mode rejected; a directive
+/// but `strict_types` and `ticks` warned about. The first by its line.
+fn declares(stmts: &[Stmt<'_>]) -> (bool, Option<(&'static str, u32)>) {
+    let mut strict = false;
+    let mut found = Vec::new();
+    for s in crate::tree::statements(stmts) {
+        let StmtKind::Declare {
+            directives,
+            block,
+            place,
+        } = &s.kind
+        else {
+            continue;
+        };
+        for d in directives {
+            match &d.name.to_ascii_lowercase()[..] {
+                b"strict_types" => {
+                    let literal = matches!(d.value, Expr::Int(_) | Expr::Float(_) | Expr::Str(_))
+                        || matches!(&d.value, Expr::Interp(parts, _) if parts.iter().all(|p| matches!(p, Part::Text(_))));
+                    if *place == crate::parse::Place::Later {
+                        found.push((NOT_FIRST, s.line));
+                    } else if block.is_some() {
+                        found.push(("a strict_types declaration in block mode, a compile error PHP raises", s.line));
+                    }
+                    match d.value {
+                        Expr::Int(v @ (0 | 1)) => strict |= v == 1 && *place != crate::parse::Place::Later,
+                        _ if literal => found.push(("a strict_types value but 0 or 1, a compile error PHP raises", s.line)),
+                        _ => found.push(("a strict_types value that is not a literal, a compile error PHP raises", s.line)),
+                    }
+                }
+                b"ticks" => {}
+                _ => found.push(("a declare directive but strict_types and ticks (PHP warns)", s.line)),
+            }
+        }
+    }
+    (strict, found.into_iter().min_by_key(|&(_, line)| line))
+}
+
+/// What a `strict_types` declaration that is not among its page's first statements is refused as.
+const NOT_FIRST: &str = "a strict_types declaration that is not first";
+
+/// Takes a page's shebang line off its first statement, where the page begins with one: PHP's
+/// command line skips it. Gives back the line.
+fn shebang_line<'s>(stmts: &mut Vec<Stmt<'s>>) -> Option<&'s [u8]> {
+    let first = stmts.first_mut()?;
+    let StmtKind::Html(text) = &mut first.kind else {
+        return None;
+    };
+    let whole: &'s [u8] = text;
+    if !whole.starts_with(b"#!") {
+        return None;
+    }
+    let cut = whole.iter().position(|&c| c == b'\n').map_or(whole.len(), |n| n + 1);
+    let (line, rest) = whole.split_at(cut);
+    if rest.is_empty() {
+        stmts.remove(0);
+    } else {
+        *text = rest;
+    }
+    Some(line)
+}
+
+/// What PHP's server rejects in a page whose shebang line was taken off, which its command line
+/// runs: a `strict_types` declaration or a namespace's among its first statements, which must
+/// come before any text.
+fn served_unrun(stmts: &[Stmt<'_>]) -> Option<(&'static str, u32)> {
+    for s in stmts {
+        match &s.kind {
+            StmtKind::Declare { directives, .. }
+                if directives.iter().any(|d| d.name.eq_ignore_ascii_case(b"strict_types")) =>
+            {
+                return Some((NOT_FIRST, s.line));
+            }
+            StmtKind::Declare { block: None, .. } => {}
+            StmtKind::Block(b) if b.is_empty() => {}
+            StmtKind::Namespace { .. } => {
+                return Some(("a namespace after a shebang line, which PHP's server rejects", s.line));
+            }
+            _ => return None,
+        }
+    }
+    None
 }
 
 /// A compiler for the page at `path` whose statements are `stmts`, nothing compiled yet.
@@ -1457,6 +1576,8 @@ struct Emitter {
     null_jumps: Vec<usize>,
     /// The method's return type, which each of its returns is checked against.
     returns: Returns,
+    /// A function's declared return type, which each of its returns is converted to.
+    ret: Option<Declared>,
     /// The try statements open around the next instruction, the innermost last.
     tries: Vec<TryCtx>,
     /// The `FastCall`s a return or a jump made through a `finally` not yet compiled: its try
@@ -3013,11 +3134,19 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             returns_ref: f.by_ref.is_some(),
             in_function: true,
             func: Some(name.clone().into()),
+            ret: f
+                .returns
+                .as_ref()
+                .and_then(|t| crate::types::declared(t, false).ok()),
             ..Default::default()
         };
         if let Some((what, line)) = f.refused {
             e.at_line(line);
             return self.refuse(&e, what);
+        }
+        if let (Some(_), Some(t)) = (f.by_ref, &f.returns) {
+            e.at_line(t.line);
+            return self.refuse(&e, "a typed return by reference");
         }
         let key: Box<[u8]> = name.to_ascii_lowercase().into();
         // One declared when its statement runs is refused there, if it runs.
@@ -3167,13 +3296,20 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     self.expr(e, d)?;
                     e.emit(Op::Store(idx));
                     e.emit(Op::Pop);
+                    // A default naming a constant is converted to its type as the call takes it.
+                    if p.ty.is_some() {
+                        let at = e.line;
+                        e.at_line(p.line);
+                        e.emit(Op::CheckParam(n as u32));
+                        e.at_line(at);
+                    }
                     let here = e.here();
                     e.patch(jump, here);
                 }
                 None if seen_default => {
                     return self.refuse(
                         e,
-                        "a required parameter after an optional one, a deprecation PHP prints",
+                        "an optional parameter before a required one (PHP deprecates)",
                     );
                 }
                 None => required = n + 1,
@@ -3202,6 +3338,18 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 e.at_line(end);
             }
             self.check_return(e);
+            // Running off the end of a function typed other than `void` throws there.
+            match &e.ret {
+                Some(t) if t.has(crate::types::NEVER) => {
+                    e.at_line(end);
+                    e.emit(Op::OffTheEnd(true));
+                }
+                Some(t) if !t.has(crate::types::VOID) => {
+                    e.at_line(end);
+                    e.emit(Op::OffTheEnd(false));
+                }
+                _ => {}
+            }
             e.emit(Op::Return);
         }
         let mut named: Vec<&[u8]> = Vec::new();
@@ -3230,6 +3378,11 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             required,
             returns_ref: e.returns_ref,
             returns: e.returns,
+            types: given
+                .iter()
+                .map(|p| p.ty.as_ref().and_then(|t| crate::types::declared(t, true).ok()))
+                .collect(),
+            ret: e.ret.clone(),
             code,
         })
     }
@@ -3309,6 +3462,12 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 let l = self.lit(Lit::Str((*text).into()));
                 e.emit(Op::Lit(l));
                 e.emit(Op::Echo);
+            }
+            // A directive does nothing as it runs; a block's statements run.
+            StmtKind::Declare { block, .. } => {
+                if let Some(b) = block {
+                    self.body(e, b)?;
+                }
             }
             StmtKind::Echo(args) => {
                 for a in args {
@@ -3547,6 +3706,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     }
                 }
                 self.check_return(e);
+                if x.is_some() && e.ret.as_ref().is_some_and(|t| !t.has(crate::types::VOID)) {
+                    e.at_line(s.line);
+                    e.emit(Op::Returned(s.end != s.line));
+                }
                 // A return passes every `finally` around it, innermost first.
                 self.leave_tries(e, 0, true);
                 e.emit(Op::Return);
@@ -6158,8 +6321,9 @@ fn namespace_error(stmts: &[Stmt<'_>]) -> Option<(&'static str, u32)> {
                 inside = *braced;
             }
             StmtKind::NamespaceEnd => inside = false,
-            // An empty statement, a `?>` among them, is no code.
+            // An empty statement, a `?>` among them, is no code, nor is a `declare`.
             StmtKind::Block(b) if b.is_empty() => {}
+            StmtKind::Declare { block: None, .. } => {}
             _ => {
                 if braced_page == Some(true) && !inside {
                     return Some(("code outside a braced namespace", s.line));
@@ -6272,6 +6436,7 @@ fn unrun_stmt(s: &Stmt<'_>, ctx: Ctx) -> Option<(&'static str, u32)> {
                 })
         }),
         StmtKind::Block(b) => body(b),
+        StmtKind::Declare { block, .. } => block.as_deref().and_then(body),
         StmtKind::Switch { subject, cases } => unrun_expr(subject).or_else(|| {
             cases
                 .iter()
@@ -6971,6 +7136,11 @@ fn stmt_vars<'s>(s: &Stmt<'s>, out: &mut Naming<'_, 's>) {
         | StmtKind::Namespace { .. }
         | StmtKind::NamespaceEnd
         | StmtKind::Use(_) => {}
+        StmtKind::Declare { block, .. } => {
+            if let Some(b) = block {
+                walk_vars(b, out);
+            }
+        }
         StmtKind::Function(f) => {
             if out.deep {
                 walk_vars(&f.body, out);

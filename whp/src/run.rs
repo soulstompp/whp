@@ -12,6 +12,7 @@
 //! and nothing in it borrows anything of the request's, so a request moves between threads whole.
 
 mod arguments;
+mod binding;
 mod cloning;
 mod constants;
 mod drive;
@@ -368,6 +369,9 @@ struct Frame {
     included: Option<IncludeKind>,
     /// How many of the machine's calls, lists and copies under way were there when it began.
     marks: Marks,
+    /// Whether the call that began the frame was made from code in strict mode, whose mode a
+    /// parameter's default is converted in.
+    strict_call: bool,
 }
 
 /// How long the machine's lists of what its instructions have under way were when a frame
@@ -1222,6 +1226,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             func: None,
             included: None,
             marks: Marks::default(),
+            strict_call: false,
         });
         self.page_statics.push(Vec::new());
         self.end_at = Some((entry, 0));
@@ -2056,6 +2061,20 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 unset?;
             }
             Op::CheckReturn(returns) => self.check_return(returns, line)?,
+            Op::CheckParam(n) => self.check_param(n as usize)?,
+            Op::Returned(across) => self.returned(across, line)?,
+            Op::OffTheEnd(never) => self.off_the_end(never, line)?,
+            // PHP's command line skips a page's shebang line; its server prints it as text, and
+            // rejects a declaration after it that must come first.
+            Op::Shebang(i) if matches!(self.host, Host::Served(_)) => {
+                if let Some((what, at)) = f.page.served_unrun {
+                    return Err(Refusal::at(what, at));
+                }
+                let v = lit(&f.page.lits[i as usize]);
+                let piece = self.echoed(v, line)?;
+                emit(&self.blocks, &mut self.out_bytes, sink, piece, line)?;
+            }
+            Op::Shebang(_) => {}
             Op::Echo if self.own_text(0, line)? => {}
             Op::Print if self.own_text(0, line)? => {}
             Op::Echo => {
@@ -2947,6 +2966,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         func: None,
                         included: Some(kind),
                         marks: self.marks(),
+                        strict_call: false,
                     });
                     self.page_statics.push(Vec::new());
                     // The superglobals it names that the request has not made are made first.
@@ -3255,7 +3275,17 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 // A promoted parameter's type is its parameter's too: the argument is converted
                 // as the parameter takes it.
                 let fitted = self.fit_at(at, v, line)?;
-                if std::mem::discriminant(&fitted) != std::mem::discriminant(&v) {
+                let changed = std::mem::discriminant(&fitted) != std::mem::discriminant(&v);
+                if changed
+                    && f.strict_call
+                    && !matches!((v, fitted), (Value::Int(_), Value::Float(_)))
+                {
+                    return Err(Refusal::at(
+                        "a promoted parameter's argument converted under strict types",
+                        line,
+                    ));
+                }
+                if changed {
                     self.blocks.set_var(f.scope, name(n), fitted);
                 }
                 self.blocks.write(at, fitted, line)?;
@@ -4858,6 +4888,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     ) -> Result<(), Refusal> {
         let argc = self.stack.len() - at;
         let too_few = (argc < func.required).then(|| self.too_few(func, argc, line));
+        let caller = self.frames.last().map(|f| f.page);
+        let strict = caller.is_some_and(|p| p.strict);
         if self.live_calls + 1 >= DEEPEST {
             return Err(Refusal::at(
                 "a call deeper than PHP's memory_limit allows",
@@ -4911,8 +4943,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             func: Some((func, argc as u32)),
             included: None,
             marks: self.marks(),
+            strict_call: strict,
         });
-        // PHP throws inside the call, at the parameter left out, in the page that declares it.
+        // Each argument is converted to its parameter's type, in the mode of the call, in order;
+        // PHP throws inside the call, at the first parameter not taking its argument, then at the
+        // parameter left out, in the page that declares it.
+        let from = caller.map_or(&b""[..], |p| &p.path[..]);
+        if self.typed_args(page, func, (scope, argc), strict, (from, line))? {
+            return Ok(());
+        }
         if let Some(r) = too_few {
             self.throw_named(r, None, func.lines[argc])?;
         }

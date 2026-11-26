@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: b(): Argument #1 ($x) must be of type bool, int given, called in @@WHP_CORPUS@@/types_strict_bool_int.php on line 5 and defined in @@WHP_CORPUS@@/types_strict_bool_int.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/types_strict_bool_int.php(5): b(1)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_strict_bool_int.php on line 3

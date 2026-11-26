@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: r(): Argument #1 ($x) must be of type int, string given, called in @@WHP_CORPUS@@/types_byref_string.php on line 5 and defined in @@WHP_CORPUS@@/types_byref_string.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/types_byref_string.php(5): r('abc')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_byref_string.php on line 2

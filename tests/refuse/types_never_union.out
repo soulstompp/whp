@@ -1,0 +1,4 @@
+
+Fatal error: never can only be used as a standalone type in @@WHP_CORPUS@@/types_never_union.php on line 2
+Stack trace:
+#0 {main}

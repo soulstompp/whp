@@ -9,6 +9,9 @@ use super::*;
 use crate::builtins::{case_name, is_enum};
 use crate::throwables;
 
+/// What a TypeError's message holds where it names the call it was given in.
+const CALLED_IN: &[u8] = b", called in ";
+
 /// The bytes of a string argument a trace shows: those past them are written `...`.
 const SHOWN_STRING: usize = 15;
 
@@ -201,7 +204,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 out.extend_from_slice(b": ");
                 out.extend_from_slice(&message);
             }
-            out.extend_from_slice(b" in ");
+            // A TypeError naming the call it was given in names where it is defined after it.
+            let find = |k: &[u8]| self.declared_class(k);
+            let defined = message.windows(CALLED_IN.len()).any(|w| w == CALLED_IN)
+                && crate::family::is_a(&find, b.class_of(x), b"typeerror");
+            out.extend_from_slice(if defined { b" and defined in " } else { b" in " });
             if let Value::Str(f) = self.own_prop(x, throwables::FILE) {
                 out.extend_from_slice(b.bytes(f));
             }

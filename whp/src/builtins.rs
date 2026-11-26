@@ -31,7 +31,7 @@ pub use constants::{PhpValue, php_constant, php_defines, php_folds, php_refuses}
 const TYPE_ERROR: &[u8] = b"TypeError";
 const VALUE_ERROR: &[u8] = b"ValueError";
 
-pub use signatures::{framed, misfit, param_name};
+pub use signatures::{framed, misfit, param_name, strict_misfit};
 
 /// The functions PHP has, by lowercased name, as PHP 8.5.11 lists them (`functions.txt`).
 static PHP_FUNCTIONS: LazyLock<HashSet<&'static [u8]>> = LazyLock::new(|| {

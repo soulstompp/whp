@@ -1,0 +1,4 @@
+
+Fatal error: null cannot be marked as nullable in @@WHP_CORPUS@@/types_nullable_null.php on line 2
+Stack trace:
+#0 {main}

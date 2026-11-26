@@ -1,3 +1,3 @@
 <?php
-function f($a): string { return $a; } // refused here
+function f($a): string { return $a; }
 echo f('x'), "\n";

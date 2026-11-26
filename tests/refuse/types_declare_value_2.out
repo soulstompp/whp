@@ -1,0 +1,4 @@
+
+Fatal error: strict_types declaration must have 0 or 1 as its value in @@WHP_CORPUS@@/types_declare_value_2.php on line 2
+Stack trace:
+#0 {main}

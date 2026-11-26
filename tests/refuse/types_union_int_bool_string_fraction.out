@@ -1,0 +1,5 @@
+a
+
+Deprecated: Implicit conversion from float-string "5.5" to int loses precision in @@WHP_CORPUS@@/types_union_int_bool_string_fraction.php on line 2
+int(5)
+b

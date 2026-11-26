@@ -1,0 +1,6 @@
+1: v NULL
+2: v NULL
+3: Exception: thrown
+4: n TypeError: nr(): never-returning function must not implicitly return
+5: Exception: loop
+6: exit

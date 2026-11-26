@@ -1,0 +1,4 @@
+
+Fatal error: A function with return type must return a value in @@WHP_CORPUS@@/types_return_missing_value.php on line 2
+Stack trace:
+#0 {main}

@@ -47,6 +47,42 @@ thread_local! {
     static IN_NAMESPACE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The names a `use const` of the block being parsed has imported so far, as written.
     static CONST_ALIASES: std::cell::RefCell<Vec<Vec<u8>>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Where a `declare` read next at the page's top level stands among its statements.
+    static LEADING: std::cell::Cell<Place> = const { std::cell::Cell::new(Place::First) };
+}
+
+/// Where a `declare` stands: among the page's first statements, which only `declare`s and empty
+/// statements come before; there, with a shebang line before them; or anywhere else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    First,
+    AfterShebang,
+    Later,
+}
+
+/// Marks a `declare` read at the page's top level with where it stands, and notes whether the
+/// statement `s`, begun by token `first`, leaves the statements after it among the first:
+/// another `declare`, an empty statement, or a shebang line alone as the page's first.
+fn lead(s: &mut Stmt<'_>, first: Tok<'_>, page_first: bool) {
+    let here = LEADING.with(|l| l.get());
+    match &mut s.kind {
+        StmtKind::Declare { place, block, .. } => {
+            *place = here;
+            if block.is_some() {
+                LEADING.with(|l| l.set(Place::Later));
+            }
+        }
+        StmtKind::Block(b)
+            if b.is_empty() && matches!(first.kind, Kind::Char(b';') | Kind::CloseTag) => {}
+        StmtKind::Html(text)
+            if page_first
+                && text.starts_with(b"#!")
+                && text.iter().position(|&c| c == b'\n').is_some_and(|n| n + 1 == text.len()) =>
+        {
+            LEADING.with(|l| l.set(Place::AfterShebang));
+        }
+        _ => LEADING.with(|l| l.set(Place::Later)),
+    }
 }
 
 /// Whether a `use const` of the block being parsed has imported `name` so far.
@@ -104,11 +140,12 @@ fn nested<'a, 's: 'a, T>(
     r
 }
 
-/// A statement, and the line it begins on.
+/// A statement, the line it begins on and the line of its last token.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stmt<'s> {
     pub line: u32,
     pub kind: StmtKind<'s>,
+    pub end: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -184,6 +221,21 @@ pub enum StmtKind<'s> {
     NamespaceEnd,
     /// `use …;` at the page's top level: the names it imports, in the order it writes them.
     Use(Vec<Import<'s>>),
+    /// `declare(…)`: its directives in order, the statements of its block where it has one, and
+    /// where it stands.
+    Declare {
+        directives: Vec<Directive<'s>>,
+        block: Option<Vec<Stmt<'s>>>,
+        place: Place,
+    },
+}
+
+/// One directive of a `declare`: its name as written, its value and the line of its name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Directive<'s> {
+    pub name: &'s [u8],
+    pub value: Expr<'s>,
+    pub line: u32,
 }
 
 /// What a `use` imports a name as: a class (or a namespace, as a prefix), a function or a
@@ -276,6 +328,23 @@ pub struct Type<'s> {
     pub name: &'s [u8],
     pub nullable: bool,
     pub line: u32,
+}
+
+/// A type a function's parameter or return declares, as written: its names in order, whether it
+/// is written `?T`, what in it whp does not run or PHP cannot read, and the line it begins on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypeDecl<'s> {
+    pub names: Vec<TypeName<'s>>,
+    pub nullable: bool,
+    pub unrun: Option<&'static str>,
+    pub line: u32,
+}
+
+/// A name in a type, as written, and whether it is unqualified.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TypeName<'s> {
+    pub text: &'s [u8],
+    pub plain: bool,
 }
 
 /// One attribute of a `#[…]`: its name, its arguments, and the line of its `#[`.
@@ -407,6 +476,8 @@ pub enum TraitRule<'s> {
 pub struct Function<'s> {
     pub name: &'s [u8],
     pub params: Vec<Param<'s>>,
+    /// Its return type, as written.
+    pub returns: Option<TypeDecl<'s>>,
     pub body: Vec<Stmt<'s>>,
     pub line: u32,
     /// The line of its closing `}`, where a call that runs off its end returns.
@@ -420,11 +491,15 @@ pub struct Function<'s> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Param<'s> {
     pub name: &'s [u8],
+    /// Its type, as written: none for a method's, which [`MethodParam`] holds.
+    pub ty: Option<TypeDecl<'s>>,
     /// The line of its name, where PHP reports a call that leaves it out.
     pub line: u32,
     pub default: Option<Expr<'s>>,
     /// The line of the `&` before the name, when the parameter is taken by reference.
     pub by_ref: Option<u32>,
+    /// Whether its default names a constant, which PHP reads as the call takes the default.
+    pub default_names: bool,
 }
 
 /// An item of an array literal: its key if it names one, and its value.
@@ -773,6 +848,7 @@ pub fn parse_page<'s>(toks: &[Tok<'s>]) -> (Vec<Stmt<'s>>, Option<ParseError>) {
     PEAK.with(|p| p.set(0));
     IN_NAMESPACE.with(|n| n.set(false));
     CONST_ALIASES.with(|c| c.borrow_mut().clear());
+    LEADING.with(|l| l.set(Place::First));
     let mut stmts: Vec<Stmt<'s>> = Vec::new();
     top_statements(&mut input, &mut stmts, false);
     if let Some(line) = OVER.with(|o| o.take()) {
@@ -816,7 +892,9 @@ fn top_statements<'s>(i: &mut In<'_, 's>, out: &mut Vec<Stmt<'s>>, braced: bool)
                     name,
                     braced: has_body,
                 },
+                end: first.line,
             });
+            LEADING.with(|l| l.set(Place::Later));
             IN_NAMESPACE.with(|n| n.set(name.is_some()));
             CONST_ALIASES.with(|c| c.borrow_mut().clear());
             if has_body {
@@ -829,6 +907,7 @@ fn top_statements<'s>(i: &mut In<'_, 's>, out: &mut Vec<Stmt<'s>>, braced: bool)
                     Ok(close) => out.push(Stmt {
                         line: close.line,
                         kind: StmtKind::NamespaceEnd,
+                        end: close.line,
                     }),
                     Err(_) => return,
                 }
@@ -845,7 +924,10 @@ fn top_statements<'s>(i: &mut In<'_, 's>, out: &mut Vec<Stmt<'s>>, braced: bool)
             statement.parse_next(i)
         };
         match parsed {
-            Ok(s) => out.push(s),
+            Ok(mut s) => {
+                lead(&mut s, first, out.is_empty() && !braced);
+                out.push(s);
+            }
             Err(_) => {
                 *i = start;
                 return;
@@ -1039,6 +1121,7 @@ fn statement_here<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
     let Some(first) = i.first().copied() else {
         return fail.parse_next(i);
     };
+    let before = *i;
     fits(i, 1)?;
     let kind = match first.kind {
         Kind::InlineHtml => any.map(|t: Tok<'s>| StmtKind::Html(t.text)).parse_next(i),
@@ -1081,6 +1164,7 @@ fn statement_here<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
                 .parse_next(i)
         }
         Kind::Keyword(Kw::Try) => try_statement(i),
+        Kind::Keyword(Kw::Declare) => declare_statement(i),
         _ if class_ahead(i) => class_declaration.map(StmtKind::Class).parse_next(i),
         Kind::Char(b'{') => block.map(StmtKind::Block).parse_next(i),
         Kind::Char(b';') | Kind::CloseTag => end.map(|_| StmtKind::Block(Vec::new())).parse_next(i),
@@ -1094,6 +1178,49 @@ fn statement_here<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
     Ok(Stmt {
         line: first.line,
         kind,
+        end: last_line(before, i),
+    })
+}
+
+/// The line of the last token read from `before` to `now`.
+fn last_line(before: In<'_, '_>, now: &In<'_, '_>) -> u32 {
+    let used = before.len() - now.len();
+    before.get(used.wrapping_sub(1)).map_or(0, |t| t.line)
+}
+
+/// declare_statement: `declare(name = value, …)`, then `;`, one statement, or `: … enddeclare;`.
+fn declare_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
+    kw(Kw::Declare).parse_next(i)?;
+    let directive = |i: &mut In<'_, 's>| -> PResult<Directive<'s>> {
+        let name = kind(Kind::String).parse_next(i)?;
+        ch(b'=').parse_next(i)?;
+        let value = value_within(3).parse_next(i)?;
+        Ok(Directive {
+            name: name.text,
+            value,
+            line: name.line,
+        })
+    };
+    let directives = delimited(
+        ch(b'('),
+        separated(1.., items_within(2, directive), ch(b',')),
+        ch(b')'),
+    )
+    .parse_next(i)?;
+    let block = if opt(ch(b':')).parse_next(i)?.is_some() {
+        let body = inner_within(i, 6)?;
+        (kw(Kw::EndDeclare), end).parse_next(i)?;
+        Some(body)
+    } else if matches!(i.first().map(|t| t.kind), Some(Kind::Char(b';') | Kind::CloseTag)) {
+        end(i)?;
+        None
+    } else {
+        Some(body_within(i, 4)?)
+    };
+    Ok(StmtKind::Declare {
+        directives,
+        block,
+        place: Place::Later,
     })
 }
 
@@ -1367,6 +1494,7 @@ fn const_statement<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
     Ok(Stmt {
         line: first.line,
         kind: StmtKind::Const(items),
+        end: first.line,
     })
 }
 
@@ -1466,6 +1594,7 @@ fn use_statement<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
     Ok(Stmt {
         line: first.line,
         kind: StmtKind::Use(imports),
+        end: first.line,
     })
 }
 
@@ -1548,33 +1677,34 @@ fn jump(i: &mut In<'_, '_>) -> PResult<u32> {
     }
 }
 
-/// function_declaration: `function name($a, $b = default) { … }`. Types on the parameters or the
-/// return are parsed so that the function can be refused by name.
+/// function_declaration: `function name(T $a, $b = default): R { … }`, with what whp refuses in
+/// its signature, or PHP rejects as it compiles it, noted.
 fn function_declaration<'s>(i: &mut In<'_, 's>) -> PResult<Function<'s>> {
     let name = any.verify(|t: &Tok<'_>| function_name(t.kind));
     let (f, by_ref, name) = (kw(Kw::Function), amp, name).parse_next(i)?;
-    let params: Vec<(Param<'s>, Option<u32>)> = delimited(
+    let params: Vec<Param<'s>> = delimited(
         ch(b'('),
         terminated(separated(0.., items_within(5, param), ch(b',')), opt(ch(b','))),
         ch(b')'),
     )
     .parse_next(i)?;
-    let returns = opt(preceded(ch(b':'), type_declaration)).parse_next(i)?;
+    let returns = opt(preceded(ch(b':'), type_decl)).parse_next(i)?;
     // `function & name ( parameters ) : type {` and the statements so far.
     let (body, close): (Vec<Stmt<'s>>, Tok<'s>) = (
         preceded(ch(b'{'), |i: &mut In<'_, 's>| inner_within(i, 11)),
         ch(b'}'),
     )
         .parse_next(i)?;
-    let typed = params.iter().find_map(|(_, t)| *t).or(returns);
+    let refused = crate::types::signature_error(&params, returns.as_ref(), &body, f.line);
     Ok(Function {
         name: name.text,
-        params: params.into_iter().map(|(p, _)| p).collect(),
+        params,
+        returns,
         body,
         line: f.line,
         end: close.line,
         by_ref,
-        refused: typed.map(|line| ("type declarations", line)),
+        refused,
     })
 }
 
@@ -1583,43 +1713,101 @@ fn function_name(k: Kind) -> bool {
     matches!(k, Kind::String | Kind::Keyword(Kw::Readonly))
 }
 
-/// A parameter, and the line of its type if it has one.
-fn param<'s>(i: &mut In<'_, 's>) -> PResult<(Param<'s>, Option<u32>)> {
-    let typed = opt(type_declaration).parse_next(i)?;
+/// A parameter: its type, `&`, its name and its default.
+fn param<'s>(i: &mut In<'_, 's>) -> PResult<Param<'s>> {
+    let ty = opt(type_decl).parse_next(i)?;
     let by_ref = amp(i)?;
-    let line = i.first().map_or(0, |t| t.line);
+    // PHP reports a typed parameter at its type's line.
+    let line = ty
+        .as_ref()
+        .map_or_else(|| i.first().map_or(0, |t| t.line), |t| t.line);
     let name = variable_name(i)?;
+    let before = *i;
     let default = opt(preceded(ch(b'='), value_within(3))).parse_next(i)?;
-    Ok((
-        Param {
-            name,
-            line,
-            default,
-            by_ref,
-        },
-        typed,
-    ))
+    let written = &before[..before.len() - i.len()];
+    Ok(Param {
+        name,
+        ty,
+        line,
+        default,
+        by_ref,
+        default_names: written.iter().any(names_constant),
+    })
 }
 
-/// type_declaration: a type's names with `?`, `|` and `&` among them. Gives back its line.
-fn type_declaration(i: &mut In<'_, '_>) -> PResult<u32> {
-    let toks: Vec<Tok<'_>> = repeat(
-        1..,
-        any.verify(|t: &Tok<'_>| {
-            matches!(
-                t.kind,
-                Kind::String
-                    | Kind::NameQualified
-                    | Kind::NameFullyQualified
-                    | Kind::Keyword(Kw::Array | Kw::Callable | Kw::Static)
-                    | Kind::Char(b'?' | b'|')
-                    | Kind::AmpNotVar
-            )
-        }),
-    )
-    .parse_next(i)?;
-    Ok(toks[0].line)
+/// Whether a token of a default names a constant, which PHP reads as the call takes the default:
+/// a name but `true`, `false` and `null`.
+fn names_constant(t: &Tok<'_>) -> bool {
+    let named = matches!(
+        t.kind,
+        Kind::String | Kind::NameQualified | Kind::NameFullyQualified | Kind::NameRelative
+    );
+    let text = t.text.strip_prefix(b"\\").unwrap_or(t.text);
+    named && ![&b"true"[..], b"false", b"null"].iter().any(|w| text.eq_ignore_ascii_case(w))
 }
+
+/// A name a type may hold: a name, qualified or not, `array`, `callable` or `static`.
+fn type_name<'s>(i: &mut In<'_, 's>) -> PResult<TypeName<'s>> {
+    any.verify_map(|t: Tok<'s>| match t.kind {
+        Kind::String | Kind::Keyword(Kw::Array | Kw::Callable | Kw::Static) => Some(TypeName {
+            text: t.text,
+            plain: true,
+        }),
+        Kind::NameQualified | Kind::NameFullyQualified | Kind::NameRelative => Some(TypeName {
+            text: t.text,
+            plain: false,
+        }),
+        _ => None,
+    })
+    .parse_next(i)
+}
+
+/// type_decl: a type, `?T`, a union of types with `|`, an intersection with `&`, or a union of
+/// intersections in parentheses. An intersection, and a `?T` in a union, which PHP cannot
+/// parse, are read through and marked.
+fn type_decl<'s>(i: &mut In<'_, 's>) -> PResult<TypeDecl<'s>> {
+    let Some(first) = i.first().copied() else {
+        return fail.parse_next(i);
+    };
+    let nullable = opt(ch(b'?')).parse_next(i)?.is_some();
+    let mut unrun = None;
+    let mut names = Vec::new();
+    loop {
+        if opt(ch(b'(')).parse_next(i)?.is_some() {
+            names.push(type_name(i)?);
+            while opt(kind(Kind::AmpNotVar)).parse_next(i)?.is_some() {
+                names.push(type_name(i)?);
+            }
+            ch(b')').parse_next(i)?;
+            unrun = unrun.or(Some(INTERSECTION));
+        } else {
+            names.push(type_name(i)?);
+        }
+        if opt(kind(Kind::AmpNotVar)).parse_next(i)?.is_some() {
+            unrun = unrun.or(Some(INTERSECTION));
+            continue;
+        }
+        if opt(ch(b'|')).parse_next(i)?.is_some() {
+            if nullable {
+                unrun = unrun.or(Some(NULLABLE_UNION));
+            }
+            continue;
+        }
+        break;
+    }
+    Ok(TypeDecl {
+        names,
+        nullable,
+        unrun,
+        line: first.line,
+    })
+}
+
+/// What a type with `&` in it is refused as.
+pub const INTERSECTION: &str = "intersection types";
+
+/// What a `?T` in a union is refused as.
+pub const NULLABLE_UNION: &str = "a nullable type in a union, which PHP cannot parse";
 
 /// A type of one name or its nullable form: `int`, `?Foo`, `self`, `static`, `array`.
 fn single_type<'s>(i: &mut In<'_, 's>) -> PResult<Type<'s>> {
@@ -1993,6 +2181,8 @@ fn method_param<'s>(i: &mut In<'_, 's>) -> PResult<MethodParam<'s>> {
     let default = opt(preceded(ch(b'='), value_within(3))).parse_next(i)?;
     Ok(MethodParam {
         param: Param {
+            ty: None,
+            default_names: false,
             name,
             line,
             default,
@@ -3680,12 +3870,32 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_function_is_refused_by_name() {
-        let stmts = try_parse("<?php\nfunction f(int $a): string { return 'x'; }").unwrap();
+    fn a_function_declares_its_types() {
+        let stmts = try_parse("<?php\nfunction f(?int $a, int|string $b): string { return 'x'; }").unwrap();
         let StmtKind::Function(f) = &stmts[0].kind else {
             panic!()
         };
-        assert_eq!(f.refused, Some(("type declarations", 2)));
+        assert_eq!(f.refused, None);
+        let a = f.params[0].ty.as_ref().expect("a type");
+        assert!(a.nullable);
+        assert_eq!(f.params[1].ty.as_ref().map(|t| t.names.len()), Some(2));
+        assert_eq!(f.returns.as_ref().map(|t| t.names[0].text), Some(&b"string"[..]));
+    }
+
+    #[test]
+    fn a_type_php_rejects_is_refused_by_name() {
+        for (src, what) in [
+            ("<?php\nfunction f(int|INT $a) {}", "a type naming one kind twice, a compile error PHP raises"),
+            ("<?php\nfunction f(?int|string $a) {}", NULLABLE_UNION),
+            ("<?php\nfunction f(A&B $a) {}", INTERSECTION),
+            ("<?php\nfunction f(): void { return 1; }", "a void function returning a value, a compile error PHP raises"),
+        ] {
+            let stmts = try_parse(src).unwrap();
+            let StmtKind::Function(f) = &stmts[0].kind else {
+                panic!()
+            };
+            assert_eq!(f.refused, Some((what, 2)), "{src}");
+        }
     }
 
     fn class(src: &str) -> Class<'_> {

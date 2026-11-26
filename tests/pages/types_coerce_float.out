@@ -1,0 +1,31 @@
+1: float(5)
+2: float(0)
+3: float(9.223372036854776E+18)
+4: float(9.223372036854776E+18)
+5: float(9007199254740992)
+6: float(1.5)
+7: float(-0)
+8: float(NAN)
+9: float(INF)
+10: float(5)
+11: float(1.5)
+12: float(0.5)
+13: float(5)
+14: float(0)
+15: float(100)
+16: float(0.01)
+17: float(INF)
+18: float(-INF)
+19: float(9.223372036854776E+18)
+20: float(10)
+21: TypeError: f(): Argument #1 ($x) must be of type float, string given, called in @@WHP_CORPUS@@/types_coerce_float.php on line 24
+22: TypeError: f(): Argument #1 ($x) must be of type float, string given, called in @@WHP_CORPUS@@/types_coerce_float.php on line 25
+23: TypeError: f(): Argument #1 ($x) must be of type float, string given, called in @@WHP_CORPUS@@/types_coerce_float.php on line 26
+24: TypeError: f(): Argument #1 ($x) must be of type float, string given, called in @@WHP_CORPUS@@/types_coerce_float.php on line 27
+25: TypeError: f(): Argument #1 ($x) must be of type float, string given, called in @@WHP_CORPUS@@/types_coerce_float.php on line 28
+26: TypeError: f(): Argument #1 ($x) must be of type float, string given, called in @@WHP_CORPUS@@/types_coerce_float.php on line 29
+27: float(1)
+28: float(0)
+29: TypeError: f(): Argument #1 ($x) must be of type float, null given, called in @@WHP_CORPUS@@/types_coerce_float.php on line 32
+30: TypeError: f(): Argument #1 ($x) must be of type float, array given, called in @@WHP_CORPUS@@/types_coerce_float.php on line 33
+31: int(5)

@@ -1,0 +1,4 @@
+
+Fatal error: never cannot be used as a parameter type in @@WHP_CORPUS@@/types_never_param.php on line 2
+Stack trace:
+#0 {main}

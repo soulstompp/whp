@@ -1,0 +1,5 @@
+a
+
+Warning: unexpected NAN value was coerced to bool in @@WHP_CORPUS@@/types_bool_nan.php on line 2
+bool(true)
+b

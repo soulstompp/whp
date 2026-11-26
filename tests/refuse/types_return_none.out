@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: r(): Return value must be of type int, none returned in @@WHP_CORPUS@@/types_return_none.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/types_return_none.php(4): r()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_return_none.php on line 2

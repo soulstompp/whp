@@ -1,0 +1,5 @@
+a
+
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/types_int_float_fraction.php on line 2
+int(1)
+b

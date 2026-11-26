@@ -1,0 +1,4 @@
+
+Fatal error: A function with return type must return a value (did you mean "return null;" instead of "return;"?) in @@WHP_CORPUS@@/types_nullable_return_missing_value.php on line 2
+Stack trace:
+#0 {main}

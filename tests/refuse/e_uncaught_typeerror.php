@@ -1,3 +1,3 @@
 <?php
-function typed(int $x) { return $x; } // refused here
+function typed(int $x) { return $x; }
 echo typed("abc"), "\n";

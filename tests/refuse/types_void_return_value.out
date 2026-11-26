@@ -1,0 +1,4 @@
+
+Fatal error: A void function must not return a value in @@WHP_CORPUS@@/types_void_return_value.php on line 2
+Stack trace:
+#0 {main}

@@ -278,6 +278,33 @@ pub fn misfit(b: &Blocks, name: &[u8], args: &[Value], line: u32) -> Option<(usi
     None
 }
 
+/// The position of the first argument of `args` the built-in of lowercased `name` takes only by
+/// converting it, which strict types do not: a scalar of another kind than its parameter's, an
+/// int to a float aside, or null where it takes none. The first, where whp has no signature of
+/// the built-in.
+pub fn strict_misfit(b: &Blocks, name: &[u8], args: &[Value]) -> Option<usize> {
+    use Value as V;
+    let Some(s) = signature(name) else {
+        return (!args.is_empty()).then_some(0);
+    };
+    let most = s.params.len();
+    args.iter().enumerate().position(|(n, &v)| {
+        let Some(&(_, takes)) = s.params.get(n).or(s.params.get(most.wrapping_sub(1))) else {
+            return false;
+        };
+        match (takes, v) {
+            (Int | NullInt | Rounding, V::Int(_)) => false,
+            (NullInt | NullStr, V::Null) => false,
+            (Float | Num, V::Int(_) | V::Float(_)) => false,
+            (Str | NullStr, V::Str(_)) => false,
+            (Bool, V::Bool(_)) => false,
+            (Rounding, V::Object(_)) => false,
+            (Int | NullInt | Rounding | Float | Num | Str | NullStr | Bool, _) => true,
+            (t, v) => !matches!(fit(b, v, t), Fit::Takes),
+        }
+    })
+}
+
 /// `implode`'s checks: one argument must be the array; of two, the separator is a string, or
 /// an array where the other is not one.
 fn imploded(b: &Blocks, args: &[Value], line: u32) -> Option<(usize, Refusal)> {

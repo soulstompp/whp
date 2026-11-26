@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: A\i(): Argument #1 ($x) must be of type int, string given, called in @@WHP_CORPUS@@/types_namespaced.php on line 5 and defined in @@WHP_CORPUS@@/types_namespaced.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/types_namespaced.php(5): A\i('x')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_namespaced.php on line 3

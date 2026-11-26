@@ -981,6 +981,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         ) {
             return Ok(false);
         }
+        // Under strict types an object is no string; the call's checks meet it.
+        if self.frames.last().is_some_and(|f| f.page.strict) {
+            return Ok(false);
+        }
         let at = self.stack.len() - argc;
         let depth = |p: usize| argc - 1 - p;
         // PHP reads a built-in's arguments in order, and calls no `__toString` past one it
@@ -1100,6 +1104,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         // A string return type takes a scalar converted, as a return outside strict types does.
         if returns == Returns::Str && matches!(v, Value::Int(_) | Value::Float(_) | Value::Bool(_))
         {
+            if self.frames.last().is_some_and(|f| f.page.strict) {
+                return Err(Refusal::at(
+                    "a value converted to a method's return type under strict types",
+                    line,
+                ));
+            }
             let s = self.text_returned(line)?;
             self.stack.push(s);
             return Ok(());

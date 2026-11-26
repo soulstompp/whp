@@ -7,6 +7,10 @@
 
 use super::*;
 
+/// What a built-in's argument meets, under strict types, where its parameter takes it only
+/// converted.
+const STRICT_BUILTIN: &str = "a built-in's argument of another type under strict types";
+
 /// Whether a function found is one of PHP's built-ins.
 fn builtin(callee: Callee) -> bool {
     matches!(
@@ -46,7 +50,21 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 *v = self.blocks.cell_value(c);
             }
         }
-        let r = match builtins::misfit(&self.blocks, key, &shown, line) {
+        // Under strict types a built-in's argument of another kind is PHP's TypeError, which whp
+        // does not throw yet, where PHP throws nothing before it.
+        let strict = self
+            .frames
+            .last()
+            .is_some_and(|f| f.page.strict)
+            .then(|| builtins::strict_misfit(&self.blocks, key, &shown))
+            .flatten();
+        let misfit = builtins::misfit(&self.blocks, key, &shown, line);
+        if let Some(s) = strict
+            && misfit.as_ref().is_none_or(|&(k, _)| k > s)
+        {
+            return Err(Refusal::at(STRICT_BUILTIN, line));
+        }
+        let r = match misfit {
             Some((_, r)) => r,
             // `get_class()` outside a class.
             None if key == b"get_class"
