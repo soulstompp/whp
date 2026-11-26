@@ -255,8 +255,16 @@ fn serve(args: ServeArgs) -> ExitCode {
     };
     #[cfg(not(feature = "round"))]
     let _ = &args.round;
+    let env: &'static [(Vec<u8>, Vec<u8>)] = Box::leak(
+        std::env::vars_os()
+            .map(|(k, v)| (k.into_vec(), v.into_vec()))
+            .collect::<Vec<_>>()
+            .into_boxed_slice(),
+    );
     let server = serve::Server {
         store,
+        addr: args.addr,
+        env,
         #[cfg(feature = "round")]
         log,
     };
@@ -264,7 +272,7 @@ fn serve(args: ServeArgs) -> ExitCode {
         Ok(r) => r,
         Err(code) => return code,
     };
-    match runtime.block_on(serve::listen(server, args.addr)) {
+    match runtime.block_on(serve::listen(server)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("whp: serving at {}: {e}", args.addr);

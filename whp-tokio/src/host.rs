@@ -8,7 +8,7 @@ use std::io::Write;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use whp::{CommandLine, Outcome, Page, Refusal, Request, Step, Store, Wait};
+use whp::{CommandLine, HttpRequest, Outcome, Page, Refusal, Request, Step, Store, Wait};
 
 use crate::store::FileStore;
 
@@ -84,7 +84,7 @@ pub async fn page(
             (p, 1)
         }
     };
-    match run(store, entry, sink, Some(filled)).await {
+    match run(store, entry, sink, Fill::CommandLine(filled)).await {
         Ok(mut served) => {
             served.waits += waited;
             Ok(served)
@@ -96,24 +96,30 @@ pub async fn page(
     }
 }
 
-/// Runs `entry` to its end, writing it to `sink`: filled as the command line `filled` gives it,
-/// its working directory the store's root; or, with none, served by `whp serve`, its working
-/// directory its own directory, as PHP's server has it.
+/// What fills a request: the command line, or the HTTP request `whp serve` read.
+pub enum Fill {
+    CommandLine(CommandLine),
+    Http(Box<HttpRequest>),
+}
+
+/// Runs `entry` to its end, writing it to `sink`: filled as the command line gives it, its
+/// working directory the store's root; or served by `whp serve`, filled from the HTTP request,
+/// its working directory its own directory, as PHP's server has it.
 pub async fn run(
     store: &'static FileStore,
     entry: &'static Page,
     sink: &mut (dyn Write + Send),
-    filled: Option<CommandLine>,
+    filled: Fill,
 ) -> Result<Served, Refused> {
     let mut waits = 0;
     let refused = |refusal: Refusal, waits: u64| Refused { refusal, waits };
     let mut request = Request::new(store, entry);
     match filled {
-        Some(given) => {
+        Fill::CommandLine(given) => {
             request.command_line(given);
             request.in_dir(store.root().as_os_str().as_encoded_bytes());
         }
-        None => request.served(),
+        Fill::Http(given) => request.http(*given),
     }
     loop {
         let step = request.resume(sink).map_err(|r| refused(r, waits))?;

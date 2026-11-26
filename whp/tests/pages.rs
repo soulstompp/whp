@@ -665,11 +665,11 @@ fn an_uncaught_message_not_utf8_is_printed_as_phps_server_prints_it() {
     assert_eq!(String::from_utf8_lossy(&got), want);
 }
 
-/// Under `whp serve` nothing fills the superglobals: a page that reaches one, or `$GLOBALS` as a
-/// whole, is refused at the line that does, by name; `$argv` and `$argc` are plain variables, as
-/// under PHP's server.
+/// Served with no HTTP request given, nothing fills the superglobals: a page that reaches one, or
+/// `$GLOBALS` as a whole, is refused at the line that does, by name; `$argv` and `$argc` are
+/// plain variables, as under PHP's server.
 #[test]
-fn the_superglobals_are_refused_under_whp_serve() {
+fn the_superglobals_are_refused_where_the_host_fills_none() {
     let store = Files::default();
     let served = |src: &str| {
         let page: &'static Page =
@@ -686,25 +686,117 @@ fn the_superglobals_are_refused_under_whp_serve() {
         };
         (String::from_utf8_lossy(&got).into_owned(), result)
     };
+    let unfilled = ", which the request's host does not fill";
     for (src, what, line) in [
-        ("<?php\necho 'a';\necho $_GET['x'] ?? 'b';", "$_GET under whp serve", 3),
+        ("<?php\necho 'a';\necho $_GET['x'] ?? 'b';", "$_GET", 3),
         (
             "<?php\necho 'a';\nfunction f() { return count($_SERVER); }\necho f();",
-            "$_SERVER under whp serve",
+            "$_SERVER",
             3,
         ),
-        ("<?php\necho 'a';\necho count($GLOBALS);", "$GLOBALS as a whole under whp serve", 3),
+        ("<?php\necho 'a';\necho count($GLOBALS);", "$GLOBALS as a whole", 3),
         (
             "<?php\necho 'a';\n$n = '_ENV';\necho isset($$n) ? 'y' : 'n';",
-            "$_ENV under whp serve",
+            "$_ENV",
             4,
         ),
     ] {
         let (out, result) = served(src);
         let r = result.expect_err(src);
-        assert_eq!((out.as_str(), r.what.as_str(), r.line), ("a", what, line), "{src}");
+        let what = format!("{what}{unfilled}");
+        assert_eq!((out.as_str(), r.what.as_str(), r.line), ("a", what.as_str(), line), "{src}");
     }
     let (out, result) = served("<?php echo isset($argv) ? 'y' : 'n', isset($argc) ? 'y' : 'n';");
     assert!(result.is_ok());
     assert_eq!(out, "nn");
+}
+
+/// What `whp serve` hands a request fills it as PHP's server fills it: `$_SERVER` in its order,
+/// with the headers joined and keyed and the credentials read; `$_GET` and `$_COOKIE` read off the
+/// query and the `Cookie` header; `$_REQUEST` the two merged; `$GLOBALS` holding the four made for
+/// every request, then the rest as the page names them. A request holding more input variables
+/// than PHP takes is refused before its page.
+#[test]
+fn an_http_request_fills_the_superglobals_as_phps_server_does() {
+    let store = Files::default();
+    let given = |query: &str, headers: &[(&str, &str)]| whp::HttpRequest {
+        document_root: b"/w".to_vec(),
+        remote_addr: b"127.0.0.1".to_vec(),
+        remote_port: 40000,
+        software: b"whp/test".to_vec(),
+        protocol: b"HTTP/1.0".to_vec(),
+        server_name: b"127.0.0.1".to_vec(),
+        server_port: 8000,
+        target: format!("/s.php/x?{query}").into_bytes(),
+        method: b"GET".to_vec(),
+        script_name: b"/s.php".to_vec(),
+        path_info: Some(b"/x".to_vec()),
+        query: query.as_bytes().to_vec(),
+        headers: headers
+            .iter()
+            .map(|(n, v)| (n.as_bytes().to_vec(), v.as_bytes().to_vec()))
+            .collect(),
+        env: vec![(b"X".to_vec(), b"1".to_vec())],
+        time: std::time::Duration::from_secs(1_700_000_000),
+    };
+    let served = |src: &str, http: whp::HttpRequest| {
+        let page: &'static Page =
+            Box::leak(Box::new(compile_page(b"/w/s.php", src.as_bytes()).unwrap()));
+        let mut got = Vec::new();
+        let mut request = Request::new(&store, page);
+        request.http(http);
+        let result = loop {
+            match request.resume(&mut got) {
+                Ok(Step::Done(_)) => break Ok(()),
+                Ok(_) => {}
+                Err(r) => break Err(r),
+            }
+        };
+        (String::from_utf8_lossy(&got).into_owned(), result)
+    };
+    let page = concat!(
+        "<?php\n",
+        "echo implode(',', array_keys($GLOBALS)), \"\\n\";\n",
+        "foreach ($_SERVER as $k => $v) echo $k, '=', $v, \"\\n\";\n",
+        "echo json_encode([$_GET, $_COOKIE, $_REQUEST, $_ENV]), \"\\n\";\n",
+    );
+    let headers = [
+        ("Host", "h"),
+        ("X-Foo", "1"),
+        ("Cookie", "a=c; c[]=1; a=2; g=%41+b"),
+        ("x-foo", "2"),
+        ("Content-Type", "t"),
+        ("Proxy", "p"),
+        ("Authorization", "Basic dXNlcjpwYXNz"),
+    ];
+    let (out, result) = served(page, given("a=g&b.c[d]=1&e[]=x&e[]=y", &headers));
+    assert!(result.is_ok(), "{result:?}");
+    let want = concat!(
+        "_GET,_POST,_COOKIE,_FILES,_SERVER,_REQUEST,_ENV\n",
+        "DOCUMENT_ROOT=/w\nREMOTE_ADDR=127.0.0.1\nREMOTE_PORT=40000\nSERVER_SOFTWARE=whp/test\n",
+        "SERVER_PROTOCOL=HTTP/1.0\nSERVER_NAME=127.0.0.1\nSERVER_PORT=8000\n",
+        "REQUEST_URI=/s.php/x?a=g&b.c[d]=1&e[]=x&e[]=y\nREQUEST_METHOD=GET\nSCRIPT_NAME=/s.php\n",
+        "SCRIPT_FILENAME=/w/s.php\nPATH_INFO=/x\nPHP_SELF=/s.php/x\n",
+        "QUERY_STRING=a=g&b.c[d]=1&e[]=x&e[]=y\n",
+        "HTTP_HOST=h\nHTTP_X_FOO=1, 2\nHTTP_COOKIE=a=c; c[]=1; a=2; g=%41+b\n",
+        "CONTENT_TYPE=t\nHTTP_CONTENT_TYPE=t\nHTTP_AUTHORIZATION=Basic dXNlcjpwYXNz\n",
+        "PHP_AUTH_USER=user\nPHP_AUTH_PW=pass\nREQUEST_TIME_FLOAT=1700000000\nREQUEST_TIME=1700000000\n",
+        "[{\"a\":\"g\",\"b_c\":{\"d\":\"1\"},\"e\":[\"x\",\"y\"]},",
+        "{\"a\":\"c\",\"c\":[\"1\"],\"g\":\"A+b\"},",
+        "{\"a\":\"c\",\"b_c\":{\"d\":\"1\"},\"e\":[\"x\",\"y\"],\"c\":[\"1\"],\"g\":\"A+b\"},",
+        "{\"X\":\"1\"}]\n",
+    );
+    assert_eq!(out, want);
+
+    let bare = "<?php echo implode(',', array_keys($GLOBALS)), isset($argv) ? 'y' : 'n';";
+    let (out, result) = served(bare, given("", &[]));
+    assert!(result.is_ok());
+    assert_eq!(out, "_GET,_POST,_COOKIE,_FILESn");
+
+    let many = vec!["v=1"; 1001].join("&");
+    let (out, result) = served(page, given(&many, &[]));
+    let r = result.expect_err("a query past max_input_vars");
+    assert_eq!((out.as_str(), r.what.as_str(), r.line), ("", "more input variables than max_input_vars", 0));
+    let (_, result) = served(page, given(&vec!["v=1"; 1000].join("&"), &[]));
+    assert!(result.is_ok());
 }

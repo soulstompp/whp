@@ -59,6 +59,7 @@ mod block;
 mod builtins;
 mod compile;
 mod family;
+mod http;
 mod interfaces;
 pub mod lex;
 mod number;
@@ -72,6 +73,7 @@ mod tree;
 mod value;
 
 pub use compile::{Page, compile_page};
+pub use http::HttpRequest;
 pub use run::{CommandLine, Outcome, Request, Step, Wait, run};
 pub use store::Store;
 

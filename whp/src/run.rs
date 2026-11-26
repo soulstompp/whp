@@ -34,6 +34,7 @@ use std::time::Duration;
 use hashbrown::{HashMap, HashSet};
 
 use crate::Refusal;
+use crate::http::{self, HttpRequest};
 use crate::block::{At, Blocks, CYCLE_COLLECTION, Held, Owed};
 use crate::builtins;
 use crate::compile::{
@@ -131,19 +132,41 @@ pub struct CommandLine {
     pub time: Duration,
 }
 
-/// What fills a request's superglobals, `$argv` and `$argc`: the command line, `whp serve`, or
-/// nothing. The command line fills them; under the others a page that reaches one is refused.
+/// What fills a request's superglobals, `$argv` and `$argc`: the command line, `whp serve` with
+/// the HTTP request, or nothing. Under `whp serve` with no request given, as under nothing, a page
+/// that reaches one is refused.
 #[derive(Debug, Clone, Default)]
 enum Host {
     #[default]
     None,
     CommandLine(CommandLine),
-    Served,
+    Served(Option<Box<HttpRequest>>),
 }
 
 /// The superglobals PHP's command line makes for every request, after `$argv` and `$argc`, in
 /// its order; the others are made once a page that names them begins.
 const MADE_FIRST: [&[u8]; 5] = [b"_GET", b"_POST", b"_COOKIE", b"_FILES", b"_SERVER"];
+
+/// The superglobals PHP's server makes for every request, in its order; the others are made once
+/// a page that names them begins.
+const SERVED_FIRST: [&[u8]; 4] = [b"_GET", b"_POST", b"_COOKIE", b"_FILES"];
+
+/// The query's input variables, or the refusal of a query holding more than PHP takes.
+fn served_get(given: &HttpRequest) -> Result<Vec<http::Var>, Refusal> {
+    http::query_vars(&given.query).ok_or_else(|| Refusal::at(http::TOO_MANY_VARS, 0))
+}
+
+/// The `Cookie` header's input variables, or the refusal of one holding more than PHP takes.
+fn served_cookies(given: &HttpRequest) -> Result<Vec<http::Var>, Refusal> {
+    let header = http::header(&given.headers, b"cookie").unwrap_or_default();
+    http::cookie_vars(&header).ok_or_else(|| Refusal::at(http::TOO_MANY_VARS, 0))
+}
+
+/// `REQUEST_TIME_FLOAT` and `REQUEST_TIME` of a request that began at `time`.
+fn request_time(time: Duration) -> (Value, Value) {
+    let float = time.as_secs() as f64 + f64::from(time.subsec_micros()) / 1_000_000.0;
+    (Value::Float(float), Value::Int(time.as_secs() as i64))
+}
 
 /// Whether an environment variable's name is one PHP keeps in `$_ENV` and `$_SERVER`: not empty,
 /// and with no space, `.`, `[` or `=` in it.
@@ -200,13 +223,24 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
     /// Tells the request it is served by `whp serve`, as PHP's server serves a page: it prints
     /// errors as HTML, and runs a page through OPcache once the page's file is two seconds old
     /// ([`Page::modified_at`]), and the request refuses what OPcache answers otherwise.
-    /// Nothing fills its superglobals: a page that reaches one, or `$GLOBALS` as a whole, is
-    /// refused.
+    /// Until [`Request::http`] gives it the HTTP request, nothing fills its superglobals: a page
+    /// that reaches one, or `$GLOBALS` as a whole, is refused.
     pub fn served(&mut self) {
-        self.machine.host = Host::Served;
+        self.machine.host = Host::Served(None);
         self.machine.opcache.on = opcache::ENABLE;
         self.machine.blocks.serve();
         self.machine.html_errors = true;
+    }
+
+    /// Tells the request it is served by `whp serve`, as [`Request::served`] does, and gives it
+    /// the HTTP request, which fills its superglobals as PHP's server fills them, before it first
+    /// runs: `$_GET`, `$_POST`, `$_COOKIE` and `$_FILES` for every request, and `$_SERVER`,
+    /// `$_ENV` and `$_REQUEST` once a page that names them begins. `$argv` and `$argc` are plain
+    /// variables. A request whose query or cookies hold more input variables than PHP takes is
+    /// refused before its page.
+    pub fn http(&mut self, given: HttpRequest) {
+        self.served();
+        self.machine.host = Host::Served(Some(Box::new(given)));
     }
 
     /// Hands the request the page it waited on, which its include runs when it resumes. The
@@ -1166,24 +1200,27 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         self.entry = Some(entry);
     }
 
-    /// What the command line gives the request, taken out for its variables to be made of it and
-    /// given back after: none where the request is not on the command line.
-    fn take_command_line(&mut self) -> Option<CommandLine> {
+    /// Makes the variables the request's host gives every request, in PHP's order: on the
+    /// command line `$argv` and `$argc`, then the superglobals of [`MADE_FIRST`]; under `whp
+    /// serve` those of [`SERVED_FIRST`], `$_GET` and `$_COOKIE` read off the request. A request
+    /// holding more input variables than PHP takes is refused here, before its page.
+    fn fill(&mut self) -> Result<(), Refusal> {
         match std::mem::take(&mut self.host) {
-            Host::CommandLine(given) => Some(given),
-            other => {
-                self.host = other;
-                None
+            Host::CommandLine(given) => {
+                self.fill_command_line(&given);
+                self.host = Host::CommandLine(given);
             }
+            Host::Served(Some(given)) => {
+                let filled = self.fill_served(&given);
+                self.host = Host::Served(Some(given));
+                filled?;
+            }
+            other => self.host = other,
         }
+        Ok(())
     }
 
-    /// Makes the variables the command line gives every request, in PHP's order: `$argv` and
-    /// `$argc`, then the superglobals of [`MADE_FIRST`].
-    fn fill(&mut self) {
-        let Some(given) = self.take_command_line() else {
-            return;
-        };
+    fn fill_command_line(&mut self, given: &CommandLine) {
         let argv = self.blocks.new_array(0);
         for a in std::iter::once(&given.path).chain(&given.args) {
             let s = self.blocks.adopt(0, a.clone());
@@ -1196,23 +1233,36 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         self.blocks.set_var(0, b"argc", argc);
         for name in MADE_FIRST {
             let v = match name {
-                b"_SERVER" => self.server(&given, argv, argc),
+                b"_SERVER" => self.server(given, argv, argc),
                 _ => Value::Array(self.blocks.new_array(0)),
             };
             self.blocks.set_var(0, name, v);
             self.made.push(name);
         }
-        self.host = Host::CommandLine(given);
+    }
+
+    fn fill_served(&mut self, given: &HttpRequest) -> Result<(), Refusal> {
+        let get = self.input_array(served_get(given)?, false);
+        let cookies = self.input_array(served_cookies(given)?, true);
+        for name in SERVED_FIRST {
+            let v = match name {
+                b"_GET" => Value::Array(get),
+                b"_COOKIE" => Value::Array(cookies),
+                _ => Value::Array(self.blocks.new_array(0)),
+            };
+            self.blocks.set_var(0, name, v);
+            self.made.push(name);
+        }
+        Ok(())
     }
 
     /// `$_SERVER` as the command line makes it: the environment, then the page's path as written
     /// four times, the document root, the request's time twice, and `$argv` and `$argc`, each
     /// written over a variable of the environment of its name where there is one.
     fn server(&mut self, given: &CommandLine, argv: ArrayRef, argc: Value) -> Value {
-        let server = self.env(given);
+        let server = self.env(&given.env);
         let path = Value::Str(self.blocks.adopt(0, given.path.clone()));
-        let time = given.time;
-        let float = time.as_secs() as f64 + f64::from(time.subsec_micros()) / 1_000_000.0;
+        let (float, int) = request_time(given.time);
         self.blocks.share(Value::Array(argv));
         let keys: [(&'static [u8], Value); 9] = [
             (b"PHP_SELF", path),
@@ -1220,8 +1270,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             (b"SCRIPT_FILENAME", path),
             (b"PATH_TRANSLATED", path),
             (b"DOCUMENT_ROOT", Value::Str(Str::Page(b""))),
-            (b"REQUEST_TIME_FLOAT", Value::Float(float)),
-            (b"REQUEST_TIME", Value::Int(time.as_secs() as i64)),
+            (b"REQUEST_TIME_FLOAT", float),
+            (b"REQUEST_TIME", int),
             (b"argv", Value::Array(argv)),
             (b"argc", argc),
         ];
@@ -1233,12 +1283,61 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         Value::Array(server)
     }
 
+    /// `$_SERVER` as PHP's server makes it: the served directory, the connection, the server, the
+    /// request line and where its path found the page, the query, the headers and the
+    /// credentials they carry, and the request's time twice. It holds no environment.
+    fn served_server(&mut self, given: &HttpRequest) -> Value {
+        let server = self.blocks.new_array(0);
+        let mut script_filename = given.document_root.clone();
+        script_filename.extend_from_slice(&given.script_name);
+        let mut php_self = given.script_name.clone();
+        php_self.extend(given.path_info.iter().flatten());
+        let mut keys: Vec<(Vec<u8>, Vec<u8>)> = vec![
+            (b"DOCUMENT_ROOT".to_vec(), given.document_root.clone()),
+            (b"REMOTE_ADDR".to_vec(), given.remote_addr.clone()),
+            (b"REMOTE_PORT".to_vec(), given.remote_port.to_string().into_bytes()),
+            (b"SERVER_SOFTWARE".to_vec(), given.software.clone()),
+            (b"SERVER_PROTOCOL".to_vec(), given.protocol.clone()),
+            (b"SERVER_NAME".to_vec(), given.server_name.clone()),
+            (b"SERVER_PORT".to_vec(), given.server_port.to_string().into_bytes()),
+            (b"REQUEST_URI".to_vec(), given.target.clone()),
+            (b"REQUEST_METHOD".to_vec(), given.method.clone()),
+            (b"SCRIPT_NAME".to_vec(), given.script_name.clone()),
+            (b"SCRIPT_FILENAME".to_vec(), script_filename),
+        ];
+        if let Some(info) = &given.path_info {
+            keys.push((b"PATH_INFO".to_vec(), info.clone()));
+        }
+        keys.push((b"PHP_SELF".to_vec(), php_self));
+        if !given.query.is_empty() {
+            keys.push((b"QUERY_STRING".to_vec(), given.query.clone()));
+        }
+        keys.extend(http::header_keys(&given.headers));
+        if let Some(auth) = http::header(&given.headers, b"authorization") {
+            keys.extend(http::auth_keys(&auth).into_iter().map(|(k, v)| (k.to_vec(), v)));
+        }
+        for (k, v) in keys {
+            let k = Key::Str(self.blocks.adopt(0, k));
+            let v = Value::Str(self.blocks.adopt(0, v));
+            self.blocks
+                .set(server, k, v, 0)
+                .expect("a key of $_SERVER is always set");
+        }
+        let (float, int) = request_time(given.time);
+        for (k, v) in [(&b"REQUEST_TIME_FLOAT"[..], float), (b"REQUEST_TIME", int)] {
+            self.blocks
+                .set(server, Key::Str(Str::Page(k)), v, 0)
+                .expect("a key of $_SERVER is always set");
+        }
+        Value::Array(server)
+    }
+
     /// The environment as `$_ENV` holds it, in the request's block: each variable PHP keeps, in
     /// the order the process received them, a name given twice holding its last value at its
     /// first place, and a name written as a whole decimal int an int key.
-    fn env(&mut self, given: &CommandLine) -> ArrayRef {
+    fn env(&mut self, vars: &[(Vec<u8>, Vec<u8>)]) -> ArrayRef {
         let env = self.blocks.new_array(0);
-        for (name, value) in given.env.iter().filter(|(n, _)| kept_env_name(n)) {
+        for (name, value) in vars.iter().filter(|(n, _)| kept_env_name(n)) {
             let key = match crate::value::int_key(name) {
                 Some(i) => Key::Int(i),
                 None => Key::Str(self.blocks.adopt(0, name.clone())),
@@ -1251,35 +1350,112 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         env
     }
 
+    /// An input variable's name or key as an array's key: a whole decimal int an int key.
+    fn input_key(&mut self, name: &[u8]) -> Key {
+        match crate::value::int_key(name) {
+            Some(i) => Key::Int(i),
+            None => Key::Str(self.blocks.adopt(0, name.to_vec())),
+        }
+    }
+
+    /// The array PHP makes of a source's input variables, in the request's block: each in turn
+    /// written at its name and keys, a later one written over an earlier, an array made where a
+    /// key holds none, and an empty key appending (dropped where the array takes no next key). With
+    /// `first_wins`, as for cookies, a name with no keys that is already set is skipped.
+    fn input_array(&mut self, vars: Vec<http::Var>, first_wins: bool) -> ArrayRef {
+        let root = self.blocks.new_array(0);
+        for var in vars {
+            let top = self.input_key(&var.top);
+            if var.keys.is_empty() && first_wins && self.blocks.get(root, top).is_some() {
+                continue;
+            }
+            let mut at = (root, Some(top));
+            for key in var.keys {
+                let Some(inner) = self.input_sub_array(at.0, at.1) else {
+                    break;
+                };
+                at = (inner, key.map(|k| self.input_key(&k)));
+            }
+            let v = Value::Str(self.blocks.adopt(0, var.value));
+            let _ = match at.1 {
+                Some(k) => self.blocks.set(at.0, k, v, 0),
+                None => self.blocks.push(at.0, v, 0).map(|_| ()),
+            };
+        }
+        root
+    }
+
+    /// The array at `key` of `array`, made there where it holds none, or appended where `key` is
+    /// none: none where the array takes no next key.
+    fn input_sub_array(&mut self, array: ArrayRef, key: Option<Key>) -> Option<ArrayRef> {
+        if let Some(k) = key
+            && let Some(Value::Array(a)) = self.blocks.get(array, k)
+        {
+            return Some(a);
+        }
+        let new = self.blocks.new_array(0);
+        match key {
+            Some(k) => self.blocks.set(array, k, Value::Array(new), 0).ok()?,
+            None => {
+                self.blocks.push(array, Value::Array(new), 0).ok()?;
+            }
+        }
+        Some(new)
+    }
+
+    /// Writes `from`'s entries into `into`, as `$_REQUEST` takes each source over the one before:
+    /// where both hold an array at a key, the one into the other, and otherwise `from`'s value in
+    /// the key's place.
+    fn input_merge(&mut self, into: ArrayRef, from: ArrayRef) {
+        for (k, v) in self.blocks.entries(from) {
+            if let (Some(Value::Array(a)), Value::Array(b)) = (self.blocks.get(into, k), v) {
+                self.input_merge(a, b);
+                continue;
+            }
+            self.blocks.share(v);
+            let _ = self.blocks.set(into, k, v, 0);
+        }
+    }
+
     /// Makes the superglobals `page` names that the request makes only once a page names them,
     /// in the order the page names them, each once a request: on the command line, `$_ENV` and
-    /// `$_REQUEST`.
+    /// `$_REQUEST`; under `whp serve` `$_SERVER` too, and `$_REQUEST` made of the request's own
+    /// query and cookies, whatever the page wrote since.
     fn superglobals_of(&mut self, page: &'static Page) {
-        let Some(given) = self.take_command_line() else {
-            return;
-        };
+        let host = std::mem::take(&mut self.host);
         for &name in &page.superglobals {
             if self.made.contains(&name) {
                 continue;
             }
-            let v = match name {
-                b"_ENV" => Value::Array(self.env(&given)),
-                b"_REQUEST" => Value::Array(self.blocks.new_array(0)),
+            let v = match (&host, name) {
+                (Host::CommandLine(given), b"_ENV") => Value::Array(self.env(&given.env)),
+                (Host::CommandLine(_), b"_REQUEST") => Value::Array(self.blocks.new_array(0)),
+                (Host::Served(Some(given)), b"_SERVER") => self.served_server(given),
+                (Host::Served(Some(given)), b"_ENV") => Value::Array(self.env(&given.env)),
+                (Host::Served(Some(given)), b"_REQUEST") => {
+                    // The fill read both sources whole before the page began.
+                    let get = served_get(given).unwrap_or_default();
+                    let cookies = served_cookies(given).unwrap_or_default();
+                    let request = self.input_array(get, false);
+                    let cookies = self.input_array(cookies, true);
+                    self.input_merge(request, cookies);
+                    self.blocks.release_temp(Value::Array(cookies));
+                    Value::Array(request)
+                }
                 _ => continue,
             };
             self.blocks.set_var(0, name, v);
             self.made.push(name);
         }
-        self.host = Host::CommandLine(given);
+        self.host = host;
     }
 
     /// What a request whose host does not fill the superglobals is refused as where it reaches
     /// `what`: a superglobal, or `$GLOBALS` as a whole.
     fn unfilled(&self, what: &str, line: u32) -> Result<(), Refusal> {
         match self.host {
-            Host::CommandLine(_) => Ok(()),
-            Host::Served => Err(Refusal::at(format!("{what} under whp serve"), line)),
-            Host::None => Err(Refusal::at(
+            Host::CommandLine(_) | Host::Served(Some(_)) => Ok(()),
+            Host::Served(None) | Host::None => Err(Refusal::at(
                 format!("{what}, which the request's host does not fill"),
                 line,
             )),
@@ -1390,7 +1566,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if !self.started {
             self.started = true;
             let entry = self.frames[0].page;
-            self.fill();
+            self.fill().map_err(|r| r.in_file(&entry.path))?;
             self.superglobals_of(entry);
             // The request's variables are walked at its end in the order they were made, the
             // superglobals first, then the entry page's in the order its code first names them,
