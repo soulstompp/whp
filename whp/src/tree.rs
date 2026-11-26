@@ -305,7 +305,12 @@ fn target_parts<'a, 's>(t: &'a AsValue<'s>, f: &mut impl FnMut(&'a Expr<'s>)) {
 /// Each expression a statement holds directly, outside the statements it holds.
 fn stmt_parts<'a, 's>(s: &'a Stmt<'s>, f: &mut impl FnMut(&'a Expr<'s>)) {
     match &s.kind {
-        StmtKind::Html(_) | StmtKind::Break(_) | StmtKind::Continue(_) | StmtKind::Block(_) => {}
+        StmtKind::Html(_)
+        | StmtKind::Break(_)
+        | StmtKind::Continue(_)
+        | StmtKind::Block(_)
+        | StmtKind::Namespace { .. }
+        | StmtKind::NamespaceEnd => {}
         StmtKind::Echo(xs) | StmtKind::Unset(xs) | StmtKind::Global(xs) => {
             xs.iter().for_each(&mut *f)
         }
@@ -409,7 +414,9 @@ fn stmt_bodies<'a, 's>(s: &'a Stmt<'s>, f: &mut impl FnMut(&'a Stmt<'s>)) {
         | StmtKind::Return(_)
         | StmtKind::Unset(_)
         | StmtKind::Static(_)
-        | StmtKind::Global(_) => {}
+        | StmtKind::Global(_)
+        | StmtKind::Namespace { .. }
+        | StmtKind::NamespaceEnd => {}
     }
 }
 
@@ -625,7 +632,11 @@ fn stmt_parts_mut<'a, 's>(
 ) {
     let line = s.line;
     match &mut s.kind {
-        StmtKind::Html(_) | StmtKind::Break(_) | StmtKind::Continue(_) => {}
+        StmtKind::Html(_)
+        | StmtKind::Break(_)
+        | StmtKind::Continue(_)
+        | StmtKind::Namespace { .. }
+        | StmtKind::NamespaceEnd => {}
         StmtKind::Echo(xs) | StmtKind::Unset(xs) => out.extend(xs.iter_mut()),
         StmtKind::Global(xs) => {
             xs.retain(|x| !matches!(x, Expr::Var(name, _) if is_superglobal(name)));

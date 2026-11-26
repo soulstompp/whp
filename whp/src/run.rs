@@ -514,7 +514,11 @@ struct Machine<'s, S: Store + ?Sized> {
     pieces: Vec<Piece>,
     /// What the last built-in wrote to the page.
     printed: Vec<u8>,
+    /// The functions declared, by their full names lowercased.
     functions: HashMap<&'static [u8], (&'static Page, &'static Function)>,
+    /// The namespaced functions, by their full names lowercased, that a call of their name in
+    /// their namespace found missing and fell back from to the global function.
+    fell_back: HashSet<&'static [u8]>,
     /// The classes declared, by lowercased name, each with the run of a page that declared it and
     /// that page, whose names its methods' code reads.
     classes: HashMap<&'static [u8], (&'static Class, u32, &'static Page)>,
@@ -924,6 +928,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             pieces: Vec::new(),
             printed: Vec::new(),
             functions: HashMap::new(),
+            fell_back: HashSet::new(),
             classes: HashMap::new(),
             declared: Vec::new(),
             declared_at: Vec::new(),
@@ -980,14 +985,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         self.page_ranks
             .entry(std::ptr::from_ref(page) as usize)
             .or_insert(next);
-        for f in &page.functions {
-            if self.functions.contains_key(&*f.key) {
-                return Err(Refusal::at(
-                    format!("declaring {}() again", String::from_utf8_lossy(&f.name)),
-                    line,
-                ));
-            }
-            self.functions.insert(&f.key, (page, f));
+        for f in page.functions.iter().filter(|f| f.hoisted) {
+            self.declare_function(page, f)?;
         }
         for c in page.classes.iter().filter(|c| c.hoisted) {
             if !self.classes.contains_key(&*c.key)
@@ -998,6 +997,30 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.note_declared(page, c);
             }
         }
+        Ok(())
+    }
+
+    /// Function `f` of `page` declared, refused at its declaration where its name is taken or a
+    /// call of it in its namespace fell back to the global function.
+    fn declare_function(
+        &mut self,
+        page: &'static Page,
+        f: &'static Function,
+    ) -> Result<(), Refusal> {
+        let refused = |what: String| Err(Refusal::at(what, f.line).in_file(&page.path));
+        if self.fell_back.contains(&*f.key) {
+            return refused(crate::compile::FELL_BACK.to_string());
+        }
+        if self.functions.contains_key(&*f.key) {
+            return refused(format!("declaring {}() again", String::from_utf8_lossy(&f.name)));
+        }
+        if builtins::php_has(&f.key) {
+            return refused(format!(
+                "declaring {}(), which PHP already has",
+                String::from_utf8_lossy(&f.name)
+            ));
+        }
+        self.functions.insert(&f.key, (page, f));
         Ok(())
     }
 
@@ -2343,6 +2366,28 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     cells: Vec::new(),
                 });
             }
+            Op::FindOrGlobal {
+                key,
+                global,
+                spelled,
+            } => {
+                let callee = match self.functions.get(name(key)) {
+                    Some(&(page, func)) => {
+                        self.shared_lookup(f.page, name(key), line)?;
+                        Callee::Own(page, func)
+                    }
+                    None => {
+                        let callee = self.find(name(global), name(spelled), line)?;
+                        self.fell_back.insert(name(key));
+                        callee
+                    }
+                };
+                self.pending.push(Pending {
+                    callee,
+                    cells: Vec::new(),
+                });
+            }
+            Op::DeclareFunction(n) => self.declare_function(f.page, &f.page.functions[n as usize])?,
             Op::Arg { n, place } => {
                 let at = self.stack.len() - place.keys();
                 let keys: Vec<Value> = self.stack[at..].to_vec();

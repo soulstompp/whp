@@ -1,0 +1,7 @@
+
+Fatal error: Uncaught ArgumentCountError: strpos() expects at least 2 arguments, 0 given in @@WHP_CORPUS@@/ns_warning_in_ns_fn.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/ns_warning_in_ns_fn.php(1): strpos()
+#1 @@WHP_CORPUS@@/ns_warning_in_ns_fn.php(1): A\f()
+#2 {main}
+  thrown in @@WHP_CORPUS@@/ns_warning_in_ns_fn.php on line 1

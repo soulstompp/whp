@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught ArgumentCountError: Too few arguments to function A\f(), 0 passed in @@WHP_CORPUS@@/ns_fn_arg_count.php on line 1 and exactly 1 expected in @@WHP_CORPUS@@/ns_fn_arg_count.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/ns_fn_arg_count.php(1): A\f()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/ns_fn_arg_count.php on line 1

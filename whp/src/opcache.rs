@@ -58,6 +58,12 @@ pub const EARLY_CLASS: &str = "a class PHP's server declares as OPcache compiles
 pub const GC_COUNTS: &str =
     "the cycle collector's counts, which PHP's server keeps without OPcache's arrays";
 
+/// What a call of an unqualified function name in a namespace is refused as under `whp serve`
+/// where it finds the namespace's function after a call of that name fell back to the global
+/// one: PHP's server looks the name up once for every call of it in a body.
+pub const SHARED_LOOKUP: &str =
+    "an unqualified function PHP's server looks up once for every call of its name in a body";
+
 /// How sure whp is that OPcache never makes the object a `new` makes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dropped {

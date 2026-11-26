@@ -13,7 +13,7 @@ use hashbrown::{HashMap, HashSet};
 use super::{Frame, Machine};
 use crate::Refusal;
 use crate::compile::{Class, ClassSpec, Page};
-use crate::opcache::{EARLY_CLASS, RELEASE_ORDER, TRAIT_CALL};
+use crate::opcache::{EARLY_CLASS, RELEASE_ORDER, SHARED_LOOKUP, TRAIT_CALL};
 use crate::store::Store;
 use crate::value::Value;
 
@@ -74,6 +74,17 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 .get(&(std::ptr::from_ref(page) as usize))
                 .copied()
                 .unwrap_or(false)
+    }
+
+    /// A call in `page` of an unqualified function name in a namespace, which found the
+    /// namespace's function `key`: refused where PHP's server runs the page through OPcache and a
+    /// call of that name fell back to the global function before, since PHP's server looks the
+    /// name up once for every call of it in a body.
+    pub(super) fn shared_lookup(&self, page: &Page, key: &[u8], line: u32) -> Result<(), Refusal> {
+        if self.cached(page) && self.fell_back.contains(key) {
+            return Err(Refusal::at(SHARED_LOOKUP, line));
+        }
+        Ok(())
     }
 
     /// Whether PHP's server runs any page the request has run through OPcache.

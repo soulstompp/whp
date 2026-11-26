@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use "Iterable" as a class name as it is reserved in @@WHP_CORPUS@@/ns_kw_class_iterable.php on line 1
+Stack trace:
+#0 {main}

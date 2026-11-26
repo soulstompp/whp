@@ -13,7 +13,7 @@ use crate::interfaces::OWN;
 use crate::lex::lex;
 use crate::opcache::{Dropped, Plain};
 use crate::parse::{
-    AsValue, Attribute, BinOp, CastTo, ClassKind, ClassRef, Expr, IncludeKind, Item, Member,
+    AsValue, Attribute, BinOp, CastTo, ClassKind, ClassRef, Expr, Form, IncludeKind, Item, Member,
     MemberName, Modifiers, Param, Part, Pattern, Stmt, StmtKind, Target, Type, UnOp, Visibility,
     EXIT, TOO_DEEP, parse_page, significant,
 };
@@ -32,6 +32,12 @@ const REJECTED: &str = "a class PHP rejects as it is declared";
 const TEMP_WRITE: &str = "a write to a temporary value";
 const CLASSES: &str = "classes";
 const OBJECTS: &str = "objects";
+/// What a class declared in a namespace, or named by a namespaced name, is refused as.
+const CLASSES_IN_NAMESPACES: &str = "classes in namespaces";
+/// What a namespaced function is refused as where a call of its name in its namespace already
+/// reached the global function of that name.
+pub(crate) const FELL_BACK: &str =
+    "a namespaced function declared after a call fell back to the global one";
 /// What a `return` meets where its method's return type rejects it: a value from a void method,
 /// or none from one of any other type.
 const RETURN_REJECTED: &str =
@@ -538,9 +544,16 @@ pub enum Konst {
 
 #[derive(Debug)]
 pub struct Function {
+    /// Its full name as declared: a function in a namespace is named with the namespace as its
+    /// block writes it.
     pub name: Box<[u8]>,
     /// The name, lowercased: functions are found without regard to case.
     pub key: Box<[u8]>,
+    /// The line of its `function` keyword.
+    pub line: u32,
+    /// Whether the page declares it as it is reached, at its top level; a function declared
+    /// inside a block or a function is declared when its statement runs.
+    pub hoisted: bool,
     /// The class a method is declared in, by its name as written; none for a function.
     pub class: Option<Box<[u8]>>,
     /// That class's place among the page's classes.
@@ -755,6 +768,13 @@ pub enum Op {
     /// Finds the function a call names, by its lowercased name, before its arguments run, as PHP
     /// finds it; `spelled` is its name as the page writes it.
     Find { key: u32, spelled: u32 },
+    /// Finds the function an unqualified name in a namespace names, as [`Op::Find`]: the
+    /// namespace's function by its full name `key`, or else the global one by `global`; `spelled`
+    /// is the full name as the page writes it.
+    FindOrGlobal { key: u32, global: u32, spelled: u32 },
+    /// Declares the page's function at its place among the page's functions, where its statement
+    /// runs.
+    DeclareFunction(u32),
     /// The argument at position `n` that is a place, its keys on the stack: its slot made for a
     /// write and passed as its cell where the function found takes `n` by reference, and its
     /// value read otherwise.
@@ -1112,17 +1132,20 @@ fn parsed(path: &[u8], source: &[u8], prelude: bool) -> Result<Page, Refusal> {
         return Err(refuse(e.what.clone(), e.line));
     }
     let stack = WALK_STACK + crate::parse::deepest() as usize * WALK_PER_SYMBOL;
+    let namespaced_class = crate::parse::namespaced_class_line();
     on_thread(path, stack, move || {
         PRELUDE.with(|p| p.set(prelude));
-        compiled(path, stmts, unparsed)
+        compiled(path, stmts, unparsed, namespaced_class)
     })
 }
 
-/// Compiles a parsed page, and lets its tree go.
+/// Compiles a parsed page, and lets its tree go. `namespaced_class` is the first line naming a
+/// class by a namespaced name.
 fn compiled(
     path: &[u8],
     mut stmts: Vec<Stmt<'_>>,
     unparsed: Option<crate::parse::ParseError>,
+    namespaced_class: Option<u32>,
 ) -> Result<Page, Refusal> {
     let refuse = |what: String, line: u32| Refusal {
         what,
@@ -1144,8 +1167,17 @@ fn compiled(
     }
     // The first construct read and not run refuses the page ahead of everything else on it,
     // a statement after it that does not parse included, unless a class declared with the page
-    // fails as it is linked before that.
-    if let Some((what, line)) = first_unrun(&stmts) {
+    // fails as it is linked before that. A namespace PHP rejects where it stands, and a class
+    // named by a namespaced name, are such constructs.
+    let first = [
+        first_unrun(&stmts),
+        namespace_error(&stmts),
+        namespaced_class.map(|line| (CLASSES_IN_NAMESPACES, line)),
+    ]
+    .into_iter()
+    .flatten()
+    .min_by_key(|&(_, line)| line);
+    if let Some((what, line)) = first {
         let early = linked_before(path, &stmts, line);
         return Err(early.unwrap_or_else(|| refuse(what.to_string(), line)));
     }
@@ -1168,6 +1200,7 @@ fn compiled(
         let marks = crate::opcache::body_marks(&stmts, &[], false, &pc.plain);
         let mut main = Emitter {
             folds: marks.folds,
+            top: true,
             ..Default::default()
         };
         let mut hoisted = Vec::new();
@@ -1175,15 +1208,15 @@ fn compiled(
         for c in hoisted {
             pc.class(c, true)?;
         }
-        for s in &stmts {
-            if let StmtKind::Function(f) = &s.kind {
-                pc.function(f)?;
-            }
+        let mut functions = Vec::new();
+        top_functions(&stmts, &mut None, &mut functions);
+        for (f, ns) in functions {
+            pc.ns = ns.unwrap_or_default().to_vec();
+            pc.function(f, true)?;
         }
+        pc.ns.clear();
         for s in &stmts {
-            if !matches!(s.kind, StmtKind::Function(_)) {
-                pc.stmt(&mut main, s)?;
-            }
+            pc.stmt(&mut main, s)?;
         }
         let one = pc.lit(Lit::Int(1));
         main.emit(Op::Lit(one));
@@ -1247,6 +1280,7 @@ fn page_compiler<'d, 'w>(path: &[u8], stmts: &'d [Stmt<'w>]) -> PageCompiler<'d,
         class_lines: Vec::new(),
         statics: 0,
         plain: crate::opcache::plain_classes(stmts),
+        ns: Vec::new(),
     }
 }
 
@@ -1295,6 +1329,9 @@ struct PageCompiler<'d, 'w> {
     plain: HashMap<Box<[u8]>, Plain>,
     /// The statics numbered so far, across the page's functions and its top level.
     statics: u32,
+    /// The namespace of the code being compiled, as its block writes it: empty for the global
+    /// namespace.
+    ns: Vec<u8>,
 }
 
 /// Where a class and its own members are declared, for the checks PHP makes as it links the
@@ -1320,6 +1357,9 @@ struct Emitter {
     returns_ref: bool,
     /// Whether the body is a function's, rather than the page's top level.
     in_function: bool,
+    /// Whether the statement being compiled stands at the page's top level, or in a bare block
+    /// there: a function declared there is declared with its page.
+    top: bool,
     /// The variables the body declares static.
     statics: Vec<u32>,
     /// The class whose method the body is, by its lowercased name: `$this` and `self` are
@@ -2794,7 +2834,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             Expr::Dir => CExpr::Lit(Lit::Str(self.dir.as_slice().into())),
             Expr::File => CExpr::Lit(Lit::Str(self.path.as_slice().into())),
             Expr::Line(n) => CExpr::Lit(Lit::Int(*n as i64)),
-            Expr::Magic(m, _) => CExpr::Lit(Lit::Str(magic(e, *m).into())),
+            Expr::Magic(m, _) => CExpr::Lit(Lit::Str(self.magic(e, *m).into())),
             Expr::Constant(name, line) => {
                 at.at_line(*line);
                 return self.refuse(&at, format!("the constant {name}"));
@@ -2886,20 +2926,24 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         })
     }
 
-    fn function(&mut self, f: &crate::parse::Function<'_>) -> Result<(), Refusal> {
+    /// Compiles function `f`, declared in the current namespace under its full name: with its
+    /// page where `hoisted`, else when its statement runs.
+    fn function(&mut self, f: &crate::parse::Function<'_>, hoisted: bool) -> Result<(), Refusal> {
+        let name = self.in_namespace(f.name);
         let mut e = Emitter {
             line: f.line,
             returns_ref: f.by_ref.is_some(),
             in_function: true,
-            func: Some(f.name.into()),
+            func: Some(name.clone().into()),
             ..Default::default()
         };
         if let Some((what, line)) = f.refused {
             e.at_line(line);
             return self.refuse(&e, what);
         }
-        let key: Box<[u8]> = f.name.to_ascii_lowercase().into();
-        if builtins::php_has(&key) {
+        let key: Box<[u8]> = name.to_ascii_lowercase().into();
+        // One declared when its statement runs is refused there, if it runs.
+        if hoisted && builtins::php_has(&key) {
             return self.refuse(
                 &e,
                 format!(
@@ -2909,12 +2953,33 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             );
         }
         let params: Vec<&Param<'_>> = f.params.iter().collect();
-        let func = self.routine(&mut e, f.name, &params, &[], &f.body, f.end)?;
-        if self.functions.iter().any(|g| g.key == key) {
+        let mut func = self.routine(&mut e, &name, &params, &[], &f.body, f.end)?;
+        if hoisted && self.functions.iter().any(|g| g.hoisted && g.key == key) {
+            e.at_line(f.line);
             return self.refuse(&e, "a function declared twice");
         }
+        func.line = f.line;
+        func.hoisted = hoisted;
         self.functions.push(func);
         Ok(())
+    }
+
+    /// The full name of `name` declared in the current namespace, as its block writes it.
+    fn in_namespace(&self, name: &[u8]) -> Vec<u8> {
+        if self.ns.is_empty() {
+            name.to_vec()
+        } else {
+            [&self.ns[..], b"\\", name].concat()
+        }
+    }
+
+    /// What a magic constant gives in the body `e` compiles: `__NAMESPACE__` the current
+    /// namespace.
+    fn magic(&self, e: &Emitter, m: crate::lex::Magic) -> Vec<u8> {
+        match m {
+            crate::lex::Magic::Namespace => self.ns.clone(),
+            _ => magic(e, m),
+        }
     }
 
     /// The body of a function or a method named `name`: its parameters bound, each default
@@ -3006,6 +3071,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         Ok(Function {
             name: name.into(),
             key: name.to_ascii_lowercase().into(),
+            line: e.line,
+            hoisted: false,
             class: None,
             class_at: None,
             is_static: false,
@@ -3039,6 +3106,35 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
     }
 
     fn stmt(&mut self, e: &mut Emitter, s: &Stmt<'_>) -> Result<(), Refusal> {
+        let top = e.top;
+        match &s.kind {
+            // A function at the page's top level was declared with its page; any other is
+            // declared when its statement runs.
+            StmtKind::Function(_) if top => return Ok(()),
+            StmtKind::Function(f) => {
+                e.at_line(s.line);
+                let n = self.functions.len() as u32;
+                self.function(f, false)?;
+                e.emit(Op::DeclareFunction(n));
+                return Ok(());
+            }
+            StmtKind::Namespace { name, .. } => {
+                self.ns = name.unwrap_or_default().to_vec();
+                return Ok(());
+            }
+            StmtKind::NamespaceEnd => {
+                self.ns.clear();
+                return Ok(());
+            }
+            _ => {}
+        }
+        e.top = top && matches!(s.kind, StmtKind::Block(_));
+        let r = self.stmt_here(e, s);
+        e.top = top;
+        r
+    }
+
+    fn stmt_here(&mut self, e: &mut Emitter, s: &Stmt<'_>) -> Result<(), Refusal> {
         e.at_line(s.line);
         match &s.kind {
             // Only a top-level class that whp runs comes this far; it was declared with its page.
@@ -3271,8 +3367,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     e.at_line(s.line);
                     e.emit(Op::ReturnRef(place));
                 }
-                Some(Expr::Call { name, args, line }) => {
-                    self.call(e, name, args, *line, true)?;
+                Some(Expr::Call { name, form, args, line }) => {
+                    self.call(e, name, *form, args, *line, true)?;
                     e.at_line(s.line);
                     e.emit(Op::ReturnCall);
                 }
@@ -3305,7 +3401,9 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 self.leave_tries(e, 0, true);
                 e.emit(Op::Return);
             }
-            StmtKind::Function(_) => return self.refuse(e, "a function declared inside a block"),
+            StmtKind::Function(_) | StmtKind::Namespace { .. } | StmtKind::NamespaceEnd => {
+                unreachable!("compiled by stmt")
+            }
             StmtKind::Unset(places) => {
                 for p in places {
                     if let Expr::Var(name, line) = p
@@ -4014,11 +4112,14 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
     }
 
     /// A call: its function found, then its arguments. Where `want_ref`, the cell the call
-    /// returns by reference is kept for the next instruction.
+    /// returns by reference is kept for the next instruction. The function is named by its full
+    /// name, `name` written in the current namespace as `form`; an unqualified name in a
+    /// namespace names the namespace's function, or else the global one.
     fn call(
         &mut self,
         e: &mut Emitter,
         name: &[u8],
+        form: Form,
         args: &[Expr<'_>],
         line: u32,
         want_ref: bool,
@@ -4047,9 +4148,26 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             return Ok(());
         }
         e.at_line(line);
-        let n = self.name(&name.to_ascii_lowercase());
-        let spelled = self.name(name);
-        e.emit(Op::Find { key: n, spelled });
+        let full = match form {
+            Form::Fully => name.to_vec(),
+            Form::Unqualified if self.ns.is_empty() => name.to_vec(),
+            Form::Qualified | Form::Relative | Form::Unqualified => self.in_namespace(name),
+        };
+        let spelled = self.name(&full);
+        let n = if form == Form::Unqualified && !self.ns.is_empty() {
+            let key = self.name(&full.to_ascii_lowercase());
+            let global = self.name(&name.to_ascii_lowercase());
+            e.emit(Op::FindOrGlobal {
+                key,
+                global,
+                spelled,
+            });
+            global
+        } else {
+            let key = self.name(&full.to_ascii_lowercase());
+            e.emit(Op::Find { key, spelled });
+            key
+        };
         self.args(e, args)?;
         e.at_line(line);
         let at = e.emit(Op::Call {
@@ -4082,8 +4200,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     e.at_line(*l);
                     e.emit(Op::Arg { n: at, place });
                 }
-                Expr::Call { name, args, line } => {
-                    self.call(e, name, args, *line, true)?;
+                Expr::Call { name, form, args, line } => {
+                    self.call(e, name, *form, args, *line, true)?;
                     e.emit(Op::ArgCall(at));
                 }
                 // A property, or an element of one, is read where the function takes it by
@@ -4565,7 +4683,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             }
             Expr::Magic(m, line) => {
                 e.at_line(*line);
-                let l = self.lit(Lit::Str(magic(e, *m).into()));
+                let l = self.lit(Lit::Str(self.magic(e, *m).into()));
                 e.emit(Op::Lit(l));
             }
             Expr::Clone {
@@ -4644,7 +4762,12 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 e.emit(Op::Global { quiet: false });
             }
             Expr::Dim(..) => return self.chain(e, x, None),
-            Expr::Call { name, args, line } => self.call(e, name, args, *line, false)?,
+            Expr::Call {
+                name,
+                form,
+                args,
+                line,
+            } => self.call(e, name, *form, args, *line, false)?,
             Expr::Unary(op, a, line) => {
                 self.expr(e, a)?;
                 e.at_line(*line);
@@ -4688,12 +4811,13 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 }
                 if let Expr::Call {
                     name,
+                    form,
                     args,
                     line: at,
                 } = &**source
                 {
                     let place = self.place(e, place)?;
-                    self.call(e, name, args, *at, true)?;
+                    self.call(e, name, *form, args, *at, true)?;
                     e.at_line(*line);
                     e.emit(Op::BindReturned(place));
                     return Ok(());
@@ -4951,9 +5075,15 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 e.at_line(*line);
                 return self.refuse(e, format!("the constant {name}"));
             }
+            // An unqualified constant in a namespace is named in it, a fully qualified one
+            // without its `\`.
             Expr::Undefined(name, line) => {
                 e.at_line(*line);
-                let n = self.name(name);
+                let full = match name.strip_prefix(b"\\") {
+                    Some(absolute) => absolute.to_vec(),
+                    None => self.in_namespace(name),
+                };
+                let n = self.name(&full);
                 e.emit(Op::UndefinedConstant(n));
             }
         }
@@ -5560,7 +5690,7 @@ pub(crate) fn prop_type(t: &Type<'_>, class: &[u8]) -> Result<PropType, &'static
         b"iterable" => return Err("a union type"),
         b"parent" => return Err("a property typed parent"),
         b"null" | b"false" | b"true" => return Err("a property typed null, false or true"),
-        _ if name.contains(&b'\\') => return Err("namespaces"),
+        _ if name.contains(&b'\\') => return Err(CLASSES_IN_NAMESPACES),
         _ => (TypeOf::Class(lower.clone().into()), name),
     };
     let mut s = Vec::with_capacity(shown.len() + 1);
@@ -5829,6 +5959,66 @@ fn declared_error(stmts: &[Stmt<'_>]) -> Option<(&'static str, u32)> {
 }
 
 
+/// The function statements of a page's top level, its bare blocks' and its namespaces' among
+/// them, in the order it writes them, each with the namespace it is declared in: the functions
+/// declared with the page. `ns` is the namespace the statements are in.
+fn top_functions<'a, 's>(
+    stmts: &'a [Stmt<'s>],
+    ns: &mut Option<&'s [u8]>,
+    out: &mut Vec<(&'a crate::parse::Function<'s>, Option<&'s [u8]>)>,
+) {
+    for s in stmts {
+        match &s.kind {
+            StmtKind::Namespace { name, .. } => *ns = *name,
+            StmtKind::NamespaceEnd => *ns = None,
+            StmtKind::Function(f) => out.push((f, *ns)),
+            StmtKind::Block(b) => top_functions(b, ns, out),
+            _ => {}
+        }
+    }
+}
+
+/// What PHP rejects about where a page declares its namespaces, and the line: a namespace after
+/// other code, braced and unbraced namespaces mixed, one inside another, code outside braced
+/// ones, and `namespace` as a namespace's name.
+fn namespace_error(stmts: &[Stmt<'_>]) -> Option<(&'static str, u32)> {
+    // Whether the page's namespaces are braced, once one is declared.
+    let mut braced_page: Option<bool> = None;
+    let mut inside = false;
+    let mut code = false;
+    for s in stmts {
+        match &s.kind {
+            StmtKind::Namespace { name, braced } => {
+                if inside {
+                    return Some(("a namespace declared inside another", s.line));
+                }
+                if name.is_some_and(|n| n.eq_ignore_ascii_case(b"namespace")) {
+                    return Some(("'namespace' as a namespace's name, which PHP rejects", s.line));
+                }
+                match braced_page {
+                    Some(b) if b != *braced => {
+                        return Some(("braced and unbraced namespaces mixed", s.line));
+                    }
+                    None if code => return Some(("a namespace after other code", s.line)),
+                    _ => {}
+                }
+                braced_page = Some(*braced);
+                inside = *braced;
+            }
+            StmtKind::NamespaceEnd => inside = false,
+            // An empty statement, a `?>` among them, is no code.
+            StmtKind::Block(b) if b.is_empty() => {}
+            _ => {
+                if braced_page == Some(true) && !inside {
+                    return Some(("code outside a braced namespace", s.line));
+                }
+                code = true;
+            }
+        }
+    }
+    None
+}
+
 /// The class statements of a page's top level, its bare blocks' among them, in the order it
 /// writes them: the classes declared with the page.
 fn top_classes<'a, 's>(stmts: &'a [Stmt<'s>], out: &mut Vec<&'a crate::parse::Class<'s>>) {
@@ -5856,7 +6046,11 @@ fn unrun_stmt(s: &Stmt<'_>, ctx: Ctx) -> Option<(&'static str, u32)> {
     let exprs = |xs: &[Expr<'_>]| xs.iter().find_map(unrun_expr);
     let body = |b: &[Stmt<'_>]| unrun_body(b, ctx);
     match &s.kind {
-        StmtKind::Html(_) | StmtKind::Break(_) | StmtKind::Continue(_) => None,
+        StmtKind::Html(_)
+        | StmtKind::Break(_)
+        | StmtKind::Continue(_)
+        | StmtKind::Namespace { .. }
+        | StmtKind::NamespaceEnd => None,
         StmtKind::Echo(xs) | StmtKind::Global(xs) => exprs(xs),
         StmtKind::Unset(xs) => xs.iter().find_map(unrun_write),
         StmtKind::Expr(x) => unrun_expr(x),
@@ -6610,7 +6804,11 @@ fn stmt_vars<'s>(s: &Stmt<'s>, out: &mut Naming<'_, 's>) {
     let exprs =
         |xs: &[Expr<'s>], out: &mut Naming<'_, 's>| xs.iter().for_each(|x| expr_vars(x, out));
     match &s.kind {
-        StmtKind::Html(_) | StmtKind::Break(_) | StmtKind::Continue(_) => {}
+        StmtKind::Html(_)
+        | StmtKind::Break(_)
+        | StmtKind::Continue(_)
+        | StmtKind::Namespace { .. }
+        | StmtKind::NamespaceEnd => {}
         StmtKind::Function(f) => {
             if out.deep {
                 walk_vars(&f.body, out);

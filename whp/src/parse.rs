@@ -43,6 +43,37 @@ thread_local! {
     static OVER: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
     /// The most symbols held at once while the page was parsed.
     static PEAK: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// Whether the statements being parsed are in a namespace other than the global one.
+    static IN_NAMESPACE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The first line naming a class by a namespaced name: a class declared in a namespace, a
+    /// class named unqualified in one, or a qualified class name anywhere.
+    static NAMESPACED_CLASS: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+}
+
+/// Notes a class named on `line` by a namespaced name.
+fn namespaced_class(line: u32) {
+    NAMESPACED_CLASS.with(|c| {
+        if c.get().is_none_or(|l| line < l) {
+            c.set(Some(line));
+        }
+    });
+}
+
+/// Notes a class named `text` on `line`, unqualified, where it is a namespaced name: in a
+/// namespace, unless it is `self`, `parent` or `static`.
+fn unqualified_class(text: &[u8], line: u32) {
+    let special = [&b"self"[..], b"parent", b"static"]
+        .iter()
+        .any(|s| text.eq_ignore_ascii_case(s));
+    if IN_NAMESPACE.with(|n| n.get()) && !special {
+        namespaced_class(line);
+    }
+}
+
+/// The first line of the page [`parse_page`] parsed last on this thread that names a class by a
+/// namespaced name.
+pub fn namespaced_class_line() -> Option<u32> {
+    NAMESPACED_CLASS.with(|c| c.get())
 }
 
 /// Marks the page as nested too deep at the next token, and fails.
@@ -160,6 +191,24 @@ pub enum StmtKind<'s> {
         catches: Vec<Catch<'s>>,
         finally: Option<Vec<Stmt<'s>>>,
     },
+    /// `namespace Name;`, `namespace Name {` or `namespace {`: the name as written, none for the
+    /// global namespace, and whether it is braced. A braced namespace's statements follow it at
+    /// the page's top level, up to its [`StmtKind::NamespaceEnd`].
+    Namespace {
+        name: Option<&'s [u8]>,
+        braced: bool,
+    },
+    /// The `}` that closes a braced namespace.
+    NamespaceEnd,
+}
+
+/// How a page writes a function's name: `f`, `A\f`, `\A\f` or `namespace\f`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Form {
+    Unqualified,
+    Qualified,
+    Fully,
+    Relative,
 }
 
 /// One `catch`: the classes it takes, the variable it binds if any, and its line.
@@ -486,8 +535,11 @@ pub enum Expr<'s> {
     VarVar(Box<Expr<'s>>, u32),
     /// `base[key]`; a missing key is `base[]`, which only an assignment may name.
     Dim(Box<Expr<'s>>, Option<Box<Expr<'s>>>, u32),
+    /// A call of a function by its name: as written, without the leading `\` of a fully
+    /// qualified name or the `namespace\` of a relative one, and how it was written.
     Call {
         name: &'s [u8],
+        form: Form,
         args: Vec<Expr<'s>>,
         line: u32,
     },
@@ -538,7 +590,8 @@ pub enum Expr<'s> {
     },
     /// A constant PHP has and whp does not, by its name, and its line.
     Constant(&'static str, u32),
-    /// A constant no one has, by its name, and its line.
+    /// A constant no one has, by its name as written, a fully qualified one with its leading
+    /// `\`, and its line.
     Undefined(&'s [u8], u32),
     /// `new C(args)`, and the line of `new`.
     New {
@@ -693,9 +746,10 @@ pub fn parse_page<'s>(toks: &[Tok<'s>]) -> (Vec<Stmt<'s>>, Option<ParseError>) {
     NESTED.with(|n| n.set(0));
     OVER.with(|o| o.set(None));
     PEAK.with(|p| p.set(0));
-    let stmts: Vec<Stmt<'s>> = repeat(0.., statement)
-        .parse_next(&mut input)
-        .unwrap_or_default();
+    IN_NAMESPACE.with(|n| n.set(false));
+    NAMESPACED_CLASS.with(|c| c.set(None));
+    let mut stmts: Vec<Stmt<'s>> = Vec::new();
+    top_statements(&mut input, &mut stmts, false);
     if let Some(line) = OVER.with(|o| o.take()) {
         let what = TOO_DEEP.to_string();
         return (stmts, Some(ParseError { line, what }));
@@ -711,6 +765,83 @@ pub fn parse_page<'s>(toks: &[Tok<'s>]) -> (Vec<Stmt<'s>>, Option<ParseError>) {
 /// once: how deep its code nests, a chain along its first operands not counted.
 pub fn deepest() -> u32 {
     PEAK.with(|p| p.get())
+}
+
+/// top_statement: the statements of a page's top level, or of a braced namespace's where
+/// `braced`, into `out`, up to the first that does not parse, or a braced namespace's `}`. A
+/// namespace's declaration is a statement of its own, and a braced one's statements follow it,
+/// then its end.
+fn top_statements<'s>(i: &mut In<'_, 's>, out: &mut Vec<Stmt<'s>>, braced: bool) {
+    loop {
+        let Some(first) = i.first().copied() else {
+            return;
+        };
+        if braced && first.kind == Kind::Char(b'}') {
+            return;
+        }
+        let start = *i;
+        if first.kind == Kind::Keyword(Kw::Namespace) {
+            let Ok((name, has_body)) = namespace_header(i) else {
+                *i = start;
+                return;
+            };
+            out.push(Stmt {
+                line: first.line,
+                kind: StmtKind::Namespace {
+                    name,
+                    braced: has_body,
+                },
+            });
+            IN_NAMESPACE.with(|n| n.set(name.is_some()));
+            if has_body {
+                // `namespace name {` and the statements so far.
+                let _ = within(i, 3, |i: &mut In<'_, 's>| {
+                    top_statements(i, out, true);
+                    Ok(())
+                });
+                match ch(b'}').parse_next(i) {
+                    Ok(close) => out.push(Stmt {
+                        line: close.line,
+                        kind: StmtKind::NamespaceEnd,
+                    }),
+                    Err(_) => return,
+                }
+                IN_NAMESPACE.with(|n| n.set(false));
+            }
+            continue;
+        }
+        match statement.parse_next(i) {
+            Ok(s) => out.push(s),
+            Err(_) => {
+                *i = start;
+                return;
+            }
+        }
+    }
+}
+
+/// `namespace Name;`, `namespace Name {` or `namespace {`: the name, none for the global
+/// namespace, and whether a block follows. A name is one token, any word PHP reserves among
+/// them.
+fn namespace_header<'s>(i: &mut In<'_, 's>) -> PResult<(Option<&'s [u8]>, bool)> {
+    kw(Kw::Namespace).parse_next(i)?;
+    let name = opt(any.verify(|t: &Tok<'_>| {
+        matches!(
+            t.kind,
+            Kind::String | Kind::NameQualified | Kind::Keyword(_) | Kind::Magic(_) | Kind::Enum
+        )
+    }))
+    .parse_next(i)?;
+    if opt(ch(b'{')).parse_next(i)?.is_some() {
+        return Ok((name.map(|t| t.text), true));
+    }
+    match name {
+        Some(t) => {
+            end(i)?;
+            Ok((Some(t.text), false))
+        }
+        None => fail.parse_next(i),
+    }
 }
 
 /// Names what stopped the parser: a construct whp does not run yet, or the token itself.
@@ -761,21 +892,20 @@ fn construct(t: &Tok<'_>, next: Option<&Tok<'_>>) -> Option<&'static str> {
             Kw::Static => "static variables",
             Kw::Try | Kw::Catch | Kw::Finally | Kw::Throw => "exceptions",
             Kw::Yield => "generators",
-            Kw::Namespace | Kw::Use => "namespaces",
+            Kw::Namespace => "a namespace declaration PHP cannot parse",
+            Kw::Use => "use",
             Kw::Goto => "goto",
             Kw::Declare | Kw::EndDeclare => "declare",
             Kw::Eval => "eval",
             Kw::Const => "constants",
             _ => return None,
         },
-        Kind::Magic(Magic::Namespace) => "namespaces",
         Kind::Op(Op::Arrow | Op::NullsafeArrow) => "objects",
         Kind::Op(Op::DoubleColon) => "classes",
         Kind::Op(Op::Pipe) => "the pipe operator",
         Kind::Op(Op::Ellipsis) => "variadics and spreads",
         Kind::AmpVar | Kind::AmpNotVar => "references",
         Kind::Attribute => "attributes",
-        Kind::NameQualified | Kind::NameRelative => "namespaces",
         Kind::DollarOpenCurlyBraces => "${…} in strings",
         Kind::Char(b'@') => "@",
         Kind::Char(b'`') => "backticks",
@@ -903,9 +1033,9 @@ fn statement_here<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
         .map(StmtKind::Unset)
         .parse_next(i),
         Kind::Keyword(Kw::Function)
-            if i.get(1).is_some_and(|t| t.kind == Kind::String)
+            if i.get(1).is_some_and(|t| function_name(t.kind))
                 || (i.get(1).is_some_and(|t| is_amp(t.kind))
-                    && i.get(2).is_some_and(|t| t.kind == Kind::String)) =>
+                    && i.get(2).is_some_and(|t| function_name(t.kind))) =>
         {
             function_declaration.map(StmtKind::Function).parse_next(i)
         }
@@ -1271,7 +1401,8 @@ fn jump(i: &mut In<'_, '_>) -> PResult<u32> {
 /// function_declaration: `function name($a, $b = default) { … }`. Types on the parameters or the
 /// return are parsed so that the function can be refused by name.
 fn function_declaration<'s>(i: &mut In<'_, 's>) -> PResult<Function<'s>> {
-    let (f, by_ref, name) = (kw(Kw::Function), amp, kind(Kind::String)).parse_next(i)?;
+    let name = any.verify(|t: &Tok<'_>| function_name(t.kind));
+    let (f, by_ref, name) = (kw(Kw::Function), amp, name).parse_next(i)?;
     let params: Vec<(Param<'s>, Option<u32>)> = delimited(
         ch(b'('),
         terminated(separated(0.., items_within(5, param), ch(b',')), opt(ch(b','))),
@@ -1295,6 +1426,11 @@ fn function_declaration<'s>(i: &mut In<'_, 's>) -> PResult<Function<'s>> {
         by_ref,
         refused: typed.map(|line| ("type declarations", line)),
     })
+}
+
+/// Whether a token may name a function a page declares: a name, or `readonly`.
+fn function_name(k: Kind) -> bool {
+    matches!(k, Kind::String | Kind::Keyword(Kw::Readonly))
 }
 
 /// A parameter, and the line of its type if it has one.
@@ -1363,11 +1499,19 @@ fn single_type<'s>(i: &mut In<'_, 's>) -> PResult<Type<'s>> {
 // ---------------------------------------------------------------------------------------------
 // Classes and exceptions
 
-/// A class's name: a name, or a fully qualified one without its leading `\`.
+/// A class's name: a name, or a fully qualified one without its leading `\`. A qualified one,
+/// or a name in a namespace, is noted as a namespaced name.
 fn class_name<'s>(i: &mut In<'_, 's>) -> PResult<&'s [u8]> {
     any.verify_map(|t: Tok<'s>| match t.kind {
-        Kind::String => Some(t.text),
+        Kind::String => {
+            unqualified_class(t.text, t.line);
+            Some(t.text)
+        }
         Kind::NameFullyQualified => Some(&t.text[1..]),
+        Kind::NameQualified | Kind::NameRelative => {
+            namespaced_class(t.line);
+            Some(t.text)
+        }
         _ => None,
     })
     .parse_next(i)
@@ -1472,6 +1616,7 @@ fn class_declaration<'s>(i: &mut In<'_, 's>) -> PResult<Class<'s>> {
         _ => return fail.parse_next(i),
     };
     let name = kind(Kind::String).parse_next(i)?.text;
+    unqualified_class(name, keyword);
     let backing = match class_kind {
         ClassKind::Enum => opt(preceded(ch(b':'), single_type)).parse_next(i)?,
         _ => None,
@@ -1814,7 +1959,10 @@ fn new_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         return fail.parse_next(i);
     };
     let class = match c.kind {
-        Kind::String | Kind::NameFullyQualified => class_ref(class_name(i)?),
+        Kind::String
+        | Kind::NameFullyQualified
+        | Kind::NameQualified
+        | Kind::NameRelative => class_ref(class_name(i)?),
         Kind::Keyword(Kw::Static) => {
             any.parse_next(i)?;
             ClassRef::Static
@@ -2022,7 +2170,9 @@ fn clone_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
 /// The class on the right of `instanceof`: a name, `static`, or a value.
 fn instanceof_class<'s>(i: &mut In<'_, 's>, power: i64) -> PResult<ClassRef<'s>> {
     match i.first().map(|t| t.kind) {
-        Some(Kind::String | Kind::NameFullyQualified) => Ok(class_ref(class_name(i)?)),
+        Some(
+            Kind::String | Kind::NameFullyQualified | Kind::NameQualified | Kind::NameRelative,
+        ) => Ok(class_ref(class_name(i)?)),
         Some(Kind::Keyword(Kw::Static)) => {
             any.parse_next(i)?;
             Ok(ClassRef::Static)
@@ -2621,7 +2771,9 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         Kind::Magic(Magic::Dir) => any.map(|_| Expr::Dir).parse_next(i),
         Kind::Magic(Magic::File) => any.map(|_| Expr::File).parse_next(i),
         Kind::Magic(Magic::Line) => any.map(|t: Tok<'s>| Expr::Line(t.line)).parse_next(i),
-        Kind::Magic(m @ (Magic::Class | Magic::Function | Magic::Method | Magic::Trait)) => {
+        Kind::Magic(
+            m @ (Magic::Class | Magic::Function | Magic::Method | Magic::Trait | Magic::Namespace),
+        ) => {
             any.parse_next(i)?;
             Ok(Expr::Magic(m, t.line))
         }
@@ -2638,6 +2790,20 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             };
             Ok(Expr::Call {
                 name: EXIT,
+                form: Form::Fully,
+                args,
+                line: t.line,
+            })
+        }
+        // `readonly(…)` calls the global function of that name, wherever it is written.
+        Kind::Keyword(Kw::Readonly) if i.get(1).is_some_and(|n| n.kind == Kind::Char(b'(')) => {
+            any.parse_next(i)?;
+            ch(b'(').parse_next(i)?;
+            let args = args_after(i, 1)?;
+            ch(b')').parse_next(i)?;
+            Ok(Expr::Call {
+                name: t.text,
+                form: Form::Fully,
                 args,
                 line: t.line,
             })
@@ -2651,7 +2817,9 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             any.parse_next(i)?;
             static_member(i, ClassRef::Static)
         }
-        Kind::String | Kind::NameFullyQualified => name(i),
+        Kind::String | Kind::NameFullyQualified | Kind::NameQualified | Kind::NameRelative => {
+            name(i)
+        }
         Kind::Keyword(Kw::Function | Kw::Fn) => {
             any.parse_next(i)?;
             Ok(Expr::Refused {
@@ -2666,14 +2834,20 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
 /// A name: a call `name(args)`, a class's member `name::…`, or a constant.
 fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     let t = any.parse_next(i)?;
-    let text = if t.kind == Kind::NameFullyQualified {
-        &t.text[1..]
-    } else {
-        t.text
+    let (form, text) = match t.kind {
+        Kind::NameFullyQualified => (Form::Fully, &t.text[1..]),
+        Kind::NameRelative => (Form::Relative, &t.text[b"namespace\\".len()..]),
+        Kind::NameQualified => (Form::Qualified, t.text),
+        _ => (Form::Unqualified, t.text),
     };
     if i.first()
         .is_some_and(|n| n.kind == Kind::Op(Op::DoubleColon))
     {
+        match form {
+            Form::Unqualified => unqualified_class(text, t.line),
+            Form::Qualified | Form::Relative => namespaced_class(t.line),
+            Form::Fully => {}
+        }
         return static_member(i, class_ref(text));
     }
     if opt(ch(b'(')).parse_next(i)?.is_some() {
@@ -2681,7 +2855,15 @@ fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         ch(b')').parse_next(i)?;
         return Ok(Expr::Call {
             name: text,
+            form,
             args,
+            line: t.line,
+        });
+    }
+    // A constant in the current namespace by `namespace\`.
+    if form == Form::Relative {
+        return Ok(Expr::Refused {
+            what: "constants",
             line: t.line,
         });
     }
@@ -2760,7 +2942,7 @@ fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             b"JSON_ERROR_UTF16" => Expr::Int(10),
             _ => match crate::builtins::php_constant(text) {
                 Some(name) => Expr::Constant(name, t.line),
-                None if !text.contains(&b'\\') => Expr::Undefined(text, t.line),
+                None if !text.contains(&b'\\') => Expr::Undefined(t.text, t.line),
                 None => Expr::Refused {
                     what: "constants",
                     line: t.line,
@@ -3904,6 +4086,66 @@ mod tests {
         assert_eq!(
             refusal("<?php\nfunction f($a = (object) []) {}"),
             ("objects".into(), 2)
+        );
+    }
+
+    #[test]
+    fn namespaces_braced_and_unbraced_stand_at_the_top_level() {
+        let kinds = |src| {
+            try_parse(src)
+                .unwrap()
+                .into_iter()
+                .map(|s| match s.kind {
+                    StmtKind::Namespace { name, braced } => {
+                        format!("ns {} {braced}", String::from_utf8_lossy(name.unwrap_or(b"-")))
+                    }
+                    StmtKind::NamespaceEnd => "end".to_string(),
+                    _ => "stmt".to_string(),
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            kinds("<?php namespace A\\B; echo 1; namespace list;"),
+            ["ns A\\B false", "stmt", "ns list false"]
+        );
+        assert_eq!(
+            kinds("<?php namespace A { echo 1; } namespace { echo 2; }"),
+            ["ns A true", "stmt", "end", "ns - true", "stmt", "end"]
+        );
+        assert!(try_parse("<?php namespace;").is_err());
+        assert!(try_parse("<?php function f() { namespace A; }").is_err());
+    }
+
+    #[test]
+    fn a_call_keeps_how_its_name_is_written() {
+        let form = |src| match one_expr(src) {
+            Expr::Call { name, form, .. } => (String::from_utf8_lossy(name).into_owned(), form),
+            x => panic!("{x:?}"),
+        };
+        assert_eq!(form("<?php f();"), ("f".into(), Form::Unqualified));
+        assert_eq!(form("<?php A\\f();"), ("A\\f".into(), Form::Qualified));
+        assert_eq!(form("<?php \\A\\f();"), ("A\\f".into(), Form::Fully));
+        assert_eq!(form("<?php namespace\\f();"), ("f".into(), Form::Relative));
+        assert_eq!(form("<?php readonly();"), ("readonly".into(), Form::Fully));
+    }
+
+    #[test]
+    fn what_namespaces_reject_is_refused_at_its_line() {
+        assert_eq!(
+            refusal("<?php\necho 1;\nnamespace A;"),
+            ("a namespace after other code".into(), 3)
+        );
+        assert_eq!(
+            refusal("<?php\nnamespace A { }\nnamespace B;"),
+            ("braced and unbraced namespaces mixed".into(), 3)
+        );
+        assert_eq!(
+            refusal("<?php\nnamespace A;\nclass C {}"),
+            ("classes in namespaces".into(), 3)
+        );
+        assert_eq!(
+            refusal("<?php\nnamespace A;\necho \\strlen('a');\necho B\\C::X;"),
+            ("classes in namespaces".into(), 4)
         );
     }
 }
