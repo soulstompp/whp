@@ -10,10 +10,11 @@ use super::*;
 use crate::builtins::PhpValue;
 use crate::compile::{CONST_AGAIN, CONST_FELL_BACK, CONST_OBJECT, const_key};
 
-/// What PHP throws for a constant no one declared, by its full name as written.
+/// What PHP throws for a constant no one declared, by its full name as written: up to a NUL
+/// byte, where PHP's message ends.
 fn undefined(spelled: &[u8], line: u32) -> Refusal {
     let mut m = b"Undefined constant \"".to_vec();
-    m.extend_from_slice(spelled);
+    m.extend_from_slice(spelled.split(|&c| c == 0).next().unwrap_or_default());
     m.push(b'"');
     Refusal::throws(ERROR, m, line)
 }

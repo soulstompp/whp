@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: strlen(): Argument #1 ($string) must be of type string, array given in @@WHP_CORPUS@@/types_builtin_strlen_dynamic.php:4
+Stack trace:
+#0 @@WHP_CORPUS@@/types_builtin_strlen_dynamic.php(4): strlen(Array)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_builtin_strlen_dynamic.php on line 4

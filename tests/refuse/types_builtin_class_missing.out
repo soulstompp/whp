@@ -1,0 +1,5 @@
+a
+
+Warning: class_implements(): Class NoSuchClass does not exist and could not be loaded in @@WHP_CORPUS@@/types_builtin_class_missing.php on line 3
+bool(false)
+b

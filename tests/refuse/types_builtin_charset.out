@@ -1,0 +1,5 @@
+a
+
+Warning: htmlspecialchars(): Charset "five" is not supported, assuming UTF-8 in @@WHP_CORPUS@@/types_builtin_charset.php on line 3
+string(1) "a"
+b

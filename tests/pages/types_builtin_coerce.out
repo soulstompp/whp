@@ -1,0 +1,41 @@
+1: string(3) "aaa"
+2: string(3) "aaa"
+3: string(3) "aaa"
+4: string(3) "aaa"
+5: string(1) "a"
+6: TypeError: str_repeat(): Argument #2 ($times) must be of type int, string given
+7: TypeError: str_repeat(): Argument #2 ($times) must be of type int, string given
+8: TypeError: str_repeat(): Argument #2 ($times) must be of type int, array given
+9: TypeError: str_repeat(): Argument #2 ($times) must be of type int, float given
+10: TypeError: str_repeat(): Argument #2 ($times) must be of type int, float given
+11: int(2)
+12: int(3)
+13: int(3)
+14: int(1)
+15: int(0)
+16: TypeError: strlen(): Argument #1 ($string) must be of type string, stdClass given
+18: float(2)
+19: TypeError: sqrt(): Argument #1 ($num) must be of type float, string given
+20: float(1)
+21: int(5)
+22: float(5.5)
+23: int(5)
+24: float(100)
+25: int(1)
+26: TypeError: abs(): Argument #1 ($num) must be of type int|float, string given
+27: bool(true)
+28: bool(true)
+29: TypeError: implode(): If argument #1 ($separator) is of type string, argument #2 ($array) must be of type array, null given
+30: TypeError: array_sum(): Argument #1 ($array) must be of type array, int given
+31: TypeError: count(): Argument #1 ($value) must be of type Countable|array, string given
+32: string(1) "A"
+33: string(2) "bc"
+34: string(3) "a00"
+35: array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(1)
+}
+36: int(3)
+37: TypeError: max(): Argument #1 ($value) must be of type array, string given

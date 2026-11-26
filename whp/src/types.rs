@@ -8,7 +8,7 @@
 use crate::block::Blocks;
 use crate::compile::{Konst, Lit, konst};
 use crate::parse::{Expr, Param, Stmt, StmtKind, TypeDecl};
-use crate::value::{INT_RANGE, Numeric, Piece, Value, numeric, stringable, text_piece, truthy};
+use crate::value::{INT_RANGE, Numeric, Piece, Text, Value, numeric, stringable, text_piece, truthy};
 
 pub const INT: u16 = 1;
 pub const FLOAT: u16 = 1 << 1;
@@ -338,14 +338,10 @@ pub const FRACTION: &str = "a float with a fraction passed to an int (PHP deprec
 pub const NAN_TEXT: &str = "NAN converted to text or bool (PHP warns)";
 
 /// What an object with `__toString` meets where a string is declared.
-const TO_STRING: &str = "an object with __toString where a string is declared";
+pub const TO_STRING: &str = "an object with __toString where a string is declared";
 
 /// `v` as type `t` takes it, from code in strict mode where `strict`, a string it makes made in
-/// block `home`. A value of a kind in the type is kept. Strict mode takes nothing else but an int
-/// where the type has float and not int. Otherwise a scalar is converted to the first of int,
-/// float, string and bool the type has that takes it, except that a numeric string goes to int
-/// or float as it reads where the type has both; what PHP deprecates or warns about on the way is
-/// refused by name. `other` decides objects, and strings and arrays as callables.
+/// block `home`, as [`decide`] decides it.
 pub fn convert(
     b: &mut Blocks,
     t: &Declared,
@@ -354,6 +350,40 @@ pub fn convert(
     home: usize,
     other: &dyn Fn(&Blocks, &Declared, Value) -> Other,
 ) -> Fit {
+    match decide(b, t, v, strict, other) {
+        Decided::Kept => Fit::Kept,
+        Decided::Takes(new) => Fit::Takes(new),
+        Decided::Text(text) => Fit::Takes(Value::Str(b.adopt(home, text.bytes().to_vec()))),
+        Decided::Refused => Fit::Refused,
+        Decided::Unrun(what) => Fit::Unrun(what),
+    }
+}
+
+/// How a value meets a declared type, decided before anything is made: as [`Fit`], with a
+/// number's digits a string is to be made of apart.
+pub enum Decided {
+    Kept,
+    Takes(Value),
+    /// Taken as a string of these digits.
+    Text(Text),
+    Refused,
+    Unrun(&'static str),
+}
+
+/// How `v` meets type `t`, from code in strict mode where `strict`. A value of a kind in the type
+/// is kept. Strict mode takes nothing else but an int where the type has float and not int.
+/// Otherwise a scalar is converted to the first of int, float, string and bool the type has that
+/// takes it, except that a numeric string goes to int or float as it reads where the type has
+/// both; what PHP deprecates or warns about on the way is refused by name. `other` decides
+/// objects, and strings and arrays as callables.
+pub fn decide(
+    b: &Blocks,
+    t: &Declared,
+    v: Value,
+    strict: bool,
+    other: &dyn Fn(&Blocks, &Declared, Value) -> Other,
+) -> Decided {
+    use Decided as Fit;
     if t.has(MIXED) {
         return Fit::Kept;
     }
@@ -448,7 +478,7 @@ pub fn convert(
         }
         return match text_piece(b, v, 0) {
             Ok(Piece::Str(s)) => Fit::Takes(Value::Str(s)),
-            Ok(Piece::Text(text)) => Fit::Takes(Value::Str(b.adopt(home, text.bytes().to_vec()))),
+            Ok(Piece::Text(text)) => Fit::Text(text),
             Err(_) => Fit::Unrun(TO_STRING),
         };
     }

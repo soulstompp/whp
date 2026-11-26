@@ -1,0 +1,5 @@
+a
+
+Warning: define(): Argument #3 ($case_insensitive) is ignored since declaration of case-insensitive constants is no longer supported in @@WHP_CORPUS@@/types_builtin_define_case.php on line 3
+bool(true)
+b

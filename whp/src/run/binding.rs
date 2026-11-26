@@ -24,60 +24,15 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// `v` as type `t` takes it, from code in strict mode where `strict`, a string it makes made
     /// in block `home`.
     pub(super) fn take(&mut self, t: &Declared, v: Value, strict: bool, home: usize) -> Fit {
-        let classes = &self.classes;
-        let functions = &self.functions;
-        let find = |key: &[u8]| -> Option<&'static Class> {
-            match classes.get(key) {
-                Some(&(c, _, _)) => Some(c),
-                None if key == b"stdclass" => Some(&STD_CLASS),
-                None => crate::throwables::class(key),
-            }
-        };
-        let other = |b: &Blocks, t: &Declared, v: Value| -> Other {
-            match v {
-                Value::Object(o) => {
-                    let c = b.class_of(o);
-                    if t.classes.iter().any(|(_, k)| family::is_a(&find, c, k)) {
-                        return Other::Yes;
-                    }
-                    if t.has(types::CALLABLE) && c.table.iter().any(|m| &*m.key == b"__invoke") {
-                        return Other::Yes;
-                    }
-                    Other::No
-                }
-                Value::Str(s) => {
-                    let name = b.bytes(s);
-                    let name = name.strip_prefix(b"\\").unwrap_or(name);
-                    if name.windows(2).any(|w| w == b"::") {
-                        return Other::Unrun(METHOD_CALLABLE);
-                    }
-                    let key = name.to_ascii_lowercase();
-                    match functions.contains_key(&key[..]) || builtins::php_has(&key) {
-                        true => Other::Yes,
-                        false => Other::No,
-                    }
-                }
-                Value::Array(a) => {
-                    let items = b.entries(a);
-                    match items[..] {
-                        [(Key::Int(0), Value::Str(c)), (Key::Int(1), Value::Str(_))] => {
-                            let class = b.bytes(c);
-                            let class = class.strip_prefix(b"\\").unwrap_or(class);
-                            match find(&class.to_ascii_lowercase()) {
-                                None => Other::No,
-                                Some(_) => Other::Unrun(ARRAY_CALLABLE),
-                            }
-                        }
-                        [(Key::Int(0), Value::Object(_)), (Key::Int(1), Value::Str(_))] => {
-                            Other::Unrun(ARRAY_CALLABLE)
-                        }
-                        _ => Other::No,
-                    }
-                }
-                _ => Other::No,
-            }
-        };
+        let (classes, functions) = (&self.classes, &self.functions);
+        let other = |b: &Blocks, t: &Declared, v: Value| other(classes, functions, b, t, v);
         types::convert(&mut self.blocks, t, v, strict, home, &other)
+    }
+
+    /// What the type table asks of the machine for type `t`, of a value its kinds alone do not
+    /// decide.
+    pub(super) fn other(&self, b: &Blocks, t: &Declared, v: Value) -> Other {
+        other(&self.classes, &self.functions, b, t, v)
     }
 
     /// Converts the first `argc` arguments of the call of `func` just entered, bound in the
@@ -219,5 +174,66 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             (false, None) => return Ok(()),
         };
         Err(Refusal::throws(TYPE_ERROR, m, line))
+    }
+}
+
+/// What the type table asks of the machine whose classes and functions these are, for type `t`:
+/// whether an object is of a class `t` names or a callable, and whether a string or an array names
+/// a function `t` takes as a callable.
+fn other(
+    classes: &HashMap<&'static [u8], (&'static Class, u32, &'static Page)>,
+    functions: &HashMap<&'static [u8], (&'static Page, &'static Function)>,
+    b: &Blocks,
+    t: &Declared,
+    v: Value,
+) -> Other {
+    let find = |key: &[u8]| -> Option<&'static Class> {
+        match classes.get(key) {
+            Some(&(c, _, _)) => Some(c),
+            None if key == b"stdclass" => Some(&STD_CLASS),
+            None => crate::throwables::class(key),
+        }
+    };
+    match v {
+        Value::Object(o) => {
+            let c = b.class_of(o);
+            if t.classes.iter().any(|(_, k)| family::is_a(&find, c, k)) {
+                return Other::Yes;
+            }
+            if t.has(types::CALLABLE) && c.table.iter().any(|m| &*m.key == b"__invoke") {
+                return Other::Yes;
+            }
+            Other::No
+        }
+        Value::Str(s) => {
+            let name = b.bytes(s);
+            let name = name.strip_prefix(b"\\").unwrap_or(name);
+            if name.windows(2).any(|w| w == b"::") {
+                return Other::Unrun(METHOD_CALLABLE);
+            }
+            let key = name.to_ascii_lowercase();
+            match functions.contains_key(&key[..]) || builtins::php_has(&key) {
+                true => Other::Yes,
+                false => Other::No,
+            }
+        }
+        Value::Array(a) => {
+            let items = b.entries(a);
+            match items[..] {
+                [(Key::Int(0), Value::Str(c)), (Key::Int(1), Value::Str(_))] => {
+                    let class = b.bytes(c);
+                    let class = class.strip_prefix(b"\\").unwrap_or(class);
+                    match find(&class.to_ascii_lowercase()) {
+                        None => Other::No,
+                        Some(_) => Other::Unrun(ARRAY_CALLABLE),
+                    }
+                }
+                [(Key::Int(0), Value::Object(_)), (Key::Int(1), Value::Str(_))] => {
+                    Other::Unrun(ARRAY_CALLABLE)
+                }
+                _ => Other::No,
+            }
+        }
+        _ => Other::No,
     }
 }

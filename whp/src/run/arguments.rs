@@ -1,15 +1,13 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! What PHP throws for a call's arguments: a built-in given too few or too many, or one its
-//! parameter does not take; a function given fewer than it requires; and an expression passed
-//! where a parameter takes a variable by reference.
+//! What PHP does with a call's arguments: a built-in's, too few or too many, each taken into its
+//! parameter's type in the mode of the calling code or thrown for; a function given fewer than it
+//! requires; and an expression passed where a parameter takes a variable by reference.
 
 use super::*;
-
-/// What a built-in's argument meets, under strict types, where its parameter takes it only
-/// converted.
-const STRICT_BUILTIN: &str = "a built-in's argument of another type under strict types";
+use crate::builtins::Bound;
+use crate::types::{Decided, Declared};
 
 /// Whether a function found is one of PHP's built-ins.
 fn builtin(callee: Callee) -> bool {
@@ -50,32 +48,41 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 *v = self.blocks.cell_value(c);
             }
         }
-        // Under strict types a built-in's argument of another kind is PHP's TypeError, which whp
-        // does not throw yet, where PHP throws nothing before it.
-        let strict = self
-            .frames
-            .last()
-            .is_some_and(|f| f.page.strict)
-            .then(|| builtins::strict_misfit(&self.blocks, key, &shown))
-            .flatten();
-        let misfit = builtins::misfit(&self.blocks, key, &shown, line);
-        if let Some(s) = strict
-            && misfit.as_ref().is_none_or(|&(k, _)| k > s)
-        {
-            return Err(Refusal::at(STRICT_BUILTIN, line));
-        }
-        let r = match misfit {
-            Some((_, r)) => r,
+        let strict = self.frames.last().is_some_and(|f| f.page.strict);
+        let other = |b: &Blocks, t: &Declared, v: Value| self.other(b, t, v);
+        let bound = builtins::bind(&self.blocks, key, &shown, strict, &other, line);
+        let r = match bound {
             // `get_class()` outside a class.
-            None if key == b"get_class"
-                && shown.is_empty()
-                && self.frames.last().is_some_and(|f| f.class.is_none()) =>
+            Some(Bound::Taken { .. })
+                if key == b"get_class"
+                    && shown.is_empty()
+                    && self.frames.last().is_some_and(|f| f.class.is_none()) =>
             {
                 Refusal::throws(
                     ERROR,
                     "get_class() without arguments must be called from within a class",
                     line,
                 )
+            }
+            Some(Bound::Throws(_, r)) => r,
+            Some(Bound::Speaks(r)) => return Err(r),
+            Some(Bound::Taken { converted, .. }) => {
+                // Each argument converted goes to the built-in as its parameter takes it; one
+                // taken by reference is checked, never converted.
+                let home = self.blocks.depth();
+                for (n, d) in converted {
+                    if cells.iter().any(|&(i, _)| i as usize == n) {
+                        continue;
+                    }
+                    let new = match d {
+                        Decided::Takes(v) => v,
+                        Decided::Text(t) => Value::Str(self.blocks.adopt(home, t.bytes().to_vec())),
+                        _ => continue,
+                    };
+                    let old = std::mem::replace(&mut self.stack[at + n], new);
+                    self.blocks.release_temp(old);
+                }
+                return Ok(false);
             }
             None => return Ok(false),
         };

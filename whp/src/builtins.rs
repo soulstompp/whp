@@ -31,7 +31,7 @@ pub use constants::{PhpValue, php_constant, php_defines, php_folds, php_refuses}
 const TYPE_ERROR: &[u8] = b"TypeError";
 const VALUE_ERROR: &[u8] = b"ValueError";
 
-pub use signatures::{framed, misfit, param_name, strict_misfit};
+pub use signatures::{Bound, bind, framed, misfit, param_name};
 
 /// The functions PHP has, by lowercased name, as PHP 8.5.11 lists them (`functions.txt`).
 static PHP_FUNCTIONS: LazyLock<HashSet<&'static [u8]>> = LazyLock::new(|| {
@@ -1694,12 +1694,24 @@ fn fdiv(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Va
 const PAST_THE_RULE: &str =
     "rounding a number whose digits at that place reach 2^51, which whp has not read off PHP";
 
+/// Where `round`'s rule has not been read off PHP: a place left of 10^22, the last power of ten a
+/// float holds exactly, where PHP's zeros lose their sign and its overflows keep the number.
+const PAST_THE_PLACES: &str = "rounding to a place left of 10^22, which whp has not read off PHP";
+
+/// The place `round` and `number_format` round to, where whp has read PHP's rule for it.
+fn rounding_place(places: i64, line: u32) -> Result<i64, Refusal> {
+    match places < -22 {
+        true => Err(Refusal::at(PAST_THE_PLACES, line)),
+        false => Ok(places),
+    }
+}
+
 fn round(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
     arity(args, 1, 3, "round", line)?;
     let x = float_arg(b, args[0], "round", line)?;
     let places = match args.get(1) {
         None => 0,
-        Some(v) => int_arg(b, *v, line)?,
+        Some(v) => rounding_place(int_arg(b, *v, line)?, line)?,
     };
     let mode = match args.get(2) {
         None => Mode::Up,
@@ -1819,7 +1831,7 @@ fn number_format(
     let x = float_arg(b, args[0], "number_format", line)?;
     let decimals = match args.get(1) {
         None => 0,
-        Some(v) => int_arg(b, *v, line)?,
+        Some(v) => rounding_place(int_arg(b, *v, line)?, line)?,
     };
     let point = match args.get(2) {
         None => b".".to_vec(),

@@ -1,0 +1,5 @@
+a
+
+Deprecated: strlen(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/types_builtin_null_string.php on line 3
+int(0)
+b

@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: in_array(): Argument #3 ($strict) must be of type bool, int given in @@WHP_CORPUS@@/types_strict_in_array_variable.php:4
+Stack trace:
+#0 @@WHP_CORPUS@@/types_strict_in_array_variable.php(4): in_array(1, Array, 1)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_strict_in_array_variable.php on line 4

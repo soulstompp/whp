@@ -1,0 +1,5 @@
+a
+
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/types_builtin_key_fraction.php on line 3
+bool(true)
+b

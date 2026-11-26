@@ -1,0 +1,5 @@
+a
+
+Warning: The float 1.0E+20 is not representable as an int, cast occurred in @@WHP_CORPUS@@/types_builtin_key_float_big.php on line 3
+bool(false)
+b

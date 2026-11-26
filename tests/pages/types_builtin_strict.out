@@ -1,0 +1,16 @@
+24: TypeError: strlen(): Argument #1 ($string) must be of type string, int given
+25: TypeError: strlen(): Argument #1 ($string) must be of type string, null given
+26: TypeError: str_repeat(): Argument #2 ($times) must be of type int, string given
+27: TypeError: str_repeat(): Argument #2 ($times) must be of type int, float given
+28: float(2)
+29: TypeError: abs(): Argument #1 ($num) must be of type int|float, string given
+30: float(5)
+31: TypeError: intdiv(): Argument #1 ($num1) must be of type int, float given
+32: string(2) "bc"
+44: 5
+int(2)
+45: int(10)
+46: string(2) "a5"
+47: int(5)
+48: string(2) "51"
+50: bool(false)

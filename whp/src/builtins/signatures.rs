@@ -1,234 +1,201 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The parameters of the built-ins whp has, as PHP 8.5's errors name them, and what PHP throws
-//! before a built-in runs: too few or too many arguments, or an argument its parameter does not
-//! take, outside strict types.
+//! The parameters of the built-ins whp has, as `signatures.txt` holds them (generated off PHP
+//! 8.5's reflection and the built-in census), and what PHP does with a built-in's arguments
+//! before it runs: too few or too many is an `ArgumentCountError`, and each argument is taken
+//! into its parameter's type in the mode of the calling code, through the type table, or thrown
+//! for.
+
+use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use crate::Refusal;
 use crate::block::Blocks;
-use crate::value::{INT_RANGE, Numeric, Value, numeric, stringable};
+use crate::types::{self, Decided, Declared, Other};
+use crate::value::{Value, stringable};
 
-/// What a parameter takes, as PHP checks it before the built-in runs.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Takes {
-    /// Anything.
+/// How PHP checks a parameter, as the census reads it.
+#[derive(Clone, PartialEq, Eq)]
+enum Check {
+    /// Anything is taken.
     Mixed,
-    Int,
-    NullInt,
-    Float,
-    /// `int|float`.
-    Num,
-    Str,
-    NullStr,
-    Bool,
-    Array,
-    /// `Countable|array`.
-    Countable,
-    /// The array a pointer function moves along: an object is deprecated there.
-    Pointer,
-    Object,
-    /// `object|string`, a class's name or an object.
-    ObjOrStr,
-    /// An object or the name of a class.
-    ObjOrClass,
-    /// `Traversable|array`.
-    Traversable,
-    /// `RoundingMode|int`.
-    Rounding,
-    /// An array's key.
-    Key,
+    /// Taken into this type by the type table, in the call's mode.
+    Table(Declared),
+    /// Taken only where its kind is in this type, in either mode.
+    Exact(Declared),
+    /// The built-in's own check, with its own words.
+    Own,
 }
 
-use Takes::*;
+/// A built-in's parameter: its name, the type PHP's reflection gives it, and how PHP checks it.
+struct Param {
+    name: &'static str,
+    reflected: Option<Declared>,
+    check: Check,
+}
 
-/// A built-in's parameters, each by its name and what it takes; how many must be given; and
-/// whether the last takes any number of arguments.
+/// A built-in's parameters, how many must be given, and whether the last takes any number.
 struct Signature {
     required: usize,
     variadic: bool,
-    params: &'static [(&'static str, Takes)],
+    params: Vec<Param>,
 }
 
-const fn sig(
-    required: usize,
-    variadic: bool,
-    params: &'static [(&'static str, Takes)],
-) -> Signature {
-    Signature {
-        required,
-        variadic,
-        params,
-    }
+/// The table of `signatures.txt`: each built-in's signature, and the counts of arguments with
+/// which a call of it leaves no frame in PHP's trace.
+struct Table {
+    signatures: HashMap<&'static [u8], Signature>,
+    frameless: Vec<(&'static [u8], usize)>,
 }
 
-/// The parameters of the built-in of lowercased `name`, as PHP 8.5.13 reflects them.
-fn signature(name: &[u8]) -> Option<Signature> {
-    Some(match name {
-        b"abs" => sig(1, false, &[("num", Num)]),
-        b"array_fill" => sig(3, false, &[("start_index", Int), ("count", Int), ("value", Mixed)]),
-        b"array_key_exists" => sig(2, false, &[("key", Key), ("array", Array)]),
-        b"array_keys" => sig(1, false, &[("array", Array), ("filter_value", Mixed), ("strict", Bool)]),
-        b"array_pop" => sig(1, false, &[("array", Array)]),
-        b"array_push" => sig(1, true, &[("array", Array), ("values", Mixed)]),
-        b"array_reverse" => sig(1, false, &[("array", Array), ("preserve_keys", Bool)]),
-        b"array_search" => sig(2, false, &[("needle", Mixed), ("haystack", Array), ("strict", Bool)]),
-        b"array_shift" => sig(1, false, &[("array", Array)]),
-        b"array_slice" => sig(
-            2,
-            false,
-            &[("array", Array), ("offset", Int), ("length", NullInt), ("preserve_keys", Bool)],
-        ),
-        b"array_sum" => sig(1, false, &[("array", Array)]),
-        b"array_unshift" => sig(1, true, &[("array", Array), ("values", Mixed)]),
-        b"array_values" => sig(1, false, &[("array", Array)]),
-        b"arsort" => sig(1, false, &[("array", Array), ("flags", Int)]),
-        b"asort" => sig(1, false, &[("array", Array), ("flags", Int)]),
-        b"boolval" => sig(1, false, &[("value", Mixed)]),
-        b"ceil" => sig(1, false, &[("num", Num)]),
-        b"chr" => sig(1, false, &[("codepoint", Int)]),
-        b"class_exists" => sig(1, false, &[("class", Str), ("autoload", Bool)]),
-        b"class_implements" => sig(1, false, &[("object_or_class", ObjOrStr), ("autoload", Bool)]),
-        b"class_parents" => sig(1, false, &[("object_or_class", ObjOrStr), ("autoload", Bool)]),
-        b"class_uses" => sig(1, false, &[("object_or_class", ObjOrStr), ("autoload", Bool)]),
-        b"count" => sig(1, false, &[("value", Countable), ("mode", Int)]),
-        b"current" => sig(1, false, &[("array", Pointer)]),
-        b"end" => sig(1, false, &[("array", Pointer)]),
-        b"enum_exists" => sig(1, false, &[("enum", Str), ("autoload", Bool)]),
-        b"explode" => sig(2, false, &[("separator", Str), ("string", Str), ("limit", Int)]),
-        b"fdiv" => sig(2, false, &[("num1", Float), ("num2", Float)]),
-        b"floatval" => sig(1, false, &[("value", Mixed)]),
-        b"floor" => sig(1, false, &[("num", Num)]),
-        b"fmod" => sig(2, false, &[("num1", Float), ("num2", Float)]),
-        b"gc_disable" | b"gc_enable" | b"gc_enabled" | b"gc_status" | b"get_declared_classes"
-        | b"json_last_error" | b"json_last_error_msg" | b"pi" | b"get_called_class"
-        | b"gc_collect_cycles" => sig(0, false, &[]),
-        b"get_class" => sig(0, false, &[("object", Object)]),
-        b"get_class_methods" => sig(1, false, &[("object_or_class", ObjOrClass)]),
-        b"get_debug_type" => sig(1, false, &[("value", Mixed)]),
-        b"get_object_vars" => sig(1, false, &[("object", Object)]),
-        b"get_parent_class" => sig(0, false, &[("object_or_class", ObjOrClass)]),
-        b"gettype" => sig(1, false, &[("value", Mixed)]),
-        b"htmlspecialchars" => sig(
-            1,
-            false,
-            &[("string", Str), ("flags", Int), ("encoding", NullStr), ("double_encode", Bool)],
-        ),
-        // `implode` takes its separator and its array in either order, which its checks follow.
-        b"implode" => sig(1, false, &[("separator", Mixed), ("array", Mixed)]),
-        b"in_array" => sig(2, false, &[("needle", Mixed), ("haystack", Array), ("strict", Bool)]),
-        b"intdiv" => sig(2, false, &[("num1", Int), ("num2", Int)]),
-        b"interface_exists" => sig(1, false, &[("interface", Str), ("autoload", Bool)]),
-        b"intval" => sig(1, false, &[("value", Mixed), ("base", Int)]),
-        b"is_a" | b"is_subclass_of" => sig(
-            2,
-            false,
-            &[("object_or_class", Mixed), ("class", Str), ("allow_string", Bool)],
-        ),
-        b"is_array" | b"is_bool" | b"is_countable" | b"is_float" | b"is_int" | b"is_iterable"
-        | b"is_numeric" | b"is_object" | b"is_string" => {
-            sig(1, false, &[("value", Mixed)])
+static TABLE: LazyLock<Table> = LazyLock::new(|| {
+    let mut t = Table {
+        signatures: HashMap::new(),
+        frameless: Vec::new(),
+    };
+    for line in include_str!("../signatures.txt").lines() {
+        let f: Vec<&'static str> = line.split('\t').collect();
+        match f[..] {
+            ["f", name, required, variadic, _] => {
+                t.signatures.insert(
+                    name.as_bytes(),
+                    Signature {
+                        required: required.parse().expect("a count"),
+                        variadic: variadic == "1",
+                        params: Vec::new(),
+                    },
+                );
+            }
+            ["p", name, _, param, reflected, checked, form, ..] => {
+                let typed = |s: &str| (s != "-").then(|| parse(s));
+                let check = match form {
+                    "mixed" => Check::Mixed,
+                    "table" => Check::Table(parse(checked)),
+                    "exact" => Check::Exact(parse(checked)),
+                    _ => Check::Own,
+                };
+                let s = t.signatures.get_mut(name.as_bytes()).expect("its function first");
+                s.params.push(Param {
+                    name: param,
+                    reflected: typed(reflected),
+                    check,
+                });
+            }
+            ["x", name, argc] => {
+                t.frameless.push((name.as_bytes(), argc.parse().expect("a count")));
+            }
+            _ => {}
         }
-        b"is_finite" => sig(1, false, &[("num", Float)]),
-        b"json_encode" => sig(1, false, &[("value", Mixed), ("flags", Int), ("depth", Int)]),
-        b"key" => sig(1, false, &[("array", Pointer)]),
-        b"krsort" => sig(1, false, &[("array", Array), ("flags", Int)]),
-        b"ksort" => sig(1, false, &[("array", Array), ("flags", Int)]),
-        b"lcfirst" => sig(1, false, &[("string", Str)]),
-        b"ltrim" => sig(1, false, &[("string", Str), ("characters", Str)]),
-        // One argument alone is the array whose greatest or least value is wanted.
-        b"max" | b"min" => sig(1, true, &[("value", Mixed), ("values", Mixed)]),
-        b"method_exists" => sig(2, false, &[("object_or_class", ObjOrStr), ("method", Str)]),
-        b"next" => sig(1, false, &[("array", Pointer)]),
-        b"number_format" => sig(
-            1,
-            false,
-            &[
-                ("num", Num),
-                ("decimals", Int),
-                ("decimal_separator", NullStr),
-                ("thousands_separator", NullStr),
-            ],
-        ),
-        b"ord" => sig(1, false, &[("character", Str)]),
-        b"pos" => sig(1, false, &[("array", Pointer)]),
-        b"prev" => sig(1, false, &[("array", Pointer)]),
-        b"printf" | b"sprintf" => sig(1, true, &[("format", Str), ("values", Mixed)]),
-        b"print_r" => sig(1, false, &[("value", Mixed), ("return", Bool)]),
-        b"property_exists" => sig(2, false, &[("object_or_class", ObjOrStr), ("property", Str)]),
-        b"reset" => sig(1, false, &[("array", Pointer)]),
-        b"round" => sig(1, false, &[("num", Num), ("precision", Int), ("mode", Rounding)]),
-        b"rsort" => sig(1, false, &[("array", Array), ("flags", Int)]),
-        b"rtrim" => sig(1, false, &[("string", Str), ("characters", Str)]),
-        b"settype" => sig(2, false, &[("var", Mixed), ("type", Str)]),
-        b"sort" => sig(1, false, &[("array", Array), ("flags", Int)]),
-        b"spl_object_hash" => sig(1, false, &[("object", Object)]),
-        b"spl_object_id" => sig(1, false, &[("object", Object)]),
-        b"sqrt" => sig(1, false, &[("num", Float)]),
-        b"strcmp" => sig(2, false, &[("string1", Str), ("string2", Str)]),
-        b"str_contains" => sig(2, false, &[("haystack", Str), ("needle", Str)]),
-        b"str_ends_with" => sig(2, false, &[("haystack", Str), ("needle", Str)]),
-        b"strlen" => sig(1, false, &[("string", Str)]),
-        b"str_pad" => sig(
-            2,
-            false,
-            &[("string", Str), ("length", Int), ("pad_string", Str), ("pad_type", Int)],
-        ),
-        b"strpos" => sig(2, false, &[("haystack", Str), ("needle", Str), ("offset", Int)]),
-        b"str_repeat" => sig(2, false, &[("string", Str), ("times", Int)]),
-        b"str_starts_with" => sig(2, false, &[("haystack", Str), ("needle", Str)]),
-        b"strtolower" => sig(1, false, &[("string", Str)]),
-        b"strtoupper" => sig(1, false, &[("string", Str)]),
-        b"strval" => sig(1, false, &[("value", Mixed)]),
-        b"substr" => sig(2, false, &[("string", Str), ("offset", Int), ("length", NullInt)]),
-        b"trait_exists" => sig(1, false, &[("trait", Str), ("autoload", Bool)]),
-        b"trim" => sig(1, false, &[("string", Str), ("characters", Str)]),
-        b"ucfirst" => sig(1, false, &[("string", Str)]),
-        b"var_dump" => sig(1, true, &[("value", Mixed), ("values", Mixed)]),
-        b"var_export" => sig(1, false, &[("value", Mixed), ("return", Bool)]),
-        b"constant" => sig(1, false, &[("name", Str)]),
-        b"defined" => sig(1, false, &[("constant_name", Str)]),
-        b"define" => sig(
-            2,
-            false,
-            &[("constant_name", Str), ("value", Mixed), ("case_insensitive", Bool)],
-        ),
-        b"function_exists" => sig(1, false, &[("function", Str)]),
-        b"iterator_to_array" => sig(1, false, &[("iterator", Traversable), ("preserve_keys", Bool)]),
-        b"iterator_count" => sig(1, false, &[("iterator", Traversable)]),
-        b"sleep" => sig(1, false, &[("seconds", Int)]),
-        b"usleep" => sig(1, false, &[("microseconds", Int)]),
-        _ => return None,
-    })
+    }
+    t
+});
+
+/// A type as `signatures.txt` writes it, PHP's way: kinds and class names joined by `|`, `?T` for
+/// T or null.
+fn parse(text: &str) -> Declared {
+    let mut d = Declared {
+        kinds: 0,
+        classes: Vec::new(),
+    };
+    let text = match text.strip_prefix('?') {
+        Some(rest) => {
+            d.kinds |= types::NULL;
+            rest
+        }
+        None => text,
+    };
+    for name in text.split('|') {
+        d.kinds |= match name {
+            "int" => types::INT,
+            "float" => types::FLOAT,
+            "string" => types::STRING,
+            "bool" => types::BOOL,
+            "false" => types::FALSE,
+            "true" => types::TRUE,
+            "null" => types::NULL,
+            "array" => types::ARRAY,
+            "object" => types::OBJECT,
+            "callable" => types::CALLABLE,
+            "mixed" => types::MIXED,
+            "void" => types::VOID,
+            "never" => types::NEVER,
+            class => {
+                let shown: Box<[u8]> = class.as_bytes().into();
+                let key = shown.to_ascii_lowercase().into_boxed_slice();
+                d.classes.push((shown, key));
+                0
+            }
+        };
+    }
+    d
 }
 
-/// The name of a parameter of the built-in of lowercased `name`, at position `n`.
-pub fn param_name(name: &[u8], n: usize) -> Option<&'static str> {
-    let s = signature(name)?;
-    let last = s.params.len().checked_sub(1)?;
+fn signature(name: &[u8]) -> Option<&'static Signature> {
+    TABLE.signatures.get(name)
+}
+
+/// The parameter of signature `s` that position `n` binds to: the last where it is variadic.
+fn param(s: &Signature, n: usize) -> Option<&Param> {
     match s.params.get(n) {
-        Some(&(p, _)) => Some(p),
-        None if s.variadic => Some(s.params[last].0),
+        Some(p) => Some(p),
+        None if s.variadic => s.params.last(),
         None => None,
     }
 }
 
-/// Whether PHP's trace shows the built-in's own call when it throws: a call of `strlen`, `count`
-/// or `get_class` with one argument, of `get_class` with none, and of `array_key_exists` with
-/// two, PHP runs as an instruction of its own, with no call in the trace.
-pub fn framed(name: &[u8], argc: usize) -> bool {
-    !matches!(
-        (name, argc),
-        (b"strlen" | b"count" | b"get_class", 1) | (b"get_class", 0) | (b"array_key_exists", 2)
-    )
+/// The name of a parameter of the built-in of lowercased `name`, at position `n`.
+pub fn param_name(name: &[u8], n: usize) -> Option<&'static str> {
+    param(signature(name)?, n).map(|p| p.name)
 }
 
-/// What PHP throws before the built-in of lowercased `name` runs, given `args`, and the position
-/// of the argument it throws at (0 for their count): too few or too many arguments, or an
-/// argument its parameter does not take. None where they fit as far as PHP checks them here, and
-/// where PHP prints a warning or a deprecation for an argument before, or calls an object's
-/// `__toString` for one, which the built-in meets as it runs.
-pub fn misfit(b: &Blocks, name: &[u8], args: &[Value], line: u32) -> Option<(usize, Refusal)> {
+/// Whether PHP's trace shows the built-in's own call when it throws, called with `argc`
+/// arguments: PHP runs a few calls as an instruction of its own, with no call in the trace.
+pub fn framed(name: &[u8], argc: usize) -> bool {
+    !TABLE.frameless.iter().any(|&(n, c)| n == name && c == argc)
+}
+
+/// What null passed to a scalar parameter of a built-in meets, outside strict types.
+pub const NULL_SCALAR: &str = "null passed to a built-in's scalar parameter (PHP deprecates)";
+
+/// What `in_array`'s `$strict` of another kind than bool meets under strict types: PHP checks it
+/// only where the array searched is not written in place.
+pub const IN_ARRAY_STRICT: &str =
+    "in_array()'s $strict of another type under strict types, which PHP checks only for an array not written in place";
+
+/// What a number given to `defined()` meets under strict types: PHP answers false for one written
+/// in place, by a shortcut of its own.
+pub const DEFINED_STRICT: &str =
+    "defined() given a number under strict types, which PHP answers by a shortcut of its own";
+
+/// What a built-in's arguments meet before it runs.
+pub enum Bound {
+    /// Each is taken: those at these positions as these values, the rest as they are. Where
+    /// `body`, the built-in itself meets the argument at its position, which PHP warns about,
+    /// deprecates or reads its own way, and no argument after it is checked.
+    Taken {
+        converted: Vec<(usize, Decided)>,
+        body: Option<usize>,
+    },
+    /// PHP throws, at the argument of this position (0 for their count).
+    Throws(usize, Refusal),
+    /// PHP prints a warning or a deprecation for an argument, or answers by a shortcut of its
+    /// own: refused by name.
+    Speaks(Refusal),
+}
+
+/// What PHP does with `args` given to the built-in of lowercased `name` from code in strict mode
+/// where `strict`, before it runs: their count checked, then each taken into its parameter's
+/// type in order. `other` says whether an object is of a class a type names. None where whp
+/// holds no signature of it.
+pub fn bind(
+    b: &Blocks,
+    name: &[u8],
+    args: &[Value],
+    strict: bool,
+    other: &dyn Fn(&Blocks, &Declared, Value) -> Other,
+    line: u32,
+) -> Option<Bound> {
     let s = signature(name)?;
     let shown = String::from_utf8_lossy(name);
     let given = args.len();
@@ -241,68 +208,136 @@ pub fn misfit(b: &Blocks, name: &[u8], args: &[Value], line: u32) -> Option<(usi
         };
         let plural = if n == 1 { "" } else { "s" };
         let m = format!("{shown}() expects {how} {n} argument{plural}, {given} given");
-        return Some((0, Refusal::throws(ARGUMENT_COUNT_ERROR, m, line)));
+        return Some(Bound::Throws(0, Refusal::throws(ARGUMENT_COUNT_ERROR, m, line)));
     }
     if name == b"implode" {
-        return imploded(b, args, line);
+        return Some(match imploded(b, args, line) {
+            Some((n, r)) => Bound::Throws(n, r),
+            None => Bound::Taken {
+                converted: Vec::new(),
+                body: None,
+            },
+        });
     }
+    let mut converted = Vec::new();
     for (n, &v) in args.iter().enumerate() {
-        let (pname, mut takes) = match s.params.get(n) {
-            Some(&p) => p,
-            None => s.params[most - 1],
-        };
-        if matches!(name, b"max" | b"min") && given == 1 {
-            takes = Array;
+        let p = param(s, n).expect("a parameter for each argument");
+        if strict && name == b"defined" && matches!(v, Value::Int(_) | Value::Float(_)) {
+            return Some(Bound::Speaks(Refusal::at(DEFINED_STRICT, line)));
         }
-        let wrong = match fit(b, v, takes) {
-            Fit::Takes => continue,
-            Fit::Before => return None,
-            Fit::Wrong => v,
-        };
-        let what = given_name(b, wrong);
+        if strict && name == b"in_array" && n == 2 && !matches!(v, Value::Bool(_)) {
+            return Some(Bound::Speaks(Refusal::at(IN_ARRAY_STRICT, line)));
+        }
         let at = n + 1;
-        let m = match takes {
-            Key => {
-                format!("Cannot access offset of type {} on array", type_of(b, wrong))
-            }
-            ObjOrClass => format!(
-                "{shown}(): Argument #{at} (${pname}) must be an object or a valid class name, {what} given"
-            ),
-            t => format!(
-                "{shown}(): Argument #{at} (${pname}) must be of type {}, {what} given",
-                type_text(t)
-            ),
+        let wrong = |t: &Declared| {
+            let m = format!(
+                "{shown}(): Argument #{at} (${}) must be of type {}, {} given",
+                p.name,
+                String::from_utf8_lossy(&t.shown()),
+                String::from_utf8_lossy(&types::given(b, v))
+            );
+            Bound::Throws(n, Refusal::throws(TYPE_ERROR, m, line))
         };
-        return Some((n, Refusal::throws(TYPE_ERROR, m, line)));
+        let body = || {
+            Some(Bound::Taken {
+                converted: Vec::new(),
+                body: Some(n),
+            })
+        };
+        match &p.check {
+            Check::Mixed => {
+                // One argument alone is the array whose greatest or least value is wanted.
+                if matches!(name, b"max" | b"min") && given == 1 && !matches!(v, Value::Array(_)) {
+                    return Some(wrong(&parse("array")));
+                }
+            }
+            Check::Own => match own(b, name, p, n, v, line) {
+                Own::Takes => {}
+                Own::Body => return with(converted, body()),
+                Own::Throws(r) => return Some(Bound::Throws(n, r)),
+            },
+            Check::Exact(t) => {
+                if !matches!(types::decide(b, t, v, true, other), Decided::Kept) {
+                    return Some(wrong(t));
+                }
+            }
+            Check::Table(t) => {
+                // A kind its reflected type takes and its check does not, the built-in reads.
+                if p.reflected.as_ref().is_some_and(|r| {
+                    !matches!(types::decide(b, r, v, true, other), Decided::Refused)
+                }) && matches!(types::decide(b, t, v, true, other), Decided::Refused)
+                {
+                    return with(converted, body());
+                }
+                let scalar = types::INT | types::FLOAT | types::STRING | types::BOOL;
+                let null = matches!(v, Value::Null) && !t.has(types::NULL);
+                if null && !strict && t.kinds & scalar != 0 {
+                    return Some(Bound::Speaks(Refusal::at(NULL_SCALAR, line)));
+                }
+                match types::decide(b, t, v, strict, other) {
+                    Decided::Kept => {}
+                    Decided::Refused => return Some(wrong(t)),
+                    Decided::Unrun(what) => return Some(Bound::Speaks(Refusal::at(what, line))),
+                    d => converted.push((n, d)),
+                }
+            }
+        }
     }
-    None
+    Some(Bound::Taken {
+        converted,
+        body: None,
+    })
 }
 
-/// The position of the first argument of `args` the built-in of lowercased `name` takes only by
-/// converting it, which strict types do not: a scalar of another kind than its parameter's, an
-/// int to a float aside, or null where it takes none. The first, where whp has no signature of
-/// the built-in.
-pub fn strict_misfit(b: &Blocks, name: &[u8], args: &[Value]) -> Option<usize> {
+/// `bound` with the conversions made before it, of the arguments ahead of the one the built-in
+/// reads itself.
+fn with(converted: Vec<(usize, Decided)>, bound: Option<Bound>) -> Option<Bound> {
+    match bound {
+        Some(Bound::Taken { body, .. }) => Some(Bound::Taken { converted, body }),
+        b => b,
+    }
+}
+
+/// How a parameter the built-in checks its own way meets its argument.
+enum Own {
+    Takes,
+    /// The built-in reads it: PHP warns, deprecates or looks the class up first.
+    Body,
+    Throws(Refusal),
+}
+
+/// The own checks of `array_key_exists`'s key and of an object or a class's name.
+fn own(b: &Blocks, name: &[u8], p: &Param, n: usize, v: Value, line: u32) -> Own {
     use Value as V;
-    let Some(s) = signature(name) else {
-        return (!args.is_empty()).then_some(0);
-    };
-    let most = s.params.len();
-    args.iter().enumerate().position(|(n, &v)| {
-        let Some(&(_, takes)) = s.params.get(n).or(s.params.get(most.wrapping_sub(1))) else {
-            return false;
-        };
-        match (takes, v) {
-            (Int | NullInt | Rounding, V::Int(_)) => false,
-            (NullInt | NullStr, V::Null) => false,
-            (Float | Num, V::Int(_) | V::Float(_)) => false,
-            (Str | NullStr, V::Str(_)) => false,
-            (Bool, V::Bool(_)) => false,
-            (Rounding, V::Object(_)) => false,
-            (Int | NullInt | Rounding | Float | Num | Str | NullStr | Bool, _) => true,
-            (t, v) => !matches!(fit(b, v, t), Fit::Takes),
-        }
-    })
+    let shown = String::from_utf8_lossy(name);
+    match name {
+        b"array_key_exists" => match v {
+            V::Array(_) | V::Object(_) => {
+                let m = format!(
+                    "Cannot access offset of type {} on array",
+                    String::from_utf8_lossy(&types::given(b, v))
+                );
+                Own::Throws(Refusal::throws(TYPE_ERROR, m, line))
+            }
+            V::Null | V::Float(_) => Own::Body,
+            _ => Own::Takes,
+        },
+        // `get_class_methods` and `get_parent_class`: an object, or a string naming a class.
+        _ => match v {
+            V::Object(_) => Own::Takes,
+            V::Str(_) => Own::Body,
+            _ => {
+                let what = types::given(b, v);
+                let m = format!(
+                    "{shown}(): Argument #{} (${}) must be an object or a valid class name, {} given",
+                    n + 1,
+                    p.name,
+                    String::from_utf8_lossy(&what)
+                );
+                Own::Throws(Refusal::throws(TYPE_ERROR, m, line))
+            }
+        },
+    }
 }
 
 /// `implode`'s checks: one argument must be the array; of two, the separator is a string, or
@@ -310,6 +345,7 @@ pub fn strict_misfit(b: &Blocks, name: &[u8], args: &[Value]) -> Option<usize> {
 fn imploded(b: &Blocks, args: &[Value], line: u32) -> Option<(usize, Refusal)> {
     const ONE: &str = "implode(): If argument #1 ($separator) is of type string, argument #2 ($array) must be of type array, null given";
     let thrown = |n: usize, m: String| Some((n, Refusal::throws(TYPE_ERROR, m, line)));
+    let given = |v: Value| String::from_utf8_lossy(&types::given(b, v)).into_owned();
     match *args {
         [Value::Array(_)] => None,
         [_] => thrown(0, ONE.to_string()),
@@ -326,7 +362,7 @@ fn imploded(b: &Blocks, args: &[Value], line: u32) -> Option<(usize, Refusal)> {
                 Value::Object(_) => {
                     let m = format!(
                         "implode(): Argument #1 ($separator) must be of type string, {} given",
-                        given_name(b, sep)
+                        given(sep)
                     );
                     return thrown(0, m);
                 }
@@ -339,7 +375,7 @@ fn imploded(b: &Blocks, args: &[Value], line: u32) -> Option<(usize, Refusal)> {
                     1,
                     format!(
                         "implode(): Argument #2 ($array) must be of type ?array, {} given",
-                        given_name(b, v)
+                        given(v)
                     ),
                 ),
             }
@@ -348,99 +384,28 @@ fn imploded(b: &Blocks, args: &[Value], line: u32) -> Option<(usize, Refusal)> {
     }
 }
 
-/// How an argument meets its parameter: taken, met by a warning, a deprecation or a
-/// `__toString` PHP runs first, or not taken.
-enum Fit {
-    Takes,
-    Before,
-    Wrong,
-}
-
-/// How `v` meets a parameter that takes `t`, outside strict types.
-fn fit(b: &Blocks, v: Value, t: Takes) -> Fit {
-    use Value as V;
-    let class_has = |o, key: &[u8]| b.class_of(o).kin.interfaces.iter().any(|(k, _)| **k == *key);
-    match (t, v) {
-        (Mixed, _) => Fit::Takes,
-        (NullInt | NullStr, V::Null) => Fit::Takes,
-        (Int | NullInt | Rounding, V::Bool(_) | V::Int(_)) => Fit::Takes,
-        (Int | NullInt | Rounding, V::Float(x)) => match x.is_finite() && INT_RANGE.contains(&x) {
-            true if x.fract() == 0.0 => Fit::Takes,
-            true => Fit::Before,
-            false => Fit::Wrong,
-        },
-        (Int | NullInt | Rounding, V::Str(s)) => match numeric(b.bytes(s)) {
-            Numeric::Int(_) => Fit::Takes,
-            Numeric::Float(x) if x.is_finite() && INT_RANGE.contains(&x) && x.fract() == 0.0 => {
-                Fit::Takes
+/// What PHP throws before the built-in of lowercased `name` runs, given `args` from code outside
+/// strict types, and the position of the argument it throws at (0 for their count). None where
+/// it throws nothing before the built-in reads an argument itself.
+pub fn misfit(b: &Blocks, name: &[u8], args: &[Value], line: u32) -> Option<(usize, Refusal)> {
+    let classes = |b: &Blocks, t: &Declared, v: Value| -> Other {
+        match v {
+            Value::Object(o) => {
+                let c = b.class_of(o);
+                let named = |k: &[u8]| {
+                    *c.key == *k || c.kin.interfaces.iter().any(|(i, _)| **i == *k)
+                };
+                match t.classes.iter().any(|(_, k)| named(k)) {
+                    true => Other::Yes,
+                    false => Other::No,
+                }
             }
-            Numeric::Float(_) => Fit::Before,
-            Numeric::Leading | Numeric::No => Fit::Wrong,
-        },
-        (Float | Num, V::Bool(_) | V::Int(_) | V::Float(_)) => Fit::Takes,
-        (Float | Num, V::Str(s)) => match numeric(b.bytes(s)) {
-            Numeric::Int(_) | Numeric::Float(_) => Fit::Takes,
-            Numeric::Leading | Numeric::No => Fit::Wrong,
-        },
-        (Str | NullStr, V::Float(x)) if x.is_nan() => Fit::Before,
-        (Str | NullStr, V::Bool(_) | V::Int(_) | V::Float(_) | V::Str(_)) => Fit::Takes,
-        (Str | NullStr, V::Object(o)) if stringable(b, o) => Fit::Before,
-        (Bool, V::Float(x)) if x.is_nan() => Fit::Before,
-        (Bool, V::Bool(_) | V::Int(_) | V::Float(_) | V::Str(_)) => Fit::Takes,
-        (Int | Float | Num | Str | Bool | Rounding, V::Null) => Fit::Before,
-        (Int | NullInt | Float | Num | Str | NullStr | Bool | Rounding, V::Array(_) | V::Object(_)) => {
-            Fit::Wrong
+            _ => Other::No,
         }
-        (Array | Countable | Pointer | Traversable, V::Array(_)) => Fit::Takes,
-        (Countable, V::Object(o)) if class_has(o, b"countable") => Fit::Takes,
-        (Traversable, V::Object(o)) if class_has(o, b"traversable") => Fit::Takes,
-        (Pointer, V::Object(_)) => Fit::Before,
-        (Array | Countable | Pointer | Traversable, _) => Fit::Wrong,
-        (Object | ObjOrStr | ObjOrClass, V::Object(_)) => Fit::Takes,
-        (ObjOrStr, V::Str(_)) => Fit::Takes,
-        (ObjOrClass, V::Str(_)) => Fit::Before,
-        (Object | ObjOrStr | ObjOrClass, _) => Fit::Wrong,
-        (Key, V::Array(_) | V::Object(_)) => Fit::Wrong,
-        (Key, V::Null | V::Float(_)) => Fit::Before,
-        (Key, _) => Fit::Takes,
-    }
-}
-
-/// A parameter's type as PHP's errors write it.
-fn type_text(t: Takes) -> &'static str {
-    match t {
-        Int => "int",
-        NullInt => "?int",
-        Float => "float",
-        Num => "int|float",
-        Str => "string",
-        NullStr => "?string",
-        Bool => "bool",
-        Array | Pointer => "array",
-        Countable => "Countable|array",
-        Object => "object",
-        ObjOrStr => "object|string",
-        Traversable => "Traversable|array",
-        Rounding => "RoundingMode|int",
-        Mixed | ObjOrClass | Key => "mixed",
-    }
-}
-
-/// A value's type as PHP's errors name what was given: an object by its class, and `true` and
-/// `false` by their value.
-fn given_name(b: &Blocks, v: Value) -> String {
-    match v {
-        Value::Bool(true) => "true".into(),
-        Value::Bool(false) => "false".into(),
-        v => type_of(b, v),
-    }
-}
-
-/// A value's type as PHP names it in an error: an object by its class.
-fn type_of(b: &Blocks, v: Value) -> String {
-    match v {
-        Value::Object(o) => String::from_utf8_lossy(&b.class_of(o).name).into_owned(),
-        v => crate::value::type_name(v).into(),
+    };
+    match bind(b, name, args, false, &classes, line)? {
+        Bound::Throws(n, r) => Some((n, r)),
+        _ => None,
     }
 }
 

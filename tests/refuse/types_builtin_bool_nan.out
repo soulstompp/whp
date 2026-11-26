@@ -1,0 +1,8 @@
+a
+
+Warning: unexpected NAN value was coerced to bool in @@WHP_CORPUS@@/types_builtin_bool_nan.php on line 3
+array(1) {
+  [0]=>
+  int(0)
+}
+b

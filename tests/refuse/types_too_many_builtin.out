@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: strlen() expects exactly 1 argument, 2 given in @@WHP_CORPUS@@/types_too_many_builtin.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/types_too_many_builtin.php(3): strlen('a', 'b')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_too_many_builtin.php on line 3
