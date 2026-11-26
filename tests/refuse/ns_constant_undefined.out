@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught Error: Undefined constant "A\NOPE" in @@WHP_CORPUS@@/ns_constant_undefined.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/ns_constant_undefined.php(1): constant('A\\NOPE')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/ns_constant_undefined.php on line 1

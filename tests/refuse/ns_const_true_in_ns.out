@@ -1,0 +1,4 @@
+
+Fatal error: Cannot redeclare constant 'TRUE' in @@WHP_CORPUS@@/ns_const_true_in_ns.php on line 1
+Stack trace:
+#0 {main}

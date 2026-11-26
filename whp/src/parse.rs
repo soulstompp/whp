@@ -183,6 +183,10 @@ pub enum StmtKind<'s> {
     Static(Vec<(&'s [u8], Option<Expr<'s>>)>),
     /// `global $a, $b;`: each variable, a variable or one whose name is computed (`global $$n`).
     Global(Vec<Expr<'s>>),
+    /// `const A = 1, B = A + 1;` at the top level: each constant's name, its value, and the line
+    /// of its name.
+    #[allow(clippy::type_complexity)]
+    Const(Vec<(&'s [u8], Expr<'s>, u32)>),
     /// A class, an interface, a trait or an enum.
     Class(Class<'s>),
     /// `try { … } catch (A | B $e) { … } finally { … }`.
@@ -588,11 +592,13 @@ pub enum Expr<'s> {
         what: &'static str,
         line: u32,
     },
-    /// A constant PHP has and whp does not, by its name, and its line.
-    Constant(&'static str, u32),
-    /// A constant no one has, by its name as written, a fully qualified one with its leading
-    /// `\`, and its line.
-    Undefined(&'s [u8], u32),
+    /// A constant read when it runs: its name as written, without a leading `\` or
+    /// `namespace\`, how it is written, and its line.
+    ConstName {
+        name: &'s [u8],
+        form: Form,
+        line: u32,
+    },
     /// `new C(args)`, and the line of `new`.
     New {
         class: ClassRef<'s>,
@@ -810,7 +816,12 @@ fn top_statements<'s>(i: &mut In<'_, 's>, out: &mut Vec<Stmt<'s>>, braced: bool)
             }
             continue;
         }
-        match statement.parse_next(i) {
+        let parsed = if first.kind == Kind::Keyword(Kw::Const) {
+            nested(i, const_statement)
+        } else {
+            statement.parse_next(i)
+        };
+        match parsed {
             Ok(s) => out.push(s),
             Err(_) => {
                 *i = start;
@@ -897,7 +908,7 @@ fn construct(t: &Tok<'_>, next: Option<&Tok<'_>>) -> Option<&'static str> {
             Kw::Goto => "goto",
             Kw::Declare | Kw::EndDeclare => "declare",
             Kw::Eval => "eval",
-            Kw::Const => "constants",
+            Kw::Const => "a const declaration PHP cannot parse",
             _ => return None,
         },
         Kind::Op(Op::Arrow | Op::NullsafeArrow) => "objects",
@@ -1317,6 +1328,24 @@ fn static_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
     delimited(kw(Kw::Static), separated(1.., items_within(1, one), ch(b',')), end)
         .map(StmtKind::Static)
         .parse_next(i)
+}
+
+/// `const A = value, B = value;`, which stands only at the top level: each name one word.
+fn const_statement<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
+    let first = kw(Kw::Const).parse_next(i)?;
+    fits(i, 1)?;
+    let one = |i: &mut In<'_, 's>| {
+        let name = any
+            .verify(|t: &Tok<'_>| matches!(t.kind, Kind::String | Kind::Enum))
+            .parse_next(i)?;
+        let value = preceded(ch(b'='), value_within(2)).parse_next(i)?;
+        Ok((name.text, value, name.line))
+    };
+    let items = terminated(separated(1.., items_within(1, one), ch(b',')), end).parse_next(i)?;
+    Ok(Stmt {
+        line: first.line,
+        kind: StmtKind::Const(items),
+    })
 }
 
 /// switch_statement: `switch (subject) { case c: … default: … }`, or the same with `:` and
@@ -2860,96 +2889,39 @@ fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             line: t.line,
         });
     }
-    // A constant in the current namespace by `namespace\`.
-    if form == Form::Relative {
-        return Ok(Expr::Refused {
-            what: "constants",
-            line: t.line,
-        });
+    Ok(constant_name(text, form, t.line))
+}
+
+/// A constant named `text`, written as `form`. `true`, `false` and `null` in any case are
+/// their values unless qualified, and so is a constant PHP has and whp holds wherever the name
+/// can only be the global one: in the global namespace, or fully qualified. Any other is read
+/// when it runs.
+fn constant_name(text: &[u8], form: Form, line: u32) -> Expr<'_> {
+    let in_namespace = IN_NAMESPACE.with(|n| n.get());
+    let global = form == Form::Fully || (form != Form::Qualified && !in_namespace);
+    if form == Form::Unqualified || global {
+        match text.to_ascii_lowercase().as_slice() {
+            b"true" => return Expr::Bool(true),
+            b"false" => return Expr::Bool(false),
+            b"null" => return Expr::Null,
+            _ => {}
+        }
     }
-    let lower = text.to_ascii_lowercase();
-    Ok(match lower.as_slice() {
-        b"true" => Expr::Bool(true),
-        b"false" => Expr::Bool(false),
-        b"null" => Expr::Null,
-        _ => match text {
-            b"PHP_EOL" => Expr::Str(b"\n".to_vec()),
-            b"PHP_INT_MAX" => Expr::Int(i64::MAX),
-            b"PHP_INT_MIN" => Expr::Int(i64::MIN),
-            b"PHP_INT_SIZE" => Expr::Int(8),
-            b"INF" => Expr::Float(f64::INFINITY),
-            b"NAN" => Expr::Float(f64::NAN),
-            b"PHP_FLOAT_EPSILON" => Expr::Float(f64::EPSILON),
-            b"PHP_FLOAT_MAX" => Expr::Float(f64::MAX),
-            b"PHP_FLOAT_MIN" => Expr::Float(f64::MIN_POSITIVE),
-            b"PHP_FLOAT_DIG" => Expr::Int(15),
-            b"PHP_ROUND_HALF_UP" => Expr::Int(1),
-            b"PHP_ROUND_HALF_DOWN" => Expr::Int(2),
-            b"PHP_ROUND_HALF_EVEN" => Expr::Int(3),
-            b"PHP_ROUND_HALF_ODD" => Expr::Int(4),
-            b"COUNT_NORMAL" => Expr::Int(0),
-            b"COUNT_RECURSIVE" => Expr::Int(1),
-            b"SORT_REGULAR" => Expr::Int(0),
-            b"SORT_NUMERIC" => Expr::Int(1),
-            b"SORT_STRING" => Expr::Int(2),
-            b"SORT_LOCALE_STRING" => Expr::Int(5),
-            b"SORT_NATURAL" => Expr::Int(6),
-            b"SORT_FLAG_CASE" => Expr::Int(8),
-            b"STR_PAD_LEFT" => Expr::Int(0),
-            b"STR_PAD_RIGHT" => Expr::Int(1),
-            b"STR_PAD_BOTH" => Expr::Int(2),
-            b"M_PI" => Expr::Float(std::f64::consts::PI),
-            b"E_ERROR" => Expr::Int(1),
-            b"E_WARNING" => Expr::Int(2),
-            b"E_PARSE" => Expr::Int(4),
-            b"E_NOTICE" => Expr::Int(8),
-            b"E_CORE_ERROR" => Expr::Int(16),
-            b"E_CORE_WARNING" => Expr::Int(32),
-            b"E_COMPILE_ERROR" => Expr::Int(64),
-            b"E_COMPILE_WARNING" => Expr::Int(128),
-            b"E_USER_ERROR" => Expr::Int(256),
-            b"E_USER_WARNING" => Expr::Int(512),
-            b"E_USER_NOTICE" => Expr::Int(1024),
-            b"E_RECOVERABLE_ERROR" => Expr::Int(4096),
-            b"E_DEPRECATED" => Expr::Int(8192),
-            b"E_USER_DEPRECATED" => Expr::Int(16384),
-            b"E_ALL" => Expr::Int(32767),
-            b"JSON_HEX_TAG" => Expr::Int(1),
-            b"JSON_HEX_AMP" => Expr::Int(2),
-            b"JSON_HEX_APOS" => Expr::Int(4),
-            b"JSON_HEX_QUOT" => Expr::Int(8),
-            b"JSON_FORCE_OBJECT" => Expr::Int(16),
-            b"JSON_NUMERIC_CHECK" => Expr::Int(32),
-            b"JSON_UNESCAPED_SLASHES" => Expr::Int(64),
-            b"JSON_PRETTY_PRINT" => Expr::Int(128),
-            b"JSON_UNESCAPED_UNICODE" => Expr::Int(256),
-            b"JSON_PARTIAL_OUTPUT_ON_ERROR" => Expr::Int(512),
-            b"JSON_PRESERVE_ZERO_FRACTION" => Expr::Int(1024),
-            b"JSON_UNESCAPED_LINE_TERMINATORS" => Expr::Int(2048),
-            b"JSON_INVALID_UTF8_IGNORE" => Expr::Int(1048576),
-            b"JSON_INVALID_UTF8_SUBSTITUTE" => Expr::Int(2097152),
-            b"JSON_THROW_ON_ERROR" => Expr::Int(4194304),
-            b"JSON_ERROR_NONE" => Expr::Int(0),
-            b"JSON_ERROR_DEPTH" => Expr::Int(1),
-            b"JSON_ERROR_STATE_MISMATCH" => Expr::Int(2),
-            b"JSON_ERROR_CTRL_CHAR" => Expr::Int(3),
-            b"JSON_ERROR_SYNTAX" => Expr::Int(4),
-            b"JSON_ERROR_UTF8" => Expr::Int(5),
-            b"JSON_ERROR_RECURSION" => Expr::Int(6),
-            b"JSON_ERROR_INF_OR_NAN" => Expr::Int(7),
-            b"JSON_ERROR_UNSUPPORTED_TYPE" => Expr::Int(8),
-            b"JSON_ERROR_INVALID_PROPERTY_NAME" => Expr::Int(9),
-            b"JSON_ERROR_UTF16" => Expr::Int(10),
-            _ => match crate::builtins::php_constant(text) {
-                Some(name) => Expr::Constant(name, t.line),
-                None if !text.contains(&b'\\') => Expr::Undefined(t.text, t.line),
-                None => Expr::Refused {
-                    what: "constants",
-                    line: t.line,
-                },
-            },
-        },
-    })
+    if global && let Some(v) = crate::builtins::php_folds(text) {
+        use crate::builtins::PhpValue;
+        return match v {
+            PhpValue::Int(n) => Expr::Int(*n),
+            PhpValue::Float(x) => Expr::Float(*x),
+            PhpValue::Str(s) => Expr::Str(s.to_vec()),
+            PhpValue::Bool(b) => Expr::Bool(*b),
+            PhpValue::Null | PhpValue::Resource => Expr::Null,
+        };
+    }
+    Expr::ConstName {
+        name: text,
+        form,
+        line,
+    }
 }
 
 fn argument<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
@@ -4073,15 +4045,15 @@ mod tests {
                 3
             )
         );
-        // `instanceof` runs; a constant in a namespace is refused where it is compiled.
+        // `instanceof` runs; a `const` inside a function is refused where it stands.
         assert_eq!(
-            refusal("<?php\n$a instanceof B;\nfunction f() { return \\A\\FOO; }"),
-            ("constants".into(), 3)
+            refusal("<?php\n$a instanceof B;\nfunction f() { const K = 1; }"),
+            ("a const declaration PHP cannot parse".into(), 3)
         );
         // A constant PHP has and whp does not is refused by its name.
         assert_eq!(
-            refusal("<?php\necho PHP_OS;"),
-            ("the constant PHP_OS".into(), 2)
+            refusal("<?php\necho CURLOPT_URL;"),
+            ("the constant CURLOPT_URL".into(), 2)
         );
         assert_eq!(
             refusal("<?php\nfunction f($a = (object) []) {}"),

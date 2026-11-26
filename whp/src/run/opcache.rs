@@ -13,7 +13,7 @@ use hashbrown::{HashMap, HashSet};
 use super::{Frame, Machine};
 use crate::Refusal;
 use crate::compile::{Class, ClassSpec, Page};
-use crate::opcache::{EARLY_CLASS, RELEASE_ORDER, SHARED_LOOKUP, TRAIT_CALL};
+use crate::opcache::{EARLY_CLASS, RELEASE_ORDER, SHARED_CONST_LOOKUP, SHARED_LOOKUP, TRAIT_CALL};
 use crate::store::Store;
 use crate::value::Value;
 
@@ -83,6 +83,20 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     pub(super) fn shared_lookup(&self, page: &Page, key: &[u8], line: u32) -> Result<(), Refusal> {
         if self.cached(page) && self.fell_back.contains(key) {
             return Err(Refusal::at(SHARED_LOOKUP, line));
+        }
+        Ok(())
+    }
+
+    /// A read in `page` of an unqualified constant name in a namespace, which found the
+    /// namespace's constant `key`: refused as [`Machine::shared_lookup`] refuses a call.
+    pub(super) fn shared_const_lookup(
+        &self,
+        page: &Page,
+        key: &[u8],
+        line: u32,
+    ) -> Result<(), Refusal> {
+        if self.cached(page) && self.const_fell_back.contains(key) {
+            return Err(Refusal::at(SHARED_CONST_LOOKUP, line));
         }
         Ok(())
     }

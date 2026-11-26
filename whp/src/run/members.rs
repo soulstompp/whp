@@ -590,6 +590,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.class_const(c, name, Some(home), *line)?
             }
             CExpr::Case(i) => self.enum_case(home, *i, line)?,
+            CExpr::Global(c, line) => {
+                self.read_constant(None, &c.key, c.global.as_deref(), &c.spelled, *line)?
+            }
             CExpr::Prop {
                 base,
                 name,
@@ -610,8 +613,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         })
     }
 
-    /// `constant($name)`, or `defined($name)` where `defined`, for a class's constant named
-    /// `C::NAME`. Any other constant's name is refused, as whp keeps no table of them.
+    /// `constant($name)`, or `defined($name)` where `defined`: of a class's constant named
+    /// `C::NAME`, or of any other by its full name.
     pub(super) fn constant_named(
         &mut self,
         args: &[Value],
@@ -627,17 +630,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         };
         let bytes = self.blocks.bytes(s).to_vec();
         let Some(at) = bytes.windows(2).position(|w| w == b"::") else {
-            // A page declares no constants of its own, so a name none of PHP's has is undefined.
-            if !defined && crate::builtins::php_constant(&bytes).is_none() {
-                let mut m = b"Undefined constant \"".to_vec();
-                m.extend_from_slice(&bytes);
-                m.push(b'"');
-                return Err(Refusal::throws(b"Error", m, line));
-            }
-            return Err(Refusal::at(
-                format!("{what}() of a constant that is not a class's"),
-                line,
-            ));
+            return self.constant_by_name(&bytes, defined, line);
         };
         let (class, name) = (&bytes[..at], &bytes[at + 2..]);
         let key = class

@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Undefined constant "B\NOPE" in @@WHP_CORPUS@@/ns_const_undefined_fq.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/ns_const_undefined_fq.php on line 1

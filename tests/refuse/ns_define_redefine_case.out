@@ -1,0 +1,4 @@
+
+Warning: Constant a\K already defined, this will be an error in PHP 9 in @@WHP_CORPUS@@/ns_define_redefine_case.php on line 1
+bool(false)
+1

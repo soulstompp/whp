@@ -20,7 +20,10 @@ use crate::value::{
     string_fits, to_float, to_int, to_key, truthy, type_name, whole,
 };
 
+mod constants;
 mod signatures;
+
+pub use constants::{PhpValue, php_constant, php_defines, php_folds, php_refuses};
 
 /// The classes of what PHP throws for the built-ins' arguments, by name.
 const ARGUMENT_COUNT_ERROR: &[u8] = b"ArgumentCountError";
@@ -57,20 +60,6 @@ static PHP_CLASSES: LazyLock<HashSet<&'static [u8]>> = LazyLock::new(|| {
 /// not declare again.
 pub fn php_has_class(name: &[u8]) -> bool {
     PHP_CLASSES.contains(name)
-}
-
-/// The constants PHP has, by name, as PHP 8.5.13 lists them (`constants.txt`).
-static PHP_CONSTANTS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
-    include_str!("constants.txt")
-        .lines()
-        .filter(|l| !l.starts_with('#'))
-        .collect()
-});
-
-/// The name of the constant PHP has by this name, if it has one.
-pub fn php_constant(name: &[u8]) -> Option<&'static str> {
-    let name = std::str::from_utf8(name).ok()?;
-    PHP_CONSTANTS.get(name).copied()
 }
 
 /// A built-in: its blocks, its arguments, the bytes it writes to the page, and its line.

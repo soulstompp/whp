@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Undefined constant "A\K" in @@WHP_CORPUS@@/ns_decl_const_before_def.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/ns_decl_const_before_def.php on line 1

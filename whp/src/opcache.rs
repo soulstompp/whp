@@ -64,6 +64,12 @@ pub const GC_COUNTS: &str =
 pub const SHARED_LOOKUP: &str =
     "an unqualified function PHP's server looks up once for every call of its name in a body";
 
+/// What a read of an unqualified constant name in a namespace is refused as under `whp serve`
+/// where it finds the namespace's constant after a read of that name fell back to the global
+/// one: PHP's server looks the name up once for every read of it in a body.
+pub const SHARED_CONST_LOOKUP: &str =
+    "an unqualified constant PHP's server looks up once for every read of its name in a body";
+
 /// How sure whp is that OPcache never makes the object a `new` makes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dropped {

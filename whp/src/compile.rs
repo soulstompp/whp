@@ -489,6 +489,77 @@ pub enum CExpr {
         nullsafe: bool,
         line: u32,
     },
+    /// A constant that is not a class's, and its line.
+    Global(ConstRef, u32),
+}
+
+/// A constant that is not a class's, where a page reads it: its key (its namespace part
+/// lowercased, its last part as written), the global name besides for an unqualified name in a
+/// namespace, and its full name as the page writes it.
+#[derive(Debug, Clone)]
+pub struct ConstRef {
+    pub key: Box<[u8]>,
+    pub global: Option<Box<[u8]>>,
+    pub spelled: Box<[u8]>,
+}
+
+/// The key of the constant of full name `full`: its namespace part, all before its last `\`,
+/// lowercased, and its last part as written.
+pub(crate) fn const_key(full: &[u8]) -> Vec<u8> {
+    let at = full.iter().rposition(|&b| b == b'\\').map_or(0, |p| p + 1);
+    let mut key = full[..at].to_ascii_lowercase();
+    key.extend_from_slice(&full[at..]);
+    key
+}
+
+/// What a namespaced constant is refused as where it is declared after a read of its name in
+/// its namespace fell back to the global one.
+pub(crate) const CONST_FELL_BACK: &str =
+    "a namespaced constant declared after a read of its name fell back to the global one";
+
+/// What a constant is refused as where its value is or holds an object, or holds a reference.
+pub(crate) const CONST_OBJECT: &str = "an object or a reference as a constant's value";
+
+/// What a constant is refused as where PHP has one by its name already, and warns.
+pub(crate) const CONST_AGAIN: &str = "a constant declared again";
+
+/// Whether an expression is one PHP takes as a global constant's value: a constant
+/// expression, classes' constants and magic constants among it.
+fn const_expr(x: &Expr<'_>) -> bool {
+    let mut parts = vec![x];
+    while let Some(x) = parts.pop() {
+        match x {
+            Expr::ClassConst {
+                class: ClassRef::Named(_),
+                name: MemberName::Named(_),
+                ..
+            }
+            | Expr::ClassName(ClassRef::Named(_), _)
+            | Expr::Magic(..) => {}
+            Expr::Array(items, _, _) => {
+                for item in items {
+                    if item.by_ref.is_some() {
+                        return false;
+                    }
+                    parts.extend(&item.key);
+                    parts.push(&item.value);
+                }
+            }
+            Expr::Unary(_, a, _) => parts.push(a),
+            Expr::Bin(_, a, b, _) | Expr::Coalesce(a, b) | Expr::Dim(a, Some(b), _) => {
+                parts.push(a);
+                parts.push(b);
+            }
+            Expr::Ternary(c, t, o) => {
+                parts.push(c);
+                parts.extend(t.as_deref());
+                parts.push(o);
+            }
+            x if constant(x) => {}
+            _ => return false,
+        }
+    }
+    true
 }
 
 impl Class {
@@ -763,8 +834,15 @@ pub enum Op {
     JumpIfBound(u32, u32),
     /// `$this` read where there is none, which PHP throws for.
     NoThis,
-    /// A constant no one has, by its name, which PHP throws for.
-    UndefinedConstant(u32),
+    /// Pushes the constant named by its key, `key` (its namespace part lowercased, its last part
+    /// as written); `spelled` is its full name as the page writes it, which PHP's error names.
+    Const { key: u32, spelled: u32 },
+    /// Pushes the constant an unqualified name in a namespace names: the namespace's by its key,
+    /// or else the global one by `global`, as written.
+    ConstOrGlobal { key: u32, global: u32, spelled: u32 },
+    /// Declares the constant by its key, as [`Op::Const`] names it, with the value on the stack,
+    /// where its `const` runs.
+    DeclareConst(u32),
     /// Finds the function a call names, by its lowercased name, before its arguments run, as PHP
     /// finds it; `spelled` is its name as the page writes it.
     Find { key: u32, spelled: u32 },
@@ -2835,13 +2913,12 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             Expr::File => CExpr::Lit(Lit::Str(self.path.as_slice().into())),
             Expr::Line(n) => CExpr::Lit(Lit::Int(*n as i64)),
             Expr::Magic(m, _) => CExpr::Lit(Lit::Str(self.magic(e, *m).into())),
-            Expr::Constant(name, line) => {
+            Expr::ConstName { name, form, line } => {
                 at.at_line(*line);
-                return self.refuse(&at, format!("the constant {name}"));
-            }
-            Expr::Undefined(_, line) => {
-                at.at_line(*line);
-                return self.refuse(&at, "constants");
+                match self.constant_ref(name, *form) {
+                    Ok(c) => CExpr::Global(c, *line),
+                    Err(what) => return self.refuse(&at, what),
+                }
             }
             Expr::Refused { what, line } => {
                 at.at_line(*line);
@@ -2971,6 +3048,75 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         } else {
             [&self.ns[..], b"\\", name].concat()
         }
+    }
+
+    /// The constant `name` names, written as `form` in the current namespace: its full name, and
+    /// for an unqualified name in a namespace the global name besides. A global name of a
+    /// constant PHP has that whp refuses wherever it is read is refused here.
+    fn constant_ref(&self, name: &[u8], form: Form) -> Result<ConstRef, String> {
+        let full = match form {
+            Form::Fully => name.to_vec(),
+            _ => self.in_namespace(name),
+        };
+        if !full.contains(&b'\\')
+            && let Some(why) = builtins::php_refuses(&full)
+        {
+            return Err(why);
+        }
+        Ok(ConstRef {
+            key: const_key(&full).into(),
+            global: (form == Form::Unqualified && !self.ns.is_empty()).then(|| name.into()),
+            spelled: full.into(),
+        })
+    }
+
+    /// The instruction that pushes the constant `name` names, written as `form`.
+    fn constant_op(&mut self, name: &[u8], form: Form) -> Result<Op, String> {
+        let c = self.constant_ref(name, form)?;
+        let key = self.name(&c.key);
+        let spelled = self.name(&c.spelled);
+        Ok(match c.global {
+            Some(g) => Op::ConstOrGlobal {
+                key,
+                global: self.name(&g),
+                spelled,
+            },
+            None => Op::Const { key, spelled },
+        })
+    }
+
+    /// `const A = value, …;` in the current namespace: each declared in turn, its value computed
+    /// first, as PHP declares it when the statement runs.
+    fn const_statement(
+        &mut self,
+        e: &mut Emitter,
+        items: &[(&[u8], Expr<'_>, u32)],
+    ) -> Result<(), Refusal> {
+        for (name, value, line) in items {
+            e.at_line(*line);
+            if [&b"true"[..], b"false", b"null"]
+                .iter()
+                .any(|n| name.eq_ignore_ascii_case(n))
+            {
+                return self.refuse(e, "a constant named true, false or null, which PHP rejects");
+            }
+            if matches!(value, Expr::New { .. }) {
+                return self.refuse(e, CONST_OBJECT);
+            }
+            if !const_expr(value) {
+                return self.refuse(e, "a constant's value that is not a constant expression");
+            }
+            if let Some(l) = object_cast_in(value) {
+                e.at_line(l);
+                return self.refuse(e, OBJECTS);
+            }
+            self.expr(e, value)?;
+            let full = self.in_namespace(name);
+            let key = self.name(&const_key(&full));
+            e.at_line(*line);
+            e.emit(Op::DeclareConst(key));
+        }
+        Ok(())
     }
 
     /// What a magic constant gives in the body `e` compiles: `__NAMESPACE__` the current
@@ -3126,6 +3272,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 self.ns.clear();
                 return Ok(());
             }
+            StmtKind::Const(items) => return self.const_statement(e, items),
             _ => {}
         }
         e.top = top && matches!(s.kind, StmtKind::Block(_));
@@ -3401,7 +3548,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 self.leave_tries(e, 0, true);
                 e.emit(Op::Return);
             }
-            StmtKind::Function(_) | StmtKind::Namespace { .. } | StmtKind::NamespaceEnd => {
+            StmtKind::Function(_)
+            | StmtKind::Namespace { .. }
+            | StmtKind::NamespaceEnd
+            | StmtKind::Const(_) => {
                 unreachable!("compiled by stmt")
             }
             StmtKind::Unset(places) => {
@@ -3986,7 +4136,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 ));
                 Ok(())
             }
-            Expr::Refused { .. } | Expr::Constant(..) | Expr::Undefined(..) => self.expr(e, value),
+            Expr::Refused { .. } | Expr::ConstName { .. } => self.expr(e, value),
             _ => self.refuse(
                 e,
                 "a list bound by reference to a value that is not a place, which PHP refuses",
@@ -5071,20 +5221,14 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 e.at_line(*line);
                 return self.refuse(e, *what);
             }
-            Expr::Constant(name, line) => {
+            Expr::ConstName { name, form, line } => {
                 e.at_line(*line);
-                return self.refuse(e, format!("the constant {name}"));
-            }
-            // An unqualified constant in a namespace is named in it, a fully qualified one
-            // without its `\`.
-            Expr::Undefined(name, line) => {
-                e.at_line(*line);
-                let full = match name.strip_prefix(b"\\") {
-                    Some(absolute) => absolute.to_vec(),
-                    None => self.in_namespace(name),
-                };
-                let n = self.name(&full);
-                e.emit(Op::UndefinedConstant(n));
+                match self.constant_op(name, *form) {
+                    Ok(op) => {
+                        e.emit(op);
+                    }
+                    Err(what) => return self.refuse(e, what),
+                }
             }
         }
         Ok(())
@@ -5106,8 +5250,7 @@ pub(crate) fn constant(x: &Expr<'_>) -> bool {
             | Expr::File
             | Expr::Line(_)
             | Expr::Refused { .. }
-            | Expr::Constant(..)
-            | Expr::Undefined(..)
+            | Expr::ConstName { .. }
             | Expr::InstanceOf(..)
             | Expr::ObjectCast(..) => {}
             Expr::Interp(text, _) if text.iter().all(|p| matches!(p, Part::Text(_))) => {}
@@ -5183,7 +5326,7 @@ fn no_variable(x: &Expr<'_>) -> bool {
             | Expr::Dir
             | Expr::File
             | Expr::Line(_)
-            | Expr::Constant(..)
+            | Expr::ConstName { .. }
             | Expr::ClassConst { .. }
             | Expr::ClassName(..)
             | Expr::InstanceOf(..)
@@ -6119,6 +6262,7 @@ fn unrun_stmt(s: &Stmt<'_>, ctx: Ctx) -> Option<(&'static str, u32)> {
         StmtKind::Static(decls) => decls
             .iter()
             .find_map(|(_, x)| x.as_ref().and_then(unrun_expr)),
+        StmtKind::Const(items) => items.iter().find_map(|(_, x, _)| unrun_expr(x)),
         // PHP rejects a class declared in a method.
         StmtKind::Class(c) if in_method() => Some((REJECTED, c.line)),
         StmtKind::Class(c) => unrun_decl(c),
@@ -6515,8 +6659,7 @@ fn unrun(first: Look<'_, '_>) -> Option<(&'static str, u32)> {
             | Expr::File
             | Expr::Line(_)
             | Expr::Refused { .. }
-            | Expr::Constant(..)
-            | Expr::Undefined(..) => {}
+            | Expr::ConstName { .. } => {}
             Expr::VarVar(name, _) => left.push(Look::Expr(name)),
             Expr::Interp(parts, _) => {
                 for p in parts.iter().rev() {
@@ -6904,6 +7047,7 @@ fn stmt_vars<'s>(s: &Stmt<'s>, out: &mut Naming<'_, 's>) {
                 init.iter().for_each(|x| expr_vars(x, out));
             }
         }
+        StmtKind::Const(items) => items.iter().for_each(|(_, x, _)| expr_vars(x, out)),
     }
 }
 
@@ -6979,8 +7123,7 @@ fn vars<'a, 's>(first: Names<'a, 's>, out: &mut Naming<'_, 's>) {
             | Expr::Line(_)
             | Expr::Magic(..)
             | Expr::Refused { .. }
-            | Expr::Constant(..)
-            | Expr::Undefined(..) => {}
+            | Expr::ConstName { .. } => {}
             Expr::Var(n, _) => out.name(n),
             Expr::VarVar(a, _)
             | Expr::Unary(_, a, _)

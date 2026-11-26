@@ -188,6 +188,11 @@ fn signature(name: &[u8]) -> Option<Signature> {
         b"var_export" => sig(1, false, &[("value", Mixed), ("return", Bool)]),
         b"constant" => sig(1, false, &[("name", Str)]),
         b"defined" => sig(1, false, &[("constant_name", Str)]),
+        b"define" => sig(
+            2,
+            false,
+            &[("constant_name", Str), ("value", Mixed), ("case_insensitive", Bool)],
+        ),
         b"function_exists" => sig(1, false, &[("function", Str)]),
         b"iterator_to_array" => sig(1, false, &[("iterator", Traversable), ("preserve_keys", Bool)]),
         b"iterator_count" => sig(1, false, &[("iterator", Traversable)]),

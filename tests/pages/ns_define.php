@@ -1,0 +1,21 @@
+<?php
+namespace A;
+define('K1', 'global K1');
+echo "1: ", K1, " ", \K1, " (define's string is fully qualified)\n";
+define('A\K2', 'A\K2');
+echo "2: ", K2, " ", \A\K2, "\n";
+define(__NAMESPACE__ . '\K3', 'K3');
+echo "3: ", K3, "\n";
+var_dump(define('a\K4', 'a\K4'));
+echo "4: ", \A\K4, " (define with lower-case namespace part)\n";
+echo "5: ", defined('A\K4') ? 'y' : 'n', defined('a\K4') ? 'y' : 'n', defined('A\k4') ? 'y' : 'n', defined('\A\K4') ? 'y' : 'n', "\n";
+echo "6: ", constant('A\K2'), " ", constant('\A\K2'), " ", constant('a\K2'), "\n";
+echo "7: ", defined('K2') ? 'y' : 'n', " (defined('K2') is global, not A\\K2)\n";
+const K5 = 'A\K5';
+echo "8: ", defined('A\K5') ? 'y' : 'n', defined('K5') ? 'y' : 'n', "\n";
+echo "9: ", \constant('K1'), "\n";
+define('B\C\K6', 'B\C\K6');
+echo "11: ", \B\C\K6, "\n";
+echo "12: ", constant('A\K5'), "\n";
+var_dump(\defined('A\nope'));
+echo "13 above\n";

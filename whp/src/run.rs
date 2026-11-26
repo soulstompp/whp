@@ -13,6 +13,7 @@
 
 mod arguments;
 mod cloning;
+mod constants;
 mod drive;
 mod enums;
 mod magic;
@@ -446,6 +447,8 @@ enum Callee {
     CalledClass,
     /// `constant()`, or, where true, `defined()`.
     Constant(bool),
+    /// `define()`.
+    Define,
     /// `function_exists()`.
     FunctionExists,
     /// The constructor of a class that declares none: its arguments run and are let go.
@@ -519,6 +522,12 @@ struct Machine<'s, S: Store + ?Sized> {
     /// The namespaced functions, by their full names lowercased, that a call of their name in
     /// their namespace found missing and fell back from to the global function.
     fell_back: HashSet<&'static [u8]>,
+    /// The constants the page declared, by their keys: each namespace part lowercased, the last
+    /// part as written.
+    constants: HashMap<Box<[u8]>, Value>,
+    /// The namespaced constants, by their keys, that a read of their name in their namespace found
+    /// missing and fell back from to the global constant.
+    const_fell_back: HashSet<&'static [u8]>,
     /// The classes declared, by lowercased name, each with the run of a page that declared it and
     /// that page, whose names its methods' code reads.
     classes: HashMap<&'static [u8], (&'static Class, u32, &'static Page)>,
@@ -929,6 +938,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             printed: Vec::new(),
             functions: HashMap::new(),
             fell_back: HashSet::new(),
+            constants: HashMap::new(),
+            const_fell_back: HashSet::new(),
             classes: HashMap::new(),
             declared: Vec::new(),
             declared_at: Vec::new(),
@@ -1591,6 +1602,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             self.consts
                 .values()
                 .map(|&v| (Slot::Val(v), "a class constant")),
+        );
+        roots.extend(
+            self.constants
+                .values()
+                .map(|&v| (Slot::Val(v), "a constant")),
         );
         for run in &self.page_statics {
             roots.extend(run.iter().map(|&(_, c)| (Slot::Ref(c), "a page's static")));
@@ -2489,11 +2505,27 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     line,
                 ));
             }
-            Op::UndefinedConstant(n) => {
-                let mut m = b"Undefined constant \"".to_vec();
-                m.extend_from_slice(name(n));
-                m.push(b'"');
-                return Err(Refusal::throws(ERROR, m, line));
+            Op::Const { key, spelled } => {
+                let v = self.read_constant(Some(f.page), name(key), None, name(spelled), line)?;
+                self.stack.push(v);
+            }
+            Op::ConstOrGlobal {
+                key,
+                global,
+                spelled,
+            } => {
+                let v = self.read_constant(
+                    Some(f.page),
+                    name(key),
+                    Some(name(global)),
+                    name(spelled),
+                    line,
+                )?;
+                self.stack.push(v);
+            }
+            Op::DeclareConst(key) => {
+                let v = self.pop();
+                self.declare_constant(name(key), v, line)?;
             }
             Op::Throw => self.throw_op(line)?,
             Op::Intrinsic(step) => self.intrinsic(step, line)?,
@@ -4725,6 +4757,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             b"get_called_class" => return Ok(Callee::CalledClass),
             b"constant" => return Ok(Callee::Constant(false)),
             b"defined" => return Ok(Callee::Constant(true)),
+            b"define" => return Ok(Callee::Define),
             b"function_exists" => return Ok(Callee::FunctionExists),
             b"iterator_to_array" => return Ok(Callee::Iterate(true)),
             b"iterator_count" => return Ok(Callee::Iterate(false)),
@@ -4962,10 +4995,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.push(r?);
                 Ok(None)
             }
-            Callee::Constant(defined) => {
+            Callee::Constant(_) | Callee::Define => {
                 let args: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
-                let r = match self.constant_named(&args, defined, line) {
+                let r = match callee {
+                    Callee::Constant(defined) => self.constant_named(&args, defined, line),
+                    _ => self.define(&args, line),
+                };
+                let r = match r {
                     Err(r) if r.thrown.is_some() => {
                         self.throw_named(r, Some((None, key, &args)), line)?;
                         for a in args {

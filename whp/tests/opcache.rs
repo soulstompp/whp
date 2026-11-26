@@ -196,3 +196,18 @@ fn a_chain_longer_than_opcache_compiles_is_refused_as_the_page_begins() {
     let src = format!("<?php\n$a = false;\nif (false) {{ $x = {chain}; }}\necho \"ok\\n\";\n");
     kind(&src, "ok\n", TOO_DEEP, 3);
 }
+
+/// PHP's server names itself in `PHP_SAPI`, and has no `PHP_CLI_PROCESS_TITLE`, `STDIN`,
+/// `STDOUT` or `STDERR`, which its command line has.
+#[test]
+fn the_constants_a_server_has_are_its_own() {
+    let src = "<?php\necho PHP_SAPI, \" \", defined('STDIN') ? 'y' : 'n', defined('PHP_CLI_PROCESS_TITLE') ? 'y' : 'n', \"\\n\";\n";
+    assert_eq!(request(page(src), false).0, "cli yy\n");
+    assert_eq!(request(page(src), true).0, "cli-server nn\n");
+    let src = "<?php\necho STDIN;\n";
+    let r = request(page(src), false).1.unwrap_err();
+    assert_eq!((r.what.as_str(), r.line), ("the constant STDIN, a resource", 2));
+    let (got, end) = request(page(src), true);
+    assert!(got.contains("Undefined constant"), "{got}");
+    assert_eq!(end.map_err(|r| r.what), Ok(255));
+}

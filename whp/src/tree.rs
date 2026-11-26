@@ -69,8 +69,7 @@ fn node_weight(n: Node<'_, '_>, and: u64) -> u64 {
         | Expr::File
         | Expr::Line(_)
         | Expr::Refused { .. }
-        | Expr::Constant(..)
-        | Expr::Undefined(..)
+        | Expr::ConstName { .. }
         | Expr::Magic(..) => 0,
         Expr::Bin(BinOp::And | BinOp::Or, ..) => and,
         Expr::Bin(BinOp::Concat, ..) => weight(longest::CONCAT),
@@ -173,8 +172,7 @@ pub(crate) fn expr_parts<'a, 's>(x: &'a Expr<'s>, f: &mut impl FnMut(&'a Expr<'s
         | Expr::File
         | Expr::Line(_)
         | Expr::Refused { .. }
-        | Expr::Constant(..)
-        | Expr::Undefined(..)
+        | Expr::ConstName { .. }
         | Expr::Magic(..) => {}
         Expr::Interp(parts, _) => {
             for p in parts {
@@ -339,6 +337,7 @@ fn stmt_parts<'a, 's>(s: &'a Stmt<'s>, f: &mut impl FnMut(&'a Expr<'s>)) {
             cases.iter().flat_map(|(c, _)| c).for_each(f);
         }
         StmtKind::Static(decls) => decls.iter().flat_map(|(_, x)| x).for_each(f),
+        StmtKind::Const(items) => items.iter().for_each(|(_, x, _)| f(x)),
         StmtKind::Class(c) => {
             for a in &c.attributes {
                 a.args.iter().for_each(&mut *f);
@@ -415,6 +414,7 @@ fn stmt_bodies<'a, 's>(s: &'a Stmt<'s>, f: &mut impl FnMut(&'a Stmt<'s>)) {
         | StmtKind::Unset(_)
         | StmtKind::Static(_)
         | StmtKind::Global(_)
+        | StmtKind::Const(_)
         | StmtKind::Namespace { .. }
         | StmtKind::NamespaceEnd => {}
     }
@@ -467,8 +467,7 @@ fn take_parts<'s>(x: &mut Expr<'s>, out: &mut Vec<Expr<'s>>) {
         | Expr::File
         | Expr::Line(_)
         | Expr::Refused { .. }
-        | Expr::Constant(..)
-        | Expr::Undefined(..)
+        | Expr::ConstName { .. }
         | Expr::Magic(..) => {}
         Expr::Interp(parts, _) => {
             for p in parts.drain(..) {
@@ -693,6 +692,7 @@ fn stmt_parts_mut<'a, 's>(
             }
         }
         StmtKind::Static(decls) => out.extend(decls.iter_mut().filter_map(|(_, x)| x.as_mut())),
+        StmtKind::Const(items) => out.extend(items.iter_mut().map(|(_, x, _)| x)),
         StmtKind::Class(c) => {
             for a in &mut c.attributes {
                 out.extend(a.args.iter_mut());
@@ -787,8 +787,7 @@ fn expr_parts_mut<'a, 's>(x: &'a mut Expr<'s>, out: &mut Vec<&'a mut Expr<'s>>) 
         | Expr::File
         | Expr::Line(_)
         | Expr::Refused { .. }
-        | Expr::Constant(..)
-        | Expr::Undefined(..)
+        | Expr::ConstName { .. }
         | Expr::Magic(..) => {}
         Expr::Interp(parts, _) => {
             for p in parts {

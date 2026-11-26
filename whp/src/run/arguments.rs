@@ -16,6 +16,7 @@ fn builtin(callee: Callee) -> bool {
             | Callee::ByRef(..)
             | Callee::CalledClass
             | Callee::Constant(_)
+            | Callee::Define
             | Callee::FunctionExists
             | Callee::Iterate(_)
             | Callee::Collect
