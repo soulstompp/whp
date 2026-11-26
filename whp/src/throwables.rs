@@ -23,9 +23,9 @@ class Exception implements Throwable {
     private ?Throwable $previous = null;
     public function __construct($message = "", $code = 0, $previous = null) {
         $given = __whp_argc();
-        $message = __whp_string($message);
-        $code = __whp_int($code);
-        $previous = __whp_previous($previous);
+        $message = __whp_string($message, 1);
+        $code = __whp_int($code, 2);
+        $previous = __whp_previous($previous, 3);
         if ($given > 0) {
             $this->message = $message;
         }
@@ -56,9 +56,9 @@ class Error implements Throwable {
     private ?Throwable $previous = null;
     public function __construct($message = "", $code = 0, $previous = null) {
         $given = __whp_argc();
-        $message = __whp_string($message);
-        $code = __whp_int($code);
-        $previous = __whp_previous($previous);
+        $message = __whp_string($message, 1);
+        $code = __whp_int($code, 2);
+        $previous = __whp_previous($previous, 3);
         if ($given > 0) {
             $this->message = $message;
         }
@@ -83,12 +83,12 @@ class ErrorException extends Exception {
     protected int $severity = 1;
     public function __construct($message = "", $code = 0, $severity = 1, $filename = null, $line = null, $previous = null) {
         $given = __whp_argc();
-        $message = __whp_string($message);
-        $code = __whp_int($code);
-        $severity = __whp_int($severity);
-        $filename = __whp_nullable_string($filename);
-        $line = __whp_nullable_int($line);
-        $previous = __whp_previous($previous);
+        $message = __whp_string($message, 1);
+        $code = __whp_int($code, 2);
+        $severity = __whp_int($severity, 3);
+        $filename = __whp_nullable_string($filename, 4);
+        $line = __whp_nullable_int($line, 5);
+        $previous = __whp_previous($previous, 6);
         if ($given > 0) {
             $this->message = $message;
         }
@@ -131,7 +131,7 @@ class UnhandledMatchError extends Error {}
 "#;
 
 /// One of whp's own steps that the page of throwables calls by name: each takes one value and
-/// gives one, as PHP's own code would.
+/// gives one, as PHP's own code would; a conversion also takes its parameter's position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Intrinsic {
     /// A `string` parameter's argument, converted as PHP converts it outside strict types.
@@ -179,7 +179,8 @@ impl Intrinsic {
     pub fn argc(self) -> usize {
         match self {
             Intrinsic::TraceText | Intrinsic::Text | Intrinsic::Message | Intrinsic::Argc => 0,
-            _ => 1,
+            Intrinsic::SetPrevious => 1,
+            _ => 2,
         }
     }
 }
@@ -219,6 +220,7 @@ pub fn is_throwable(class: &Class) -> bool {
 pub const MESSAGE: u32 = 0;
 /// The place of the text PHP's own `__toString` keeps of the throwable it last wrote.
 pub const STRING: u32 = 1;
+pub const CODE: u32 = 2;
 pub const FILE: u32 = 3;
 pub const LINE: u32 = 4;
 pub const TRACE: u32 = 5;

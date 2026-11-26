@@ -720,9 +720,10 @@ pub enum Op {
         n: u32,
         place: Path,
     },
-    /// After the argument at position `n` that is neither a place nor a call: refused where the
-    /// function found takes `n` by reference.
-    ArgValue(u32),
+    /// After the argument at position `n` that is neither a place nor a call: where the function
+    /// found takes `n` by reference, what PHP throws for it where `thrown` (an expression that is
+    /// no variable), and refused otherwise.
+    ArgValue { n: u32, thrown: bool },
     /// After the argument at position `n` that is a call: the cell it returned passed where the
     /// function found takes `n` by reference, and its value otherwise.
     ArgCall(u32),
@@ -3986,7 +3987,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 }
                 a => {
                     self.expr(e, a)?;
-                    e.emit(Op::ArgValue(at));
+                    e.emit(Op::ArgValue {
+                        n: at,
+                        thrown: no_variable(a),
+                    });
                 }
             }
         }
@@ -4886,6 +4890,45 @@ fn is_globals(x: &Expr<'_>) -> bool {
 }
 
 /// Whether an expression is `$this` itself.
+/// Whether an argument is an expression PHP cannot pass by reference and throws for there: a
+/// value, an operator's result, an assignment's, a constant; not a variable, `$this`, a call's
+/// result, `new`, nor an assignment by reference.
+fn no_variable(x: &Expr<'_>) -> bool {
+    matches!(
+        x,
+        Expr::Null
+            | Expr::Bool(_)
+            | Expr::Int(_)
+            | Expr::Float(_)
+            | Expr::Str(_)
+            | Expr::Interp(..)
+            | Expr::Unary(..)
+            | Expr::Cast(..)
+            | Expr::Bin(..)
+            | Expr::Coalesce(..)
+            | Expr::Ternary(..)
+            | Expr::Assign(..)
+            | Expr::AssignOp(..)
+            | Expr::AssignCoalesce(..)
+            | Expr::IncDec { .. }
+            | Expr::Array(..)
+            | Expr::Match { .. }
+            | Expr::Isset(_)
+            | Expr::Empty(_)
+            | Expr::Print(..)
+            | Expr::Dir
+            | Expr::File
+            | Expr::Line(_)
+            | Expr::Constant(..)
+            | Expr::ClassConst { .. }
+            | Expr::ClassName(..)
+            | Expr::InstanceOf(..)
+            | Expr::Clone { .. }
+            | Expr::ObjectCast(..)
+            | Expr::Magic(..)
+    )
+}
+
 fn is_this(x: &Expr<'_>) -> bool {
     matches!(x, Expr::Var(b"this", _))
 }

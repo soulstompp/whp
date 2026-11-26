@@ -371,7 +371,7 @@ pub fn to_number(b: &Blocks, v: Value, line: u32) -> Result<Num, Refusal> {
 }
 
 /// The floats that truncate to an int: from -2^63 up to, not including, 2^63.
-const INT_RANGE: std::ops::Range<f64> = (i64::MIN as f64)..-(i64::MIN as f64);
+pub const INT_RANGE: std::ops::Range<f64> = (i64::MIN as f64)..-(i64::MIN as f64);
 
 /// A float as an int, where PHP converts it without a word: a whole number in range.
 pub fn whole(x: f64, line: u32) -> Result<i64, Refusal> {
@@ -542,8 +542,8 @@ const COMPARE_BUDGET: u64 = PHP_COMPARES_ARRAYS * PHP_COMPARES_OBJECTS;
 const COMPARE_ARRAYS: u64 = COMPARE_BUDGET / PHP_COMPARES_ARRAYS;
 const COMPARE_OBJECTS: u64 = COMPARE_BUDGET / PHP_COMPARES_OBJECTS;
 
-/// What a comparison has entered: the arrays on its path, each with how often it is there, the
-/// objects on its left side, and the stack PHP's comparison would have used.
+/// What a comparison has entered: the arrays on its left side, each with how often it is there,
+/// the objects on its left side, and the stack PHP's comparison would have used.
 #[derive(Default)]
 struct Path {
     arrays: HashMap<ArrayRef, u32>,
@@ -643,9 +643,8 @@ pub fn compare(b: &Blocks, x: Value, y: Value, line: u32) -> Result<Option<Order
             Some(other) => other,
         };
         match inside.pop().expect("a pair being compared") {
-            Comparing::Arrays { x, y, .. } => {
+            Comparing::Arrays { x, .. } => {
                 path.leave(x);
-                path.leave(y);
                 path.used -= COMPARE_ARRAYS;
             }
             Comparing::Objects { p, .. } => {
@@ -655,6 +654,12 @@ pub fn compare(b: &Blocks, x: Value, y: Value, line: u32) -> Result<Option<Order
         }
         found = Some(answer);
     }
+}
+
+/// What PHP throws where a comparison meets again an array or an object it is inside on its left
+/// side.
+fn nesting_too_deep(line: u32) -> Refusal {
+    Refusal::throws(b"Error", "Nesting level too deep - recursive dependency?", line)
 }
 
 /// One step of `compare`: the answer for `x` and `y` where it needs no pair inside them, or none
@@ -739,10 +744,7 @@ fn compare_objects(
         return Ok(Some(None));
     }
     if path.left.contains(&p) {
-        return Err(Refusal::at(
-            "a comparison of objects that hold themselves, an error PHP throws",
-            line,
-        ));
+        return Err(nesting_too_deep(line));
     }
     if b.declared_unset(p) || b.declared_unset(q) {
         return Err(Refusal::at(
@@ -823,19 +825,23 @@ fn compare_arrays(
     path: &mut Path,
     inside: &mut Vec<Comparing>,
 ) -> Result<Option<Option<Ordering>>, Refusal> {
+    // The same array is equal to itself; one met again on the left side holds itself, which PHP
+    // throws for before it counts.
+    if x == y {
+        return Ok(Some(Some(Ordering::Equal)));
+    }
+    if path.has(x) {
+        return Err(nesting_too_deep(line));
+    }
     match b.len(x).cmp(&b.len(y)) {
         Ordering::Equal => {}
         o => return Ok(Some(Some(o))),
-    }
-    if path.has(x) || path.has(y) {
-        return Err(holds_itself("compared", line));
     }
     path.used += COMPARE_ARRAYS;
     if path.used > COMPARE_BUDGET {
         return Err(Refusal::at(COMPARING_TOO_DEEP, line));
     }
     path.enter(x);
-    path.enter(y);
     inside.push(Comparing::Arrays {
         x,
         y,
@@ -859,10 +865,10 @@ pub fn spaceship(b: &Blocks, x: Value, y: Value, line: u32) -> Result<i64, Refus
     })
 }
 
-/// Two arrays `===` is inside, compared entry by entry in order.
+/// Two arrays `===` is inside, compared entry by entry in order: the left one, and the entries of
+/// each.
 struct Identical {
     p: ArrayRef,
-    q: ArrayRef,
     ex: Vec<(Key, Value)>,
     ey: Vec<(Key, Value)>,
     next: usize,
@@ -900,7 +906,6 @@ pub fn identical(b: &Blocks, x: Value, y: Value, line: u32) -> Result<bool, Refu
         };
         let done = inside.pop().expect("a pair being compared");
         path.leave(done.p);
-        path.leave(done.q);
         path.used -= 1;
         found = Some(same);
     }
@@ -924,23 +929,22 @@ fn identical_on(
         (Int(p), Int(q)) => p == q,
         (Float(p), Float(q)) => p == q,
         (Str(p), Str(q)) => b.bytes(p) == b.bytes(q),
+        // As `==`: the same array is identical to itself, and one met again on the left side
+        // holds itself.
+        (Array(p), Array(q)) if p == q => true,
+        (Array(p), Array(_)) if path.has(p) => return Err(nesting_too_deep(line)),
         (Array(p), Array(q)) => {
             let (ex, ey) = (b.entries(p), b.entries(q));
             if ex.len() != ey.len() {
                 return Ok(Some(false));
-            }
-            if path.has(p) || path.has(q) {
-                return Err(holds_itself("compared", line));
             }
             path.used += 1;
             if path.used > PHP_IDENTICAL_ARRAYS {
                 return Err(Refusal::at(COMPARING_TOO_DEEP, line));
             }
             path.enter(p);
-            path.enter(q);
             inside.push(Identical {
                 p,
-                q,
                 ex,
                 ey,
                 next: 0,

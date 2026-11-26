@@ -11,6 +11,7 @@
 //! its host what it waits on, and resumes there. The machine owns everything the request made,
 //! and nothing in it borrows anything of the request's, so a request moves between threads whole.
 
+mod arguments;
 mod cloning;
 mod drive;
 mod enums;
@@ -342,8 +343,8 @@ enum Callee {
     /// `sleep()` or `usleep()`.
     Waits,
     Builtin(builtins::Builtin),
-    /// One of PHP's that takes its first argument by reference.
-    ByRef(builtins::ByRef),
+    /// One of PHP's that takes its first argument by reference, by its lowercased name.
+    ByRef(builtins::ByRef, &'static [u8]),
     /// One of PHP's that may name a class by a string.
     Classes(builtins::ClassBuiltin),
     /// A method called as `C::m()`: with the running method's `$this` where it is not static
@@ -1924,8 +1925,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.stack.push(v);
                 }
             }
-            Op::ArgValue(n) => {
+            Op::ArgValue { n, thrown } => {
                 if self.takes_ref(n) {
+                    if thrown && let Some(m) = self.not_by_reference(n) {
+                        return Err(Refusal::throws(ERROR, m, line));
+                    }
                     return Err(Refusal::at(
                         "an argument by reference that is not a variable",
                         line,
@@ -4203,7 +4207,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             _ => {}
         }
         if let Some(b) = builtins::find_by_ref(key) {
-            return Ok(Callee::ByRef(b));
+            return Ok(Callee::ByRef(b, key));
         }
         if builtins::by_reference(key) {
             return Err(Refusal::at(
@@ -4241,7 +4245,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Callee::Own(_, func) | Callee::Method(_, func) | Callee::Static { func, .. } => {
                 func.by_ref.get(n as usize).copied().unwrap_or(false)
             }
-            Callee::ByRef(_) => n == 0,
+            Callee::ByRef(..) => n == 0,
             _ => false,
         }
     }
@@ -4303,14 +4307,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         line: u32,
     ) -> Result<(), Refusal> {
         let argc = self.stack.len() - at;
-        if argc < func.required {
-            let what = format!(
-                "too few arguments to {}(), an error PHP throws",
-                func.shown()
-            );
-            // PHP throws at the parameter left out, in the page that declares it.
-            return Err(Refusal::at(what, func.lines[argc]).in_file(&page.path));
-        }
+        let too_few = (argc < func.required).then(|| self.too_few(func, argc, line));
         if self.live_calls + 1 >= DEEPEST {
             return Err(Refusal::at(
                 "a call deeper than PHP's memory_limit allows",
@@ -4365,6 +4362,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             included: None,
             marks: self.marks(),
         });
+        // PHP throws inside the call, at the parameter left out, in the page that declares it.
+        if let Some(r) = too_few {
+            self.throw_named(r, None, func.lines[argc])?;
+        }
         Ok(())
     }
 
@@ -4382,6 +4383,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     ) -> Result<Option<Wait>, Refusal> {
         let at = self.stack.len() - argc;
         let Pending { callee, cells } = self.pending.pop().expect("a found call");
+        if self.misfit_thrown(key, callee, at, &cells, line)? {
+            return Ok(None);
+        }
         match callee {
             Callee::Own(page, func) => {
                 self.enter(page, func, at, cells, want_ref, (None, None), line)?;
@@ -4437,7 +4441,16 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Callee::Constant(defined) => {
                 let args: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
-                let r = self.constant_named(&args, defined, line);
+                let r = match self.constant_named(&args, defined, line) {
+                    Err(r) if r.thrown.is_some() => {
+                        self.throw_named(r, Some((None, key, &args)), line)?;
+                        for a in args {
+                            self.blocks.release_temp(a);
+                        }
+                        return Ok(None);
+                    }
+                    r => r,
+                };
                 for a in args {
                     self.blocks.release_temp(a);
                 }
@@ -4525,7 +4538,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let r = match builtin(&mut self.blocks, &args, &mut self.printed, line) {
                     Ok(r) => r,
                     Err(r) if r.thrown.is_some() => {
-                        self.throw_named(r, Some((None, key, &args)), line)?;
+                        let inside = builtins::framed(key, argc).then_some((None, key, &args[..]));
+                        self.throw_named(r, inside, line)?;
                         for a in args {
                             self.blocks.release_temp(a);
                         }
@@ -4561,7 +4575,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let r = match builtin(&mut self.blocks, &at, &args, line) {
                     Ok(r) => r,
                     Err(r) if r.thrown.is_some() => {
-                        self.throw_named(r, Some((None, key, &args)), line)?;
+                        let inside = builtins::framed(key, argc).then_some((None, key, &args[..]));
+                        self.throw_named(r, inside, line)?;
                         for a in args {
                             self.blocks.release_temp(a);
                         }
@@ -4576,7 +4591,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.push(r);
                 Ok(None)
             }
-            Callee::ByRef(builtin) => {
+            Callee::ByRef(builtin, _) => {
                 let args: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
                 let name = String::from_utf8_lossy(key);

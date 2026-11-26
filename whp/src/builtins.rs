@@ -20,6 +20,15 @@ use crate::value::{
     string_fits, to_float, to_int, to_key, truthy, type_name, whole,
 };
 
+mod signatures;
+
+/// The classes of what PHP throws for the built-ins' arguments, by name.
+const ARGUMENT_COUNT_ERROR: &[u8] = b"ArgumentCountError";
+const TYPE_ERROR: &[u8] = b"TypeError";
+const VALUE_ERROR: &[u8] = b"ValueError";
+
+pub use signatures::{framed, misfit, param_name};
+
 /// The functions PHP has, by lowercased name, as PHP 8.5.11 lists them (`functions.txt`).
 static PHP_FUNCTIONS: LazyLock<HashSet<&'static [u8]>> = LazyLock::new(|| {
     include_str!("functions.txt")
@@ -402,7 +411,17 @@ fn count(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<V
     let recursive = match args.get(1) {
         None | Some(Value::Int(0)) => false,
         Some(Value::Int(1)) => true,
-        Some(_) => return Err(Refusal::at("count() with a mode other than 0 or 1", line)),
+        Some(&v) => match int_arg(b, v, line)? {
+            0 => false,
+            1 => true,
+            _ => {
+                return Err(Refusal::throws(
+                    VALUE_ERROR,
+                    "count(): Argument #2 ($mode) must be either COUNT_NORMAL or COUNT_RECURSIVE",
+                    line,
+                ));
+            }
+        },
     };
     if !recursive {
         return Ok(Value::Int(b.len(a) as i64));
@@ -485,7 +504,11 @@ fn str_repeat(
         let s = string_arg(b, args[0], line)?;
         let n = int_arg(b, args[1], line)?;
         if n < 0 {
-            return Err(Refusal::at("str_repeat() with a negative count", line));
+            return Err(Refusal::throws(
+                VALUE_ERROR,
+                "str_repeat(): Argument #2 ($times) must be greater than or equal to 0",
+                line,
+            ));
         }
         if s.is_empty() || n == 0 {
             return Ok(Value::Str(Str::Page(b"")));
@@ -1710,9 +1733,15 @@ fn round(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<V
     };
     let mode = match args.get(2) {
         None => Mode::Up,
-        Some(Value::Int(n)) => {
-            Mode::of(*n).ok_or_else(|| Refusal::at("round() with a mode PHP refuses", line))?
+        Some(Value::Int(n)) if !(1..=8).contains(n) => {
+            return Err(Refusal::throws(
+                VALUE_ERROR,
+                "round(): Argument #3 ($mode) must be a valid rounding mode (RoundingMode::*)",
+                line,
+            ));
         }
+        Some(Value::Int(n)) => Mode::of(*n)
+            .ok_or_else(|| Refusal::at("round() with a mode whp does not round by", line))?,
         Some(_) => {
             return Err(Refusal::at(
                 "round() with a mode that is not one of PHP_ROUND_HALF_*",
@@ -1746,7 +1775,11 @@ fn extreme(
         _ => args.to_vec(),
     };
     let Some(&first) = values.first() else {
-        return Err(Refusal::at(format!("{name}() of an empty array"), line));
+        return Err(Refusal::throws(
+            VALUE_ERROR,
+            format!("{name}(): Argument #1 ($value) must contain at least one element"),
+            line,
+        ));
     };
     if values
         .iter()
@@ -1820,6 +1853,16 @@ fn formatted(b: &Blocks, args: &[Value], name: &str, line: u32) -> Result<Vec<u8
         return Err(refuse("with 0 arguments"));
     };
     let fmt = string_arg(b, format, line)?.into_owned();
+    // PHP counts the arguments the format takes before it writes any of it.
+    if let Some(specs) = format_specs(&fmt)
+        && args.len() < specs.len() + 1
+    {
+        return Err(Refusal::throws(
+            ARGUMENT_COUNT_ERROR,
+            format!("{} arguments are required, {} given", specs.len() + 1, args.len()),
+            line,
+        ));
+    }
     let mut out = Vec::new();
     let mut next = 1;
     let mut i = 0;
@@ -2049,14 +2092,16 @@ fn settype(b: &mut Blocks, c: CellRef, args: &[Value], line: u32) -> Result<Valu
             }
         },
         b"resource" => {
-            return Err(Refusal::at(
-                "settype() to a resource, which PHP throws for",
+            return Err(Refusal::throws(
+                VALUE_ERROR,
+                "Cannot convert to resource type",
                 line,
             ));
         }
         _ => {
-            return Err(Refusal::at(
-                "settype() to a type PHP does not have, which PHP throws for",
+            return Err(Refusal::throws(
+                VALUE_ERROR,
+                "settype(): Argument #2 ($type) must be a valid type",
                 line,
             ));
         }
@@ -2402,23 +2447,26 @@ fn str_pad(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result
         None => 1,
         Some(&v) => int_arg(b, v, line)?,
     };
-    if pad.is_empty() {
-        return Err(Refusal::at(
-            "str_pad() with an empty pad string, which PHP throws for",
-            line,
-        ));
-    }
-    if !(0..=2).contains(&kind) {
-        return Err(Refusal::at(
-            "str_pad() with a pad type other than STR_PAD_LEFT, STR_PAD_RIGHT or STR_PAD_BOTH, which PHP throws for",
-            line,
-        ));
-    }
+    // A string as long as the length is given back before the pad is looked at.
     let Ok(length) = usize::try_from(length) else {
         return Ok(made(b, s));
     };
     if length <= s.len() {
         return Ok(made(b, s));
+    }
+    if pad.is_empty() {
+        return Err(Refusal::throws(
+            VALUE_ERROR,
+            "str_pad(): Argument #3 ($pad_string) must not be empty",
+            line,
+        ));
+    }
+    if !(0..=2).contains(&kind) {
+        return Err(Refusal::throws(
+            VALUE_ERROR,
+            "str_pad(): Argument #4 ($pad_type) must be STR_PAD_LEFT, STR_PAD_RIGHT, or STR_PAD_BOTH",
+            line,
+        ));
     }
     string_fits(length, line)?;
     let fill = length - s.len();
@@ -2625,8 +2673,9 @@ fn explode(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result
         Some(&v) => int_arg(b, v, line)?,
     };
     if sep.is_empty() {
-        return Err(Refusal::at(
-            "explode() with an empty separator, which PHP throws for",
+        return Err(Refusal::throws(
+            VALUE_ERROR,
+            "explode(): Argument #1 ($separator) must not be empty",
             line,
         ));
     }
@@ -2691,8 +2740,9 @@ fn strpos(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<
     let len = h.len() as i64;
     let from = if offset < 0 { len + offset } else { offset };
     if !(0..=len).contains(&from) {
-        return Err(Refusal::at(
-            "strpos() with an offset outside the haystack, which PHP throws for",
+        return Err(Refusal::throws(
+            VALUE_ERROR,
+            "strpos(): Argument #3 ($offset) must be contained in argument #1 ($haystack)",
             line,
         ));
     }
@@ -2797,8 +2847,16 @@ fn array_fill(
     let start = int_arg(b, args[0], line)?;
     let count = int_arg(b, args[1], line)?;
     if count < 0 {
-        return Err(Refusal::at(
-            "array_fill() with a negative count, which PHP throws for",
+        return Err(Refusal::throws(
+            VALUE_ERROR,
+            "array_fill(): Argument #2 ($count) must be greater than or equal to 0",
+            line,
+        ));
+    }
+    if count > i32::MAX as i64 {
+        return Err(Refusal::throws(
+            VALUE_ERROR,
+            "array_fill(): Argument #2 ($count) is too large",
             line,
         ));
     }
@@ -2927,6 +2985,7 @@ const JSON_PRESERVE_ZERO_FRACTION: i64 = 1024;
 const JSON_UNESCAPED_LINE_TERMINATORS: i64 = 2048;
 const JSON_INVALID_UTF8_IGNORE: i64 = 1048576;
 const JSON_INVALID_UTF8_SUBSTITUTE: i64 = 2097152;
+const JSON_THROW_ON_ERROR: i64 = 4194304;
 
 /// The flags whp encodes by: all of the above.
 const JSON_FLAGS: i64 = JSON_HEX_TAG
@@ -2942,7 +3001,8 @@ const JSON_FLAGS: i64 = JSON_HEX_TAG
     | JSON_PRESERVE_ZERO_FRACTION
     | JSON_UNESCAPED_LINE_TERMINATORS
     | JSON_INVALID_UTF8_IGNORE
-    | JSON_INVALID_UTF8_SUBSTITUTE;
+    | JSON_INVALID_UTF8_SUBSTITUTE
+    | JSON_THROW_ON_ERROR;
 
 /// The errors `json_encode` leaves, as `json_last_error` numbers them.
 const JSON_ERROR_DEPTH: i64 = 1;
@@ -3222,8 +3282,8 @@ const PHP_ENCODES_ARRAYS: usize = 22_550 + 1;
 
 /// `json_encode($v, $flags, $depth)`: the value as JSON text, or false where it meets an error
 /// and `JSON_PARTIAL_OUTPUT_ON_ERROR` is not given; `json_last_error` then gives the error, and 0
-/// after a call that met none. A depth outside a 32-bit int's range, `JSON_THROW_ON_ERROR` and
-/// any flag whp does not encode by are refused.
+/// after a call that met none; with `JSON_THROW_ON_ERROR`, the error is thrown as a
+/// `JsonException` instead. A flag whp does not encode by is refused.
 fn json_encode(
     b: &mut Blocks,
     args: &[Value],
@@ -3240,14 +3300,15 @@ fn json_encode(
         Some(&v) => int_arg(b, v, line)?,
     };
     if i32::try_from(depth).is_err() {
-        return Err(Refusal::at(
-            "a json_encode depth outside an int's range, which PHP throws on",
+        return Err(Refusal::throws(
+            VALUE_ERROR,
+            "json_encode(): Argument #3 ($depth) must be between -2147483648 and 2147483647",
             line,
         ));
     }
     if flags & !JSON_FLAGS != 0 {
         return Err(Refusal::at(
-            "json_encode() with JSON_THROW_ON_ERROR or a flag whp does not encode by",
+            "json_encode() with a flag whp does not encode by",
             line,
         ));
     }
@@ -3266,8 +3327,16 @@ fn json_encode(
         return Err(Refusal::at(JSON_TOO_DEEP, line));
     }
     string_fits(j.out.len(), line)?;
+    let partial = flags & JSON_PARTIAL_OUTPUT_ON_ERROR != 0;
+    // Asked to throw, and not to give back what it wrote, it leaves the last error as it was.
+    if flags & JSON_THROW_ON_ERROR != 0 && !partial {
+        return match j.error {
+            Some(e) => Err(Refusal::throws(b"JsonException", json_message(e), line).with_code(e)),
+            None => Ok(made(b, j.out)),
+        };
+    }
     b.set_json_error(j.error.unwrap_or(0));
-    if j.error.is_some() && flags & JSON_PARTIAL_OUTPUT_ON_ERROR == 0 {
+    if j.error.is_some() && !partial {
         return Ok(Value::Bool(false));
     }
     Ok(made(b, j.out))
@@ -3290,13 +3359,17 @@ fn json_last_error_msg(
     line: u32,
 ) -> Result<Value, Refusal> {
     arity(args, 0, 0, "json_last_error_msg", line)?;
-    let msg: &'static [u8] = match b.json_error() {
+    Ok(Value::Str(Str::Page(json_message(b.json_error()))))
+}
+
+/// The message of a `json_encode` error, by its number.
+fn json_message(e: i64) -> &'static [u8] {
+    match e {
         JSON_ERROR_DEPTH => b"Maximum stack depth exceeded",
         JSON_ERROR_UTF8 => b"Malformed UTF-8 characters, possibly incorrectly encoded",
         JSON_ERROR_INF_OR_NAN => b"Inf and NaN cannot be JSON encoded",
         _ => b"No error",
-    };
-    Ok(Value::Str(Str::Page(msg)))
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -3596,10 +3669,7 @@ fn get_class_methods(
 ) -> Result<Value, Refusal> {
     arity(args, 1, 1, "get_class_methods", line)?;
     let Some(class) = class_arg(b, at.find, args[0], "get_class_methods", line)? else {
-        return Err(Refusal::at(
-            "get_class_methods() given a name no class has, an error PHP throws",
-            line,
-        ));
+        return Err(no_class("get_class_methods", line));
     };
     let names = b.new_array(b.depth());
     // The methods PHP gives every enum, and every backed one, follow those it declares itself,
@@ -3637,12 +3707,17 @@ fn family_arg(
     name: &str,
     line: u32,
 ) -> Result<&'static Class, Refusal> {
-    class_arg(b, at.find, v, name, line)?.ok_or_else(|| {
-        Refusal::at(
-            format!("{name}() given a name no class has, an error PHP throws"),
-            line,
-        )
-    })
+    class_arg(b, at.find, v, name, line)?.ok_or_else(|| no_class(name, line))
+}
+
+/// What PHP throws where a built-in that takes an object or a class's name is given a name no
+/// class has.
+fn no_class(name: &str, line: u32) -> Refusal {
+    Refusal::throws(
+        TYPE_ERROR,
+        format!("{name}(): Argument #1 ($object_or_class) must be an object or a valid class name, string given"),
+        line,
+    )
 }
 
 /// `get_parent_class($object_or_class)`: the name of the class's parent, as declared, or false.

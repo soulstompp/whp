@@ -4,5 +4,5 @@ $a[] = &$a;
 $b = [1];
 $b[] = &$b;
 echo "a\n";
-var_dump($a == $b); // refused here
+var_dump($a == $b);
 echo "b\n";

@@ -983,10 +983,19 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         let at = self.stack.len() - argc;
         let depth = |p: usize| argc - 1 - p;
-        match builtins::text_params(key) {
+        // PHP reads a built-in's arguments in order, and calls no `__toString` past one it
+        // throws for.
+        let texts = builtins::text_params(key);
+        if !matches!(texts, builtins::Texts::Args(_)) && self.misfit_before(key, argc, usize::MAX) {
+            return Ok(false);
+        }
+        match texts {
             builtins::Texts::None => Ok(false),
             builtins::Texts::Args(ps) => {
                 for &p in ps.iter().filter(|&&p| p < argc) {
+                    if self.misfit_before(key, argc, p) {
+                        return Ok(false);
+                    }
                     if self.own_text(depth(p), line)? {
                         return Ok(true);
                     }

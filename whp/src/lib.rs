@@ -94,11 +94,12 @@ pub struct Refusal {
     pub(crate) thrown: Option<Box<Throw>>,
 }
 
-/// A throwable PHP's own code throws: its class, by its name, and its message.
+/// A throwable PHP's own code throws: its class, by its name, its message and its code.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Throw {
     pub class: &'static [u8],
     pub message: Vec<u8>,
+    pub code: i64,
 }
 
 impl Refusal {
@@ -124,8 +125,20 @@ impl Refusal {
             ),
             file: String::new(),
             line,
-            thrown: Some(Box::new(Throw { class, message })),
+            thrown: Some(Box::new(Throw {
+                class,
+                message,
+                code: 0,
+            })),
         }
+    }
+
+    /// The throwable with `code` as its code.
+    pub(crate) fn with_code(mut self, code: i64) -> Self {
+        if let Some(t) = self.thrown.as_mut() {
+            t.code = code;
+        }
+        self
     }
 
     /// Names the page the refusal was met in, unless it already names one.

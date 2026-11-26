@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught ArgumentCountError: strlen() expects exactly 1 argument, 0 given in @@WHP_CORPUS@@/e_uncaught_argcount_builtin.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/e_uncaught_argcount_builtin.php(2): strlen()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/e_uncaught_argcount_builtin.php on line 2

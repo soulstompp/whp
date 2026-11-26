@@ -290,6 +290,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let message = self.blocks.adopt(d, t.message.clone());
         self.blocks
             .write(At::Declared(o, throwables::MESSAGE), Value::Str(message), line)?;
+        if t.code != 0 {
+            self.blocks
+                .write(At::Declared(o, throwables::CODE), Value::Int(t.code), line)?;
+        }
         self.raise(o);
         Ok(())
     }
@@ -359,6 +363,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Intrinsic::NullableInt => (TypeOf::Int, true, b"?int"),
             Intrinsic::Previous => (TypeOf::Class(b"throwable".as_slice().into()), true, b"?Throwable"),
         };
+        let Value::Int(n) = self.pop() else {
+            unreachable!("a parameter's position")
+        };
         let v = self.pop();
         if matches!(v, Value::Null) && !nullable {
             return refuse("null given to a throwable's constructor, a deprecation PHP prints");
@@ -374,8 +381,39 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.stack.push(v);
                 Ok(())
             }
-            Err(_) => refuse("an argument a throwable's constructor does not take, an error PHP throws"),
+            Err(_) => self.not_taken(v, n as usize, shown, (at, file), line),
         }
+    }
+
+    /// What PHP throws where the constructor of PHP's throwable running is given `v` at the
+    /// parameter in position `n`, which takes the type `shown`: thrown inside the constructor,
+    /// from where it was called, `at` in `file`.
+    fn not_taken(
+        &mut self,
+        v: Value,
+        n: usize,
+        shown: &[u8],
+        (at, file): (u32, &'static [u8]),
+        line: u32,
+    ) -> Result<(), Refusal> {
+        let f = *self.frames.last().expect("a frame");
+        let (func, _) = f.func.expect("a throwable's constructor");
+        let param = &f.page.names[func.params[n - 1] as usize];
+        let mut m = func.shown().into_bytes();
+        m.extend_from_slice(format!("(): Argument #{n} ($").as_bytes());
+        m.extend_from_slice(param);
+        m.extend_from_slice(b") must be of type ");
+        m.extend_from_slice(shown);
+        m.extend_from_slice(b", ");
+        m.extend(value_shown(&self.blocks, v));
+        m.extend_from_slice(b" given");
+        self.blocks.release_temp(v);
+        self.throw_named(Refusal::throws(b"TypeError", m, at), None, line)?;
+        let o = self.throws.last().expect("a throw").obj;
+        self.blocks
+            .write(At::Declared(o, throwables::FILE), Value::Str(Str::Page(file)), line)?;
+        self.blocks
+            .write(At::Declared(o, throwables::LINE), Value::Int(at as i64), line)
     }
 
     /// `throw`: the value on top of the stack thrown, where it is a throwable.

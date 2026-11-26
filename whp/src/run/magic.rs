@@ -431,6 +431,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         ) {
             return Ok(false);
         }
+        // PHP throws for the arguments before it prints anything.
+        if self.misfit_before(key, argc, usize::MAX) {
+            return Ok(false);
+        }
         let at = self.stack.len() - argc;
         let wants = |m: &Self, n: usize| {
             matches!(m.stack[at + n], Value::Object(o) if m.blocks.debugs(o))

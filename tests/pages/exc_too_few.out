@@ -1,0 +1,32 @@
+ArgumentCountError: Too few arguments to function two(), 1 passed in @@WHP_CORPUS@@/exc_too_few.php on line 11 and exactly 2 expected @4
+#0 @@WHP_CORPUS@@/exc_too_few.php(11): two(1)
+#1 {main}
+ArgumentCountError: Too few arguments to function two(), 0 passed in @@WHP_CORPUS@@/exc_too_few.php on line 12 and exactly 2 expected @4
+#0 @@WHP_CORPUS@@/exc_too_few.php(12): two()
+#1 {main}
+ArgumentCountError: Too few arguments to function opt(), 1 passed in @@WHP_CORPUS@@/exc_too_few.php on line 13 and at least 2 expected @5
+#0 @@WHP_CORPUS@@/exc_too_few.php(13): opt(1)
+#1 {main}
+ArgumentCountError: Too few arguments to function A::m(), 0 passed in @@WHP_CORPUS@@/exc_too_few.php on line 14 and exactly 1 expected @7
+#0 @@WHP_CORPUS@@/exc_too_few.php(14): A->m()
+#1 {main}
+ArgumentCountError: Too few arguments to function A::s(), 1 passed in @@WHP_CORPUS@@/exc_too_few.php on line 15 and exactly 2 expected @7
+#0 @@WHP_CORPUS@@/exc_too_few.php(15): A::s(1)
+#1 {main}
+ArgumentCountError: Too few arguments to function B::__construct(), 1 passed in @@WHP_CORPUS@@/exc_too_few.php on line 16 and exactly 2 expected @10
+#0 @@WHP_CORPUS@@/exc_too_few.php(16): B->__construct(1)
+#1 {main}
+ArgumentCountError: Too few arguments to function B::__construct(), 0 passed in @@WHP_CORPUS@@/exc_too_few.php on line 17 and exactly 2 expected @9
+#0 @@WHP_CORPUS@@/exc_too_few.php(17): B->__construct()
+#1 {main}
+int(1)
+ArgumentCountError: Too few arguments to function inner(), 1 passed in @@WHP_CORPUS@@/exc_too_few.php on line 20 and exactly 2 expected @19
+#0 @@WHP_CORPUS@@/exc_too_few.php(20): inner(1)
+#1 @@WHP_CORPUS@@/exc_too_few.php(21): outer()
+#2 {main}
+caught
+ArgumentCountError: Too few arguments to function hold(), 1 passed in @@WHP_CORPUS@@/exc_too_few.php on line 24 and exactly 2 expected @23
+#0 @@WHP_CORPUS@@/exc_too_few.php(24): hold(Object(D))
+#1 {main}
+end
+D gone

@@ -9,16 +9,16 @@ echo "6: "; try { $r = intdiv(PHP_INT_MIN, -1); echo "no error: "; var_dump($r);
 echo "7: "; try { $r = PHP_INT_MIN % -1; echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
 echo "8: "; try { $r = 1 << -1; echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
 echo "9: "; try { $r = 1 >> -1; echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
-// 10: at 5b2
+echo "10: "; try { $r = strlen(); echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
 // 11: at 5b2
-// 12: at 5b2
+echo "12: "; try { $r = strlen([]); echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
 // 13: in exc_engine_later.php
 echo "14: "; try { $r = undefined_fn(); echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
 echo "15: "; try { $r = (new stdClass)->nomethod(); echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
 echo "16: "; try { $r = NoClass::m(); echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
 echo "17: "; try { $r = new NoClass; echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
-// 18: at 5b2
-// 19: at 5b2
+echo "18: "; try { $r = str_repeat("x", -1); echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
+echo "19: "; try { $r = array_fill(0, -1, 0); echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
 // 20: at 5b2
 echo "21: "; try { $r = match(5) { 1 => 'a' }; echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
 echo "22: "; try { $r = match("str") { 1 => 'a' }; echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
@@ -42,14 +42,14 @@ echo "39: "; try { $r = 2 ** -1; echo "no error: "; var_dump($r); } catch (Throw
 // 40: in exc_engine_later.php
 // 41: in exc_engine_later.php
 // 42: in exc_engine_later.php
-// 43: at 5b2
-// 44: at 5b2
+echo "43: "; try { $r = new Exception([]); echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
+echo "44: "; try { class TwoArgs { function __construct($a, $b) {} } new TwoArgs(1); $r = null; echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
 echo "45: "; try { class ProtC { protected function __construct() {} } new ProtC; $r = null; echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
 // 46: in exc_engine_later.php
 echo "47: "; try { $o = new stdClass; $r = $o[0]; echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
 // 48: at 5b2
 echo "49: "; try { $r = [new stdClass => 1]; echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
-// 50: at 5b2
+echo "50: "; try { throw new stdClass; $r = null; echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
 echo "51: "; try { $r = intdiv(1.0, 0); echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
 echo "52: "; try { $r = 0 % 0; echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
 echo "53: "; try { $r = -1 << 64; echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
@@ -57,8 +57,8 @@ echo "54: "; try { $r = 1 << 64; echo "no error: "; var_dump($r); } catch (Throw
 // 55: in exc_engine_later.php
 // 56: in exc_engine_later.php
 // 57: at 5b2
-// 58: at 5b2
-// 59: at 5b2
+echo "58: "; try { $r = str_contains(); echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
+echo "59: "; try { $r = strlen(1, 2, 3); echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
 // 60: in exc_engine_later.php
 // 61: in exc_engine_later.php
 echo "62: "; try { $r = NoClass::CONST; echo "no error: "; var_dump($r); } catch (Throwable $t) { echo get_class($t), ": ", $t->getMessage(), "\n"; }
