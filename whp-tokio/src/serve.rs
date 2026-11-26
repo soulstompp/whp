@@ -176,8 +176,8 @@ async fn answer(server: Server, req: Request<Incoming>) -> Result<Response<Body>
         match &result {
             Ok(_) => sink.end(),
             Err(r) => {
-                eprintln!("{r}");
-                sink.refuse(r.clone());
+                eprintln!("{}", r.refusal);
+                sink.refuse(r.refusal.clone());
             }
         }
         result

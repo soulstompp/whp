@@ -133,7 +133,10 @@ async fn request(
             let row = Row {
                 request: n,
                 batch,
-                waits: result.as_ref().map_or(0, |s| s.waits),
+                waits: match &result {
+                    Ok(s) => s.waits,
+                    Err(r) => r.waits,
+                },
                 page_reads: reads1 - reads0,
                 page_bytes: bytes1 - bytes0,
                 rchar: if alone {
@@ -159,7 +162,12 @@ async fn request(
                 hwm_kb_after: -1,
                 ..Row::default()
             };
-            (result.map(|s| (kept_out, s.outcome.status)), row)
+            (
+                result
+                    .map(|s| (kept_out, s.outcome.status))
+                    .map_err(|r| r.refusal),
+                row,
+            )
         }),
         polls: polls.clone(),
         moves: moves.clone(),
@@ -275,7 +283,7 @@ impl Log {
 /// request cannot tell apart from what the server read.
 pub fn spawn_served<F>(request: F, log: &'static Log)
 where
-    F: Future<Output = Result<host::Served, whp::Refusal>> + Send + 'static,
+    F: Future<Output = Result<host::Served, host::Refused>> + Send + 'static,
 {
     let polls = Arc::new(AtomicU32::new(0));
     let moves = Arc::new(AtomicU32::new(0));
@@ -287,7 +295,10 @@ where
             let result = request.await;
             Row {
                 request: n,
-                waits: result.as_ref().map_or(0, |s| s.waits),
+                waits: match &result {
+                    Ok(s) => s.waits,
+                    Err(r) => r.waits,
+                },
                 peak_bytes: result.as_ref().map_or(0, |s| s.outcome.peak_bytes as u64),
                 block_bytes: result.as_ref().map_or(0, |s| s.outcome.block_bytes as u64),
                 out_bytes: result.as_ref().map_or(0, |s| s.outcome.out_bytes),

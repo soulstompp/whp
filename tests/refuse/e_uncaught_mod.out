@@ -1,0 +1,6 @@
+before
+
+Fatal error: Uncaught DivisionByZeroError: Modulo by zero in @@WHP_CORPUS@@/e_uncaught_mod.php:3
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/e_uncaught_mod.php on line 3

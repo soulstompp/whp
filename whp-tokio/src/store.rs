@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Pages read from the filesystem, compiled once, and kept for the life of the process.
+//! Pages read from the filesystem, compiled once, and kept for the life of the process, each with
+//! the time its file was last modified when it was read.
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -100,12 +101,14 @@ impl Store for FileStore {
                 Some(page) => *page,
                 None => {
                     let source = std::fs::read(&real).map_err(unreadable)?;
+                    let modified = std::fs::metadata(&real)
+                        .and_then(|m| m.modified())
+                        .map_err(unreadable)?;
                     self.reads.fetch_add(1, Ordering::Relaxed);
                     self.bytes.fetch_add(source.len() as u64, Ordering::Relaxed);
-                    let page: &'static Page = Box::leak(Box::new(compile_page(
-                        real.as_os_str().as_bytes(),
-                        &source,
-                    )?));
+                    let page: &'static Page = Box::leak(Box::new(
+                        compile_page(real.as_os_str().as_bytes(), &source)?.modified_at(modified),
+                    ));
                     by_path.insert(real, page);
                     page
                 }

@@ -54,7 +54,7 @@ enum Node<'a, 's> {
 }
 
 /// The depth a node adds.
-fn node_weight(n: Node<'_, '_>) -> u64 {
+fn node_weight(n: Node<'_, '_>, and: u64) -> u64 {
     let Node::Expr(x) = n else {
         return PART;
     };
@@ -72,7 +72,7 @@ fn node_weight(n: Node<'_, '_>) -> u64 {
         | Expr::Constant(..)
         | Expr::Undefined(..)
         | Expr::Magic(..) => 0,
-        Expr::Bin(BinOp::And | BinOp::Or, ..) => weight(longest::AND),
+        Expr::Bin(BinOp::And | BinOp::Or, ..) => and,
         Expr::Bin(BinOp::Concat, ..) => weight(longest::CONCAT),
         Expr::Bin(..) => weight(longest::BIN),
         Expr::Ternary(..) => weight(longest::TERNARY),
@@ -86,12 +86,31 @@ fn node_weight(n: Node<'_, '_>) -> u64 {
 /// The line of the first statement PHP's compiler could not go into as deep as it would have to:
 /// the page's deepest parts, each part as deep as the parts it is in plus its own weight.
 pub fn too_deep_to_compile(stmts: &[Stmt<'_>]) -> Option<u32> {
+    deeper_than(stmts, BUDGET, weight(longest::AND))
+}
+
+/// The line of the first statement PHP's server could not compile through OPcache: its stack
+/// holds less of the page's depth, and a chain of `&&` or `||` longer than [`OPCACHE_AND`] it is
+/// still compiling a minute on.
+pub fn too_deep_for_opcache(stmts: &[Stmt<'_>]) -> Option<u32> {
+    deeper_than(stmts, OPCACHE_BUDGET, weight(OPCACHE_AND))
+}
+
+/// How deep PHP's compiler goes through OPcache, in the units of [`BUDGET`].
+const OPCACHE_BUDGET: u64 = BUDGET - BUDGET / 2500;
+
+/// The longest chain of `&&` or `||` PHP's server compiled through OPcache in a minute on the
+/// oracle, inside `if (false) { … }`.
+const OPCACHE_AND: u64 = 11_000;
+
+/// The line of the first statement deeper than `budget`, a `&&` or `||` weighing `and`.
+fn deeper_than(stmts: &[Stmt<'_>], budget: u64, and: u64) -> Option<u32> {
     let mut stack: Vec<(Node<'_, '_>, u64, u32)> =
         stmts.iter().rev().map(|s| (Node::Stmt(s), 0, s.line)).collect();
     let mut parts = Vec::new();
     while let Some((n, above, line)) = stack.pop() {
-        let depth = above + node_weight(n);
-        if depth > BUDGET {
+        let depth = above + node_weight(n, and);
+        if depth > budget {
             return Some(line);
         }
         let line = match n {
@@ -132,7 +151,7 @@ fn children<'a, 's>(n: Node<'a, 's>, out: &mut Vec<Node<'a, 's>>) {
 }
 
 /// Each expression an expression holds directly.
-fn expr_parts<'a, 's>(x: &'a Expr<'s>, f: &mut impl FnMut(&'a Expr<'s>)) {
+pub(crate) fn expr_parts<'a, 's>(x: &'a Expr<'s>, f: &mut impl FnMut(&'a Expr<'s>)) {
     fn class<'a, 's>(c: &'a ClassRef<'s>, f: &mut impl FnMut(&'a Expr<'s>)) {
         if let ClassRef::Dynamic(e) = c {
             f(e)

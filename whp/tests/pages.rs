@@ -497,11 +497,10 @@ fn exit_gives_its_status() {
     assert_eq!(status(b"<?php echo 1;"), ("1".into(), 0));
 }
 
-/// Under `whp serve`, an object id that came back from a return that freed two or more objects
-/// at once is refused where the page prints it, since PHP's server gives it in OPcache's order;
-/// `whp run` gives the command line's bytes.
+/// Under `whp serve`, an object id is refused where the page prints it once PHP's server, never
+/// making the objects OPcache leaves out, gives another; `whp run` gives the command line's bytes.
 #[test]
-fn an_id_a_return_freed_is_refused_only_where_the_request_is_served() {
+fn an_id_opcache_moves_is_refused_only_where_the_request_is_served() {
     let dir = corpus();
     let page = dir.join("obj_release_order.php");
     let want = std::fs::read(page.with_extension("out")).unwrap();

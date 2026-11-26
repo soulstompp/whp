@@ -308,6 +308,64 @@ struct Object {
     destructed: bool,
 }
 
+/// The object table PHP's server keeps beside whp's under `whp serve`, where OPcache never makes
+/// some objects: by each of whp's places, the place that server gives the object there, none for
+/// one OPcache never makes; its free places, the last freed taken first; and whether an object
+/// OPcache may or may not make was made, after which no id is sure.
+#[derive(Default)]
+struct Shadow {
+    at: Vec<Option<u32>>,
+    free: Vec<u32>,
+    len: u32,
+    /// The place the object made last took there, and whether it was a free one.
+    last: Option<(u32, bool)>,
+    unsure: bool,
+}
+
+impl Shadow {
+    /// An object made at whp's place `place`: it takes the place freed last there too, if any.
+    fn make(&mut self, place: u32) {
+        let (s, reused) = match self.free.pop() {
+            Some(s) => (s, true),
+            None => {
+                self.len += 1;
+                (self.len - 1, false)
+            }
+        };
+        let p = place as usize;
+        if self.at.len() <= p {
+            self.at.resize(p + 1, None);
+        }
+        self.at[p] = Some(s);
+        self.last = Some((s, reused));
+    }
+
+    /// The object made last, at whp's place `place`, is one PHP's server never makes.
+    fn unmade(&mut self, place: u32) {
+        let s = self.at.get_mut(place as usize).and_then(Option::take);
+        match (s, self.last.take()) {
+            (Some(s), Some((last, reused))) if s == last => match reused {
+                true => self.free.push(s),
+                false => self.len -= 1,
+            },
+            _ => self.unsure = true,
+        }
+    }
+
+    /// The object at whp's place `place` is freed.
+    fn free(&mut self, place: u32) {
+        if let Some(s) = self.at.get_mut(place as usize).and_then(Option::take) {
+            self.free.push(s);
+        }
+        self.last = None;
+    }
+
+    /// Whether the object at whp's place `place` has the same id in PHP's server.
+    fn shows(&self, place: u32) -> bool {
+        !self.unsure && self.at.get(place as usize).copied().flatten() == Some(place)
+    }
+}
+
 /// A release put off because a destructor or a cycle collection runs first: one holder of what a
 /// slot holds, let go, with where the release stood when it was put off and what it does to PHP's
 /// roots; or the place of an object whose properties have gone, freed.
@@ -319,10 +377,6 @@ enum Work {
 
 /// What freeing a value nested deeper than PHP frees meets: PHP's own release runs out of stack.
 pub const FREEING_TOO_DEEP: &str = "freeing values nested deeper than PHP can";
-
-/// What printing an object's id meets under `whp serve` where the id came back from a return
-/// that freed two or more objects at once.
-pub const OPCACHE_ID: &str = "an object id PHP's server gives in OPcache's order";
 
 /// What a destructor that falls due deeper inside a release than PHP can call one meets: PHP
 /// throws its error for running out of stack there.
@@ -708,14 +762,11 @@ pub struct Blocks {
     cycle_object: bool,
     /// PHP's buffer of possible cycles and its collector.
     gc: collect::Collector,
-    /// Served by `whp serve`: the objects freed since each returning call in progress began
-    /// letting go of its variables, by place, and where each call's began; and the places such a
-    /// return that freed two or more objects freed, whose objects' ids PHP's server may give in
-    /// another order.
-    served: bool,
-    returns: Vec<usize>,
-    freed_places: Vec<u32>,
-    opcache_places: HashSet<u32>,
+    /// Served by `whp serve`: the object table PHP's server keeps, where OPcache never makes
+    /// some objects.
+    shadow: Option<Shadow>,
+    /// Whether the `max()` or `min()` about to run is one OPcache may work out while it compiles.
+    fold: bool,
     /// The error the last `json_encode` left, as `json_last_error` gives it.
     json_error: i64,
     /// An object whose last holder went and whose destructor is to run before anything else is
@@ -774,10 +825,8 @@ impl Blocks {
             sweeping: false,
             cycle_object: false,
             gc: collect::Collector::new(),
-            served: false,
-            returns: Vec::new(),
-            freed_places: Vec::new(),
-            opcache_places: HashSet::new(),
+            shadow: None,
+            fold: false,
             json_error: 0,
             due: None,
             owed: Owed::default(),
@@ -1241,6 +1290,9 @@ impl Blocks {
                 }
             }
         };
+        if let Some(s) = &mut self.shadow {
+            s.make(o.index);
+        }
         let after = self.table_bytes();
         self.resized(0, before, after);
         self.made_object = true;
@@ -1357,8 +1409,8 @@ impl Blocks {
         obj.holders = 0;
         obj.generation = obj.generation.wrapping_add(1);
         self.free_objects.push(o.index);
-        if self.served && !self.returns.is_empty() {
-            self.freed_places.push(o.index);
+        if let Some(s) = &mut self.shadow {
+            s.free(o.index);
         }
         let after = self.table_bytes();
         self.resized(0, before, after);
@@ -1377,41 +1429,50 @@ impl Blocks {
         o.index as i64 + 1
     }
 
-    /// An object's id, as a page prints it: under `whp serve`, one PHP's server may give in
-    /// another order is refused.
+    /// An object's id, as a page prints it: under `whp serve`, one PHP's server gives otherwise,
+    /// having never made an object OPcache leaves out, is refused.
     pub fn shown_id(&self, o: ObjRef, line: u32) -> Result<i64, Refusal> {
-        if self.served && self.opcache_places.contains(&o.index) {
-            return Err(Refusal::at(OPCACHE_ID, line));
+        if let Some(s) = &self.shadow
+            && !s.shows(o.index)
+        {
+            return Err(Refusal::at(crate::opcache::OBJECT_ID, line));
         }
         Ok(self.object_id(o))
     }
 
-    /// The request is served by `whp serve`, where PHP's server runs with OPcache on.
+    /// The request is served by `whp serve`, where PHP's server runs a page through OPcache: the
+    /// object table that server keeps is kept beside whp's.
     pub fn serve(&mut self) {
-        self.served = true;
+        self.shadow = Some(Shadow::default());
     }
 
-    /// A returning call begins letting go of its variables.
-    pub fn returning(&mut self) {
-        if self.served {
-            self.returns.push(self.freed_places.len());
+    /// The object `o`, made last, is one OPcache never makes (`sure`), or may never make, in
+    /// PHP's server.
+    pub fn opcache_dropped(&mut self, o: ObjRef, sure: bool) {
+        if let Some(s) = &mut self.shadow {
+            match sure {
+                true => s.unmade(o.index),
+                false => s.unsure = true,
+            }
         }
     }
 
-    /// The returning call that began last has let go of its variables, and every destructor that
-    /// fell due on the way has run. Where it freed two or more objects, PHP's server may have freed
-    /// them in another order, so the ids the next objects take there may differ.
-    pub fn returned(&mut self) {
-        let Some(from) = self.returns.pop() else {
-            return;
-        };
-        if self.freed_places.len() - from >= 2 {
-            self.opcache_places
-                .extend(self.freed_places[from..].iter().copied());
+    /// Something PHP's server, through OPcache, may make or let go of otherwise has run: no id
+    /// is sure from now on.
+    pub fn opcache_unsure(&mut self) {
+        if let Some(s) = &mut self.shadow {
+            s.unsure = true;
         }
-        if self.returns.is_empty() {
-            self.freed_places.clear();
-        }
+    }
+
+    /// The `max()` or `min()` about to run is one OPcache may work out while it compiles.
+    pub fn fold_next(&mut self) {
+        self.fold = true;
+    }
+
+    /// Whether the `max()` or `min()` running is one OPcache may work out, asked once.
+    pub fn take_fold(&mut self) -> bool {
+        std::mem::take(&mut self.fold)
     }
 
     /// Every property an object holds, in order: its declared ones still set, then those made on
@@ -2105,6 +2166,11 @@ impl Blocks {
     /// The names of the request's variables in the order its end walks them, from the first.
     pub fn globals_order(&self) -> Vec<Box<[u8]>> {
         self.globals.clone()
+    }
+
+    /// Whether the scope at depth `d` holds a variable `name`.
+    pub fn var_set(&self, d: usize, name: &[u8]) -> bool {
+        self.list[d].vars.contains_key(name)
     }
 
     /// Where the request's variable `name` holds an object nothing else holds, releases it,
@@ -3497,6 +3563,7 @@ mod tests {
             consts: Vec::new(),
             statics: Vec::new(),
             hoisted: true,
+            early: false,
             is_final: false,
             kin: Default::default(),
             cases: Vec::new(),

@@ -234,10 +234,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         line: u32,
     ) -> Result<Callee, Refusal> {
         if class.kin.kind == ClassKind::Trait {
-            return Err(Refusal::at(
-                "a static method called on its trait, a deprecation PHP prints",
-                line,
-            ));
+            return Err(Refusal::at(self.trait_call_refused(f, spec, class), line));
         }
         if let Some(call) = super::enums::EnumCall::of(class, key) {
             return Ok(Callee::Enum(call, class));
@@ -496,7 +493,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 }
                 let held = match items.is_empty() {
                     true => Held::Empty,
-                    false => Held::Literal((std::ptr::from_ref(x) as usize, u32::MAX, 0)),
+                    false => {
+                        let id = (std::ptr::from_ref(x) as usize, u32::MAX, 0);
+                        if self.any_cached() {
+                            self.blocks.opcache_literal(id);
+                        }
+                        Held::Literal(id)
+                    }
                 };
                 self.blocks.mark_array(a, held);
                 Value::Array(a)

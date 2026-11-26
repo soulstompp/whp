@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught ArithmeticError: Division of PHP_INT_MIN by -1 is not an integer in @@WHP_CORPUS@@/e_uncaught_intdiv_min.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/e_uncaught_intdiv_min.php(2): intdiv(-9223372036854775808, -1)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/e_uncaught_intdiv_min.php on line 2

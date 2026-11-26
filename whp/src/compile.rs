@@ -4,12 +4,14 @@
 //! The copiler: a page's statements into whp's own instructions, once per page. A compiled page
 //! is kept by the store and only read by the requests that run it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::time::SystemTime;
 
 use crate::Refusal;
 use crate::builtins;
 use crate::interfaces::OWN;
 use crate::lex::lex;
+use crate::opcache::{Dropped, Plain};
 use crate::parse::{
     AsValue, Attribute, BinOp, CastTo, ClassKind, ClassRef, Expr, IncludeKind, Item, Member,
     MemberName, Modifiers, Param, Part, Pattern, Stmt, StmtKind, Target, Type, UnOp, Visibility,
@@ -160,6 +162,24 @@ pub struct Page {
     pub(crate) classes: Vec<Class>,
     pub(crate) names: Vec<Box<[u8]>>,
     pub(crate) lits: Vec<Lit>,
+    /// When its file was last modified, as its host read it: none for a page compiled from
+    /// bytes alone, which PHP's server would run through OPcache.
+    pub(crate) modified: Option<SystemTime>,
+    /// What PHP's server meets in the whole page as OPcache compiles it, and the line: code
+    /// nested deeper than OPcache compiles, or an array written as text beside other text.
+    pub(crate) whole: Option<(&'static str, u32)>,
+}
+
+impl Page {
+    /// The page, its file last modified at `time`: PHP's server runs a file through OPcache
+    /// once the file is two seconds old, and `whp serve` refuses what OPcache changes only in
+    /// such a page. A page given no time is taken as old.
+    pub fn modified_at(self, time: SystemTime) -> Page {
+        Page {
+            modified: Some(time),
+            ..self
+        }
+    }
 }
 
 /// A class as whp runs it: its name, its parent, its properties in their order (its parent's
@@ -199,6 +219,10 @@ pub struct Class {
     pub hoisted: bool,
     /// Whether it is declared `final`.
     pub is_final: bool,
+    /// Whether PHP's server, through OPcache, declares it with its page, where PHP's command
+    /// line declares it at its statement: a class at the page's top level whose parent, and
+    /// each class above that, the page declares at its top level too.
+    pub early: bool,
     /// Its kind, and what it is beside its members.
     pub kin: Kin,
     /// An enum's cases, in the order it declares them.
@@ -484,6 +508,7 @@ pub static STD_CLASS: std::sync::LazyLock<Class> = std::sync::LazyLock::new(|| C
     consts: Vec::new(),
     statics: Vec::new(),
     hoisted: true,
+    early: false,
     is_final: false,
     kin: Kin::default(),
     cases: Vec::new(),
@@ -568,6 +593,12 @@ pub struct Code {
     /// parameters, then the others in the order PHP numbers them. A page's, in the order its code
     /// first names them, as the request's end walks them.
     pub vars: Vec<u32>,
+    /// The `new`s whose objects OPcache may never make, by instruction, and how sure whp is.
+    pub dropped: Vec<(u32, Dropped)>,
+    /// The calls of `max()` and `min()` OPcache may work out while it compiles, by instruction.
+    pub folds: Vec<u32>,
+    /// The variables only code OPcache removes names, which it leaves out of the body's own.
+    pub unnamed: Vec<u32>,
 }
 
 /// A `try` statement's instructions: its body from `start`, its catches tested from `catches`,
@@ -1113,10 +1144,18 @@ fn compiled(
     if let Some(line) = crate::tree::too_deep_to_compile(&stmts) {
         return Err(refuse(crate::tree::TOO_DEEP_TO_COMPILE.to_string(), line));
     }
+    // What PHP's server meets in the whole page as OPcache compiles it.
+    let whole = crate::tree::too_deep_for_opcache(&stmts)
+        .map(|line| (crate::opcache::TOO_DEEP, line))
+        .or_else(|| crate::opcache::echo_array(&stmts).map(|line| (crate::opcache::ECHO_ARRAY, line)));
     let mut pc = page_compiler(path, &stmts);
     let dir = pc.dir.clone();
     let result = (|| {
-        let mut main = Emitter::default();
+        let marks = crate::opcache::body_marks(&stmts, &[], false, &pc.plain);
+        let mut main = Emitter {
+            folds: marks.folds,
+            ..Default::default()
+        };
         let mut hoisted = Vec::new();
         top_classes(&stmts, &mut hoisted);
         for c in hoisted {
@@ -1138,8 +1177,12 @@ fn compiled(
         pc.link()?;
         let mut named: Vec<&[u8]> = Vec::new();
         named_vars(&stmts, &mut named);
+        if let Some(line) = take_unworked() {
+            return Err(Refusal::at(UNWORKED_CONDITION, line));
+        }
         let mut code = main.code;
         code.vars = named.into_iter().map(|n| pc.name(n)).collect();
+        code.unnamed = marks.unnamed.into_iter().map(|n| pc.name(n)).collect();
         Ok(code)
     })();
     let main = result.map_err(|r: Refusal| Refusal {
@@ -1154,6 +1197,8 @@ fn compiled(
         classes: pc.classes,
         names: pc.names,
         lits: pc.lits,
+        modified: None,
+        whole,
     })
 }
 
@@ -1186,6 +1231,7 @@ fn page_compiler<'d, 'w>(path: &[u8], stmts: &'d [Stmt<'w>]) -> PageCompiler<'d,
         class_at: HashMap::new(),
         class_lines: Vec::new(),
         statics: 0,
+        plain: crate::opcache::plain_classes(stmts),
     }
 }
 
@@ -1230,6 +1276,8 @@ struct PageCompiler<'d, 'w> {
     class_at: HashMap<usize, u32>,
     /// Beside each class compiled, the lines of its declaration and its members.
     class_lines: Vec<ClassLines>,
+    /// The classes whose unread `new` OPcache leaves out, by lowercased name.
+    plain: HashMap<Box<[u8]>, Plain>,
     /// The statics numbered so far, across the page's functions and its top level.
     statics: u32,
 }
@@ -1280,6 +1328,10 @@ struct Emitter {
     /// The `FastCall`s a return or a jump made through a `finally` not yet compiled: its try
     /// statement's region, and the instruction.
     fast_calls: Vec<(u32, usize)>,
+    /// The `new`s whose objects OPcache may never make, by the place of their expressions.
+    news: HashMap<usize, Dropped>,
+    /// The calls of `max()` and `min()` OPcache may work out, by the place of their arguments.
+    folds: HashSet<usize>,
 }
 
 /// A try statement open around the instructions being compiled: its region, how many loops were
@@ -1955,6 +2007,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             consts,
             statics,
             hoisted,
+            early: hoisted,
             is_final: c.modifiers.is_final,
             kin: Kin {
                 kind: c.kind,
@@ -2081,6 +2134,32 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         let mut state = vec![Linking::Not; self.classes.len()];
         for i in 0..self.classes.len() {
             self.link_one(i, &mut state)?;
+        }
+        // The classes PHP's server declares with the page through OPcache where its command line
+        // declares them at their statements: each a class at the page's top level whose parent,
+        // and every class above it, the page declares at its top level too.
+        let top: Vec<bool> = self.classes.iter().map(|c| c.early).collect();
+        for i in 0..self.classes.len() {
+            let mut early = top[i]
+                && !self.classes[i].hoisted
+                && self.classes[i].kin.kind == ClassKind::Class
+                && self.classes[i].parent.is_some();
+            let mut at = i;
+            let mut steps = 0;
+            while early {
+                let Some(p) = &self.classes[at].parent else {
+                    break;
+                };
+                match p.on_page {
+                    Some(j) if top[j as usize] && steps < top.len() => {
+                        at = j as usize;
+                        steps += 1;
+                    }
+                    None if prelude_at(&p.key).is_some() => break,
+                    _ => early = false,
+                }
+            }
+            self.classes[i].early = early;
         }
         Ok(())
     }
@@ -2879,6 +2958,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             let idx = self.name(p);
             e.emit(Op::Promote(idx));
         }
+        let names: Vec<&[u8]> = given.iter().map(|p| p.name).collect();
+        let marks = crate::opcache::body_marks(body, &names, true, &self.plain);
+        e.news = marks.news;
+        e.folds = marks.folds;
         for s in body {
             self.stmt(e, s)?;
         }
@@ -2901,8 +2984,12 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             name_var(p.name, &mut named);
         }
         named_vars(body, &mut named);
+        if let Some(line) = take_unworked() {
+            return Err(Refusal::at(UNWORKED_CONDITION, line));
+        }
         let mut code = std::mem::take(&mut e.code);
         code.vars = named.into_iter().map(|n| self.name(n)).collect();
+        code.unnamed = marks.unnamed.into_iter().map(|n| self.name(n)).collect();
         Ok(Function {
             name: name.into(),
             key: name.to_ascii_lowercase().into(),
@@ -3941,11 +4028,14 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         e.emit(Op::Find { key: n, spelled });
         self.args(e, args)?;
         e.at_line(line);
-        e.emit(Op::Call {
+        let at = e.emit(Op::Call {
             name: n,
             argc: args.len() as u32,
             want_ref,
         });
+        if !args.is_empty() && e.folds.contains(&(args.as_ptr() as usize)) {
+            e.code.folds.push(at as u32);
+        }
         Ok(())
     }
 
@@ -4341,7 +4431,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     self.expr(e, c)?;
                     e.at_line(*line);
                 }
-                e.emit(Op::New(spec));
+                let at = e.emit(Op::New(spec));
+                if let Some(&d) = e.news.get(&(std::ptr::from_ref(x) as usize)) {
+                    e.code.dropped.push((at as u32, d));
+                }
                 self.args(e, args)?;
                 e.at_line(*line);
                 e.emit(Op::CallMethod {
@@ -4617,7 +4710,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             }
             Expr::Array(items, line, _) => {
                 e.at_line(*line);
-                e.emit(Op::NewArray);
+                let at = e.emit(Op::NewArray);
+                if let Some(&d) = e.news.get(&(std::ptr::from_ref(x) as usize)) {
+                    e.code.dropped.push((at as u32, d));
+                }
                 for item in items {
                     if let Some(line) = item.by_ref {
                         if matches!(item.value, Expr::Call { .. }) {
@@ -4829,7 +4925,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
 
 /// Whether an expression is one PHP takes as a constant expression, as a parameter's default
 /// must be: literals, and operators, arrays and their elements made of them.
-fn constant(x: &Expr<'_>) -> bool {
+pub(crate) fn constant(x: &Expr<'_>) -> bool {
     let mut parts = vec![x];
     while let Some(x) = parts.pop() {
         match x {
@@ -5016,7 +5112,7 @@ fn object_cast_in(x: &Expr<'_>) -> Option<u32> {
 /// A property's default as whp computes it: a literal, a number with its sign, or an array of
 /// them. None for any other expression. It goes as deep as the arrays and signs nest, which the
 /// parser bounds.
-fn konst(x: &Expr<'_>) -> Option<Konst> {
+pub(crate) fn konst(x: &Expr<'_>) -> Option<Konst> {
     let number = |x: &Expr<'_>| match konst(x)? {
         Konst::Lit(Lit::Int(i)) => Some(Num::Int(i)),
         Konst::Lit(Lit::Float(bits)) => Some(Num::Float(f64::from_bits(bits))),
@@ -6421,7 +6517,7 @@ fn unrun_target(target: &AsValue<'_>) -> Option<(&'static str, u32)> {
 /// after its body (a `for`'s step before its condition), a `foreach`'s value before its key, and
 /// the value of a list assignment before its places. `$this` is not among them, nor what a nested
 /// function or class declares.
-fn named_vars<'s>(stmts: &[Stmt<'s>], out: &mut Vec<&'s [u8]>) {
+pub(crate) fn named_vars<'s>(stmts: &[Stmt<'s>], out: &mut Vec<&'s [u8]>) {
     for s in stmts {
         stmt_vars(s, out);
     }
@@ -6617,6 +6713,13 @@ fn vars<'a, 's>(first: Names<'a, 's>, out: &mut Vec<&'s [u8]>) {
                 left.extend(b.as_deref().map(Names::Expr));
                 left.push(Names::Expr(a));
             }
+            // PHP's compiler leaves out the right of an `&&` or an `||` whose left it works out
+            // as deciding it, and names nothing there.
+            Expr::Bin(BinOp::And | BinOp::Or, ..) => {
+                let (leaf, rights) = spine(x);
+                left.extend(rights.into_iter().rev().map(Names::Expr));
+                left.push(Names::Expr(leaf));
+            }
             Expr::Call { args, .. } | Expr::Isset(args) => exprs(&mut left, args),
             Expr::Bin(_, a, b, _)
             | Expr::Coalesce(a, b)
@@ -6695,4 +6798,125 @@ fn vars<'a, 's>(first: Names<'a, 's>, out: &mut Vec<&'s [u8]>) {
 /// arguments, which PHP makes each time the default is taken.
 fn new_default(x: &Expr<'_>) -> bool {
     matches!(x, Expr::New { class: ClassRef::Named(_), args, .. } if args.iter().all(constant))
+}
+
+/// What PHP's compiler works a condition out to as it compiles the page.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Worked {
+    /// Known only as the page runs.
+    Runtime,
+    Known(bool),
+    /// Made of constants whp does not work out.
+    Unknown,
+}
+
+thread_local! {
+    /// The line of the first `&&` or `||` whose left PHP's compiler works out and whp does not,
+    /// with a variable on its right, met since it was last taken.
+    static UNWORKED: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+}
+
+/// What a page is refused as where PHP's compiler works out a condition that whp does not, and
+/// so names the variables after it otherwise.
+const UNWORKED_CONDITION: &str =
+    "a condition PHP works out as it compiles the page, which whp does not";
+
+/// The line of the first `&&` or `||` [`vars`] met whose left whp does not work out.
+fn take_unworked() -> Option<u32> {
+    UNWORKED.with(|u| u.take())
+}
+
+/// A chain of `&&` and `||` down its left operands: the first left operand, and the right
+/// operands PHP's compiler keeps, in order. One a left that is a constant decides is left out.
+fn spine<'a, 's>(top: &'a Expr<'s>) -> (&'a Expr<'s>, Vec<&'a Expr<'s>>) {
+    let mut nodes = Vec::new();
+    let mut at = top;
+    while let Expr::Bin(BinOp::And | BinOp::Or, a, _, _) = at {
+        nodes.push(at);
+        at = a;
+    }
+    let leaf = at;
+    let mut value = worked(leaf, 0);
+    let mut rights = Vec::new();
+    for node in nodes.into_iter().rev() {
+        let Expr::Bin(op, _, b, line) = node else {
+            unreachable!("a chain of && and ||")
+        };
+        let or = *op == BinOp::Or;
+        if value == Worked::Known(or) {
+            continue;
+        }
+        if value == Worked::Unknown && names_any(b) && UNWORKED.with(|u| u.get()).is_none() {
+            UNWORKED.with(|u| u.set(Some(*line)));
+        }
+        rights.push(&**b);
+        value = both(or, value, worked(b, 0));
+    }
+    (leaf, rights)
+}
+
+/// `&&` (or `||` where `or`) of two conditions worked out.
+fn both(or: bool, a: Worked, b: Worked) -> Worked {
+    match (a, b) {
+        (Worked::Known(x), _) if x == or => Worked::Known(or),
+        (Worked::Known(_), b) => b,
+        (Worked::Runtime, _) | (_, Worked::Runtime) => Worked::Runtime,
+        _ => Worked::Unknown,
+    }
+}
+
+/// What PHP's compiler works `x` out to as a condition: a literal; `!`, `&&`, `||` and `xor` of
+/// those; any other constant expression, a class's constant among them, it works out too, and
+/// whp does not.
+fn worked(x: &Expr<'_>, depth: u32) -> Worked {
+    if let Some(k) = konst(x) {
+        return Worked::Known(match k {
+            Konst::Lit(Lit::Null) => false,
+            Konst::Lit(Lit::Bool(b)) => b,
+            Konst::Lit(Lit::Int(i)) => i != 0,
+            Konst::Lit(Lit::Float(bits)) => f64::from_bits(bits) != 0.0,
+            Konst::Lit(Lit::Str(s)) => !(s.is_empty() || &*s == b"0"),
+            Konst::Array(items) => !items.is_empty(),
+            _ => return Worked::Unknown,
+        });
+    }
+    let deeper = |y: &Expr<'_>| match depth < 64 {
+        true => worked(y, depth + 1),
+        false if names_any(y) => Worked::Runtime,
+        false => Worked::Unknown,
+    };
+    match x {
+        Expr::Line(l) => Worked::Known(*l != 0),
+        Expr::Unary(UnOp::Not, a, _) => match deeper(a) {
+            Worked::Known(b) => Worked::Known(!b),
+            w => w,
+        },
+        Expr::Bin(op @ (BinOp::And | BinOp::Or), a, b, _) => {
+            let or = *op == BinOp::Or;
+            match deeper(a) {
+                Worked::Known(v) if v == or => Worked::Known(or),
+                a => both(or, a, deeper(b)),
+            }
+        }
+        Expr::Bin(BinOp::Xor, a, b, _) => match (deeper(a), deeper(b)) {
+            (Worked::Known(p), Worked::Known(q)) => Worked::Known(p != q),
+            (Worked::Runtime, _) | (_, Worked::Runtime) => Worked::Runtime,
+            _ => Worked::Unknown,
+        },
+        Expr::Cast(..) => Worked::Runtime,
+        _ if constant(x) && !names_any(x) => Worked::Unknown,
+        Expr::ClassConst {
+            class: ClassRef::Named(_),
+            name: MemberName::Named(_),
+            ..
+        } => Worked::Unknown,
+        _ => Worked::Runtime,
+    }
+}
+
+/// Whether `x` names a variable.
+fn names_any(x: &Expr<'_>) -> bool {
+    let mut found = Vec::new();
+    expr_vars(x, &mut found);
+    !found.is_empty()
 }

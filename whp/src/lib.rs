@@ -62,6 +62,7 @@ mod family;
 mod interfaces;
 pub mod lex;
 mod number;
+mod opcache;
 mod parse;
 mod print;
 mod run;

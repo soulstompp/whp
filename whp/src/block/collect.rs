@@ -151,6 +151,10 @@ pub(super) struct Collector {
     phase: Phase,
     running: Option<Running>,
     started: Instant,
+    /// Under `whp serve`, the arrays the page writes out whole that OPcache keeps out of PHP's
+    /// buffer, and whether one has entered whp's: PHP's server counts its collector otherwise.
+    opcache_lits: HashSet<LitId>,
+    opcache_differs: bool,
     collector_time: Duration,
     destructor_time: Duration,
     free_time: Duration,
@@ -180,6 +184,8 @@ impl Collector {
             collector_time: Duration::ZERO,
             destructor_time: Duration::ZERO,
             free_time: Duration::ZERO,
+            opcache_lits: HashSet::new(),
+            opcache_differs: false,
         }
     }
 
@@ -309,6 +315,11 @@ impl Blocks {
     fn add_root(&mut self, root: Root) {
         if self.gc.ended || self.gc.at.contains_key(&root) {
             return;
+        }
+        if let Root::Literal(id) = root
+            && self.gc.opcache_lits.contains(&id)
+        {
+            self.gc.opcache_differs = true;
         }
         match self.gc.phase {
             Phase::Destructors => {
@@ -488,6 +499,9 @@ impl Blocks {
         let began = Instant::now();
         if walking || !self.destructor_bases.is_empty() || self.gc.phase != Phase::Idle {
             return Err(CYCLE_COLLECTION);
+        }
+        if !manual && self.gc.opcache_differs {
+            return Err(crate::opcache::GC_COUNTS);
         }
         if self.gc.doubt > 0 && self.made_object {
             return Err(ROOTS_UNKNOWN);
@@ -967,6 +981,9 @@ impl Blocks {
 
     /// `gc_status()`: the collector's counts and times, as PHP gives them.
     pub fn gc_status(&mut self, line: u32) -> Result<Value, Refusal> {
+        if self.gc.opcache_differs {
+            return Err(Refusal::at(crate::opcache::GC_COUNTS, line));
+        }
         if self.gc.doubt > 0 {
             return Err(Refusal::at(ROOTS_UNKNOWN, line));
         }
@@ -997,6 +1014,12 @@ impl Blocks {
             self.set(a, Key::Str(Str::Page(k)), v, line)?;
         }
         Ok(Value::Array(a))
+    }
+
+    /// Under `whp serve`, the array the page writes out whole `id` names is one OPcache keeps out of
+    /// PHP's buffer.
+    pub fn opcache_literal(&mut self, id: LitId) {
+        self.gc.opcache_lits.insert(id);
     }
 
     /// `gc_enable()` and `gc_disable()`: whether PHP collects on its own.

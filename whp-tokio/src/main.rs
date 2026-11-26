@@ -174,6 +174,7 @@ fn run(args: Args) -> ExitCode {
                 host::page(store, page, &mut out)
                     .await
                     .map(|s| s.outcome.status)
+                    .map_err(|r| r.refusal)
             })
             .await
             .map_err(|e| whp::Refusal::at(format!("the request's task: {e}"), 0))?

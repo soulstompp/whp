@@ -17,6 +17,7 @@ mod drive;
 mod enums;
 mod magic;
 mod members;
+mod opcache;
 mod throwing;
 mod traces;
 mod typed;
@@ -39,6 +40,7 @@ use crate::compile::{
     ArrayLit, Class, ClassSpec, Code, Function, Konst, Lit, Op, PREDEFINED, Page, Path, Root,
     STD_CLASS,
 };
+use crate::opcache::Dropped;
 use crate::parse::{BinOp, CastTo, ClassKind, IncludeKind, UnOp};
 use crate::store::Store;
 use crate::value::{
@@ -151,9 +153,11 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
         }
     }
 
-    /// Tells the request it is served by `whp serve`, as PHP's server serves a page: an object id
-    /// that server may give in another order is refused where the page prints it.
+    /// Tells the request it is served by `whp serve`, as PHP's server serves a page: it prints
+    /// errors as HTML, and runs a page through OPcache once the page's file is two seconds old
+    /// ([`Page::modified_at`]), and the request refuses what OPcache answers otherwise.
     pub fn served(&mut self) {
+        self.machine.opcache.on = opcache::ENABLE;
         self.machine.blocks.serve();
         self.machine.html_errors = true;
     }
@@ -517,6 +521,8 @@ struct Machine<'s, S: Store + ?Sized> {
     throws: Vec<Thrown>,
     caught: Option<ObjRef>,
     fasts: Vec<Fast>,
+    /// What OPcache does to the request in PHP's server, where `whp serve` serves it.
+    opcache: opcache::Opcache,
     /// Whether the holder counts are audited as the request runs, and the instructions it ran.
     #[cfg(feature = "count")]
     audits: bool,
@@ -866,6 +872,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             throws: Vec::new(),
             caught: None,
             fasts: Vec::new(),
+            opcache: opcache::Opcache::new(opcache::ENABLE_CLI),
             #[cfg(feature = "count")]
             audits: false,
             #[cfg(feature = "count")]
@@ -1013,6 +1020,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 line,
             ));
         }
+        self.opcache_missed(key, line)?;
         Err(Refusal::throws(ERROR, not_found(b"Class", spelled), line))
     }
 
@@ -1191,6 +1199,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if !self.started {
             self.started = true;
             let entry = self.frames[0].page;
+            self.opcache_begins(entry, true)?;
             self.declare(entry, 0, 0)
                 .map_err(|r| r.in_file(&entry.path))?;
             self.included.insert(&entry.path);
@@ -2076,7 +2085,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             } => {
                 self.texting.clear();
                 let debugged = self.take_debugged();
+                if f.code.folds.contains(&(f.pc as u32)) && self.cached(f.page) {
+                    self.blocks.fold_next();
+                }
                 let called = self.call(name(n), argc as usize, want_ref, false, line);
+                self.blocks.take_fold();
                 if let Some(d) = debugged {
                     self.drop_debugged(d);
                 }
@@ -2108,6 +2121,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Op::NewArray => {
                 let a = self.blocks.new_array(self.blocks.depth());
                 self.stack.push(Value::Array(a));
+                // An array OPcache may let go of sooner, with what it holds.
+                if f.code.dropped.iter().any(|&(at, _)| at as usize == f.pc) && self.cached(f.page) {
+                    self.blocks.opcache_unsure();
+                }
             }
             Op::MarkArray(lit) => {
                 let Value::Array(a) = self.top() else {
@@ -2120,7 +2137,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 };
                 let held = match lit {
                     ArrayLit::Whole => {
-                        Held::Literal((std::ptr::from_ref(f.code) as usize, run, f.pc as u32))
+                        let id = (std::ptr::from_ref(f.code) as usize, run, f.pc as u32);
+                        if self.cached(f.page) {
+                            self.blocks.opcache_literal(id);
+                        }
+                        Held::Literal(id)
                     }
                     ArrayLit::Empty => Held::Empty,
                     ArrayLit::Unsure => Held::Unsure,
@@ -2409,6 +2430,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 } else {
                     self.included.insert(&page.path);
                     self.runs += 1;
+                    self.opcache_begins(page, false)?;
                     self.declare(page, self.runs, line)?;
                     let (base, walks) = (self.stack.len(), self.walks.len());
                     self.frames.push(Frame {
@@ -2513,12 +2535,17 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Some(&(declared, run, _))
                         if c.hoisted && std::ptr::eq(declared, c) && run == f.run => {}
                     None if !c.hoisted && !builtins::php_has_class(&c.key) => {
-                        self.parent_found(f.page, c, line)?;
-                        self.needs_found(f.page, c, line)?;
-                        if let Some((what, at)) = c.kin.rejected {
+                        let found = self
+                            .parent_found(f.page, c, line)
+                            .and_then(|()| self.needs_found(f.page, c, line));
+                        let rejected = c.kin.rejected;
+                        self.opcache_declaring(c, found.is_err() || rejected.is_some(), line)?;
+                        found?;
+                        if let Some((what, at)) = rejected {
                             return Err(Refusal::at(what, at));
                         }
                         self.classes.insert(&c.key, (c, f.run, f.page));
+                        self.opcache_declared(c);
                         self.note_declared(f.page, c);
                     }
                     _ => return Err(Refusal::at(REJECTED, line)),
@@ -2531,6 +2558,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.blocks.release_temp(v);
                 }
                 self.make(class?, line)?;
+                // An object PHP's server, through OPcache, never makes.
+                if let Some(&(_, d)) = f.code.dropped.iter().find(|&&(at, _)| at as usize == f.pc)
+                    && self.cached(f.page)
+                    && let Some(&Value::Object(o)) = self.stack.last()
+                {
+                    self.blocks.opcache_dropped(o, d == Dropped::Sure);
+                }
             }
             Op::FindMethod { key: n, spelled } => {
                 let named = match n {
@@ -2907,7 +2941,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let held = if items.is_empty() {
                     Held::Empty
                 } else {
-                    Held::Literal((std::ptr::from_ref(k) as usize, u32::MAX, 0))
+                    let id = (std::ptr::from_ref(k) as usize, u32::MAX, 0);
+                    if self.any_cached() {
+                        self.blocks.opcache_literal(id);
+                    }
+                    Held::Literal(id)
                 };
                 self.blocks.mark_array(a, held);
                 Value::Array(a)
@@ -4556,6 +4594,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Callee::Classes(builtin) => {
                 let args: Vec<Value> = self.stack[at..].to_vec();
+                self.opcache_asks(key, &args, line)?;
                 self.stack.truncate(at);
                 self.printed.clear();
                 let classes = &self.classes;
@@ -4666,7 +4705,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.blocks.release_cell(c);
             }
             if f.kind == FrameKind::Include {
-                self.include_ends();
+                self.include_ends(f.page);
             }
             if f.kind == FrameKind::Main || self.frames.is_empty() {
                 // The request's end runs once no frame is left.
@@ -4693,7 +4732,6 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             None => v,
         };
-        self.blocks.returning();
         // A value the caller throws away (its next instruction pops it) is let go before the
         // call's variables, as PHP does: the caller is given null in its place.
         // A destructor the request's end runs has no caller.
@@ -4712,6 +4750,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         // compiler gave, then those it made by a name made while it ran, in the order made, then
         // a method's `$this`. A release that makes a destructor due leaves the ones after it owed
         // until the destructor has run.
+        self.opcache_lets_go(&f, line)?;
         let this = self.blocks.remove_var(f.scope, b"this");
         for &n in &f.code.vars {
             if let Some(s) = self.blocks.remove_var(f.scope, &f.page.names[n as usize]) {
@@ -4758,7 +4797,6 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             return self.left_throwing(f, v, line);
         }
         let v = self.blocks.pop_call(v);
-        self.blocks.returned();
         match f.kind {
             FrameKind::Destructor => {
                 self.blocks.release_temp(v);
@@ -4862,8 +4900,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// The end of a top-level run of an included page: those of its names it listed among the
     /// request's variables that it left unset are taken off the list again, so one made later
     /// comes last.
-    fn include_ends(&mut self) {
+    fn include_ends(&mut self, page: &'static Page) {
         let names = self.include_names.pop().expect("an include's run");
+        self.opcache_include_ends(page, &names);
         self.blocks.unlist_unset_globals(names);
     }
 
@@ -4949,6 +4988,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.blocks.release_cell(c);
             }
             if matches!(f.kind, FrameKind::Function | FrameKind::Destructor | FrameKind::Collected) {
+                self.opcache_lets_go(&f, line)?;
                 let this = self.blocks.remove_var(f.scope, b"this");
                 for &n in &f.code.vars {
                     if let Some(s) = self.blocks.remove_var(f.scope, &f.page.names[n as usize]) {
@@ -4977,7 +5017,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
         match f.kind {
             FrameKind::Main => {}
-            FrameKind::Include => self.include_ends(),
+            FrameKind::Include => self.include_ends(f.page),
             FrameKind::Function | FrameKind::Destructor | FrameKind::Collected => {
                 self.live_calls -= 1;
                 let v = self.blocks.pop_call(Value::Null);
@@ -5007,6 +5047,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
         match self.ending.take() {
             None => {
+                self.opcache_request_ends(line)?;
                 self.blocks.at_the_end();
                 let names = self.blocks.globals_order();
                 self.ending = Some(Ending::Walk {

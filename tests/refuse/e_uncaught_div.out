@@ -1,0 +1,6 @@
+before
+
+Fatal error: Uncaught DivisionByZeroError: Division by zero in @@WHP_CORPUS@@/e_uncaught_div.php:3
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/e_uncaught_div.php on line 3

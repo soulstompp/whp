@@ -1792,20 +1792,39 @@ fn extreme(
             line,
         ));
     }
+    let unordered = || {
+        Refusal::at(
+            format!("{name}() of values that have no order, which PHP answers by its own algorithm"),
+            line,
+        )
+    };
+    // As PHP runs it: `max()` takes a later value unless it is at most the one kept, `min()`
+    // unless the one kept is less. As OPcache works it out while it compiles, where it may:
+    // either takes a later value only where it is greater, or less.
+    let fold = b.take_fold();
     let mut best = first;
+    let mut folded = first;
     for &v in &values[1..] {
         // Where two values have no order, PHP's answer depends on the order it compares them in.
-        let Some(o) = compare(b, v, best, line)? else {
-            return Err(Refusal::at(
-                format!(
-                    "{name}() of values that have no order, which PHP answers by its own algorithm"
-                ),
-                line,
-            ));
+        let takes = match keep {
+            1 => compare(b, v, best, line)?.ok_or_else(unordered)? as i64 == 1,
+            _ => compare(b, best, v, line)?.ok_or_else(unordered)? as i64 != -1,
         };
-        if o as i64 == keep {
+        if takes {
             best = v;
         }
+        if fold {
+            let takes = match keep {
+                1 => compare(b, folded, v, line)?.ok_or_else(unordered)? as i64 == -1,
+                _ => compare(b, v, folded, line)?.ok_or_else(unordered)? as i64 == -1,
+            };
+            if takes {
+                folded = v;
+            }
+        }
+    }
+    if fold && !identical(b, best, folded, line)? {
+        return Err(Refusal::at(crate::opcache::FOLDED, line));
     }
     // The result is one more holder of the value it is.
     b.share(best);

@@ -620,6 +620,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             return Ok(Flow::Go);
         }
+        self.opcache_lets_go(&f, line)?;
         let this = self.blocks.remove_var(f.scope, b"this");
         if let (Some(s), Some((func, _)), Some(caller)) = (this, f.func, fi.checked_sub(1)) {
             let c = self.frames[caller];
@@ -668,7 +669,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
         }
         match f.kind {
-            FrameKind::Include => self.include_ends(),
+            FrameKind::Include => self.include_ends(f.page),
             FrameKind::Function | FrameKind::Destructor | FrameKind::Collected => {
                 self.live_calls -= 1;
                 let t = self.throws.last().expect("a throw").obj;
@@ -708,7 +709,6 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             unreachable!("a throwable")
         };
         self.throws.last_mut().expect("a throw").obj = t;
-        self.blocks.returned();
         match f.kind {
             FrameKind::Destructor => {
                 let (o, owed) = self.dying.pop().expect("a running destructor");
