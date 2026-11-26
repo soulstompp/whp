@@ -398,8 +398,8 @@ pub fn to_int_operand(b: &Blocks, v: Value, line: u32) -> Result<i64, Refusal> {
     }
 }
 
-/// `(int)`: a float truncated, a string's leading number, saturating, anything else as PHP casts
-/// it.
+/// `(int)`: a float truncated, a string's leading number, saturating, or 0 where it reads as an
+/// infinity, anything else as PHP casts it.
 pub fn to_int(b: &Blocks, v: Value, line: u32) -> Result<i64, Refusal> {
     Ok(match v {
         Value::Null => 0,
@@ -409,7 +409,7 @@ pub fn to_int(b: &Blocks, v: Value, line: u32) -> Result<i64, Refusal> {
         Value::Str(s) => match leading(b.bytes(s)) {
             None => 0,
             Some((Num::Int(i), _)) => i,
-            Some((Num::Float(x), _)) if x.is_nan() => 0,
+            Some((Num::Float(x), _)) if !x.is_finite() => 0,
             Some((Num::Float(x), _)) => x as i64,
         },
         Value::Array(a) => (b.len(a) > 0) as i64,
@@ -429,15 +429,22 @@ pub fn float_to_int(x: f64, line: u32) -> Result<i64, Refusal> {
     }
 }
 
-/// `(float)`: a string's leading number, anything else as PHP casts it. An object PHP warns
-/// about, so whp refuses.
+/// `(float)`: a string's leading number, a zero written with a minus as -0.0, anything else as
+/// PHP casts it. An object PHP warns about, so whp refuses.
 pub fn to_float(b: &Blocks, v: Value, line: u32) -> Result<f64, Refusal> {
     Ok(match v {
         Value::Null => 0.0,
         Value::Bool(x) => x as i64 as f64,
         Value::Int(i) => i as f64,
         Value::Float(x) => x,
-        Value::Str(s) => leading(b.bytes(s)).map_or(0.0, |(n, _)| n.float()),
+        Value::Str(s) => {
+            let s = b.bytes(s);
+            match leading(s) {
+                None => 0.0,
+                Some((Num::Int(0), _)) if s.iter().find(|&&c| !is_ws(c)) == Some(&b'-') => -0.0,
+                Some((n, _)) => n.float(),
+            }
+        }
         Value::Array(a) => (b.len(a) > 0) as i64 as f64,
         Value::Object(_) => return Err(object_as("a float", "a warning PHP prints", line)),
     })

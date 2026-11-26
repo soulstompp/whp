@@ -292,7 +292,7 @@ fn convert(out: &mut Vec<u8>, conversion: u8, spec: &Spec, arg: Arg) -> Result<(
         }
         b'c' => out.push(arg.int()? as u8),
         _ if floating => {
-            let x = arg.float();
+            let x = arg.float()?;
             if let Some(p) = spec.precision
                 && p > MOST_DIGITS as i64
             {

@@ -14,11 +14,12 @@ use crate::block::{At, Blocks, Move};
 use crate::compile::Class;
 use crate::json::{self, Tree};
 use crate::parse::ClassKind;
+use crate::text;
 use crate::number::Mode;
 use crate::value::{
     ArrayRef, CellRef, Key, Num, Numeric, ObjRef, Piece, STRING_LIMIT, Slot, Str, Text, Value,
-    compare, float_to_int, holds_itself, identical, loose_equal, numeric, past_int, text_piece,
-    string_fits, to_float, to_int, to_key, truthy, type_name, whole,
+    compare, holds_itself, identical, loose_equal, numeric, past_int, text_piece,
+    string_fits, stringable, to_float, to_int, to_key, truthy, type_name, whole,
 };
 
 mod constants;
@@ -27,7 +28,6 @@ mod signatures;
 pub use constants::{PhpValue, php_constant, php_defines, php_folds, php_refuses};
 
 /// The classes of what PHP throws for the built-ins' arguments, by name.
-const ARGUMENT_COUNT_ERROR: &[u8] = b"ArgumentCountError";
 const TYPE_ERROR: &[u8] = b"TypeError";
 const VALUE_ERROR: &[u8] = b"ValueError";
 
@@ -1835,201 +1835,51 @@ fn number_format(
     Ok(Value::Str(b.adopt(b.depth(), out)))
 }
 
-/// What `sprintf` and `printf` write: the format with each conversion replaced by its argument.
+/// What `sprintf` and `printf` write: the format with each conversion replaced by its argument,
+/// as `text`'s formatter writes it. What PHP throws is thrown; where PHP warns or gives a notice,
+/// the call is refused by name at that conversion.
 fn formatted(b: &Blocks, args: &[Value], name: &str, line: u32) -> Result<Vec<u8>, Refusal> {
-    let refuse = |what: &str| Refusal::at(format!("{name}() {what}"), line);
     let Some(&format) = args.first() else {
-        return Err(refuse("with 0 arguments"));
+        return Err(Refusal::at(format!("{name}() with 0 arguments"), line));
     };
-    let fmt = string_arg(b, format, line)?.into_owned();
-    // PHP counts the arguments the format takes before it writes any of it.
-    if let Some(specs) = format_specs(&fmt)
-        && args.len() < specs.len() + 1
-    {
-        return Err(Refusal::throws(
-            ARGUMENT_COUNT_ERROR,
-            format!("{} arguments are required, {} given", specs.len() + 1, args.len()),
-            line,
-        ));
+    let fmt = string_arg(b, format, line)?;
+    let values: Vec<text::Arg> = args[1..]
+        .iter()
+        .map(|&v| match v {
+            Value::Null => text::Arg::Null,
+            Value::Bool(x) => text::Arg::Bool(x),
+            Value::Int(n) => text::Arg::Int(n),
+            Value::Float(x) => text::Arg::Float(x),
+            Value::Str(s) => text::Arg::Str(b.bytes(s)),
+            Value::Array(a) => text::Arg::Array { empty: b.len(a) == 0 },
+            Value::Object(o) => text::Arg::Object { stringable: stringable(b, o) },
+        })
+        .collect();
+    text::format::format(&fmt, &values, text::format::Given::Listed { before: 1 })
+        .map_err(|f| text_failed(f, name, line))
+}
+
+/// What a `text` function gives instead of its answer, as the call on `line` gives it.
+fn text_failed(f: text::Failed, name: &str, line: u32) -> Refusal {
+    match f {
+        text::Failed::Throws(class, message) => Refusal::throws(class, message, line),
+        text::Failed::Raises {
+            level,
+            message,
+            named,
+        } => {
+            let what = if level == text::E_NOTICE { "a notice" } else { "a warning" };
+            let named = if named { format!("{name}(): ") } else { String::new() };
+            Refusal::at(
+                format!(
+                    "{name}() where PHP gives {what}, \"{named}{}\"",
+                    String::from_utf8_lossy(&message)
+                ),
+                line,
+            )
+        }
+        text::Failed::Refused(what) => Refusal::at(what, line),
     }
-    let mut out = Vec::new();
-    let mut next = 1;
-    let mut i = 0;
-    while i < fmt.len() {
-        if fmt[i] != b'%' {
-            out.push(fmt[i]);
-            i += 1;
-            continue;
-        }
-        i += 1;
-        if fmt.get(i) == Some(&b'%') {
-            out.push(b'%');
-            i += 1;
-            continue;
-        }
-        let digits = |i: &mut usize| {
-            let mut n: usize = 0;
-            let start = *i;
-            while *i < fmt.len() && fmt[*i].is_ascii_digit() {
-                n = n
-                    .saturating_mul(10)
-                    .saturating_add((fmt[*i] - b'0') as usize);
-                *i += 1;
-            }
-            (*i > start).then_some(n)
-        };
-        let mut j = i;
-        let position = match digits(&mut j) {
-            Some(n) if fmt.get(j) == Some(&b'$') => {
-                if n == 0 {
-                    return Err(refuse("with an argument number of 0"));
-                }
-                i = j + 1;
-                Some(n)
-            }
-            _ => None,
-        };
-        let (mut left, mut plus, mut pad) = (false, false, b' ');
-        loop {
-            match fmt.get(i) {
-                Some(b'-') => left = true,
-                Some(b'+') => plus = true,
-                Some(b'0') => pad = b'0',
-                Some(b' ') => pad = b' ',
-                Some(b'\'') => {
-                    pad = *fmt
-                        .get(i + 1)
-                        .ok_or_else(|| refuse("with a format that ends after '"))?;
-                    i += 1;
-                }
-                _ => break,
-            }
-            i += 1;
-        }
-        let width = digits(&mut i).unwrap_or(0);
-        let precision = if fmt.get(i) == Some(&b'.') {
-            i += 1;
-            Some(digits(&mut i).unwrap_or(0))
-        } else {
-            None
-        };
-        let Some(&spec) = fmt.get(i) else {
-            return Err(refuse("with a format that ends in a conversion"));
-        };
-        i += 1;
-        let arg = match position {
-            Some(n) => args.get(n),
-            None => {
-                next += 1;
-                args.get(next - 1)
-            }
-        };
-        let Some(&arg) = arg else {
-            return Err(refuse("with too few arguments"));
-        };
-        let int_of = |v: Value| -> Result<i64, Refusal> {
-            match v {
-                Value::Float(x) => float_to_int(x, line),
-                Value::Array(_) => Err(refuse("given an array for a number")),
-                v => to_int(b, v, line),
-            }
-        };
-        let float_of = |v: Value| -> Result<f64, Refusal> {
-            let x = match v {
-                Value::Array(_) => return Err(refuse("given an array for a number")),
-                v => to_float(b, v, line)?,
-            };
-            if !x.is_finite() {
-                return Err(refuse("given INF or NAN for a number"));
-            }
-            if precision.is_some_and(|p| p > 53) {
-                return Err(refuse(
-                    "with a precision past 53, which PHP gives a notice for",
-                ));
-            }
-            Ok(x)
-        };
-        // The text of the conversion, and whether it is a number that a sign or zeros may lead.
-        let (negative, body, number): (bool, Vec<u8>, bool) = match spec {
-            b'd' => {
-                let n = int_of(arg)?;
-                (n < 0, n.unsigned_abs().to_string().into_bytes(), true)
-            }
-            b'u' => (false, (int_of(arg)? as u64).to_string().into_bytes(), true),
-            b'f' | b'F' => {
-                let x = float_of(arg)?;
-                (
-                    x < 0.0,
-                    format!("{:.*}", precision.unwrap_or(6), x.abs()).into_bytes(),
-                    true,
-                )
-            }
-            b'e' | b'E' => {
-                let x = float_of(arg)?;
-                let body = crate::number::exponent_form(x, precision.unwrap_or(6), spec == b'E');
-                (x < 0.0, body.into_bytes(), true)
-            }
-            b'g' | b'G' => {
-                let x = float_of(arg)?;
-                let body = crate::number::general_form(x, precision.unwrap_or(6), spec == b'G');
-                (x < 0.0, body.into_bytes(), true)
-            }
-            b's' => {
-                let mut s = text(b, text_piece(b, arg, line)?).into_owned();
-                if let Some(p) = precision {
-                    s.truncate(p);
-                }
-                (false, s, false)
-            }
-            b'x' => (
-                false,
-                format!("{:x}", int_of(arg)? as u64).into_bytes(),
-                false,
-            ),
-            b'X' => (
-                false,
-                format!("{:X}", int_of(arg)? as u64).into_bytes(),
-                false,
-            ),
-            b'o' => (
-                false,
-                format!("{:o}", int_of(arg)? as u64).into_bytes(),
-                false,
-            ),
-            b'b' => (
-                false,
-                format!("{:b}", int_of(arg)? as u64).into_bytes(),
-                false,
-            ),
-            b'c' => (false, vec![int_of(arg)? as u8], false),
-            _ => return Err(refuse("with a conversion whp does not have")),
-        };
-        let sign: &[u8] = match (number, negative, plus) {
-            (true, true, _) => b"-",
-            (true, false, true) if spec != b'u' => b"+",
-            _ => b"",
-        };
-        let len = sign.len() + body.len();
-        let fill = width.saturating_sub(len);
-        if left {
-            out.extend_from_slice(sign);
-            out.extend_from_slice(&body);
-            out.extend(std::iter::repeat_n(
-                if pad == b'0' { b' ' } else { pad },
-                fill,
-            ));
-        } else if pad == b'0' && number {
-            out.extend_from_slice(sign);
-            out.extend(std::iter::repeat_n(b'0', fill));
-            out.extend_from_slice(&body);
-        } else {
-            out.extend(std::iter::repeat_n(pad, fill));
-            out.extend_from_slice(sign);
-            out.extend_from_slice(&body);
-        }
-        string_fits(out.len(), line)?;
-    }
-    Ok(out)
 }
 
 fn sprintf(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {

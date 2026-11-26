@@ -9,11 +9,12 @@
 //! [`version::compare`] is `version_compare`; [`natural::compare`] is `strnatcmp` and
 //! `strnatcasecmp`; [`codes`] holds `base64_encode`, `base64_decode`, `bin2hex`, `hex2bin` and
 //! `str_rot13`. Each takes its arguments already turned into an [`Arg`] (an object into the string
-//! or the number PHP takes of it) and gives back its answer, or what PHP throws or raises as a
-//! [`Failed`]. Writing to a stream, taking variables by reference and naming the function in a
-//! message are the caller's.
+//! or the number PHP takes of it, or left an object, which is refused where it is reached) and
+//! gives back its answer, or what PHP throws or raises as a [`Failed`]. Writing to a stream,
+//! taking variables by reference and naming the function in a message are the caller's.
 //!
-//! The built-ins are wired on it in their waves; nothing here is wired in yet.
+//! `sprintf` and `printf` are wired on the formatter; the other built-ins are wired in their
+//! waves.
 
 #![allow(dead_code)]
 
@@ -80,6 +81,9 @@ pub(crate) enum Arg<'a> {
     Float(f64),
     Str(&'a [u8]),
     Array { empty: bool },
+    /// An object the caller has not turned into a string or a number: whether its class has
+    /// `__toString`.
+    Object { stringable: bool },
 }
 
 impl Arg<'_> {
@@ -98,6 +102,14 @@ impl Arg<'_> {
             Arg::Float(x) => crate::print::echo(x, out),
             Arg::Str(s) => out.extend_from_slice(s),
             Arg::Array { .. } => return Err(Failed::warning("Array to string conversion", false)),
+            Arg::Object { stringable: true } => {
+                return Err(Failed::Refused(
+                    crate::value::UNCALLED_TO_STRING.to_string(),
+                ));
+            }
+            Arg::Object { stringable: false } => {
+                return Err(object_as("a string", "an error PHP throws"));
+            }
         }
         Ok(())
     }
@@ -116,12 +128,13 @@ impl Arg<'_> {
                 Some(Number::Float(x)) => x as i64,
             },
             Arg::Array { empty } => !empty as i64,
+            Arg::Object { .. } => return Err(object_as("an int", "a warning PHP prints")),
         })
     }
 
     /// The argument as a float, as PHP converts it.
-    pub(crate) fn float(self) -> f64 {
-        match self {
+    pub(crate) fn float(self) -> Result<f64, Failed> {
+        Ok(match self {
             Arg::Null | Arg::Bool(false) => 0.0,
             Arg::Bool(true) => 1.0,
             Arg::Int(n) => n as f64,
@@ -133,8 +146,15 @@ impl Arg<'_> {
                 Some(Number::Float(x)) => x,
             },
             Arg::Array { empty } => !empty as i64 as f64,
-        }
+            Arg::Object { .. } => return Err(object_as("a float", "a warning PHP prints")),
+        })
     }
+}
+
+/// An object converted to a scalar the caller has not converted it to, refused in the words of
+/// [`crate::value::object_as`].
+fn object_as(to: &str, how: &str) -> Failed {
+    Failed::Refused(format!("an object converted to {to}, {how}"))
 }
 
 /// The floats that truncate to an int: from -2^63 up to, not including, 2^63.
