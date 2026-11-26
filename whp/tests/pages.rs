@@ -713,9 +713,10 @@ fn the_superglobals_are_refused_where_the_host_fills_none() {
 
 /// What `whp serve` hands a request fills it as PHP's server fills it: `$_SERVER` in its order,
 /// with the headers joined and keyed and the credentials read; `$_GET` and `$_COOKIE` read off the
-/// query and the `Cookie` header; `$_REQUEST` the two merged; `$GLOBALS` holding the four made for
-/// every request, then the rest as the page names them. A request holding more input variables
-/// than PHP takes is refused before its page.
+/// query and the `Cookie` header, `$_POST` and `$_FILES` off a `POST`'s form; `$_REQUEST` the
+/// query, the form and the cookies merged; `$GLOBALS` holding the four made for every request,
+/// then the rest as the page names them. A request holding more input variables than PHP takes is
+/// refused before its page.
 #[test]
 fn an_http_request_fills_the_superglobals_as_phps_server_does() {
     let store = Files::default();
@@ -738,6 +739,7 @@ fn an_http_request_fills_the_superglobals_as_phps_server_does() {
             .collect(),
         env: vec![(b"X".to_vec(), b"1".to_vec())],
         time: std::time::Duration::from_secs(1_700_000_000),
+        form: whp::Form::default(),
     };
     let served = |src: &str, http: whp::HttpRequest| {
         let page: &'static Page =
@@ -799,4 +801,38 @@ fn an_http_request_fills_the_superglobals_as_phps_server_does() {
     assert_eq!((out.as_str(), r.what.as_str(), r.line), ("", "more input variables than max_input_vars", 0));
     let (_, result) = served(page, given(&vec!["v=1"; 1000].join("&"), &[]));
     assert!(result.is_ok());
+
+    // A POST's form: `$_POST` read off it and merged into `$_REQUEST` between the query and the
+    // cookies, each array into the one before, and `$_FILES` its file parts' six keys each.
+    let post = "<?php echo json_encode([$_POST, $_REQUEST, $_FILES]);";
+    let mut http = given("a[]=g1&a[x]=gx&s=g", &[("Cookie", "s=c")]);
+    http.method = b"POST".to_vec();
+    http.form = whp::read_form(&whp::BodyForm::Urlencoded, b"a[]=p1&s[]=p").unwrap();
+    let (out, result) = served(post, http);
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        out,
+        "[{\"a\":[\"p1\"],\"s\":[\"p\"]},{\"a\":{\"0\":\"p1\",\"x\":\"gx\"},\"s\":\"c\"},[]]"
+    );
+    let body = concat!(
+        "--B\r\nContent-Disposition: form-data; name=\"f\"; filename=\"d/x.txt\"\r\n",
+        "Content-Type: text/plain\r\n\r\nhello\r\n",
+        "--B\r\nContent-Disposition: form-data; name=\"g[a][]\"; filename=\"\"\r\n\r\n\r\n",
+        "--B\r\nContent-Disposition: form-data; name=\"k\"\r\n\r\nv\r\n--B--\r\n",
+    );
+    let mut http = given("", &[]);
+    http.method = b"POST".to_vec();
+    http.form = whp::read_form(&whp::BodyForm::Multipart(b"B".to_vec()), body.as_bytes()).unwrap();
+    http.form.uploads[0].tmp_name = b"/t/phpX".to_vec();
+    let (out, result) = served(post, http);
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        out,
+        concat!(
+            "[{\"k\":\"v\"},{\"k\":\"v\"},{\"f\":{\"name\":\"x.txt\",\"full_path\":\"d\\/x.txt\",",
+            "\"type\":\"text\\/plain\",\"tmp_name\":\"\\/t\\/phpX\",\"error\":0,\"size\":5},",
+            "\"g\":{\"name\":{\"a\":[\"\"]},\"full_path\":{\"a\":[\"\"]},\"type\":{\"a\":[\"\"]},",
+            "\"tmp_name\":{\"a\":[\"\"]},\"error\":{\"a\":[4]},\"size\":{\"a\":[0]}}}]"
+        )
+    );
 }

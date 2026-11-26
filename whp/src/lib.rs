@@ -73,7 +73,7 @@ mod tree;
 mod value;
 
 pub use compile::{Page, compile_page};
-pub use http::HttpRequest;
+pub use http::{BodyForm, Form, HttpRequest, POST_MAX_SIZE, Upload, body_form, read_form};
 pub use run::{CommandLine, Outcome, Request, Step, Wait, run};
 pub use store::Store;
 

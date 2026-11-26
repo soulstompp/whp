@@ -4,15 +4,20 @@
 //! `whp serve <dir>`: the pages under a directory, over HTTP/1.1. One HTTP request is one
 //! request, on a task of its own. Its page goes out as it is written, a frame at every wait, as
 //! PHP's own server sends a page. Its path finds its page as PHP's server finds it, and its
-//! request line and headers, read as they were sent, fill the request's superglobals.
+//! request line and headers, read as they were sent, and the form its body holds, read before the
+//! page, fill the request's superglobals.
 
+use std::collections::hash_map::RandomState;
 use std::convert::Infallible;
 use std::ffi::OsStr;
+use std::hash::{BuildHasher, Hasher};
 use std::io::{self, Write};
 use std::net::SocketAddr;
-use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -26,7 +31,7 @@ use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-use whp::{HttpRequest, Page, Refusal, Store};
+use whp::{BodyForm, Form, HttpRequest, POST_MAX_SIZE, Page, Refusal, Store};
 
 use crate::host;
 use crate::store::FileStore;
@@ -456,8 +461,8 @@ fn refused(r: Refusal, method: &Method) -> Response<Body> {
 }
 
 /// Why `whp serve` refuses a request before finding its page, if it does: a head it did not find
-/// as sent, or reads otherwise than hyper; a method PHP's server does not run a page for; a body,
-/// which it does not read yet.
+/// as sent, or reads otherwise than hyper; a method PHP's server does not run a page for; a body
+/// sent in chunks, which it does not read.
 fn refusal(req: &Request<Incoming>, head: Option<&Head>) -> Option<Refusal> {
     let target = head.map_or_else(|| req.uri().to_string().into_bytes(), |h| h.target.clone());
     let at = |what: String| Some(Refusal::at(what, 0).in_file(&target));
@@ -476,10 +481,135 @@ fn refusal(req: &Request<Incoming>, head: Option<&Head>) -> Option<Refusal> {
             req.method()
         ));
     }
-    if !req.body().is_end_stream() {
-        return at("a request body, which whp serve does not read yet".into());
+    if !req.body().is_end_stream() && req.body().size_hint().exact().is_none() {
+        return at("a request body sent in chunks, which whp serve does not read".into());
     }
     None
+}
+
+
+/// What an upload whose temporary file could not be made is refused as: PHP warns about it.
+const NO_TEMP_FILE: &str = "an upload whose temporary file whp serve could not make";
+
+/// Where PHP's server writes its uploads with no `upload_tmp_dir`: the system's temporary
+/// directory, `TMPDIR` where the server's environment sets it, its trailing `/` dropped, and
+/// `/tmp` where it does not.
+fn temp_dir(env: &[(Vec<u8>, Vec<u8>)]) -> PathBuf {
+    let set = env
+        .iter()
+        .rev()
+        .find(|(k, _)| k == b"TMPDIR")
+        .map(|(_, v)| v.as_slice())
+        .filter(|v| !v.is_empty());
+    let Some(dir) = set else {
+        return PathBuf::from("/tmp");
+    };
+    let mut end = dir.len();
+    while end > 1 && dir[end - 1] == b'/' {
+        end -= 1;
+    }
+    PathBuf::from(OsStr::from_bytes(&dir[..end]))
+}
+
+/// A name for an upload's temporary file as PHP names one: `php`, thirteen characters of
+/// `0`-`9` and `a`-`v`, then six letters and digits.
+fn temp_name() -> Vec<u8> {
+    static MADE: AtomicU64 = AtomicU64::new(0);
+    const FIRST: &[u8; 32] = b"0123456789abcdefghijklmnopqrstuv";
+    const LAST: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let mut h = RandomState::new().build_hasher();
+    h.write_u64(MADE.fetch_add(1, Ordering::Relaxed));
+    h.write_u128(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+    );
+    let mut a = h.finish();
+    h.write_u8(0);
+    let mut b = h.finish();
+    let mut name = b"php".to_vec();
+    for _ in 0..12 {
+        name.push(FIRST[(a & 31) as usize]);
+        a >>= 5;
+    }
+    name.push(FIRST[(b & 31) as usize]);
+    b >>= 5;
+    for _ in 0..6 {
+        name.push(LAST[(b % 62) as usize]);
+        b /= 62;
+    }
+    name
+}
+
+/// The temporary files of a request's uploads, removed when the request ends, however it ends.
+#[derive(Default)]
+struct Uploads(Vec<PathBuf>);
+
+impl Drop for Uploads {
+    fn drop(&mut self) {
+        for file in &self.0 {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+}
+
+impl Uploads {
+    /// Writes each file the form takes to a temporary file of its own in `dir`, readable by its
+    /// owner alone, and gives each its `tmp_name`.
+    fn write(form: &mut Form, body: &[u8], dir: &Path) -> Result<Uploads, Refusal> {
+        let mut uploads = Uploads::default();
+        for upload in form.uploads.iter_mut().filter(|u| u.error == 0) {
+            let (path, mut file) = (0..100)
+                .find_map(|_| {
+                    let path = dir.join(OsStr::from_bytes(&temp_name()));
+                    match std::fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .mode(0o600)
+                        .open(&path)
+                    {
+                        Ok(file) => Some(Ok((path, file))),
+                        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => None,
+                        Err(e) => Some(Err(e)),
+                    }
+                })
+                .unwrap_or_else(|| Err(io::ErrorKind::AlreadyExists.into()))
+                .map_err(|_| Refusal::at(NO_TEMP_FILE, 0))?;
+            uploads.0.push(path.clone());
+            file.write_all(&body[upload.data.clone()])
+                .map_err(|_| Refusal::at(NO_TEMP_FILE, 0))?;
+            upload.tmp_name = path.into_os_string().into_vec();
+        }
+        Ok(uploads)
+    }
+}
+
+/// A request's body read whole, and its form read off it as PHP's server reads it, each file it
+/// takes written to its temporary file: what the request waits on before its page runs.
+async fn read_body(
+    form: BodyForm,
+    mut body: Incoming,
+    dir: PathBuf,
+) -> Result<(Form, Uploads), Refusal> {
+    let mut bytes = Vec::new();
+    while let Some(frame) = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await {
+        let frame =
+            frame.map_err(|e| Refusal::at(format!("a request body that broke off: {e}"), 0))?;
+        if let Ok(data) = frame.into_data() {
+            bytes.extend_from_slice(&data);
+        }
+        if bytes.len() as u64 > POST_MAX_SIZE {
+            return Err(Refusal::at("a body larger than post_max_size", 0));
+        }
+    }
+    tokio::task::spawn_blocking(move || {
+        let mut form = whp::read_form(&form, &bytes)?;
+        let uploads = Uploads::write(&mut form, &bytes, &dir)?;
+        Ok((form, uploads))
+    })
+    .await
+    .map_err(|e| Refusal::at(format!("reading a request body: {e}"), 0))?
 }
 
 /// One HTTP request: its page runs as one request on a task of its own, and the response's body
@@ -513,7 +643,12 @@ async fn answer(
             return Ok(status(StatusCode::INTERNAL_SERVER_ERROR));
         }
     };
-    let given = HttpRequest {
+    let form = match whp::body_form(req.method().as_str().as_bytes(), &head.headers) {
+        Ok(form) => form,
+        Err(r) => return Ok(refused(r.in_file(&head.target), req.method())),
+    };
+    let target = head.target.clone();
+    let mut given = HttpRequest {
         document_root: server.store.root().as_os_str().as_bytes().to_vec(),
         remote_addr: remote.ip().to_string().into_bytes(),
         remote_port: remote.port(),
@@ -534,12 +669,52 @@ async fn answer(
         time: SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default(),
+        form: Form::default(),
     };
     let (to, frames) = unbounded_channel();
     let mut sink = Frames::new(to, req.method() == Method::HEAD);
     let store = server.store;
+    let dir = temp_dir(server.env);
+    let body = req.into_body();
     let request = async move {
-        let result = host::run(store, entry, &mut sink, host::Fill::Http(Box::new(given))).await;
+        // The body is read before the page, as one wait; its files go when the request ends.
+        let mut uploads = Uploads::default();
+        let mut waited = 0;
+        let read = match form {
+            None => Ok(()),
+            Some(form) => {
+                waited = 1;
+                match tokio::spawn(read_body(form, body, dir)).await {
+                    Ok(Ok((form, written))) => {
+                        given.form = form;
+                        uploads = written;
+                        Ok(())
+                    }
+                    Ok(Err(r)) => Err(r),
+                    Err(e) => Err(Refusal::at(format!("reading a request body: {e}"), 0)),
+                }
+            }
+        };
+        let result = match read {
+            Ok(()) => {
+                let fill = host::Fill::Http(Box::new(given));
+                match host::run(store, entry, &mut sink, fill).await {
+                    Ok(mut served) => {
+                        served.waits += waited;
+                        Ok(served)
+                    }
+                    Err(mut r) => {
+                        r.waits += waited;
+                        Err(r)
+                    }
+                }
+            }
+            Err(r) => Err(host::Refused {
+                refusal: r.in_file(&target),
+                waits: waited,
+            }),
+        };
+        drop(uploads);
         match &result {
             Ok(_) => sink.end(),
             Err(r) => {
@@ -720,5 +895,25 @@ mod tests {
         assert_eq!(found("/nope.php"), None);
         assert_eq!(found("/sub/nope"), None);
         assert_eq!(found("/"), None);
+    }
+
+    #[test]
+    fn uploads_go_where_phps_server_puts_them() {
+        let env = |v: Option<&str>| -> Vec<(Vec<u8>, Vec<u8>)> {
+            v.map(|v| (b"TMPDIR".to_vec(), v.as_bytes().to_vec()))
+                .into_iter()
+                .collect()
+        };
+        assert_eq!(temp_dir(&env(None)), Path::new("/tmp"));
+        assert_eq!(temp_dir(&env(Some(""))), Path::new("/tmp"));
+        assert_eq!(temp_dir(&env(Some("/w/t"))), Path::new("/w/t"));
+        assert_eq!(temp_dir(&env(Some("/w/t//"))), Path::new("/w/t"));
+        assert_eq!(temp_dir(&env(Some("/"))), Path::new("/"));
+        let name = temp_name();
+        assert_eq!(name.len(), 22);
+        assert!(name.starts_with(b"php"));
+        assert!(name[3..16].iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'v')));
+        assert!(name[16..].iter().all(u8::is_ascii_alphanumeric));
+        assert_ne!(temp_name(), name);
     }
 }

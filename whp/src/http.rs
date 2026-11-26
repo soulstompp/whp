@@ -3,9 +3,12 @@
 
 //! What PHP's server reads off an HTTP request before the page's first line: `$_SERVER`'s keys
 //! for the request line and the headers, and the query and the `Cookie` header as the variables
-//! of `$_GET` and `$_COOKIE`, each name read the one way PHP reads every input variable's name.
+//! of `$_GET` and `$_COOKIE`, and a `POST`'s form as the variables of `$_POST` and the files of
+//! `$_FILES`, each name read the one way PHP reads every input variable's name.
 
 use std::time::Duration;
+
+use crate::Refusal;
 
 /// What `whp serve` gives a request, as PHP's server gives its page: the connection, the address
 /// it listens on, the directory it serves, the request as it was sent and the page its path
@@ -42,6 +45,9 @@ pub struct HttpRequest {
     pub env: Vec<(Vec<u8>, Vec<u8>)>,
     /// When the request began, since the Unix epoch.
     pub time: Duration,
+    /// Its body, as PHP's server reads it into `$_POST` and `$_FILES`: empty but for a `POST`
+    /// of a form.
+    pub form: Form,
 }
 
 /// The most input variables PHP takes from one source, its `max_input_vars` by default.
@@ -155,6 +161,361 @@ pub(crate) fn query_vars(query: &[u8]) -> Option<Vec<Var>> {
             })
             .collect(),
     )
+}
+
+
+/// The most bytes PHP's server takes of a `POST` body, its `post_max_size` by default, read
+/// against the request's `Content-Length`.
+pub const POST_MAX_SIZE: u64 = 8 * 1024 * 1024;
+
+/// The largest file PHP takes from a multipart body, its `upload_max_filesize` by default.
+const UPLOAD_MAX_FILESIZE: usize = 2 * 1024 * 1024;
+
+/// The most files PHP takes from one multipart body, its `max_file_uploads` by default.
+const MAX_FILE_UPLOADS: usize = 20;
+
+/// What a `POST` whose `Content-Length` is past [`POST_MAX_SIZE`] is refused as: PHP warns
+/// about it before the page.
+const TOO_LARGE: &str = "a body larger than post_max_size";
+
+/// What a multipart body holding more files than PHP takes is refused as: PHP warns about it.
+const TOO_MANY_FILES: &str = "more files than max_file_uploads";
+
+/// What a multipart `POST` with no boundary is refused as: PHP warns about it.
+const NO_BOUNDARY: &str = "a multipart body without a boundary";
+
+/// What a multipart body written otherwise than the form whp serve reads is refused as: one PHP
+/// finds garbled and warns about, or one it reads by rules whp serve does not hold.
+const UNREAD_MULTIPART: &str = "a multipart body whp serve does not read";
+
+/// How PHP's server reads a request's body into `$_POST` and `$_FILES`: as a urlencoded form,
+/// or as a multipart form with its boundary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BodyForm {
+    /// `application/x-www-form-urlencoded`.
+    Urlencoded,
+    /// `multipart/form-data`, with its boundary.
+    Multipart(Vec<u8>),
+}
+
+/// A request's body as PHP's server reads it: the fields of `$_POST` and the files of `$_FILES`.
+#[derive(Debug, Clone, Default)]
+pub struct Form {
+    pub(crate) fields: Vec<Var>,
+    /// Each file part, in the order the parts came.
+    pub uploads: Vec<Upload>,
+}
+
+/// One file part of a multipart body, as `$_FILES` holds it.
+#[derive(Debug, Clone)]
+pub struct Upload {
+    pub(crate) at: Var,
+    pub(crate) name: Vec<u8>,
+    pub(crate) full_path: Vec<u8>,
+    pub(crate) kind: Vec<u8>,
+    pub(crate) size: usize,
+    /// PHP's upload error: 0 for a file taken, 1 past `upload_max_filesize`, 2 past the form's
+    /// `MAX_FILE_SIZE`, 4 for a part with no file in it.
+    pub error: u8,
+    /// Where the file's bytes lie in the body.
+    pub data: std::ops::Range<usize>,
+    /// The temporary file its host wrote the bytes to: `tmp_name`.
+    pub tmp_name: Vec<u8>,
+}
+
+/// How PHP's server reads the body of a request with `method` and `headers`, as they were sent:
+/// only a `POST`, and only a urlencoded or multipart form. Refuses, before any of it is read, a
+/// `POST` whose `Content-Length` is past `post_max_size` and a multipart `POST` with no boundary,
+/// which PHP warns about.
+pub fn body_form(method: &[u8], headers: &[(Vec<u8>, Vec<u8>)]) -> Result<Option<BodyForm>, Refusal> {
+    if method != b"POST" {
+        return Ok(None);
+    }
+    let length = header(headers, b"content-length")
+        .and_then(|l| std::str::from_utf8(&l).ok()?.trim().parse::<u64>().ok());
+    if length.is_some_and(|l| l > POST_MAX_SIZE) {
+        return Err(Refusal::at(TOO_LARGE, 0));
+    }
+    let Some(content_type) = header(headers, b"content-type") else {
+        return Ok(None);
+    };
+    let mut params = content_type.split(|&b| b == b';');
+    let media = params.next().unwrap_or_default().trim_ascii();
+    if media.eq_ignore_ascii_case(b"application/x-www-form-urlencoded") {
+        return Ok(Some(BodyForm::Urlencoded));
+    }
+    if !media.eq_ignore_ascii_case(b"multipart/form-data") {
+        return Ok(None);
+    }
+    let unread = || Refusal::at(UNREAD_MULTIPART, 0);
+    for p in params {
+        let p = p.trim_ascii_start();
+        if p.len() < 9 || !p[..9].eq_ignore_ascii_case(b"boundary=") {
+            continue;
+        }
+        let v = &p[9..];
+        let boundary = match v.strip_prefix(b"\"") {
+            Some(q) => {
+                let end = q.iter().position(|&b| b == b'"').ok_or_else(unread)?;
+                if q[..end].contains(&b'\\') || !q[end + 1..].trim_ascii().is_empty() {
+                    return Err(unread());
+                }
+                &q[..end]
+            }
+            None => {
+                let v = &v[..v.iter().position(|&b| b == b',').unwrap_or(v.len())];
+                if v.iter().any(|b| b.is_ascii_whitespace() || *b == b'"') {
+                    return Err(unread());
+                }
+                v
+            }
+        };
+        if boundary.is_empty() {
+            return Err(unread());
+        }
+        return Ok(Some(BodyForm::Multipart(boundary.to_vec())));
+    }
+    Err(Refusal::at(NO_BOUNDARY, 0))
+}
+
+/// The form a body holds, read as `form` says. Refuses a body holding more input variables or
+/// more files than PHP takes, and a multipart body written otherwise than whp serve reads.
+pub fn read_form(form: &BodyForm, body: &[u8]) -> Result<Form, Refusal> {
+    match form {
+        BodyForm::Urlencoded => Ok(Form {
+            fields: query_vars(body).ok_or_else(|| Refusal::at(TOO_MANY_VARS, 0))?,
+            uploads: Vec::new(),
+        }),
+        BodyForm::Multipart(boundary) => multipart(boundary, body),
+    }
+}
+
+/// The next delimiter line of a multipart body at or after `from`, where a line begins (at the
+/// body's start, or after a line feed): where its line begins, where the next line begins, and
+/// whether it closes the body. None where there is none; a line that begins with the delimiter
+/// and goes on otherwise is refused.
+fn delimiter(body: &[u8], delim: &[u8], from: usize) -> Result<Option<(usize, usize, bool)>, Refusal> {
+    let mut at = from;
+    while at + delim.len() <= body.len() {
+        let Some(p) = body[at..].windows(delim.len()).position(|w| w == delim) else {
+            return Ok(None);
+        };
+        let p = at + p;
+        if p == 0 || body[p - 1] == b'\n' {
+            let rest = &body[p + delim.len()..];
+            let eol = rest.iter().position(|&b| b == b'\n');
+            let line = &rest[..eol.unwrap_or(rest.len())];
+            let line = line.strip_suffix(b"\r").unwrap_or(line);
+            let next = eol.map_or(body.len(), |e| p + delim.len() + e + 1);
+            return match line {
+                b"--" => Ok(Some((p, next, true))),
+                b"" if eol.is_some() => Ok(Some((p, next, false))),
+                _ => Err(Refusal::at(UNREAD_MULTIPART, 0)),
+            };
+        }
+        at = p + 1;
+    }
+    Ok(None)
+}
+
+/// A part's `Content-Disposition` as PHP reads it: `form-data`, then each parameter after a `;`,
+/// its value quoted (a backslash keeping the `"` or `\` after it, and kept before any other
+/// byte) or written plain. Its `name` and its `filename`; none where it is written otherwise.
+fn disposition(v: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
+    if v.len() < 9 || !v[..9].eq_ignore_ascii_case(b"form-data") {
+        return None;
+    }
+    let mut rest = &v[9..];
+    let (mut name, mut filename) = (None, None);
+    while !rest.is_empty() {
+        rest = rest.strip_prefix(b";")?;
+        rest = &rest[rest.iter().position(|&b| b != b' ' && b != b'\t').unwrap_or(rest.len())..];
+        if rest.is_empty() {
+            break;
+        }
+        let eq = rest.iter().position(|&b| b == b'=')?;
+        let key = &rest[..eq];
+        if key.is_empty() || key.iter().any(|&b| b.is_ascii_whitespace() || b == b';') {
+            return None;
+        }
+        rest = &rest[eq + 1..];
+        let value = if let Some(q) = rest.strip_prefix(b"\"") {
+            let mut value = Vec::new();
+            let mut i = 0;
+            loop {
+                match *q.get(i)? {
+                    b'"' => break,
+                    b'\\' if matches!(q.get(i + 1), Some(b'"' | b'\\')) => {
+                        value.push(q[i + 1]);
+                        i += 2;
+                    }
+                    b => {
+                        value.push(b);
+                        i += 1;
+                    }
+                }
+            }
+            rest = &q[i + 1..];
+            rest = &rest[rest.iter().position(|&b| b != b' ' && b != b'\t').unwrap_or(rest.len())..];
+            value
+        } else {
+            let end = rest.iter().position(|&b| b == b';').unwrap_or(rest.len());
+            let value = &rest[..end];
+            if value.iter().any(|&b| b.is_ascii_whitespace() || b == b'"' || b == b'\\') {
+                return None;
+            }
+            rest = &rest[end..];
+            value.to_vec()
+        };
+        let slot = if key.eq_ignore_ascii_case(b"name") {
+            &mut name
+        } else if key.eq_ignore_ascii_case(b"filename") {
+            &mut filename
+        } else {
+            continue;
+        };
+        if slot.replace(value).is_some() {
+            return None;
+        }
+    }
+    Some((name?, filename))
+}
+
+/// A `MAX_FILE_SIZE` field's value as PHP reads it: leading whitespace, a sign and the digits
+/// after it, held at the bounds of an int; 0 where there are none.
+fn leading_int(v: &[u8]) -> i64 {
+    let v = &v[v.iter().position(|b| !b.is_ascii_whitespace()).unwrap_or(v.len())..];
+    let (negative, v) = match v.first() {
+        Some(b'-') => (true, &v[1..]),
+        Some(b'+') => (false, &v[1..]),
+        _ => (false, v),
+    };
+    let mut n: i64 = 0;
+    for &d in v.iter().take_while(|b| b.is_ascii_digit()) {
+        let d = i64::from(d - b'0');
+        n = if negative {
+            n.saturating_mul(10).saturating_sub(d)
+        } else {
+            n.saturating_mul(10).saturating_add(d)
+        };
+    }
+    n
+}
+
+/// A multipart body as PHP reads it into `$_POST` and `$_FILES` (RFC 7578): what comes before the
+/// first delimiter skipped, each part's header lines up to an empty line, its bytes up to the line
+/// end before the next delimiter, and what comes after the closing delimiter skipped. A part with
+/// no `Content-Disposition` is skipped; one with a `filename` is a file, any other a field.
+fn multipart(boundary: &[u8], body: &[u8]) -> Result<Form, Refusal> {
+    let unread = || Refusal::at(UNREAD_MULTIPART, 0);
+    let mut form = Form::default();
+    if body.is_empty() {
+        return Ok(form);
+    }
+    let mut delim = b"--".to_vec();
+    delim.extend_from_slice(boundary);
+    let (_, mut at, mut closed) = delimiter(body, &delim, 0)?.ok_or_else(unread)?;
+    let (mut fields, mut files) = (0, 0);
+    let mut max_file_size = 0;
+    while !closed {
+        let mut disposition_value = None;
+        let mut content_type = None;
+        loop {
+            let eol = body[at..].iter().position(|&b| b == b'\n').ok_or_else(unread)?;
+            let line = &body[at..at + eol];
+            let line = line.strip_suffix(b"\r").unwrap_or(line);
+            at += eol + 1;
+            if line.is_empty() {
+                break;
+            }
+            let colon = line.iter().position(|&b| b == b':').ok_or_else(unread)?;
+            let name = &line[..colon];
+            if name.is_empty() || name.iter().any(|b| b.is_ascii_whitespace()) {
+                return Err(unread());
+            }
+            let value = line[colon + 1..].trim_ascii_start();
+            if name.eq_ignore_ascii_case(b"content-disposition") {
+                disposition_value.get_or_insert(value);
+            } else if name.eq_ignore_ascii_case(b"content-type") {
+                content_type.get_or_insert(value);
+            }
+        }
+        let (end, next, close) = delimiter(body, &delim, at)?.ok_or_else(unread)?;
+        if end == at {
+            return Err(unread());
+        }
+        let mut data_end = end - 1;
+        if data_end > at && body[data_end - 1] == b'\r' {
+            data_end -= 1;
+        }
+        let data = at..data_end;
+        (at, closed) = (next, close);
+        let Some(disposition_value) = disposition_value else {
+            continue;
+        };
+        let (name, filename) = disposition(disposition_value).ok_or_else(unread)?;
+        let Some(filename) = filename else {
+            fields += 1;
+            if fields > MAX_INPUT_VARS {
+                return Err(Refusal::at(TOO_MANY_VARS, 0));
+            }
+            if name == b"MAX_FILE_SIZE" {
+                max_file_size = leading_int(&body[data.clone()]);
+            }
+            form.fields.extend(read_name(&name, body[data].to_vec()));
+            continue;
+        };
+        if name.is_empty() {
+            return Err(unread());
+        }
+        let size = data.len();
+        let mut upload = Upload {
+            at: Var {
+                top: Vec::new(),
+                keys: Vec::new(),
+                value: Vec::new(),
+            },
+            name: Vec::new(),
+            full_path: Vec::new(),
+            kind: Vec::new(),
+            size: 0,
+            error: 4,
+            data: 0..0,
+            tmp_name: Vec::new(),
+        };
+        if !filename.is_empty() {
+            files += 1;
+            if files > MAX_FILE_UPLOADS {
+                return Err(Refusal::at(TOO_MANY_FILES, 0));
+            }
+            let base = filename.iter().rposition(|&b| b == b'/' || b == b'\\');
+            upload.name = filename[base.map_or(0, |b| b + 1)..].to_vec();
+            upload.full_path = filename;
+            upload.error = if size > UPLOAD_MAX_FILESIZE {
+                1
+            } else if max_file_size != 0 && size as i64 > max_file_size {
+                2
+            } else {
+                0
+            };
+        }
+        if upload.error == 0 {
+            let kind = content_type.unwrap_or_default();
+            let kind = kind[..kind.iter().position(|&b| b == b';').unwrap_or(kind.len())].trim_ascii_end();
+            if kind.iter().any(|b| b.is_ascii_whitespace()) {
+                return Err(unread());
+            }
+            upload.kind = kind.to_vec();
+            upload.size = size;
+            upload.data = data;
+        }
+        let Some(at_name) = read_name(&name, Vec::new()) else {
+            continue;
+        };
+        upload.at = at_name;
+        form.uploads.push(upload);
+    }
+    Ok(form)
 }
 
 /// The `Cookie` header's variables, as PHP reads them into `$_COOKIE`: split on `;`, the spaces
@@ -431,5 +792,168 @@ mod tests {
         }
         assert_eq!(a("DIGEST  x"), vec![("PHP_AUTH_DIGEST".to_string(), b" x".to_vec())]);
         assert_eq!(a("Digest "), vec![("PHP_AUTH_DIGEST".to_string(), b"".to_vec())]);
+    }
+
+    fn hs(lines: &[(&str, &str)]) -> Vec<(Vec<u8>, Vec<u8>)> {
+        lines
+            .iter()
+            .map(|(n, v)| (n.as_bytes().to_vec(), v.as_bytes().to_vec()))
+            .collect()
+    }
+
+    #[test]
+    fn a_body_is_read_as_its_method_and_type_say() {
+        let form = |m: &str, lines: &[(&str, &str)]| body_form(m.as_bytes(), &hs(lines));
+        let url = ("Content-Type", "application/x-www-form-urlencoded");
+        assert_eq!(form("POST", &[url]), Ok(Some(BodyForm::Urlencoded)));
+        assert_eq!(
+            form("POST", &[("content-type", "Application/X-WWW-Form-Urlencoded ;charset=x")]),
+            Ok(Some(BodyForm::Urlencoded))
+        );
+        assert_eq!(form("PUT", &[url]), Ok(None));
+        assert_eq!(form("GET", &[url]), Ok(None));
+        assert_eq!(form("POST", &[("Content-Type", "text/plain")]), Ok(None));
+        assert_eq!(form("POST", &[]), Ok(None));
+        let mp = |b: &str| Ok(Some(BodyForm::Multipart(b.as_bytes().to_vec())));
+        let ct = |v: &'static str| [("Content-Type", v)];
+        assert_eq!(form("POST", &ct("multipart/form-data; boundary=BOUND")), mp("BOUND"));
+        assert_eq!(form("POST", &ct("Multipart/Form-Data; BOUNDARY=B")), mp("B"));
+        assert_eq!(form("POST", &ct("multipart/form-data; boundary=\"Q B\"")), mp("Q B"));
+        assert_eq!(form("POST", &ct("multipart/form-data; boundary=B,x")), mp("B"));
+        assert_eq!(form("POST", &ct("multipart/form-data; boundary=B; charset=x")), mp("B"));
+        let refused = |r: Result<Option<BodyForm>, Refusal>| r.unwrap_err().what;
+        assert_eq!(refused(form("POST", &ct("multipart/form-data"))), NO_BOUNDARY);
+        assert_eq!(form("PUT", &ct("multipart/form-data")), Ok(None));
+        let length = |l: &'static str| [("Content-Type", "text/plain"), ("Content-Length", l)];
+        assert_eq!(form("POST", &length("8388608")), Ok(None));
+        assert_eq!(refused(form("POST", &length("8388609"))), TOO_LARGE);
+        assert_eq!(form("PUT", &length("8388609")), Ok(None));
+    }
+
+    /// A multipart body of `parts`, each its header lines and its bytes, with the boundary `B`.
+    fn mp(parts: &[(&str, &str)]) -> Vec<u8> {
+        let mut body = String::new();
+        for (head, data) in parts {
+            body.push_str(&format!("--B\r\n{head}\r\n\r\n{data}\r\n"));
+        }
+        body.push_str("--B--\r\n");
+        body.into_bytes()
+    }
+
+    fn fields(form: &Form) -> Vec<(String, String)> {
+        form.fields
+            .iter()
+            .map(|v| {
+                let mut name = String::from_utf8_lossy(&v.top).into_owned();
+                for k in &v.keys {
+                    name.push_str(&format!("[{}]", k.as_deref().map(String::from_utf8_lossy).unwrap_or_default()));
+                }
+                (name, String::from_utf8_lossy(&v.value).into_owned())
+            })
+            .collect()
+    }
+
+    fn files(form: &Form, body: &[u8]) -> Vec<(String, String, String, String, u8, usize, String)> {
+        let s = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        form.uploads
+            .iter()
+            .map(|u| {
+                (s(&u.at.top), s(&u.name), s(&u.full_path), s(&u.kind), u.error, u.size, s(&body[u.data.clone()]))
+            })
+            .collect()
+    }
+
+    fn pairs(p: &[(&str, &str)]) -> Vec<(String, String)> {
+        p.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+    }
+
+    #[test]
+    fn a_multipart_body_is_read_as_phps_server_reads_it() {
+        let read = |body: &[u8]| multipart(b"B", body);
+        let cd = |p: &str| format!("Content-Disposition: form-data; {p}");
+        let body = mp(&[
+            (&cd("name=\"a\""), "1"),
+            (&cd("name=\"b[]\""), "3\r\nwith CRLF"),
+            (&format!("{}\r\nContent-Type: text/plain", cd("name=\"f\"; filename=\"x.txt\"")), "hello\n"),
+            (&cd("name=\"g\"; filename=\"dir/sub\\\\c\\\\n.txt\""), "N"),
+            (&format!("{}\r\nContent-Type: text/plain", cd("name=\"empty\"; filename=\"\"")), "data"),
+            (&cd("name=\"zero\"; filename=\"zero.txt\""), ""),
+            (&cd("name=\"d.e f\""), "v"),
+            (&cd("NAME=x; X=y"), "2"),
+            (&cd("name=\"q\\\"q\\x\""), "3"),
+            ("X-Other: 1", "skipped"),
+            ("content-disposition: Form-Data; name=\"t\"; filename=\"t\"\r\nContent-Type:  text/plain; charset=x ", "T"),
+        ]);
+        let form = read(&body).unwrap();
+        assert_eq!(
+            fields(&form),
+            pairs(&[("a", "1"), ("b[]", "3\r\nwith CRLF"), ("d_e_f", "v"), ("x", "2"), ("q\"q\\x", "3")])
+        );
+        let f = |t: &str, n: &str, p: &str, k: &str, e: u8, s: usize, d: &str| {
+            (t.into(), n.into(), p.into(), k.into(), e, s, d.into())
+        };
+        assert_eq!(
+            files(&form, &body),
+            vec![
+                f("f", "x.txt", "x.txt", "text/plain", 0, 6, "hello\n"),
+                f("g", "n.txt", "dir/sub\\c\\n.txt", "", 0, 1, "N"),
+                f("empty", "", "", "", 4, 0, ""),
+                f("zero", "zero.txt", "zero.txt", "", 0, 0, ""),
+                f("t", "t", "t", "text/plain", 0, 1, "T"),
+            ]
+        );
+        // What comes before the first delimiter and after the last is skipped; a body of LF lines
+        // reads as one of CRLF lines; a delimiter inside a line is the part's.
+        let form = read(b"junk\r\n--B\nContent-Disposition: form-data; name=\"a\"\n\nx--B y\n--B--\nafter").unwrap();
+        assert_eq!(fields(&form), pairs(&[("a", "x--B y")]));
+        assert!(read(b"").unwrap().fields.is_empty());
+        assert!(read(b"--B--\r\n").unwrap().fields.is_empty());
+        for unread in [
+            &b"no delimiter"[..],
+            b"--B\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n",
+            b"--B\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--Bx\r\n",
+            b"--B\r\nContent-Disposition: form-data\r\n\r\n1\r\n--B--\r\n",
+            b"--B\r\nContent-Disposition: form-data; filename=\"a\"\r\n\r\n1\r\n--B--\r\n",
+            b"--B\r\nContent-Disposition:   form-data ;  name = \"a\" \r\n\r\n1\r\n--B--\r\n",
+            b"--B\r\nContent-Disposition: form-data;\r\n name=\"a\"\r\n\r\n1\r\n--B--\r\n",
+        ] {
+            assert_eq!(read(unread).unwrap_err().what, UNREAD_MULTIPART, "{:?}", String::from_utf8_lossy(unread));
+        }
+    }
+
+    #[test]
+    fn a_multipart_body_keeps_phps_limits() {
+        let read = |body: &[u8]| multipart(b"B", body);
+        let file = |n: &str, d: &str| (format!("Content-Disposition: form-data; name=\"{n}\"; filename=\"{n}.txt\""), d.to_string());
+        let field = |n: &str, d: &str| (format!("Content-Disposition: form-data; name=\"{n}\""), d.to_string());
+        let body = |parts: Vec<(String, String)>| {
+            mp(&parts.iter().map(|(h, d)| (h.as_str(), d.as_str())).collect::<Vec<_>>())
+        };
+        let errors = |parts: Vec<(String, String)>| {
+            read(&body(parts)).unwrap().uploads.iter().map(|u| (u.error, u.size)).collect::<Vec<_>>()
+        };
+        let big = "z".repeat(UPLOAD_MAX_FILESIZE + 1);
+        assert_eq!(
+            errors(vec![field("MAX_FILE_SIZE", "5"), file("a", &big), file("b", "zzzzzz"), file("c", "zzzzz")]),
+            vec![(1, 0), (2, 0), (0, 5)]
+        );
+        assert_eq!(errors(vec![field("MAX_FILE_SIZE", " 3x"), file("a", "zzzz")]), vec![(2, 0)]);
+        assert_eq!(errors(vec![field("MAX_FILE_SIZE", "-1"), file("a", "zz")]), vec![(2, 0)]);
+        assert_eq!(errors(vec![field("MAX_FILE_SIZE", "2"), field("MAX_FILE_SIZE", "0"), file("a", "zzz")]), vec![(0, 3)]);
+        assert_eq!(errors(vec![field("MAX_FILE_SIZE[]", "2"), file("a", "zzz")]), vec![(0, 3)]);
+        assert_eq!(errors(vec![field("MAX_FILE_SIZE", "99999999999999999999"), file("a", "zzz")]), vec![(0, 3)]);
+        let deep = format!("f{}", "[x]".repeat(65));
+        assert_eq!(errors(vec![file(&deep, "d"), file("g", "e")]), vec![(0, 1)]);
+        let files = |n: usize| (1..=n).map(|i| file(&format!("f{i}"), "1")).collect::<Vec<_>>();
+        assert_eq!(read(&body(files(MAX_FILE_UPLOADS))).unwrap().uploads.len(), MAX_FILE_UPLOADS);
+        assert_eq!(read(&body(files(MAX_FILE_UPLOADS + 1))).unwrap_err().what, TOO_MANY_FILES);
+        let mut empties: Vec<_> = (0..=MAX_FILE_UPLOADS)
+            .map(|i| (format!("Content-Disposition: form-data; name=\"e{i}\"; filename=\"\""), String::new()))
+            .collect();
+        empties.push(file("real", "r"));
+        assert_eq!(read(&body(empties)).unwrap().uploads.len(), MAX_FILE_UPLOADS + 2);
+        let fields = |n: usize| (1..=n).map(|i| field(&format!("m{i}"), "1")).collect::<Vec<_>>();
+        assert_eq!(read(&body(fields(MAX_INPUT_VARS))).unwrap().fields.len(), MAX_INPUT_VARS);
+        assert_eq!(read(&body(fields(MAX_INPUT_VARS + 1))).unwrap_err().what, TOO_MANY_VARS);
     }
 }

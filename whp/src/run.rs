@@ -236,8 +236,9 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
     /// the HTTP request, which fills its superglobals as PHP's server fills them, before it first
     /// runs: `$_GET`, `$_POST`, `$_COOKIE` and `$_FILES` for every request, and `$_SERVER`,
     /// `$_ENV` and `$_REQUEST` once a page that names them begins. `$argv` and `$argc` are plain
-    /// variables. A request whose query or cookies hold more input variables than PHP takes is
-    /// refused before its page.
+    /// variables. `$_POST` and `$_FILES` are made of the form its host read off the body
+    /// ([`crate::read_form`]), each file already written where its `tmp_name` says. A request
+    /// whose query or cookies hold more input variables than PHP takes is refused before its page.
     pub fn http(&mut self, given: HttpRequest) {
         self.served();
         self.machine.host = Host::Served(Some(Box::new(given)));
@@ -1202,8 +1203,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
 
     /// Makes the variables the request's host gives every request, in PHP's order: on the
     /// command line `$argv` and `$argc`, then the superglobals of [`MADE_FIRST`]; under `whp
-    /// serve` those of [`SERVED_FIRST`], `$_GET` and `$_COOKIE` read off the request. A request
-    /// holding more input variables than PHP takes is refused here, before its page.
+    /// serve` those of [`SERVED_FIRST`], `$_GET` and `$_COOKIE` read off the request and `$_POST`
+    /// and `$_FILES` off its form. A request holding more input variables than PHP takes is
+    /// refused here, before its page.
     fn fill(&mut self) -> Result<(), Refusal> {
         match std::mem::take(&mut self.host) {
             Host::CommandLine(given) => {
@@ -1243,12 +1245,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
 
     fn fill_served(&mut self, given: &HttpRequest) -> Result<(), Refusal> {
         let get = self.input_array(served_get(given)?, false);
+        let post = self.input_array(given.form.fields.clone(), false);
         let cookies = self.input_array(served_cookies(given)?, true);
+        let files = self.files(&given.form.uploads);
         for name in SERVED_FIRST {
             let v = match name {
                 b"_GET" => Value::Array(get),
+                b"_POST" => Value::Array(post),
                 b"_COOKIE" => Value::Array(cookies),
-                _ => Value::Array(self.blocks.new_array(0)),
+                _ => Value::Array(files),
             };
             self.blocks.set_var(0, name, v);
             self.made.push(name);
@@ -1369,18 +1374,53 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             if var.keys.is_empty() && first_wins && self.blocks.get(root, top).is_some() {
                 continue;
             }
-            let mut at = (root, Some(top));
-            for key in var.keys {
-                let Some(inner) = self.input_sub_array(at.0, at.1) else {
-                    break;
-                };
-                at = (inner, key.map(|k| self.input_key(&k)));
-            }
             let v = Value::Str(self.blocks.adopt(0, var.value));
-            let _ = match at.1 {
-                Some(k) => self.blocks.set(at.0, k, v, 0),
-                None => self.blocks.push(at.0, v, 0).map(|_| ()),
+            self.input_set(root, top, var.keys.iter().map(|k| k.as_deref()), v);
+        }
+        root
+    }
+
+    /// Writes `v`, a string or an int, into `root` at `top` and each key after it, an array made
+    /// where a key holds none, and an empty key appending; nothing is written where an array
+    /// takes no next key.
+    fn input_set<'k>(
+        &mut self,
+        root: ArrayRef,
+        top: Key,
+        keys: impl Iterator<Item = Option<&'k [u8]>>,
+        v: Value,
+    ) {
+        let mut at = (root, Some(top));
+        for key in keys {
+            let Some(inner) = self.input_sub_array(at.0, at.1) else {
+                return;
             };
+            at = (inner, key.map(|k| self.input_key(k)));
+        }
+        let _ = match at.1 {
+            Some(k) => self.blocks.set(at.0, k, v, 0),
+            None => self.blocks.push(at.0, v, 0).map(|_| ()),
+        };
+    }
+
+    /// `$_FILES` as PHP's server makes it of a form's file parts, in the order they came: each
+    /// part's six keys at its name, and where its name holds keys, each of the six holding them.
+    fn files(&mut self, uploads: &[http::Upload]) -> ArrayRef {
+        let root = self.blocks.new_array(0);
+        for u in uploads {
+            let top = self.input_key(&u.at.top);
+            let fields: [(&'static [u8], Value); 6] = [
+                (b"name", Value::Str(self.blocks.adopt(0, u.name.clone()))),
+                (b"full_path", Value::Str(self.blocks.adopt(0, u.full_path.clone()))),
+                (b"type", Value::Str(self.blocks.adopt(0, u.kind.clone()))),
+                (b"tmp_name", Value::Str(self.blocks.adopt(0, u.tmp_name.clone()))),
+                (b"error", Value::Int(i64::from(u.error))),
+                (b"size", Value::Int(u.size as i64)),
+            ];
+            for (field, v) in fields {
+                let keys = std::iter::once(Some(field)).chain(u.at.keys.iter().map(|k| k.as_deref()));
+                self.input_set(root, top, keys, v);
+            }
         }
         root
     }
@@ -1420,7 +1460,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// Makes the superglobals `page` names that the request makes only once a page names them,
     /// in the order the page names them, each once a request: on the command line, `$_ENV` and
     /// `$_REQUEST`; under `whp serve` `$_SERVER` too, and `$_REQUEST` made of the request's own
-    /// query and cookies, whatever the page wrote since.
+    /// query, form and cookies, whatever the page wrote since.
     fn superglobals_of(&mut self, page: &'static Page) {
         let host = std::mem::take(&mut self.host);
         for &name in &page.superglobals {
@@ -1437,6 +1477,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     let get = served_get(given).unwrap_or_default();
                     let cookies = served_cookies(given).unwrap_or_default();
                     let request = self.input_array(get, false);
+                    let post = self.input_array(given.form.fields.clone(), false);
+                    self.input_merge(request, post);
+                    self.blocks.release_temp(Value::Array(post));
                     let cookies = self.input_array(cookies, true);
                     self.input_merge(request, cookies);
                     self.blocks.release_temp(Value::Array(cookies));
