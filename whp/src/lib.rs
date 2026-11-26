@@ -72,7 +72,7 @@ mod tree;
 mod value;
 
 pub use compile::{Page, compile_page};
-pub use run::{Outcome, Request, Step, Wait, run};
+pub use run::{CommandLine, Outcome, Request, Step, Wait, run};
 pub use store::Store;
 
 #[cfg(feature = "count")]

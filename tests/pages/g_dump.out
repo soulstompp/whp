@@ -1,0 +1,60 @@
+array(8) {
+  ["argv"]=>
+  array(2) {
+    [0]=>
+    string(10) "g_dump.php"
+    [1]=>
+    string(3) "one"
+  }
+  ["argc"]=>
+  int(2)
+  ["_GET"]=>
+  array(0) {
+  }
+  ["_POST"]=>
+  array(0) {
+  }
+  ["_COOKIE"]=>
+  array(0) {
+  }
+  ["_FILES"]=>
+  array(0) {
+  }
+  ["_SERVER"]=>
+  array(13) {
+    ["PATH"]=>
+    string(28) "/usr/local/bin:/usr/bin:/bin"
+    ["HOME"]=>
+    string(9) "/home/whp"
+    ["X"]=>
+    string(1) "1"
+    ["EMPTY"]=>
+    string(0) ""
+    ["PHP_SELF"]=>
+    string(10) "g_dump.php"
+    ["SCRIPT_NAME"]=>
+    string(10) "g_dump.php"
+    ["SCRIPT_FILENAME"]=>
+    string(10) "g_dump.php"
+    ["PATH_TRANSLATED"]=>
+    string(10) "g_dump.php"
+    ["DOCUMENT_ROOT"]=>
+    string(0) ""
+    ["REQUEST_TIME_FLOAT"]=>
+    bool(true)
+    ["REQUEST_TIME"]=>
+    bool(true)
+    ["argv"]=>
+    array(2) {
+      [0]=>
+      string(10) "g_dump.php"
+      [1]=>
+      string(3) "one"
+    }
+    ["argc"]=>
+    int(2)
+  }
+  ["mine"]=>
+  string(1) "x"
+}
+int(8)

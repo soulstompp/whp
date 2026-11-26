@@ -1,0 +1,145 @@
+== argv
+array(4) {
+  [0]=>
+  string(7) "all.php"
+  [1]=>
+  string(1) "a"
+  [2]=>
+  string(3) "b c"
+  [3]=>
+  string(2) "-x"
+}
+== argc
+int(4)
+== _SERVER
+array(13) {
+  ["PATH"]=>
+  string(28) "/usr/local/bin:/usr/bin:/bin"
+  ["HOME"]=>
+  string(9) "/home/whp"
+  ["X"]=>
+  string(1) "1"
+  ["EMPTY"]=>
+  string(0) ""
+  ["PHP_SELF"]=>
+  string(7) "all.php"
+  ["SCRIPT_NAME"]=>
+  string(7) "all.php"
+  ["SCRIPT_FILENAME"]=>
+  string(7) "all.php"
+  ["PATH_TRANSLATED"]=>
+  string(7) "all.php"
+  ["DOCUMENT_ROOT"]=>
+  string(0) ""
+  ["REQUEST_TIME_FLOAT"]=>
+  bool(true)
+  ["REQUEST_TIME"]=>
+  bool(true)
+  ["argv"]=>
+  array(4) {
+    [0]=>
+    string(7) "all.php"
+    [1]=>
+    string(1) "a"
+    [2]=>
+    string(3) "b c"
+    [3]=>
+    string(2) "-x"
+  }
+  ["argc"]=>
+  int(4)
+}
+== _ENV
+array(4) {
+  ["PATH"]=>
+  string(28) "/usr/local/bin:/usr/bin:/bin"
+  ["HOME"]=>
+  string(9) "/home/whp"
+  ["X"]=>
+  string(1) "1"
+  ["EMPTY"]=>
+  string(0) ""
+}
+== _GET
+array(0) {
+}
+== _POST
+array(0) {
+}
+== _COOKIE
+array(0) {
+}
+== _FILES
+array(0) {
+}
+== _REQUEST
+array(0) {
+}
+== GLOBALS top
+array(9) {
+  [0]=>
+  string(4) "argv"
+  [1]=>
+  string(4) "argc"
+  [2]=>
+  string(4) "_GET"
+  [3]=>
+  string(5) "_POST"
+  [4]=>
+  string(7) "_COOKIE"
+  [5]=>
+  string(6) "_FILES"
+  [6]=>
+  string(7) "_SERVER"
+  [7]=>
+  string(4) "_ENV"
+  [8]=>
+  string(8) "_REQUEST"
+}
+== GLOBALS fn
+array(9) {
+  [0]=>
+  string(4) "argv"
+  [1]=>
+  string(4) "argc"
+  [2]=>
+  string(4) "_GET"
+  [3]=>
+  string(5) "_POST"
+  [4]=>
+  string(7) "_COOKIE"
+  [5]=>
+  string(6) "_FILES"
+  [6]=>
+  string(7) "_SERVER"
+  [7]=>
+  string(4) "_ENV"
+  [8]=>
+  string(8) "_REQUEST"
+}
+bool(false)
+bool(true)
+int(4)
+== GLOBALS after $late
+array(10) {
+  [0]=>
+  string(4) "argv"
+  [1]=>
+  string(4) "argc"
+  [2]=>
+  string(4) "_GET"
+  [3]=>
+  string(5) "_POST"
+  [4]=>
+  string(7) "_COOKIE"
+  [5]=>
+  string(6) "_FILES"
+  [6]=>
+  string(7) "_SERVER"
+  [7]=>
+  string(4) "_ENV"
+  [8]=>
+  string(8) "_REQUEST"
+  [9]=>
+  string(4) "late"
+}

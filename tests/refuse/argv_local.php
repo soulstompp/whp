@@ -1,6 +1,6 @@
 <?php
 function f() {
-    $argv = 'mine'; // refused here
+    $argv = 'mine';
     return $argv;
 }
 echo f(), "\n";

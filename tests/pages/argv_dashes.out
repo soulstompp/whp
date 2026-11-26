@@ -1,0 +1,30 @@
+array(6) {
+  [0]=>
+  string(15) "argv_dashes.php"
+  [1]=>
+  string(2) "--"
+  [2]=>
+  string(1) "a"
+  [3]=>
+  string(5) "--x=1"
+  [4]=>
+  string(0) ""
+  [5]=>
+  string(2) "-d"
+}
+int(6)
+array(6) {
+  [0]=>
+  string(15) "argv_dashes.php"
+  [1]=>
+  string(2) "--"
+  [2]=>
+  string(1) "a"
+  [3]=>
+  string(5) "--x=1"
+  [4]=>
+  string(0) ""
+  [5]=>
+  string(2) "-d"
+}
+int(6)

@@ -125,29 +125,35 @@ pub(crate) const NON_VARIABLE_RETURNED: &str = "a non-variable returned by refer
 const UNMATCHED_UNPLACED: &str =
     "a match with no arm for its value, an error PHP throws on a line whp does not place";
 
-/// `$GLOBALS`, which whp has only where it is indexed: `$GLOBALS[k]` is the request's variable
-/// named k.
-const GLOBALS: &[u8] = b"GLOBALS";
-const GLOBALS_WHOLE: &str = "$GLOBALS as a whole";
+/// `$GLOBALS`: indexed, `$GLOBALS[k]` is the request's variable named k; read whole, a copy of
+/// the request's variables.
+pub(crate) const GLOBALS: &[u8] = b"GLOBALS";
 const GLOBALS_WRITTEN: &str = "$GLOBALS written as a whole, which PHP refuses";
 const GLOBALS_REFERENCE: &str = "a reference to $GLOBALS as a whole, which PHP refuses";
 const GLOBALS_APPEND: &str = "[] on $GLOBALS, which PHP refuses";
 
-/// The variables PHP itself defines, which whp does not have yet: a page that names one is
-/// refused, since it would read them as unset.
-pub(crate) const PREDEFINED: &[&[u8]] = &[
-    b"_SERVER",
+/// The superglobals: variables of the request that every scope reaches by its name, as
+/// `$GLOBALS[name]` reaches it. `$_SESSION` is the session extension's, and refused.
+pub(crate) const SUPERGLOBALS: &[&[u8]] = &[
     b"_GET",
     b"_POST",
-    b"_FILES",
     b"_COOKIE",
-    b"_SESSION",
-    b"_REQUEST",
+    b"_FILES",
+    b"_SERVER",
     b"_ENV",
-    b"argv",
-    b"argc",
-    b"http_response_header",
+    b"_REQUEST",
 ];
+
+/// The variables PHP's extensions define, which a page that names one is refused for.
+pub(crate) const PREDEFINED: &[&[u8]] = &[b"_SESSION", b"http_response_header"];
+
+/// What a page that names one of [`PREDEFINED`] is refused as.
+fn predefined(name: &[u8]) -> &'static str {
+    match name {
+        b"_SESSION" => "$_SESSION: sessions are an extension",
+        _ => "$http_response_header, which PHP's http stream wrapper makes",
+    }
+}
 
 /// A compiled page: what [`compile_page`] makes of a page's source, kept by a
 /// [`Store`](crate::Store) and only read by the requests that run it.
@@ -168,6 +174,9 @@ pub struct Page {
     /// What PHP's server meets in the whole page as OPcache compiles it, and the line: code
     /// nested deeper than OPcache compiles, or an array written as text beside other text.
     pub(crate) whole: Option<(&'static str, u32)>,
+    /// The superglobals the page names, in the order PHP's compiler meets them: those a request
+    /// makes only once a page names them are made as the page begins.
+    pub(crate) superglobals: Vec<&'static [u8]>,
 }
 
 impl Page {
@@ -657,6 +666,8 @@ pub enum Op {
     Global {
         quiet: bool,
     },
+    /// `$GLOBALS` read whole: pushes a copy of the request's variables.
+    GlobalsWhole,
     /// `global $var;`: the variable bound to the request's variable of its name, made as null
     /// where it is not set.
     GlobalBind(u32),
@@ -1110,7 +1121,7 @@ fn parsed(path: &[u8], source: &[u8], prelude: bool) -> Result<Page, Refusal> {
 /// Compiles a parsed page, and lets its tree go.
 fn compiled(
     path: &[u8],
-    stmts: Vec<Stmt<'_>>,
+    mut stmts: Vec<Stmt<'_>>,
     unparsed: Option<crate::parse::ParseError>,
 ) -> Result<Page, Refusal> {
     let refuse = |what: String, line: u32| Refusal {
@@ -1148,6 +1159,9 @@ fn compiled(
     let whole = crate::tree::too_deep_for_opcache(&stmts)
         .map(|line| (crate::opcache::TOO_DEEP, line))
         .or_else(|| crate::opcache::echo_array(&stmts).map(|line| (crate::opcache::ECHO_ARRAY, line)));
+    // The superglobals the page names, then each written as the request's variable it is.
+    let superglobals = superglobals_named(&stmts);
+    crate::tree::superglobals_as_globals(&mut stmts);
     let mut pc = page_compiler(path, &stmts);
     let dir = pc.dir.clone();
     let result = (|| {
@@ -1199,6 +1213,7 @@ fn compiled(
         lits: pc.lits,
         modified: None,
         whole,
+        superglobals,
     })
 }
 
@@ -1568,18 +1583,13 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         if name == b"this" {
             return self.refuse(e, "$this");
         }
-        // Indexed, `$GLOBALS` is a place's root, which never comes here.
+        // Indexed, `$GLOBALS` is a place's root, and read whole a copy, neither of which comes
+        // here: what does is a write to it.
         if name == GLOBALS {
-            return self.refuse(e, GLOBALS_WHOLE);
+            return self.refuse(e, GLOBALS_WRITTEN);
         }
         if PREDEFINED.contains(&name) {
-            return self.refuse(
-                e,
-                format!(
-                    "${}, which it does not have yet",
-                    String::from_utf8_lossy(name)
-                ),
-            );
+            return self.refuse(e, predefined(name));
         }
         Ok(self.name(name))
     }
@@ -2923,6 +2933,9 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         let mut required = 0;
         let mut seen_default = false;
         for (n, p) in given.iter().enumerate() {
+            if SUPERGLOBALS.contains(&p.name) {
+                return self.refuse(e, "a superglobal as a parameter, which PHP rejects");
+            }
             let idx = self.var(e, p.name)?;
             if params.contains(&idx) {
                 return self.refuse(e, "a parameter named twice");
@@ -3470,11 +3483,22 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     e.patch(t, here);
                 }
                 e.emit(Op::Caught);
-                if let Some(v) = c.var {
-                    let var = self.var(e, v)?;
-                    e.emit(Op::Store(var));
+                match c.var {
+                    // A superglobal is the request's variable, written as `$GLOBALS[name]`
+                    // writes it.
+                    Some(v) if SUPERGLOBALS.contains(&v) => {
+                        let place = crate::tree::superglobal(v, c.line);
+                        self.put(e, &place, c.line)?;
+                    }
+                    Some(v) => {
+                        let var = self.var(e, v)?;
+                        e.emit(Op::Store(var));
+                        e.emit(Op::Pop);
+                    }
+                    None => {
+                        e.emit(Op::Pop);
+                    }
                 }
-                e.emit(Op::Pop);
                 self.body(e, &c.body)?;
                 run_finally(e, &mut fast);
                 ends.push(e.emit(Op::Jump(0)));
@@ -4045,6 +4069,12 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         for (at, a) in args.iter().enumerate() {
             let at = at as u32;
             match a {
+                // `$GLOBALS` whole is a copy, which PHP passes by value and throws for by
+                // reference.
+                a if is_globals(a) => {
+                    self.expr(e, a)?;
+                    e.emit(Op::ArgValue { n: at, thrown: true });
+                }
                 Expr::Var(_, l) | Expr::VarVar(_, l) | Expr::Dim(_, _, l)
                     if is_place(a) && !is_this(a) =>
                 {
@@ -4173,8 +4203,12 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     }
                     Expr::Var(name, line) => {
                         e.at_line(*line);
-                        let n = self.var(e, name)?;
-                        e.emit(Op::LoadQuiet(n));
+                        if *name == GLOBALS {
+                            e.emit(Op::GlobalsWhole);
+                        } else {
+                            let n = self.var(e, name)?;
+                            e.emit(Op::LoadQuiet(n));
+                        }
                     }
                     // `isset` and `empty` read the name quietly too; `??` reads it as any value.
                     // A name nests no deeper than the page's code.
@@ -4588,8 +4622,12 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             }
             Expr::Var(name, line) => {
                 e.at_line(*line);
-                let n = self.var(e, name)?;
-                e.emit(Op::Load(n));
+                if *name == GLOBALS {
+                    e.emit(Op::GlobalsWhole);
+                } else {
+                    let n = self.var(e, name)?;
+                    e.emit(Op::Load(n));
+                }
             }
             Expr::VarVar(name, line) => {
                 self.expr(e, name)?;
@@ -6518,6 +6556,45 @@ fn unrun_target(target: &AsValue<'_>) -> Option<(&'static str, u32)> {
 /// the value of a list assignment before its places. `$this` is not among them, nor what a nested
 /// function or class declares.
 pub(crate) fn named_vars<'s>(stmts: &[Stmt<'s>], out: &mut Vec<&'s [u8]>) {
+    walk_vars(stmts, &mut Naming { names: out, deep: false });
+}
+
+/// The superglobals a page names, in the order PHP's compiler meets them: as [`named_vars`]
+/// names a body's variables, but going into every function and class the page declares, where
+/// it declares it, and not counting a `static` of a superglobal's name, which names a local.
+pub(crate) fn superglobals_named(stmts: &[Stmt<'_>]) -> Vec<&'static [u8]> {
+    let mut names = Vec::new();
+    walk_vars(stmts, &mut Naming { names: &mut names, deep: true });
+    // What the walk met in a condition PHP works out, each body's own walk meets again.
+    take_unworked();
+    let mut out: Vec<&'static [u8]> = Vec::new();
+    for n in names {
+        if let Some(&s) = SUPERGLOBALS.iter().find(|&&s| s == n)
+            && !out.contains(&s)
+        {
+            out.push(s);
+        }
+    }
+    out
+}
+
+/// What a walk over the variables a body names keeps: the names, the first named first, and
+/// whether it goes into the functions and classes the body declares.
+struct Naming<'v, 's> {
+    names: &'v mut Vec<&'s [u8]>,
+    deep: bool,
+}
+
+impl<'s> Naming<'_, 's> {
+    /// Names `name`: going into declarations, only a superglobal.
+    fn name(&mut self, name: &'s [u8]) {
+        if !self.deep || SUPERGLOBALS.contains(&name) {
+            name_var(name, self.names);
+        }
+    }
+}
+
+fn walk_vars<'s>(stmts: &[Stmt<'s>], out: &mut Naming<'_, 's>) {
     for s in stmts {
         stmt_vars(s, out);
     }
@@ -6529,29 +6606,41 @@ fn name_var<'s>(name: &'s [u8], out: &mut Vec<&'s [u8]>) {
     }
 }
 
-fn stmt_vars<'s>(s: &Stmt<'s>, out: &mut Vec<&'s [u8]>) {
+fn stmt_vars<'s>(s: &Stmt<'s>, out: &mut Naming<'_, 's>) {
     let exprs =
-        |xs: &[Expr<'s>], out: &mut Vec<&'s [u8]>| xs.iter().for_each(|x| expr_vars(x, out));
+        |xs: &[Expr<'s>], out: &mut Naming<'_, 's>| xs.iter().for_each(|x| expr_vars(x, out));
     match &s.kind {
-        StmtKind::Html(_)
-        | StmtKind::Break(_)
-        | StmtKind::Continue(_)
-        | StmtKind::Function(_)
-        | StmtKind::Class(_) => {}
+        StmtKind::Html(_) | StmtKind::Break(_) | StmtKind::Continue(_) => {}
+        StmtKind::Function(f) => {
+            if out.deep {
+                walk_vars(&f.body, out);
+            }
+        }
+        StmtKind::Class(c) => {
+            if out.deep {
+                for m in &c.members {
+                    if let Member::Method(m) = m
+                        && let Some(b) = &m.body
+                    {
+                        walk_vars(b, out);
+                    }
+                }
+            }
+        }
         StmtKind::Try {
             body,
             catches,
             finally,
         } => {
-            named_vars(body, out);
+            walk_vars(body, out);
             for c in catches {
                 if let Some(v) = c.var {
-                    name_var(v, out);
+                    out.name(v);
                 }
-                named_vars(&c.body, out);
+                walk_vars(&c.body, out);
             }
             if let Some(b) = finally {
-                named_vars(b, out);
+                walk_vars(b, out);
             }
         }
         StmtKind::Echo(xs) | StmtKind::Global(xs) | StmtKind::Unset(xs) => exprs(xs, out),
@@ -6560,18 +6649,18 @@ fn stmt_vars<'s>(s: &Stmt<'s>, out: &mut Vec<&'s [u8]>) {
         StmtKind::If { arms, otherwise } => {
             for (c, b) in arms {
                 expr_vars(c, out);
-                named_vars(b, out);
+                walk_vars(b, out);
             }
             if let Some(b) = otherwise {
-                named_vars(b, out);
+                walk_vars(b, out);
             }
         }
         StmtKind::While { cond, body } => {
-            named_vars(body, out);
+            walk_vars(body, out);
             expr_vars(cond, out);
         }
         StmtKind::DoWhile { body, cond } => {
-            named_vars(body, out);
+            walk_vars(body, out);
             expr_vars(cond, out);
         }
         StmtKind::For {
@@ -6581,7 +6670,7 @@ fn stmt_vars<'s>(s: &Stmt<'s>, out: &mut Vec<&'s [u8]>) {
             body,
         } => {
             exprs(init, out);
-            named_vars(body, out);
+            walk_vars(body, out);
             exprs(step, out);
             exprs(cond, out);
         }
@@ -6597,30 +6686,32 @@ fn stmt_vars<'s>(s: &Stmt<'s>, out: &mut Vec<&'s [u8]>) {
             if let Some(k) = key {
                 target_vars(k, out);
             }
-            named_vars(body, out);
+            walk_vars(body, out);
         }
-        StmtKind::Block(b) => named_vars(b, out),
+        StmtKind::Block(b) => walk_vars(b, out),
         StmtKind::Switch { subject, cases } => {
             expr_vars(subject, out);
             for (c, _) in cases {
                 c.iter().for_each(|c| expr_vars(c, out));
             }
             for (_, b) in cases {
-                named_vars(b, out);
+                walk_vars(b, out);
             }
         }
         StmtKind::Static(decls) => {
             for (name, init) in decls {
-                name_var(name, out);
+                if !out.deep {
+                    out.name(name);
+                }
                 init.iter().for_each(|x| expr_vars(x, out));
             }
         }
     }
 }
 
-fn target_vars<'s>(t: &AsValue<'s>, out: &mut Vec<&'s [u8]>) {
+fn target_vars<'s>(t: &AsValue<'s>, out: &mut Naming<'_, 's>) {
     match t {
-        AsValue::Var(n) => name_var(n, out),
+        AsValue::Var(n) => out.name(n),
         AsValue::Named(x) | AsValue::Place(x) => expr_vars(x, out),
         AsValue::List(p) => vars(Names::Pattern(p), out),
     }
@@ -6633,14 +6724,14 @@ enum Names<'a, 's> {
     Pattern(&'a Pattern<'s>),
 }
 
-fn expr_vars<'s>(x: &Expr<'s>, out: &mut Vec<&'s [u8]>) {
+fn expr_vars<'s>(x: &Expr<'s>, out: &mut Naming<'_, 's>) {
     vars(Names::Expr(x), out)
 }
 
 /// The variables `first` names, in order. The parts left are kept on a stack of their own, the
 /// next one last, so that no chain of operators, members or elements nests the walk on the
 /// thread's.
-fn vars<'a, 's>(first: Names<'a, 's>, out: &mut Vec<&'s [u8]>) {
+fn vars<'a, 's>(first: Names<'a, 's>, out: &mut Naming<'_, 's>) {
     let mut left = vec![first];
     // Each of `xs`, the first named first.
     fn exprs<'a, 's>(left: &mut Vec<Names<'a, 's>>, xs: &'a [Expr<'s>]) {
@@ -6692,7 +6783,7 @@ fn vars<'a, 's>(first: Names<'a, 's>, out: &mut Vec<&'s [u8]>) {
             | Expr::Refused { .. }
             | Expr::Constant(..)
             | Expr::Undefined(..) => {}
-            Expr::Var(n, _) => name_var(n, out),
+            Expr::Var(n, _) => out.name(n),
             Expr::VarVar(a, _)
             | Expr::Unary(_, a, _)
             | Expr::Cast(_, a, _)
@@ -6917,6 +7008,6 @@ fn worked(x: &Expr<'_>, depth: u32) -> Worked {
 /// Whether `x` names a variable.
 fn names_any(x: &Expr<'_>) -> bool {
     let mut found = Vec::new();
-    expr_vars(x, &mut found);
+    expr_vars(x, &mut Naming { names: &mut found, deep: false });
     !found.is_empty()
 }

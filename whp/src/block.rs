@@ -2163,9 +2163,46 @@ impl Blocks {
         }
     }
 
+    /// Takes `name` off the list of the request's variables, so that one made later is listed
+    /// last.
+    pub fn unlist_global(&mut self, name: &[u8]) {
+        if self.listed.remove(name) {
+            self.globals.retain(|n| **n != *name);
+        }
+    }
+
     /// The names of the request's variables in the order its end walks them, from the first.
     pub fn globals_order(&self) -> Vec<Box<[u8]>> {
         self.globals.clone()
+    }
+
+    /// `$GLOBALS` read whole: an array in block `d` of the request's variables that are set, in
+    /// the order they are listed, keyed by their names as `(array)` keys a property's. Values are
+    /// shared, and references as [`Blocks::copy`] shares them.
+    pub fn globals_array(&mut self, d: usize, line: u32) -> Result<ArrayRef, Refusal> {
+        let mut vars = Vec::new();
+        for n in &self.globals {
+            if let Some((name, &s)) = self.list[0].vars.get_key_value(&**n) {
+                vars.push((
+                    match name {
+                        Name::Page(b) => Ok(*b),
+                        Name::Made(b) => Err(b.clone()),
+                    },
+                    s,
+                ));
+            }
+        }
+        let props = vars
+            .into_iter()
+            .map(|(name, s)| {
+                let k = match name {
+                    Ok(b) => Str::Page(b),
+                    Err(b) => self.put(d, &b),
+                };
+                (Key::Str(k), s)
+            })
+            .collect();
+        self.props_to_array(props, d, line)
     }
 
     /// Whether the scope at depth `d` holds a variable `name`.

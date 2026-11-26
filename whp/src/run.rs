@@ -37,8 +37,8 @@ use crate::Refusal;
 use crate::block::{At, Blocks, CYCLE_COLLECTION, Held, Owed};
 use crate::builtins;
 use crate::compile::{
-    ArrayLit, Class, ClassSpec, Code, Function, Konst, Lit, Op, PREDEFINED, Page, Path, Root,
-    STD_CLASS,
+    ArrayLit, Class, ClassSpec, Code, Function, Konst, Lit, Op, Page, Path, Root, STD_CLASS,
+    SUPERGLOBALS,
 };
 use crate::opcache::Dropped;
 use crate::parse::{BinOp, CastTo, ClassKind, IncludeKind, UnOp};
@@ -115,6 +115,42 @@ pub enum Step {
     Done(Outcome),
 }
 
+/// What a host on the command line gives a request, as PHP's command line gives its page: the
+/// page's path and its arguments as written, the process's environment in the order the process
+/// received it, and when the request began.
+#[derive(Debug, Clone, Default)]
+pub struct CommandLine {
+    /// The page's path as written on the command line, which `$argv[0]` and `$_SERVER`'s
+    /// `PHP_SELF`, `SCRIPT_NAME`, `SCRIPT_FILENAME` and `PATH_TRANSLATED` give as it is.
+    pub path: Vec<u8>,
+    /// Every argument after the page, as written.
+    pub args: Vec<Vec<u8>>,
+    /// Each variable of the environment, its name and its value.
+    pub env: Vec<(Vec<u8>, Vec<u8>)>,
+    /// When the request began, since the Unix epoch.
+    pub time: Duration,
+}
+
+/// What fills a request's superglobals, `$argv` and `$argc`: the command line, `whp serve`, or
+/// nothing. The command line fills them; under the others a page that reaches one is refused.
+#[derive(Debug, Clone, Default)]
+enum Host {
+    #[default]
+    None,
+    CommandLine(CommandLine),
+    Served,
+}
+
+/// The superglobals PHP's command line makes for every request, after `$argv` and `$argc`, in
+/// its order; the others are made once a page that names them begins.
+const MADE_FIRST: [&[u8]; 5] = [b"_GET", b"_POST", b"_COOKIE", b"_FILES", b"_SERVER"];
+
+/// Whether an environment variable's name is one PHP keeps in `$_ENV` and `$_SERVER`: not empty,
+/// and with no space, `.`, `[` or `=` in it.
+fn kept_env_name(name: &[u8]) -> bool {
+    !name.is_empty() && !name.iter().any(|b| matches!(b, b' ' | b'.' | b'[' | b'='))
+}
+
 /// One request, which its host drives: [`Request::resume`] runs it until it ends or must wait.
 /// The request owns everything it has made, so it moves whole between threads while it waits.
 pub struct Request<'s, S: Store + ?Sized> {
@@ -137,6 +173,14 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
         self.machine.cwd = cwd.into();
     }
 
+    /// Gives the request what PHP's command line gives its page, before it first runs: `$argv`,
+    /// `$argc`, `$_SERVER` and `$_ENV` are made of it, and the other superglobals empty.
+    /// Without it, and under `whp serve`, a page that reaches a superglobal or `$GLOBALS` as a
+    /// whole is refused, and `$argv` and `$argc` are plain variables.
+    pub fn command_line(&mut self, given: CommandLine) {
+        self.machine.host = Host::CommandLine(given);
+    }
+
     /// Runs the request on from where it stopped, writing its page to `sink`, until it ends or
     /// must wait.
     pub fn resume(&mut self, sink: &mut dyn Write) -> Result<Step, Refusal> {
@@ -156,7 +200,10 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
     /// Tells the request it is served by `whp serve`, as PHP's server serves a page: it prints
     /// errors as HTML, and runs a page through OPcache once the page's file is two seconds old
     /// ([`Page::modified_at`]), and the request refuses what OPcache answers otherwise.
+    /// Nothing fills its superglobals: a page that reaches one, or `$GLOBALS` as a whole, is
+    /// refused.
     pub fn served(&mut self) {
+        self.machine.host = Host::Served;
         self.machine.opcache.on = opcache::ENABLE;
         self.machine.blocks.serve();
         self.machine.html_errors = true;
@@ -191,7 +238,8 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
 }
 
 /// Runs `entry` as one request to its end, writing its page to `sink`: each sleep blocks the
-/// thread, and each page is loaded where the request waits for it.
+/// thread, and each page is loaded where the request waits for it. No host fills its
+/// superglobals ([`Request::command_line`]).
 pub fn run<S: Store + ?Sized>(
     store: &S,
     entry: &'static Page,
@@ -499,6 +547,12 @@ struct Machine<'s, S: Store + ?Sized> {
     stopped: bool,
     /// Whether what PHP prints of an error is HTML, as its server prints it.
     html_errors: bool,
+    /// What fills the variables PHP makes before the page's first line.
+    host: Host,
+    /// The superglobals the request has made, each once.
+    made: Vec<&'static [u8]>,
+    /// The request's entry page.
+    entry: Option<&'static Page>,
     /// A cycle collection running its destructors.
     collection: Option<Collection>,
     /// The calls of the methods of PHP's interfaces the machine is making for instructions, the
@@ -863,6 +917,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             status: 0,
             stopped: false,
             html_errors: false,
+            host: Host::None,
+            made: Vec::new(),
+            entry: None,
             collection: None,
             drives: Vec::new(),
             array_access: false,
@@ -1105,11 +1162,145 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             marks: Marks::default(),
         });
         self.page_statics.push(Vec::new());
-        // The request's variables are walked at its end in the order the entry page's code first
-        // names them, then those made while it runs.
-        self.blocks
-            .list_globals(entry.main.vars.iter().map(|&n| &*entry.names[n as usize]));
         self.end_at = Some((entry, 0));
+        self.entry = Some(entry);
+    }
+
+    /// What the command line gives the request, taken out for its variables to be made of it and
+    /// given back after: none where the request is not on the command line.
+    fn take_command_line(&mut self) -> Option<CommandLine> {
+        match std::mem::take(&mut self.host) {
+            Host::CommandLine(given) => Some(given),
+            other => {
+                self.host = other;
+                None
+            }
+        }
+    }
+
+    /// Makes the variables the command line gives every request, in PHP's order: `$argv` and
+    /// `$argc`, then the superglobals of [`MADE_FIRST`].
+    fn fill(&mut self) {
+        let Some(given) = self.take_command_line() else {
+            return;
+        };
+        let argv = self.blocks.new_array(0);
+        for a in std::iter::once(&given.path).chain(&given.args) {
+            let s = self.blocks.adopt(0, a.clone());
+            self.blocks
+                .push(argv, Value::Str(s), 0)
+                .expect("an argument is always pushed");
+        }
+        let argc = Value::Int(1 + given.args.len() as i64);
+        self.blocks.set_var(0, b"argv", Value::Array(argv));
+        self.blocks.set_var(0, b"argc", argc);
+        for name in MADE_FIRST {
+            let v = match name {
+                b"_SERVER" => self.server(&given, argv, argc),
+                _ => Value::Array(self.blocks.new_array(0)),
+            };
+            self.blocks.set_var(0, name, v);
+            self.made.push(name);
+        }
+        self.host = Host::CommandLine(given);
+    }
+
+    /// `$_SERVER` as the command line makes it: the environment, then the page's path as written
+    /// four times, the document root, the request's time twice, and `$argv` and `$argc`, each
+    /// written over a variable of the environment of its name where there is one.
+    fn server(&mut self, given: &CommandLine, argv: ArrayRef, argc: Value) -> Value {
+        let server = self.env(given);
+        let path = Value::Str(self.blocks.adopt(0, given.path.clone()));
+        let time = given.time;
+        let float = time.as_secs() as f64 + f64::from(time.subsec_micros()) / 1_000_000.0;
+        self.blocks.share(Value::Array(argv));
+        let keys: [(&'static [u8], Value); 9] = [
+            (b"PHP_SELF", path),
+            (b"SCRIPT_NAME", path),
+            (b"SCRIPT_FILENAME", path),
+            (b"PATH_TRANSLATED", path),
+            (b"DOCUMENT_ROOT", Value::Str(Str::Page(b""))),
+            (b"REQUEST_TIME_FLOAT", Value::Float(float)),
+            (b"REQUEST_TIME", Value::Int(time.as_secs() as i64)),
+            (b"argv", Value::Array(argv)),
+            (b"argc", argc),
+        ];
+        for (k, v) in keys {
+            self.blocks
+                .set(server, Key::Str(Str::Page(k)), v, 0)
+                .expect("a key of $_SERVER is always set");
+        }
+        Value::Array(server)
+    }
+
+    /// The environment as `$_ENV` holds it, in the request's block: each variable PHP keeps, in
+    /// the order the process received them, a name given twice holding its last value at its
+    /// first place, and a name written as a whole decimal int an int key.
+    fn env(&mut self, given: &CommandLine) -> ArrayRef {
+        let env = self.blocks.new_array(0);
+        for (name, value) in given.env.iter().filter(|(n, _)| kept_env_name(n)) {
+            let key = match crate::value::int_key(name) {
+                Some(i) => Key::Int(i),
+                None => Key::Str(self.blocks.adopt(0, name.clone())),
+            };
+            let v = Value::Str(self.blocks.adopt(0, value.clone()));
+            self.blocks
+                .set(env, key, v, 0)
+                .expect("a variable of the environment is always set");
+        }
+        env
+    }
+
+    /// Makes the superglobals `page` names that the request makes only once a page names them,
+    /// in the order the page names them, each once a request: on the command line, `$_ENV` and
+    /// `$_REQUEST`.
+    fn superglobals_of(&mut self, page: &'static Page) {
+        let Some(given) = self.take_command_line() else {
+            return;
+        };
+        for &name in &page.superglobals {
+            if self.made.contains(&name) {
+                continue;
+            }
+            let v = match name {
+                b"_ENV" => Value::Array(self.env(&given)),
+                b"_REQUEST" => Value::Array(self.blocks.new_array(0)),
+                _ => continue,
+            };
+            self.blocks.set_var(0, name, v);
+            self.made.push(name);
+        }
+        self.host = Host::CommandLine(given);
+    }
+
+    /// What a request whose host does not fill the superglobals is refused as where it reaches
+    /// `what`: a superglobal, or `$GLOBALS` as a whole.
+    fn unfilled(&self, what: &str, line: u32) -> Result<(), Refusal> {
+        match self.host {
+            Host::CommandLine(_) => Ok(()),
+            Host::Served => Err(Refusal::at(format!("{what} under whp serve"), line)),
+            Host::None => Err(Refusal::at(
+                format!("{what}, which the request's host does not fill"),
+                line,
+            )),
+        }
+    }
+
+    /// Whether `name` is a variable the code of a page running in the request's scope names, which
+    /// keeps its place among the request's variables while it is unset: the entry page's, and
+    /// those of each page included there that is still running.
+    fn named_by_a_page(&self, name: &[u8]) -> bool {
+        let names = |page: &'static Page| {
+            page.main
+                .vars
+                .iter()
+                .any(|&n| *page.names[n as usize] == *name)
+        };
+        self.entry.is_some_and(names)
+            || self
+                .frames
+                .iter()
+                .any(|f| f.kind == FrameKind::Include && f.scope == 0 && names(f.page))
     }
 
     /// Stops the request where an array's, a cell's or an object's count differs from the holders
@@ -1199,6 +1390,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if !self.started {
             self.started = true;
             let entry = self.frames[0].page;
+            self.fill();
+            self.superglobals_of(entry);
+            // The request's variables are walked at its end in the order they were made, the
+            // superglobals first, then the entry page's in the order its code first names them,
+            // then those made while it runs.
+            self.blocks
+                .list_globals(entry.main.vars.iter().map(|&n| &*entry.names[n as usize]));
             self.opcache_begins(entry, true)?;
             self.declare(entry, 0, 0)
                 .map_err(|r| r.in_file(&entry.path))?;
@@ -1351,6 +1549,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.blocks.share(v);
                 self.blocks.release_temp(key);
                 self.stack.push(v);
+            }
+            Op::GlobalsWhole => {
+                self.unfilled("$GLOBALS as a whole", line)?;
+                let d = self.blocks.depth();
+                let a = self.blocks.globals_array(d, line)?;
+                self.stack.push(Value::Array(a));
             }
             Op::GlobalBind(n) => {
                 let global = At::Var(0, name(n));
@@ -2456,6 +2660,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         marks: self.marks(),
                     });
                     self.page_statics.push(Vec::new());
+                    // The superglobals it names that the request has not made are made first.
+                    self.superglobals_of(page);
                     // At the top level the included page's names join the request's, after those
                     // listed already, as its code first names them.
                     let names = if f.scope == 0 {
@@ -3299,15 +3505,17 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// taken as the name. A name the page writes is the page's; any other is made at run time, and
     /// so is `this`, which the page never writes, so that every write to it is refused.
     fn global_at(&self, key: Value, line: u32) -> Result<At, Refusal> {
-        Ok(match to_key(&self.blocks, key, line)? {
+        let key = to_key(&self.blocks, key, line)?;
+        self.reaches_superglobal(key, line)?;
+        Ok(match key {
             Key::Str(Str::Page(name)) if name != b"this" => At::Var(0, name),
             k => At::Named(0, k),
         })
     }
 
     /// The variable of the scope at depth `scope` that `$$name` names: the name's value taken as
-    /// a string, as echo writes it. In the request's scope a variable PHP itself defines is
-    /// refused, since whp does not have it; in a function's it is an ordinary local.
+    /// a string, as echo writes it. In the request's scope a superglobal's name is the superglobal;
+    /// in a function's it is an ordinary local.
     fn named_at(&mut self, scope: usize, name: Value, line: u32) -> Result<At, Refusal> {
         let key = match name {
             Value::Int(i) => Key::Int(i),
@@ -3325,20 +3533,21 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
             },
         };
-        let at = At::Named(scope, key);
         if scope == 0 {
-            let bytes = self.blocks.global_name(key);
-            if PREDEFINED.contains(&bytes.as_slice()) {
-                return Err(Refusal::at(
-                    format!(
-                        "${}, which it does not have yet",
-                        String::from_utf8_lossy(&bytes)
-                    ),
-                    line,
-                ));
-            }
+            self.reaches_superglobal(key, line)?;
         }
-        Ok(at)
+        Ok(At::Named(scope, key))
+    }
+
+    /// Refuses a key naming a superglobal where the request's host does not fill them.
+    fn reaches_superglobal(&self, key: Key, line: u32) -> Result<(), Refusal> {
+        match key {
+            Key::Str(s) if SUPERGLOBALS.contains(&self.blocks.bytes(s)) => self.unfilled(
+                &format!("${}", String::from_utf8_lossy(self.blocks.bytes(s))),
+                line,
+            ),
+            _ => Ok(()),
+        }
     }
 
     /// The name of a place's root as a refusal writes it: `$x`.
@@ -3917,6 +4126,19 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             return self.unset_through(root, keys, props, line);
         }
         if keys.is_empty() {
+            // A variable of the request's that no running page's code names leaves its place
+            // among them, and one made again comes last.
+            let request_var = match root {
+                At::Var(0, var) => Some(var.to_vec()),
+                At::Named(0, k) => Some(self.blocks.global_name(k)),
+                _ => None,
+            };
+            if let Some(name) = request_var
+                && self.blocks.var_set(0, &name)
+                && !self.named_by_a_page(&name)
+            {
+                self.blocks.unlist_global(&name);
+            }
             let old = match root {
                 At::Var(d, var) => self.blocks.remove_var(d, var),
                 At::Named(d, k) => {

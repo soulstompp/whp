@@ -6,9 +6,33 @@
 
 use std::io::Write;
 
-use whp::{Outcome, Page, Refusal, Request, Step, Store, Wait};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use whp::{CommandLine, Outcome, Page, Refusal, Request, Step, Store, Wait};
 
 use crate::store::FileStore;
+
+/// What `whp run`'s command line gives each request of its page: the page's path and the
+/// arguments after it as written, and the environment as the process received it.
+pub struct Given {
+    pub path: Vec<u8>,
+    pub args: Vec<Vec<u8>>,
+    pub env: Vec<(Vec<u8>, Vec<u8>)>,
+}
+
+impl Given {
+    /// What fills one request, which begins now.
+    fn command_line(&self) -> CommandLine {
+        CommandLine {
+            path: self.path.clone(),
+            args: self.args.clone(),
+            env: self.env.clone(),
+            time: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default(),
+        }
+    }
+}
 
 /// A request run to its end, and how many times it waited.
 #[cfg_attr(not(feature = "round"), allow(dead_code))]
@@ -41,24 +65,26 @@ pub struct Refused {
     pub waits: u64,
 }
 
-/// Runs `page`, as the working directory names it, to its end, writing it to `sink`: the store's
-/// root is the working directory, the request's too. Loading the page itself is one of its waits.
+/// Runs the page `given` names, as the working directory names it, to its end, writing it to
+/// `sink`: the store's root is the working directory, the request's too, and the request is
+/// filled as PHP's command line fills it. Loading the page itself is one of its waits.
 pub async fn page(
     store: &'static FileStore,
-    page: &str,
+    given: &Given,
     sink: &mut (dyn Write + Send),
 ) -> Result<Served, Refused> {
+    let filled = given.command_line();
     let cwd = store.root().as_os_str().as_encoded_bytes().to_vec();
-    let (entry, waited) = match store.kept(page.as_bytes(), &cwd, &cwd) {
+    let (entry, waited) = match store.kept(&given.path, &cwd, &cwd) {
         Some(p) => (p, 0),
         None => {
-            let p = load(store, page.as_bytes().to_vec(), cwd.clone(), cwd)
+            let p = load(store, given.path.clone(), cwd.clone(), cwd)
                 .await
                 .map_err(|refusal| Refused { refusal, waits: 1 })?;
             (p, 1)
         }
     };
-    match run(store, entry, sink, false).await {
+    match run(store, entry, sink, Some(filled)).await {
         Ok(mut served) => {
             served.waits += waited;
             Ok(served)
@@ -70,21 +96,24 @@ pub async fn page(
     }
 }
 
-/// Runs `entry` to its end, writing it to `sink`; `served` tells it `whp serve` serves it, where its
-/// working directory is its own directory, as PHP's server has it, and otherwise the store's root.
+/// Runs `entry` to its end, writing it to `sink`: filled as the command line `filled` gives it,
+/// its working directory the store's root; or, with none, served by `whp serve`, its working
+/// directory its own directory, as PHP's server has it.
 pub async fn run(
     store: &'static FileStore,
     entry: &'static Page,
     sink: &mut (dyn Write + Send),
-    served: bool,
+    filled: Option<CommandLine>,
 ) -> Result<Served, Refused> {
     let mut waits = 0;
     let refused = |refusal: Refusal, waits: u64| Refused { refusal, waits };
     let mut request = Request::new(store, entry);
-    if served {
-        request.served();
-    } else {
-        request.in_dir(store.root().as_os_str().as_encoded_bytes());
+    match filled {
+        Some(given) => {
+            request.command_line(given);
+            request.in_dir(store.root().as_os_str().as_encoded_bytes());
+        }
+        None => request.served(),
     }
     loop {
         let step = request.resume(sink).map_err(|r| refused(r, waits))?;

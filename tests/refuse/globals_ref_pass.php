@@ -1,4 +1,4 @@
 <?php
 echo "a\n";
-sort($GLOBALS); // refused here
+sort($GLOBALS);
 echo "b\n";

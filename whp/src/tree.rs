@@ -566,3 +566,304 @@ fn take_parts<'s>(x: &mut Expr<'s>, out: &mut Vec<Expr<'s>>) {
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Superglobals
+
+/// `$GLOBALS['name']`, at `line`: the request's variable a superglobal `$name` is.
+pub fn superglobal<'s>(name: &'s [u8], line: u32) -> Expr<'s> {
+    Expr::Dim(
+        Box::new(Expr::Var(crate::compile::GLOBALS, line)),
+        Some(Box::new(Expr::Str(name.to_vec()))),
+        line,
+    )
+}
+
+fn is_superglobal(name: &[u8]) -> bool {
+    crate::compile::SUPERGLOBALS.contains(&name)
+}
+
+/// Writes every superglobal a page names as the request's variable it is, `$GLOBALS['name']`,
+/// wherever it stands. A `global` of one binds nothing, and is left out; a `static` of one's name
+/// is a local, a `catch` of one is written where it is compiled, and a parameter of one is
+/// refused there.
+pub fn superglobals_as_globals(stmts: &mut [Stmt<'_>]) {
+    let mut bodies: Vec<&mut Stmt<'_>> = stmts.iter_mut().collect();
+    let mut exprs = Vec::new();
+    while let Some(s) = bodies.pop() {
+        stmt_parts_mut(s, &mut exprs, &mut bodies);
+        while let Some(x) = exprs.pop() {
+            if let Expr::Var(name, line) = *x
+                && is_superglobal(name)
+            {
+                *x = superglobal(name, line);
+            }
+            expr_parts_mut(x, &mut exprs);
+        }
+    }
+}
+
+/// A `foreach`'s target with a superglobal written as the request's variable it is.
+fn target_mut<'a, 's>(t: &'a mut AsValue<'s>, line: u32, out: &mut Vec<&'a mut Expr<'s>>) {
+    if let AsValue::Var(name) = *t
+        && is_superglobal(name)
+    {
+        *t = AsValue::Place(superglobal(name, line));
+    }
+    match t {
+        AsValue::Var(_) => {}
+        AsValue::Named(x) | AsValue::Place(x) => out.push(x),
+        AsValue::List(p) => pattern_parts_mut(p, out),
+    }
+}
+
+/// Each expression a statement holds directly onto `out`, and each statement onto `bodies`.
+fn stmt_parts_mut<'a, 's>(
+    s: &'a mut Stmt<'s>,
+    out: &mut Vec<&'a mut Expr<'s>>,
+    bodies: &mut Vec<&'a mut Stmt<'s>>,
+) {
+    let line = s.line;
+    match &mut s.kind {
+        StmtKind::Html(_) | StmtKind::Break(_) | StmtKind::Continue(_) => {}
+        StmtKind::Echo(xs) | StmtKind::Unset(xs) => out.extend(xs.iter_mut()),
+        StmtKind::Global(xs) => {
+            xs.retain(|x| !matches!(x, Expr::Var(name, _) if is_superglobal(name)));
+            out.extend(xs.iter_mut());
+        }
+        StmtKind::Expr(x) => out.push(x),
+        StmtKind::Return(x) => out.extend(x.iter_mut()),
+        StmtKind::If { arms, otherwise } => {
+            for (c, b) in arms {
+                out.push(c);
+                bodies.extend(b.iter_mut());
+            }
+            if let Some(b) = otherwise {
+                bodies.extend(b.iter_mut());
+            }
+        }
+        StmtKind::While { cond, body } | StmtKind::DoWhile { body, cond } => {
+            out.push(cond);
+            bodies.extend(body.iter_mut());
+        }
+        StmtKind::For {
+            init,
+            cond,
+            step,
+            body,
+        } => {
+            out.extend(init.iter_mut().chain(cond.iter_mut()).chain(step.iter_mut()));
+            bodies.extend(body.iter_mut());
+        }
+        StmtKind::Foreach {
+            subject,
+            key,
+            value,
+            body,
+            ..
+        } => {
+            out.push(subject);
+            if let Some(k) = key {
+                target_mut(k, line, out);
+            }
+            target_mut(value, line, out);
+            bodies.extend(body.iter_mut());
+        }
+        StmtKind::Function(f) => {
+            out.extend(f.params.iter_mut().filter_map(|p| p.default.as_mut()));
+            bodies.extend(f.body.iter_mut());
+        }
+        StmtKind::Block(b) => bodies.extend(b.iter_mut()),
+        StmtKind::Switch { subject, cases } => {
+            out.push(subject);
+            for (c, b) in cases {
+                out.extend(c.iter_mut());
+                bodies.extend(b.iter_mut());
+            }
+        }
+        StmtKind::Static(decls) => out.extend(decls.iter_mut().filter_map(|(_, x)| x.as_mut())),
+        StmtKind::Class(c) => {
+            for a in &mut c.attributes {
+                out.extend(a.args.iter_mut());
+            }
+            for m in &mut c.members {
+                match m {
+                    Member::Property(p) => {
+                        for a in &mut p.attributes {
+                            out.extend(a.args.iter_mut());
+                        }
+                        out.extend(p.items.iter_mut().filter_map(|(_, x)| x.as_mut()));
+                    }
+                    Member::Const(k) => {
+                        for a in &mut k.attributes {
+                            out.extend(a.args.iter_mut());
+                        }
+                        out.extend(k.items.iter_mut().map(|(_, x)| x));
+                    }
+                    Member::Method(m) => {
+                        for a in &mut m.attributes {
+                            out.extend(a.args.iter_mut());
+                        }
+                        for p in &mut m.params {
+                            for a in &mut p.attributes {
+                                out.extend(a.args.iter_mut());
+                            }
+                            out.extend(p.param.default.as_mut());
+                        }
+                        if let Some(b) = &mut m.body {
+                            bodies.extend(b.iter_mut());
+                        }
+                    }
+                    Member::Use(_) => {}
+                    Member::Case { value, .. } => out.extend(value.as_mut()),
+                }
+            }
+        }
+        StmtKind::Try {
+            body,
+            catches,
+            finally,
+        } => {
+            bodies.extend(body.iter_mut());
+            for c in catches {
+                bodies.extend(c.body.iter_mut());
+            }
+            if let Some(b) = finally {
+                bodies.extend(b.iter_mut());
+            }
+        }
+    }
+}
+
+/// The keys and places of a list, the lists inside it among them, onto `out`.
+fn pattern_parts_mut<'a, 's>(p: &'a mut Pattern<'s>, out: &mut Vec<&'a mut Expr<'s>>) {
+    let mut lists = vec![p];
+    while let Some(p) = lists.pop() {
+        for place in p.places.iter_mut().flatten() {
+            out.extend(place.key.as_mut());
+            match &mut place.target {
+                Target::Place(x) => out.push(x),
+                Target::List(inner) => lists.push(inner),
+            }
+        }
+    }
+}
+
+/// Each expression an expression holds directly, onto `out`.
+fn expr_parts_mut<'a, 's>(x: &'a mut Expr<'s>, out: &mut Vec<&'a mut Expr<'s>>) {
+    fn class<'a, 's>(c: &'a mut ClassRef<'s>, out: &mut Vec<&'a mut Expr<'s>>) {
+        if let ClassRef::Dynamic(e) = c {
+            out.push(e)
+        }
+    }
+    fn member<'a, 's>(m: &'a mut MemberName<'s>, out: &mut Vec<&'a mut Expr<'s>>) {
+        if let MemberName::Dynamic(e) = m {
+            out.push(e)
+        }
+    }
+    fn item<'a, 's>(i: &'a mut Item<'s>, out: &mut Vec<&'a mut Expr<'s>>) {
+        out.extend(i.key.as_mut());
+        out.push(&mut i.value);
+    }
+    match x {
+        Expr::Null
+        | Expr::Bool(_)
+        | Expr::Int(_)
+        | Expr::Float(_)
+        | Expr::Str(_)
+        | Expr::Var(..)
+        | Expr::Dir
+        | Expr::File
+        | Expr::Line(_)
+        | Expr::Refused { .. }
+        | Expr::Constant(..)
+        | Expr::Undefined(..)
+        | Expr::Magic(..) => {}
+        Expr::Interp(parts, _) => {
+            for p in parts {
+                if let Part::Expr(e) = p {
+                    out.push(e);
+                }
+            }
+        }
+        Expr::VarVar(a, _)
+        | Expr::Unary(_, a, _)
+        | Expr::Cast(_, a, _)
+        | Expr::Empty(a)
+        | Expr::Include(_, a, _)
+        | Expr::Print(a, _)
+        | Expr::Throw(a, _)
+        | Expr::ObjectCast(a, _)
+        | Expr::IncDec { place: a, .. } => out.push(a),
+        Expr::Dim(a, b, _) => {
+            out.push(a);
+            out.extend(b.as_deref_mut());
+        }
+        Expr::Call { args, .. } | Expr::Isset(args) => out.extend(args.iter_mut()),
+        Expr::Bin(_, a, b, _)
+        | Expr::Coalesce(a, b)
+        | Expr::Assign(a, b, _)
+        | Expr::AssignRef(a, b, _)
+        | Expr::AssignOp(_, a, b, _)
+        | Expr::AssignCoalesce(a, b, _) => {
+            out.push(a);
+            out.push(b);
+        }
+        Expr::Ternary(c, t, o) => {
+            out.push(c);
+            out.extend(t.as_deref_mut());
+            out.push(o);
+        }
+        Expr::Array(items, _, _) => items.iter_mut().for_each(|i| item(i, out)),
+        Expr::List(items, _, _) => items.iter_mut().flatten().for_each(|i| item(i, out)),
+        Expr::Destructure(pattern, value, _) => {
+            out.push(value);
+            pattern_parts_mut(pattern, out);
+        }
+        Expr::Match { subject, arms, .. } => {
+            out.push(subject);
+            for (conds, value) in arms {
+                out.extend(conds.iter_mut().flatten());
+                out.push(value);
+            }
+        }
+        Expr::New { class: c, args, .. } => {
+            class(c, out);
+            out.extend(args.iter_mut());
+        }
+        Expr::Prop { base, name, .. } => {
+            out.push(base);
+            member(name, out);
+        }
+        Expr::MethodCall {
+            base, name, args, ..
+        } => {
+            out.push(base);
+            member(name, out);
+            out.extend(args.iter_mut());
+        }
+        Expr::StaticProp { class: c, name, .. } | Expr::ClassConst { class: c, name, .. } => {
+            class(c, out);
+            member(name, out);
+        }
+        Expr::StaticCall {
+            class: c,
+            name,
+            args,
+            ..
+        } => {
+            class(c, out);
+            member(name, out);
+            out.extend(args.iter_mut());
+        }
+        Expr::ClassName(c, _) => class(c, out),
+        Expr::InstanceOf(a, c, _) => {
+            out.push(a);
+            class(c, out);
+        }
+        Expr::Clone { subject, with, .. } => {
+            out.push(subject);
+            out.extend(with.as_deref_mut());
+        }
+    }
+}

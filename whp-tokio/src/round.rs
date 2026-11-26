@@ -105,7 +105,7 @@ fn status() -> (i64, i64, i64) {
 /// process's bytes, which the others read at the same time.
 async fn request(
     store: &'static FileStore,
-    page: &'static str,
+    given: &'static host::Given,
     n: u64,
     batch: u64,
     alone: bool,
@@ -121,9 +121,9 @@ async fn request(
             let mut kept_out = Vec::new();
             let result = if alone {
                 let mut out = std::io::BufWriter::new(std::io::stdout());
-                host::page(store, page, &mut out).await
+                host::page(store, given, &mut out).await
             } else {
-                host::page(store, page, &mut kept_out).await
+                host::page(store, given, &mut kept_out).await
             };
             let (rchar1, _) = if alone { rchar() } else { (0, 0) };
             let (reads1, bytes1) = store.reads();
@@ -200,7 +200,7 @@ async fn settle(row: &mut Row) {
 /// Runs the requests the arguments ask for, and writes their round.
 pub async fn drive(
     store: &'static FileStore,
-    page: &'static str,
+    given: &'static host::Given,
     args: &Args,
 ) -> Result<u8, whp::Refusal> {
     let t0 = Instant::now();
@@ -210,7 +210,7 @@ pub async fn drive(
     let mut failed = None;
     let mut status = 0;
     for n in 0..args.repeat {
-        let (result, mut row) = request(store, page, n, 0, true, t0).await;
+        let (result, mut row) = request(store, given, n, 0, true, t0).await;
         settle(&mut row).await;
         rows[filled] = row;
         filled += 1;
@@ -224,7 +224,7 @@ pub async fn drive(
     }
     if args.concurrent > 0 && failed.is_none() {
         let handles: Vec<_> = (0..args.concurrent)
-            .map(|n| tokio::spawn(request(store, page, n, 1, false, t0)))
+            .map(|n| tokio::spawn(request(store, given, n, 1, false, t0)))
             .collect();
         let mut first: Option<Vec<u8>> = None;
         for h in handles {

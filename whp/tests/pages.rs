@@ -9,7 +9,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use whp::{Page, Refusal, Store, compile_page};
+use whp::{CommandLine, Outcome, Page, Refusal, Request, Step, Store, Wait, compile_page};
 
 /// Pages read from disk once and kept.
 #[derive(Default)]
@@ -96,6 +96,78 @@ fn entry_of(store: &impl Store, page: &Path, dir: &Path) -> Result<&'static Page
     store.load(page.file_name().unwrap().as_bytes(), d, d)
 }
 
+/// The environment every page of a corpus runs under, on PHP and on whp alike.
+const PAGE_ENV: [(&str, &str); 5] = [
+    ("PATH", "/usr/local/bin:/usr/bin:/bin"),
+    ("HOME", "/home/whp"),
+    ("X", "1"),
+    ("a.b", "2"),
+    ("EMPTY", ""),
+];
+
+/// A page's own arguments, after it on the command line: the list of strings in `<page>.args`
+/// beside it, written as a nuon list (`["a" "b c"]`), or none.
+fn page_args(page: &Path) -> Vec<Vec<u8>> {
+    let Ok(text) = std::fs::read_to_string(page.with_extension("args")) else {
+        return Vec::new();
+    };
+    let mut args = Vec::new();
+    let mut chars = text.trim().trim_start_matches('[').trim_end_matches(']').chars();
+    while let Some(c) = chars.next() {
+        if c != '"' {
+            continue;
+        }
+        let mut arg = String::new();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => break,
+                '\\' => arg.extend(chars.next()),
+                c => arg.push(c),
+            }
+        }
+        args.push(arg.into_bytes());
+    }
+    args
+}
+
+/// Runs a page of a corpus as one request to its end, as the comparers run it: named
+/// `<page>.php` from its corpus directory, with its own arguments, under [`PAGE_ENV`].
+fn run_page(
+    store: &impl Store,
+    entry: &'static Page,
+    page: &Path,
+    sink: &mut Vec<u8>,
+) -> Result<Outcome, Refusal> {
+    let mut request = Request::new(store, entry);
+    request.command_line(CommandLine {
+        path: page.file_name().unwrap().as_bytes().to_vec(),
+        args: page_args(page),
+        env: PAGE_ENV
+            .iter()
+            .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec()))
+            .collect(),
+        time: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap(),
+    });
+    loop {
+        match request.resume(sink)? {
+            Step::Done(outcome) => return Ok(outcome),
+            Step::Wait(Wait::Sleep(d)) => std::thread::sleep(d),
+            Step::Wait(Wait::Page {
+                path,
+                from_dir,
+                cwd,
+            }) => {
+                let loaded = store
+                    .load(&path, &from_dir, &cwd)
+                    .map_err(|r| request.failed(r))?;
+                request.loaded(loaded);
+            }
+        }
+    }
+}
+
 /// Every `from` in `bytes` replaced by `to`.
 fn replaced(bytes: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(bytes.len());
@@ -151,7 +223,7 @@ fn every_page_on(store: &impl Store) {
         let want = expanded(&std::fs::read(page.with_extension("out")).unwrap(), &dir);
         let entry = entry_of(store, page, &dir);
         let mut got = Vec::new();
-        let result = entry.and_then(|p| whp::run(store, p, &mut got));
+        let result = entry.and_then(|p| run_page(store, p, page, &mut got));
         match result {
             Ok(_) if got == want => {}
             Ok(_) => wrong.push(format!(
@@ -231,8 +303,8 @@ fn every_refusal_page_gives_phps_bytes_or_is_refused_at_its_line() {
         let exit = std::fs::read_to_string(page.with_extension("exit")).unwrap();
         let store = Files::default();
         let mut got = Vec::new();
-        let result = entry_of(&store, page, &dir)
-            .and_then(|p| whp::run(&store, p, &mut got));
+        let result =
+            entry_of(&store, page, &dir).and_then(|p| run_page(&store, p, page, &mut got));
         let name = page.file_stem().unwrap().to_string_lossy();
         match (refused_at(&src), result) {
             (Some(line), Err(r)) if r.line == line => {}
@@ -288,7 +360,7 @@ fn no_page_of_either_corpus_panics() {
                 let store = Files::default();
                 let mut got = Vec::new();
                 let _ = entry_of(&store, page, dir)
-                    .and_then(|p| whp::run(&store, p, &mut got));
+                    .and_then(|p| run_page(&store, p, page, &mut got));
             })
             .is_err()
         })
@@ -591,4 +663,48 @@ fn an_uncaught_message_not_utf8_is_printed_as_phps_server_prints_it() {
         "<br />\n<b>Fatal error</b>:  Uncaught Exception: [0:{r}][1:{r}][2:{r}][3:{r}][4:{r}{r}][5:{r}][6:{r}][7:{r}][8:\u{20ac}][9:{r}\u{e9}][10:{r}({r}][11:{r}({r}{r}][12:{r}{r}][13:{r}][14:{r}{r}{r}{r}{r}][15:\u{ffff}][16:{r}] in /w/u.php:2\nStack trace:\n#0 {{main}}\n  thrown in <b>/w/u.php</b> on line <b>2</b><br />\n"
     );
     assert_eq!(String::from_utf8_lossy(&got), want);
+}
+
+/// Under `whp serve` nothing fills the superglobals: a page that reaches one, or `$GLOBALS` as a
+/// whole, is refused at the line that does, by name; `$argv` and `$argc` are plain variables, as
+/// under PHP's server.
+#[test]
+fn the_superglobals_are_refused_under_whp_serve() {
+    let store = Files::default();
+    let served = |src: &str| {
+        let page: &'static Page =
+            Box::leak(Box::new(compile_page(b"/w/s.php", src.as_bytes()).unwrap()));
+        let mut got = Vec::new();
+        let mut request = Request::new(&store, page);
+        request.served();
+        let result = loop {
+            match request.resume(&mut got) {
+                Ok(Step::Done(_)) => break Ok(()),
+                Ok(_) => {}
+                Err(r) => break Err(r),
+            }
+        };
+        (String::from_utf8_lossy(&got).into_owned(), result)
+    };
+    for (src, what, line) in [
+        ("<?php\necho 'a';\necho $_GET['x'] ?? 'b';", "$_GET under whp serve", 3),
+        (
+            "<?php\necho 'a';\nfunction f() { return count($_SERVER); }\necho f();",
+            "$_SERVER under whp serve",
+            3,
+        ),
+        ("<?php\necho 'a';\necho count($GLOBALS);", "$GLOBALS as a whole under whp serve", 3),
+        (
+            "<?php\necho 'a';\n$n = '_ENV';\necho isset($$n) ? 'y' : 'n';",
+            "$_ENV under whp serve",
+            4,
+        ),
+    ] {
+        let (out, result) = served(src);
+        let r = result.expect_err(src);
+        assert_eq!((out.as_str(), r.what.as_str(), r.line), ("a", what, line), "{src}");
+    }
+    let (out, result) = served("<?php echo isset($argv) ? 'y' : 'n', isset($argc) ? 'y' : 'n';");
+    assert!(result.is_ok());
+    assert_eq!(out, "nn");
 }

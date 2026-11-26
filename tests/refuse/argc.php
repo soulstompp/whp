@@ -1,2 +1,2 @@
 <?php
-echo $argc ?? 'none', "\n"; // refused here
+echo $argc ?? 'none', "\n";

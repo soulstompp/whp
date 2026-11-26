@@ -1,7 +1,10 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `whp run <page>`: runs a page as one request on the tokio stack and writes it to stdout.
+//! `whp run <page> [<arg>...]`: runs a page as one request on the tokio stack and writes it to
+//! stdout. Everything after the page is the page's, as PHP's command line has it: `$argv` holds
+//! the page's path and each argument as written, `--` and options among them, and the request is
+//! filled with whp's environment as the process received it.
 //!
 //! `whp serve <dir> [--addr <addr>]`: serves the pages under `<dir>` over HTTP/1.1, each HTTP
 //! request one request, until the process is stopped.
@@ -10,7 +13,8 @@
 //! gave), 3 when whp refused it (the refusal, its page and its line, on stderr), and 2 when it
 //! could not start: a wrong argument, or a directory it cannot serve.
 //!
-//! Built with the `round` feature, `run` also takes `--repeat N`, N requests one after another;
+//! Built with the `round` feature, `run` also takes, before the page, `--repeat N`, N requests one
+//! after another, each filled with its own time;
 //! `--concurrent N`, one request and then N at once, each of which must give the same bytes; and
 //! `serve` and `run` take `--workers W`, the stack's worker threads, and `--round <file>`, one
 //! JSON line a request saying what the stack and the request did.
@@ -24,7 +28,9 @@ mod store;
 #[cfg(feature = "round")]
 mod round;
 
+use std::ffi::OsString;
 use std::net::SocketAddr;
+use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -33,7 +39,10 @@ use store::FileStore;
 const REFUSED: u8 = 3;
 
 pub struct Args {
-    pub page: String,
+    /// The page's path as written.
+    pub page: Vec<u8>,
+    /// Every argument after the page: the page's own.
+    pub page_args: Vec<Vec<u8>>,
     pub repeat: u64,
     pub concurrent: u64,
     pub workers: Option<usize>,
@@ -53,15 +62,17 @@ enum Command {
 }
 
 fn usage() -> ExitCode {
-    eprintln!("usage: whp run <page.php>");
+    eprintln!("usage: whp run <page.php> [<arg>...]");
     eprintln!("       whp serve <dir> [--addr <addr>]");
     #[cfg(feature = "round")]
     {
         eprintln!(
-            "       whp run <page.php> [--repeat N] [--concurrent N] [--workers W] [--round <file.jsonl>]"
+            "       whp run [--repeat N] [--concurrent N] [--workers W] [--round <file.jsonl>] \
+             <page.php> [<arg>...]"
         );
         eprintln!("       whp serve <dir> [--addr <addr>] [--workers W] [--round <file.jsonl>]");
     }
+    eprintln!("everything after the page is the page's own, as PHP's command line has it");
     eprintln!(
         "exits with the page's status when it went out whole, 3 when whp refused it, 2 when it \
          cannot start"
@@ -69,34 +80,56 @@ fn usage() -> ExitCode {
     ExitCode::from(2)
 }
 
+/// The next argument, as text.
+fn text(it: &mut impl Iterator<Item = OsString>) -> Option<String> {
+    it.next()?.into_string().ok()
+}
+
+/// Takes `arg`, and the value after it, where it is one of `whp run`'s own flags: whether it was,
+/// or none where its value is wrong.
+#[cfg(feature = "round")]
+fn run_flag(a: &mut Args, arg: &[u8], it: &mut impl Iterator<Item = OsString>) -> Option<bool> {
+    match arg {
+        b"--repeat" => a.repeat = text(it)?.parse().ok().filter(|&n| n > 0)?,
+        b"--concurrent" => a.concurrent = text(it)?.parse().ok().filter(|&n| n > 0)?,
+        b"--workers" => a.workers = Some(text(it)?.parse().ok().filter(|&n| n > 0)?),
+        b"--round" => a.round = Some(text(it)?),
+        _ => return Some(false),
+    }
+    Some(true)
+}
+
+/// Without the `round` feature, `whp run` has no flags of its own.
+#[cfg(not(feature = "round"))]
+fn run_flag(_: &mut Args, _: &[u8], _: &mut impl Iterator<Item = OsString>) -> Option<bool> {
+    Some(false)
+}
+
 // The flags take a value from the same iterator, so the loops cannot be `for`s.
 #[allow(clippy::while_let_on_iterator)]
 fn args() -> Option<Command> {
-    let mut it = std::env::args().skip(1);
-    match it.next().as_deref() {
+    let mut it = std::env::args_os().skip(1);
+    match text(&mut it).as_deref() {
         Some("run") => {
             let mut a = Args {
-                page: String::new(),
+                page: Vec::new(),
+                page_args: Vec::new(),
                 repeat: 1,
                 concurrent: 0,
                 workers: None,
                 round: None,
             };
-            while let Some(arg) = it.next() {
-                match arg.as_str() {
-                    #[cfg(feature = "round")]
-                    "--repeat" => a.repeat = it.next()?.parse().ok().filter(|&n| n > 0)?,
-                    #[cfg(feature = "round")]
-                    "--concurrent" => a.concurrent = it.next()?.parse().ok().filter(|&n| n > 0)?,
-                    #[cfg(feature = "round")]
-                    "--workers" => a.workers = Some(it.next()?.parse().ok().filter(|&n| n > 0)?),
-                    #[cfg(feature = "round")]
-                    "--round" => a.round = Some(it.next()?),
-                    _ if a.page.is_empty() && !arg.starts_with("--") => a.page = arg,
-                    _ => return None,
-                }
+            // whp's own flags come before the page; everything after it is the page's.
+            let mut arg = it.next()?.into_vec();
+            while run_flag(&mut a, &arg, &mut it)? {
+                arg = it.next()?.into_vec();
             }
-            (!a.page.is_empty()).then_some(Command::Run(a))
+            if arg.is_empty() || arg.starts_with(b"--") {
+                return None;
+            }
+            a.page = arg;
+            a.page_args = it.map(OsStringExt::into_vec).collect();
+            Some(Command::Run(a))
         }
         Some("serve") => {
             let mut dir = None;
@@ -107,12 +140,15 @@ fn args() -> Option<Command> {
                 round: None,
             };
             while let Some(arg) = it.next() {
+                let arg = arg.into_string().ok()?;
                 match arg.as_str() {
-                    "--addr" => a.addr = it.next()?.parse().ok()?,
+                    "--addr" => a.addr = text(&mut it)?.parse().ok()?,
                     #[cfg(feature = "round")]
-                    "--workers" => a.workers = Some(it.next()?.parse().ok().filter(|&n| n > 0)?),
+                    "--workers" => {
+                        a.workers = Some(text(&mut it)?.parse().ok().filter(|&n| n > 0)?);
+                    }
                     #[cfg(feature = "round")]
-                    "--round" => a.round = Some(it.next()?),
+                    "--round" => a.round = Some(text(&mut it)?),
                     _ if dir.is_none() && !arg.starts_with("--") => dir = Some(arg),
                     _ => return None,
                 }
@@ -160,18 +196,25 @@ fn run(args: Args) -> ExitCode {
         Ok(r) => r,
         Err(code) => return code,
     };
-    let page: &'static str = Box::leak(args.page.clone().into_boxed_str());
+    let env = std::env::vars_os()
+        .map(|(k, v)| (k.into_vec(), v.into_vec()))
+        .collect();
+    let given: &'static host::Given = Box::leak(Box::new(host::Given {
+        path: args.page.clone(),
+        args: args.page_args.clone(),
+        env,
+    }));
     let result = runtime.block_on(async move {
         #[cfg(feature = "round")]
         {
-            round::drive(store, page, &args).await
+            round::drive(store, given, &args).await
         }
         #[cfg(not(feature = "round"))]
         {
             let _ = &args;
             tokio::spawn(async move {
                 let mut out = std::io::BufWriter::new(std::io::stdout());
-                host::page(store, page, &mut out)
+                host::page(store, given, &mut out)
                     .await
                     .map(|s| s.outcome.status)
                     .map_err(|r| r.refusal)
