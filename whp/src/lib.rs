@@ -69,6 +69,7 @@ mod parse;
 mod print;
 mod run;
 mod store;
+mod strings;
 mod throwables;
 mod tree;
 mod value;
