@@ -16,4 +16,5 @@ NULL
 13: 2
 14: A\K+\K
 15: \K,1
+16: \K (class constant expression resolves in namespace)
 17: \K (default value resolves in namespace)

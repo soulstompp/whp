@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use "Int" as a class name as it is reserved in @@WHP_CORPUS@@/ns_class_reserved_name.php on line 1
+Stack trace:
+#0 {main}

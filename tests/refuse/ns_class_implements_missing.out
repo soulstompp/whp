@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Interface "A\Countable" not found in @@WHP_CORPUS@@/ns_class_implements_missing.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/ns_class_implements_missing.php on line 1

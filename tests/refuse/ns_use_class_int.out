@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use A\Int as Int because 'Int' is a special class name in @@WHP_CORPUS@@/ns_use_class_int.php on line 1
+Stack trace:
+#0 {main}

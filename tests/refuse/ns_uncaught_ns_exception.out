@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught A\MyEx: boom in @@WHP_CORPUS@@/ns_uncaught_ns_exception.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/ns_uncaught_ns_exception.php(1): A\f()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/ns_uncaught_ns_exception.php on line 1

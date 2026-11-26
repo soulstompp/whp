@@ -1,0 +1,8 @@
+1: X\C
+2: A\C (a use applies from where it stands)
+3: \f
+4: A\f
+5: \K
+6: A\K
+7: W\C (a function body before the use)
+8: \f

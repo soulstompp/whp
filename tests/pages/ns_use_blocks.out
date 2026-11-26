@@ -1,0 +1,2 @@
+1: A\C (Y\C elsewhere does not conflict)
+2: X\C (X\C declared in a later block after a use A\C in an earlier one)

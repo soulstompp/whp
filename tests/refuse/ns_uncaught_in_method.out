@@ -1,0 +1,7 @@
+
+Fatal error: Uncaught RuntimeException: r in @@WHP_CORPUS@@/ns_uncaught_in_method.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/ns_uncaught_in_method.php(1): A\C->m(Array)
+#1 @@WHP_CORPUS@@/ns_uncaught_in_method.php(1): A\C::s()
+#2 {main}
+  thrown in @@WHP_CORPUS@@/ns_uncaught_in_method.php on line 1

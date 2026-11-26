@@ -32,8 +32,6 @@ const REJECTED: &str = "a class PHP rejects as it is declared";
 const TEMP_WRITE: &str = "a write to a temporary value";
 const CLASSES: &str = "classes";
 const OBJECTS: &str = "objects";
-/// What a class declared in a namespace, or named by a namespaced name, is refused as.
-const CLASSES_IN_NAMESPACES: &str = "classes in namespaces";
 /// What a namespaced function is refused as where a call of its name in its namespace already
 /// reached the global function of that name.
 pub(crate) const FELL_BACK: &str =
@@ -100,7 +98,7 @@ fn magic(e: &Emitter, m: crate::lex::Magic) -> Vec<u8> {
     }
 }
 /// The names PHP keeps from classes, in lowercase.
-const RESERVED: &[&[u8]] = &[
+pub(crate) const RESERVED: &[&[u8]] = &[
     b"int",
     b"float",
     b"bool",
@@ -1210,21 +1208,22 @@ fn parsed(path: &[u8], source: &[u8], prelude: bool) -> Result<Page, Refusal> {
         return Err(refuse(e.what.clone(), e.line));
     }
     let stack = WALK_STACK + crate::parse::deepest() as usize * WALK_PER_SYMBOL;
-    let namespaced_class = crate::parse::namespaced_class_line();
     on_thread(path, stack, move || {
         PRELUDE.with(|p| p.set(prelude));
-        compiled(path, stmts, unparsed, namespaced_class)
+        compiled(path, stmts, unparsed)
     })
 }
 
-/// Compiles a parsed page, and lets its tree go. `namespaced_class` is the first line naming a
-/// class by a namespaced name.
+/// Compiles a parsed page, and lets its tree go. Its names are made full names first, each where
+/// it stands.
 fn compiled(
     path: &[u8],
     mut stmts: Vec<Stmt<'_>>,
     unparsed: Option<crate::parse::ParseError>,
-    namespaced_class: Option<u32>,
 ) -> Result<Page, Refusal> {
+    let resolved = crate::names::resolve(&mut stmts);
+    let mut stmts: Vec<Stmt<'_>> = stmts;
+    crate::names::write(&mut stmts, &resolved);
     let refuse = |what: String, line: u32| Refusal {
         what,
         file: String::from_utf8_lossy(path).into_owned(),
@@ -1245,12 +1244,12 @@ fn compiled(
     }
     // The first construct read and not run refuses the page ahead of everything else on it,
     // a statement after it that does not parse included, unless a class declared with the page
-    // fails as it is linked before that. A namespace PHP rejects where it stands, and a class
-    // named by a namespaced name, are such constructs.
+    // fails as it is linked before that. A namespace PHP rejects where it stands, and an import
+    // it rejects, are such constructs.
     let first = [
         first_unrun(&stmts),
         namespace_error(&stmts),
-        namespaced_class.map(|line| (CLASSES_IN_NAMESPACES, line)),
+        resolved.error,
     ]
     .into_iter()
     .flatten()
@@ -1282,8 +1281,9 @@ fn compiled(
             ..Default::default()
         };
         let mut hoisted = Vec::new();
-        top_classes(&stmts, &mut hoisted);
-        for c in hoisted {
+        top_classes(&stmts, &mut None, &mut hoisted);
+        for (c, ns) in hoisted {
+            pc.ns = ns.unwrap_or_default().to_vec();
             pc.class(c, true)?;
         }
         let mut functions = Vec::new();
@@ -1366,12 +1366,13 @@ fn page_compiler<'d, 'w>(path: &[u8], stmts: &'d [Stmt<'w>]) -> PageCompiler<'d,
 /// one of those written before it, whp running all their code, fails a check as it is linked.
 fn linked_before(path: &[u8], stmts: &[Stmt<'_>], line: u32) -> Option<Refusal> {
     let mut top = Vec::new();
-    top_classes(stmts, &mut top);
+    top_classes(stmts, &mut None, &mut top);
     let mut pc = page_compiler(path, stmts);
-    for c in top {
+    for (c, ns) in top {
         if c.end >= line || c.kind == ClassKind::Enum || unrun_decl(c).is_some() {
             continue;
         }
+        pc.ns = ns.unwrap_or_default().to_vec();
         pc.class(c, true).ok()?;
     }
     match pc.link() {
@@ -3272,6 +3273,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 self.ns.clear();
                 return Ok(());
             }
+            // What it imports was read where it stands; the page keeps the full names.
+            StmtKind::Use(_) => return Ok(()),
             StmtKind::Const(items) => return self.const_statement(e, items),
             _ => {}
         }
@@ -3551,6 +3554,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             StmtKind::Function(_)
             | StmtKind::Namespace { .. }
             | StmtKind::NamespaceEnd
+            | StmtKind::Use(_)
             | StmtKind::Const(_) => {
                 unreachable!("compiled by stmt")
             }
@@ -5833,7 +5837,6 @@ pub(crate) fn prop_type(t: &Type<'_>, class: &[u8]) -> Result<PropType, &'static
         b"iterable" => return Err("a union type"),
         b"parent" => return Err("a property typed parent"),
         b"null" | b"false" | b"true" => return Err("a property typed null, false or true"),
-        _ if name.contains(&b'\\') => return Err(CLASSES_IN_NAMESPACES),
         _ => (TypeOf::Class(lower.clone().into()), name),
     };
     let mut s = Vec::with_capacity(shown.len() + 1);
@@ -5927,6 +5930,12 @@ const MAGIC_SHAPES: &[MagicShape] = &[
     (b"__invoke", None, Some(false), None),
 ];
 
+/// The last part of a full name: a class's name as its declaration writes it.
+fn short_name(full: &[u8]) -> &[u8] {
+    let at = full.iter().rposition(|&b| b == b'\\').map_or(0, |p| p + 1);
+    &full[at..]
+}
+
 /// What PHP says first as it compiles class `c` by itself, needing no other class, and its
 /// line: a fatal error, a warning or a deprecation.
 fn own_error(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
@@ -5934,7 +5943,7 @@ fn own_error(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
     const DEPRECATION: &str = "a deprecation PHP prints";
     let rejected = |line: u32| Some((REJECTED, line));
     let kind = c.kind;
-    if RESERVED.contains(&c.name.to_ascii_lowercase().as_slice()) {
+    if RESERVED.contains(&short_name(c.name).to_ascii_lowercase().as_slice()) {
         return rejected(c.keyword);
     }
     if let Some(b) = c.backing
@@ -6162,13 +6171,21 @@ fn namespace_error(stmts: &[Stmt<'_>]) -> Option<(&'static str, u32)> {
     None
 }
 
-/// The class statements of a page's top level, its bare blocks' among them, in the order it
-/// writes them: the classes declared with the page.
-fn top_classes<'a, 's>(stmts: &'a [Stmt<'s>], out: &mut Vec<&'a crate::parse::Class<'s>>) {
+/// The class statements of a page's top level, its bare blocks' and its namespaces' among them,
+/// in the order it writes them, each with the namespace it is declared in: the classes declared
+/// with the page. `ns` is the namespace the statements are in.
+#[allow(clippy::type_complexity)]
+fn top_classes<'a, 's>(
+    stmts: &'a [Stmt<'s>],
+    ns: &mut Option<&'s [u8]>,
+    out: &mut Vec<(&'a crate::parse::Class<'s>, Option<&'s [u8]>)>,
+) {
     for s in stmts {
         match &s.kind {
-            StmtKind::Class(c) => out.push(c),
-            StmtKind::Block(b) => top_classes(b, out),
+            StmtKind::Namespace { name, .. } => *ns = *name,
+            StmtKind::NamespaceEnd => *ns = None,
+            StmtKind::Class(c) => out.push((c, *ns)),
+            StmtKind::Block(b) => top_classes(b, ns, out),
             _ => {}
         }
     }
@@ -6193,7 +6210,8 @@ fn unrun_stmt(s: &Stmt<'_>, ctx: Ctx) -> Option<(&'static str, u32)> {
         | StmtKind::Break(_)
         | StmtKind::Continue(_)
         | StmtKind::Namespace { .. }
-        | StmtKind::NamespaceEnd => None,
+        | StmtKind::NamespaceEnd
+        | StmtKind::Use(_) => None,
         StmtKind::Echo(xs) | StmtKind::Global(xs) => exprs(xs),
         StmtKind::Unset(xs) => xs.iter().find_map(unrun_write),
         StmtKind::Expr(x) => unrun_expr(x),
@@ -6318,7 +6336,7 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
     {
         return Some(("attributes", a.line));
     }
-    if RESERVED.contains(&c.name.to_ascii_lowercase().as_slice()) {
+    if RESERVED.contains(&short_name(c.name).to_ascii_lowercase().as_slice()) {
         return Some((REJECTED, c.line));
     }
     let plain = Modifiers {
@@ -6951,7 +6969,8 @@ fn stmt_vars<'s>(s: &Stmt<'s>, out: &mut Naming<'_, 's>) {
         | StmtKind::Break(_)
         | StmtKind::Continue(_)
         | StmtKind::Namespace { .. }
-        | StmtKind::NamespaceEnd => {}
+        | StmtKind::NamespaceEnd
+        | StmtKind::Use(_) => {}
         StmtKind::Function(f) => {
             if out.deep {
                 walk_vars(&f.body, out);

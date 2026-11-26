@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught TypeError: A\f(): Argument #1 ($e) must be of type A\Exception, Exception given, called in @@WHP_CORPUS@@/ns_class_type_mismatch.php on line 1 and defined in @@WHP_CORPUS@@/ns_class_type_mismatch.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/ns_class_type_mismatch.php(1): A\f(Object(Exception))
+#1 {main}
+  thrown in @@WHP_CORPUS@@/ns_class_type_mismatch.php on line 1

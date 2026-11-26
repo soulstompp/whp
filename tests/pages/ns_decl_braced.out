@@ -1,0 +1,16 @@
+1: [A]
+2: [A\B]
+3: []
+4: A\f
+5: A\f (same namespace reopened)
+6: A\f
+7: Foo
+8: Foo [fOO] (namespace names case-insensitive)
+9: Foo
+10: 1 (variables are not namespaced)
+11: ka
+12: A\C A\C::n n
+13: [A\B\C]
+14: [xk]
+15: [8]
+16: global g

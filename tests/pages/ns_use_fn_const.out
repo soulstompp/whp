@@ -1,0 +1,19 @@
+1: A\f
+2: A\f
+3: A\fA\g
+4: A\fA\g
+5: A\K
+6: A\K A\L
+7: A\K A\B\M
+8: A\f A\K A\B\C (mixed group)
+9: A\f (use function alias case-insensitive)
+10: A\f
+11: A\count 1 (use function may take a built-in's name)
+12: A\count 1
+13: [A eol]
+14: nny (function_exists ignores use function)
+15: X\f2
+18: A\B\h
+19: Undefined constant "X\f\x" (use function is no prefix)
+20: nn (defined ignores use const)
+21: A\K (namespace part of a use const is case-insensitive)

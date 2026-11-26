@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Undefined constant "X\K" in @@WHP_CORPUS@@/ns_use_const_case_name.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/ns_use_const_case_name.php on line 1

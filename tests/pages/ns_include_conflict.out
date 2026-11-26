@@ -1,0 +1,3 @@
+1: B\BC A\Z (another file may declare A\Z under main's alias)
+  uses_c_over_main: X\C
+2: A\C (another file may import X\C as C though main declares A\C)

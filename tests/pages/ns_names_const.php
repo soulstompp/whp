@@ -16,4 +16,5 @@ namespace D { const INF = "D\\INF"; echo "12: ", INF, " ", \INF, "\n"; }
 namespace E { const X = 1, Y = X + 1; echo "13: ", Y, "\n"; }
 namespace E { const Z = \A\K . "+" . K; echo "14: ", Z, "\n"; }
 namespace E { const ARR = [K, X]; echo "15: ", implode(",", ARR), "\n"; }
+namespace F { class C { const N = K; } echo "16: ", C::N, " (class constant expression resolves in namespace)\n"; }
 namespace F { function d($x = K) { return $x; } echo "17: ", d(), " (default value resolves in namespace)\n"; }

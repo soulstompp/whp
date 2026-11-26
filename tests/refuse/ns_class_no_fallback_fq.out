@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Class "B\C" not found in @@WHP_CORPUS@@/ns_class_no_fallback_fq.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/ns_class_no_fallback_fq.php on line 1

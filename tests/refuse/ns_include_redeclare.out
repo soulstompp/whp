@@ -1,0 +1,4 @@
+
+Fatal error: Cannot redeclare function A\af() (previously declared in @@WHP_CORPUS@@/ns_include_redeclare.php:1) in @@WHP_CORPUS@@/inc/ns_a.php on line 4
+Stack trace:
+#0 {main}

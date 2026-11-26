@@ -64,6 +64,7 @@ mod interfaces;
 mod json;
 pub mod lex;
 mod math;
+mod names;
 mod number;
 mod opcache;
 mod parse;

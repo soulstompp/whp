@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use C\B as B because the name is already in use in @@WHP_CORPUS@@/ns_use_class_twice.php on line 1
+Stack trace:
+#0 {main}

@@ -45,35 +45,13 @@ thread_local! {
     static PEAK: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     /// Whether the statements being parsed are in a namespace other than the global one.
     static IN_NAMESPACE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// The first line naming a class by a namespaced name: a class declared in a namespace, a
-    /// class named unqualified in one, or a qualified class name anywhere.
-    static NAMESPACED_CLASS: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+    /// The names a `use const` of the block being parsed has imported so far, as written.
+    static CONST_ALIASES: std::cell::RefCell<Vec<Vec<u8>>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Notes a class named on `line` by a namespaced name.
-fn namespaced_class(line: u32) {
-    NAMESPACED_CLASS.with(|c| {
-        if c.get().is_none_or(|l| line < l) {
-            c.set(Some(line));
-        }
-    });
-}
-
-/// Notes a class named `text` on `line`, unqualified, where it is a namespaced name: in a
-/// namespace, unless it is `self`, `parent` or `static`.
-fn unqualified_class(text: &[u8], line: u32) {
-    let special = [&b"self"[..], b"parent", b"static"]
-        .iter()
-        .any(|s| text.eq_ignore_ascii_case(s));
-    if IN_NAMESPACE.with(|n| n.get()) && !special {
-        namespaced_class(line);
-    }
-}
-
-/// The first line of the page [`parse_page`] parsed last on this thread that names a class by a
-/// namespaced name.
-pub fn namespaced_class_line() -> Option<u32> {
-    NAMESPACED_CLASS.with(|c| c.get())
+/// Whether a `use const` of the block being parsed has imported `name` so far.
+fn const_imported(name: &[u8]) -> bool {
+    CONST_ALIASES.with(|c| c.borrow().iter().any(|a| a == name))
 }
 
 /// Marks the page as nested too deep at the next token, and fails.
@@ -204,6 +182,47 @@ pub enum StmtKind<'s> {
     },
     /// The `}` that closes a braced namespace.
     NamespaceEnd,
+    /// `use …;` at the page's top level: the names it imports, in the order it writes them.
+    Use(Vec<Import<'s>>),
+}
+
+/// What a `use` imports a name as: a class (or a namespace, as a prefix), a function or a
+/// constant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UseKind {
+    Class,
+    Function,
+    Const,
+}
+
+/// One name a `use` imports: its kind, the prefix of the group it is written in (without its
+/// leading `\`), its name as written (without a leading `\`), its alias, and the line of its
+/// name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Import<'s> {
+    pub kind: UseKind,
+    pub prefix: Option<&'s [u8]>,
+    pub name: &'s [u8],
+    pub alias: Option<&'s [u8]>,
+    pub line: u32,
+}
+
+impl Import<'_> {
+    /// The name the import is reached by: its alias, or else the last part of its name.
+    pub fn alias_or_last(&self) -> &[u8] {
+        self.alias.unwrap_or_else(|| {
+            let at = self.name.iter().rposition(|&b| b == b'\\').map_or(0, |p| p + 1);
+            &self.name[at..]
+        })
+    }
+
+    /// The full name it imports, as written: the group's prefix and its name.
+    pub fn target(&self) -> Vec<u8> {
+        match self.prefix {
+            Some(p) => [p, b"\\", self.name].concat(),
+            None => self.name.to_vec(),
+        }
+    }
 }
 
 /// How a page writes a function's name: `f`, `A\f`, `\A\f` or `namespace\f`.
@@ -753,7 +772,7 @@ pub fn parse_page<'s>(toks: &[Tok<'s>]) -> (Vec<Stmt<'s>>, Option<ParseError>) {
     OVER.with(|o| o.set(None));
     PEAK.with(|p| p.set(0));
     IN_NAMESPACE.with(|n| n.set(false));
-    NAMESPACED_CLASS.with(|c| c.set(None));
+    CONST_ALIASES.with(|c| c.borrow_mut().clear());
     let mut stmts: Vec<Stmt<'s>> = Vec::new();
     top_statements(&mut input, &mut stmts, false);
     if let Some(line) = OVER.with(|o| o.take()) {
@@ -799,6 +818,7 @@ fn top_statements<'s>(i: &mut In<'_, 's>, out: &mut Vec<Stmt<'s>>, braced: bool)
                 },
             });
             IN_NAMESPACE.with(|n| n.set(name.is_some()));
+            CONST_ALIASES.with(|c| c.borrow_mut().clear());
             if has_body {
                 // `namespace name {` and the statements so far.
                 let _ = within(i, 3, |i: &mut In<'_, 's>| {
@@ -813,11 +833,14 @@ fn top_statements<'s>(i: &mut In<'_, 's>, out: &mut Vec<Stmt<'s>>, braced: bool)
                     Err(_) => return,
                 }
                 IN_NAMESPACE.with(|n| n.set(false));
+                CONST_ALIASES.with(|c| c.borrow_mut().clear());
             }
             continue;
         }
         let parsed = if first.kind == Kind::Keyword(Kw::Const) {
             nested(i, const_statement)
+        } else if first.kind == Kind::Keyword(Kw::Use) {
+            nested(i, use_statement)
         } else {
             statement.parse_next(i)
         };
@@ -904,7 +927,6 @@ fn construct(t: &Tok<'_>, next: Option<&Tok<'_>>) -> Option<&'static str> {
             Kw::Try | Kw::Catch | Kw::Finally | Kw::Throw => "exceptions",
             Kw::Yield => "generators",
             Kw::Namespace => "a namespace declaration PHP cannot parse",
-            Kw::Use => "use",
             Kw::Goto => "goto",
             Kw::Declare | Kw::EndDeclare => "declare",
             Kw::Eval => "eval",
@@ -1348,6 +1370,105 @@ fn const_statement<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
     })
 }
 
+/// use_statement at a page's top level: `use A\B, C as D;`, `use function A\f;`,
+/// `use const A\K;`, or a group `use A\{B, function f, const K as L,};`, the kind written inside
+/// a group only where none is written before it.
+fn use_statement<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
+    let first = kw(Kw::Use).parse_next(i)?;
+    let kind_word = |i: &mut In<'_, 's>| {
+        Ok(match i.first().map(|t| t.kind) {
+            Some(Kind::Keyword(Kw::Function)) => {
+                any.parse_next(i)?;
+                Some(UseKind::Function)
+            }
+            Some(Kind::Keyword(Kw::Const)) => {
+                any.parse_next(i)?;
+                Some(UseKind::Const)
+            }
+            _ => None,
+        })
+    };
+    let alias = |i: &mut In<'_, 's>| -> PResult<Option<&'s [u8]>> {
+        if opt(kw(Kw::As)).parse_next(i)?.is_none() {
+            return Ok(None);
+        }
+        any.verify_map(|t: Tok<'s>| matches!(t.kind, Kind::String | Kind::Enum).then_some(t.text))
+            .map(Some)
+            .parse_next(i)
+    };
+    let written = kind_word(i)?;
+    let outer = written.unwrap_or(UseKind::Class);
+    let head = any
+        .verify(|t: &Tok<'_>| {
+            matches!(
+                t.kind,
+                Kind::String | Kind::NameQualified | Kind::NameFullyQualified
+            )
+        })
+        .parse_next(i)?;
+    let mut imports = Vec::new();
+    if i.first().is_some_and(|t| t.kind == Kind::NsSeparator) {
+        kind(Kind::NsSeparator).parse_next(i)?;
+        ch(b'{').parse_next(i)?;
+        let prefix = head.text.strip_prefix(b"\\").unwrap_or(head.text);
+        loop {
+            let inner = match written {
+                Some(_) => None,
+                None => kind_word(i)?,
+            };
+            let t = any
+                .verify(|t: &Tok<'_>| matches!(t.kind, Kind::String | Kind::NameQualified))
+                .parse_next(i)?;
+            imports.push(Import {
+                kind: inner.unwrap_or(outer),
+                prefix: Some(prefix),
+                name: t.text,
+                alias: alias(i)?,
+                line: t.line,
+            });
+            if opt(ch(b',')).parse_next(i)?.is_none()
+                || i.first().is_some_and(|t| t.kind == Kind::Char(b'}'))
+            {
+                break;
+            }
+        }
+        ch(b'}').parse_next(i)?;
+    } else {
+        let mut t = head;
+        loop {
+            imports.push(Import {
+                kind: outer,
+                prefix: None,
+                name: t.text.strip_prefix(b"\\").unwrap_or(t.text),
+                alias: alias(i)?,
+                line: t.line,
+            });
+            if opt(ch(b',')).parse_next(i)?.is_none() {
+                break;
+            }
+            t = any
+                .verify(|t: &Tok<'_>| {
+                    matches!(
+                        t.kind,
+                        Kind::String | Kind::NameQualified | Kind::NameFullyQualified
+                    )
+                })
+                .parse_next(i)?;
+        }
+    }
+    end(i)?;
+    CONST_ALIASES.with(|c| {
+        let mut c = c.borrow_mut();
+        for m in imports.iter().filter(|m| m.kind == UseKind::Const) {
+            c.push(m.alias_or_last().to_vec());
+        }
+    });
+    Ok(Stmt {
+        line: first.line,
+        kind: StmtKind::Use(imports),
+    })
+}
+
 /// switch_statement: `switch (subject) { case c: … default: … }`, or the same with `:` and
 /// `endswitch;`. What PHP refuses or deprecates in one (two defaults, a case ending in `;`, HTML
 /// before the first case) refuses the statement, which is read whole either way.
@@ -1509,17 +1630,14 @@ fn single_type<'s>(i: &mut In<'_, 's>) -> PResult<Type<'s>> {
                 t.kind,
                 Kind::String
                     | Kind::NameFullyQualified
+                    | Kind::NameQualified
+                    | Kind::NameRelative
                     | Kind::Keyword(Kw::Array | Kw::Callable | Kw::Static)
             )
         })
         .parse_next(i)?;
-    let name = if t.kind == Kind::NameFullyQualified {
-        &t.text[1..]
-    } else {
-        t.text
-    };
     Ok(Type {
-        name,
+        name: t.text,
         nullable: q.is_some(),
         line: q.map_or(t.line, |q| q.line),
     })
@@ -1528,20 +1646,15 @@ fn single_type<'s>(i: &mut In<'_, 's>) -> PResult<Type<'s>> {
 // ---------------------------------------------------------------------------------------------
 // Classes and exceptions
 
-/// A class's name: a name, or a fully qualified one without its leading `\`. A qualified one,
-/// or a name in a namespace, is noted as a namespaced name.
+/// A class's name as written, a leading `\` or `namespace\` kept: the compiler reads it as a full
+/// name where it stands.
 fn class_name<'s>(i: &mut In<'_, 's>) -> PResult<&'s [u8]> {
-    any.verify_map(|t: Tok<'s>| match t.kind {
-        Kind::String => {
-            unqualified_class(t.text, t.line);
-            Some(t.text)
-        }
-        Kind::NameFullyQualified => Some(&t.text[1..]),
-        Kind::NameQualified | Kind::NameRelative => {
-            namespaced_class(t.line);
-            Some(t.text)
-        }
-        _ => None,
+    any.verify_map(|t: Tok<'s>| {
+        matches!(
+            t.kind,
+            Kind::String | Kind::NameFullyQualified | Kind::NameQualified | Kind::NameRelative
+        )
+        .then_some(t.text)
     })
     .parse_next(i)
 }
@@ -1645,7 +1758,6 @@ fn class_declaration<'s>(i: &mut In<'_, 's>) -> PResult<Class<'s>> {
         _ => return fail.parse_next(i),
     };
     let name = kind(Kind::String).parse_next(i)?.text;
-    unqualified_class(name, keyword);
     let backing = match class_kind {
         ClassKind::Enum => opt(preceded(ch(b':'), single_type)).parse_next(i)?,
         _ => None,
@@ -2872,12 +2984,7 @@ fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     if i.first()
         .is_some_and(|n| n.kind == Kind::Op(Op::DoubleColon))
     {
-        match form {
-            Form::Unqualified => unqualified_class(text, t.line),
-            Form::Qualified | Form::Relative => namespaced_class(t.line),
-            Form::Fully => {}
-        }
-        return static_member(i, class_ref(text));
+        return static_member(i, class_ref(t.text));
     }
     if opt(ch(b'(')).parse_next(i)?.is_some() {
         let args = args_after(i, 1)?;
@@ -2894,11 +3001,13 @@ fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
 
 /// A constant named `text`, written as `form`. `true`, `false` and `null` in any case are
 /// their values unless qualified, and so is a constant PHP has and whp holds wherever the name
-/// can only be the global one: in the global namespace, or fully qualified. Any other is read
-/// when it runs.
+/// can only be the global one: in the global namespace, unless a `use const` imports it, or
+/// fully qualified. Any other is read when it runs.
 fn constant_name(text: &[u8], form: Form, line: u32) -> Expr<'_> {
     let in_namespace = IN_NAMESPACE.with(|n| n.get());
-    let global = form == Form::Fully || (form != Form::Qualified && !in_namespace);
+    let imported = form == Form::Unqualified && const_imported(text);
+    let global =
+        form == Form::Fully || (form != Form::Qualified && !in_namespace && !imported);
     if form == Form::Unqualified || global {
         match text.to_ascii_lowercase().as_slice() {
             b"true" => return Expr::Bool(true),
@@ -3603,7 +3712,7 @@ mod tests {
         assert_eq!(c.kind, ClassKind::Class);
         assert!(c.modifiers.is_abstract);
         assert_eq!(c.extends, vec![&b"B"[..]]);
-        assert_eq!(c.implements, vec![&b"I"[..], &b"J"[..]]);
+        assert_eq!(c.implements, vec![&b"I"[..], &b"\\J"[..]]);
         assert_eq!((c.line, c.end), (2, 2));
         assert!(class("<?php final class A {}").modifiers.is_final);
         assert!(
@@ -4112,12 +4221,55 @@ mod tests {
             ("braced and unbraced namespaces mixed".into(), 3)
         );
         assert_eq!(
-            refusal("<?php\nnamespace A;\nclass C {}"),
-            ("classes in namespaces".into(), 3)
+            refusal("<?php\nnamespace A;\nuse B\\C;\nuse D\\c;"),
+            (crate::names::USE_TAKEN.into(), 4)
         );
         assert_eq!(
-            refusal("<?php\nnamespace A;\necho \\strlen('a');\necho B\\C::X;"),
-            ("classes in namespaces".into(), 4)
+            refusal("<?php\nnamespace A;\nuse B\\C;\nclass c {}"),
+            (crate::names::USE_DECLARED.into(), 4)
         );
+        assert_eq!(
+            refusal("<?php\nuse Exception;"),
+            (crate::names::USE_NONCOMPOUND.into(), 2)
+        );
+        assert_eq!(
+            refusal("<?php\nnamespace A;\nuse B\\C as Int;"),
+            (crate::names::USE_SPECIAL.into(), 3)
+        );
+    }
+
+    #[test]
+    fn a_use_parses_every_form() {
+        let imports = |src| match try_parse(src).unwrap().remove(0).kind {
+            StmtKind::Use(list) => list
+                .iter()
+                .map(|m| {
+                    let kind = match m.kind {
+                        UseKind::Class => "",
+                        UseKind::Function => "function ",
+                        UseKind::Const => "const ",
+                    };
+                    let alias = String::from_utf8_lossy(m.alias_or_last()).into_owned();
+                    format!("{kind}{} as {alias}", String::from_utf8_lossy(&m.target()))
+                })
+                .collect::<Vec<_>>(),
+            s => panic!("{s:?}"),
+        };
+        assert_eq!(imports("<?php use \\A\\B, C as D;"), ["A\\B as B", "C as D"]);
+        assert_eq!(imports("<?php use function A\\f as g;"), ["function A\\f as g"]);
+        assert_eq!(
+            imports("<?php use A\\{B\\C, function f, const K as L,};"),
+            ["A\\B\\C as C", "function A\\f as f", "const A\\K as L"]
+        );
+        for bad in [
+            "<?php use A\\{};",
+            "<?php use A\\;",
+            "<?php use function A\\{f, const K};",
+            "<?php use A\\{B\\{C}};",
+            "<?php use namespace\\A;",
+            "<?php use A\\B as list;",
+        ] {
+            assert!(try_parse(bad).is_err(), "{bad}");
+        }
     }
 }

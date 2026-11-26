@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught TypeError: call_user_func(): Argument #1 ($callback) must be a valid callback, function "\A\nope" not found or invalid function name in @@WHP_CORPUS@@/ns_call_user_func_undefined.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/ns_call_user_func_undefined.php(1): call_user_func('\\A\\nope')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/ns_call_user_func_undefined.php on line 1

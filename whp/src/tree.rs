@@ -308,7 +308,8 @@ fn stmt_parts<'a, 's>(s: &'a Stmt<'s>, f: &mut impl FnMut(&'a Expr<'s>)) {
         | StmtKind::Continue(_)
         | StmtKind::Block(_)
         | StmtKind::Namespace { .. }
-        | StmtKind::NamespaceEnd => {}
+        | StmtKind::NamespaceEnd
+        | StmtKind::Use(_) => {}
         StmtKind::Echo(xs) | StmtKind::Unset(xs) | StmtKind::Global(xs) => {
             xs.iter().for_each(&mut *f)
         }
@@ -416,7 +417,8 @@ fn stmt_bodies<'a, 's>(s: &'a Stmt<'s>, f: &mut impl FnMut(&'a Stmt<'s>)) {
         | StmtKind::Global(_)
         | StmtKind::Const(_)
         | StmtKind::Namespace { .. }
-        | StmtKind::NamespaceEnd => {}
+        | StmtKind::NamespaceEnd
+        | StmtKind::Use(_) => {}
     }
 }
 
@@ -597,6 +599,22 @@ pub fn superglobals_as_globals(stmts: &mut [Stmt<'_>]) {
     let mut bodies: Vec<&mut Stmt<'_>> = stmts.iter_mut().collect();
     let mut exprs = Vec::new();
     while let Some(s) = bodies.pop() {
+        let line = s.line;
+        match &mut s.kind {
+            StmtKind::Global(xs) => {
+                xs.retain(|x| !matches!(x, Expr::Var(name, _) if is_superglobal(name)));
+            }
+            StmtKind::Foreach { key, value, .. } => {
+                for t in key.iter_mut().chain(std::iter::once(value)) {
+                    if let AsValue::Var(name) = *t
+                        && is_superglobal(name)
+                    {
+                        *t = AsValue::Place(superglobal(name, line));
+                    }
+                }
+            }
+            _ => {}
+        }
         stmt_parts_mut(s, &mut exprs, &mut bodies);
         while let Some(x) = exprs.pop() {
             if let Expr::Var(name, line) = *x
@@ -609,13 +627,29 @@ pub fn superglobals_as_globals(stmts: &mut [Stmt<'_>]) {
     }
 }
 
-/// A `foreach`'s target with a superglobal written as the request's variable it is.
-fn target_mut<'a, 's>(t: &'a mut AsValue<'s>, line: u32, out: &mut Vec<&'a mut Expr<'s>>) {
-    if let AsValue::Var(name) = *t
-        && is_superglobal(name)
-    {
-        *t = AsValue::Place(superglobal(name, line));
+/// A statement or an expression, as [`each_mut`] gives it.
+pub(crate) enum NodeMut<'a, 's> {
+    Stmt(&'a mut Stmt<'s>),
+    Expr(&'a mut Expr<'s>),
+}
+
+/// Each statement of `stmts`, wherever it stands, and each expression in them, given to `f`
+/// before its parts: always in the same order.
+pub(crate) fn each_mut<'s>(stmts: &mut [Stmt<'s>], f: &mut impl FnMut(NodeMut<'_, 's>)) {
+    let mut bodies: Vec<&mut Stmt<'s>> = stmts.iter_mut().rev().collect();
+    let mut exprs = Vec::new();
+    while let Some(s) = bodies.pop() {
+        f(NodeMut::Stmt(&mut *s));
+        stmt_parts_mut(s, &mut exprs, &mut bodies);
+        while let Some(x) = exprs.pop() {
+            f(NodeMut::Expr(&mut *x));
+            expr_parts_mut(x, &mut exprs);
+        }
     }
+}
+
+/// The expressions a `foreach`'s target holds, onto `out`.
+fn target_mut<'a, 's>(t: &'a mut AsValue<'s>, out: &mut Vec<&'a mut Expr<'s>>) {
     match t {
         AsValue::Var(_) => {}
         AsValue::Named(x) | AsValue::Place(x) => out.push(x),
@@ -629,17 +663,15 @@ fn stmt_parts_mut<'a, 's>(
     out: &mut Vec<&'a mut Expr<'s>>,
     bodies: &mut Vec<&'a mut Stmt<'s>>,
 ) {
-    let line = s.line;
     match &mut s.kind {
         StmtKind::Html(_)
         | StmtKind::Break(_)
         | StmtKind::Continue(_)
         | StmtKind::Namespace { .. }
-        | StmtKind::NamespaceEnd => {}
-        StmtKind::Echo(xs) | StmtKind::Unset(xs) => out.extend(xs.iter_mut()),
-        StmtKind::Global(xs) => {
-            xs.retain(|x| !matches!(x, Expr::Var(name, _) if is_superglobal(name)));
-            out.extend(xs.iter_mut());
+        | StmtKind::NamespaceEnd
+        | StmtKind::Use(_) => {}
+        StmtKind::Echo(xs) | StmtKind::Unset(xs) | StmtKind::Global(xs) => {
+            out.extend(xs.iter_mut())
         }
         StmtKind::Expr(x) => out.push(x),
         StmtKind::Return(x) => out.extend(x.iter_mut()),
@@ -674,9 +706,9 @@ fn stmt_parts_mut<'a, 's>(
         } => {
             out.push(subject);
             if let Some(k) = key {
-                target_mut(k, line, out);
+                target_mut(k, out);
             }
-            target_mut(value, line, out);
+            target_mut(value, out);
             bodies.extend(body.iter_mut());
         }
         StmtKind::Function(f) => {

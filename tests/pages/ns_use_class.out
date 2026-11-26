@@ -1,0 +1,26 @@
+1: A\B\C A\B\C
+2: A\B\C A\B\C
+3: A\B\C (leading backslash in use is allowed)
+4: A\B\C A\B\D
+5: A\B\C A\B\D (use as a prefix for a qualified class)
+6: A\B\f A\B\K (a class-import prefix also qualifies functions and constants)
+7: A\B\C\g A\B\C\L A\B\C\E (alias C is both a class and a prefix)
+8: A\B\C A\B\f
+9: A\B\C A\B\C (alias case-insensitive; ::class gives the use's spelling)
+10: a\b\c A\B\C
+11: A\B\C A\B\C
+12: C X\C (fully qualified and namespace\ ignore the use)
+13: ny (strings ignore the use)
+15: y
+16: A\Nope (use of a missing class is not an error)
+17: n
+18: Exception m
+19: X\Y A\B\C
+20: X\C (the use in an earlier block of the same namespace does not reach here)
+21: A\B\C
+    A\B\D (use after code)
+22: A\B\C A\B\D
+23: A\B\C A\B\D (group with sub-namespaces and trailing comma)
+24: A\B\C (the same class twice under two aliases)
+25: A\B\C A\B\C (use in the global namespace)
+26: A\B\C

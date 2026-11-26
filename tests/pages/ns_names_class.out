@@ -1,0 +1,19 @@
+1: A\C
+2: A\B\C C A\C
+3: A\C A\B\C C A\C
+4: A\Nope X\Y (::class needs no class)
+5: A\c A\C (::class keeps the spelling; get_class the declared one)
+6: yyn
+7: A\T|A\D|A\D
+8: A\I A\T C
+9: A\C
+10: A\C A\C
+11: C (a string class name is fully qualified)
+12: yyyyn
+13: yy
+14: Exception
+15: not caught by catch(Exception): Exception
+16: 11 A\Exception
+20: A\S|A\S|A\S
+21: A\S A\S
+26: yyy
