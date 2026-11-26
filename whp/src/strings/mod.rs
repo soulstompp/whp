@@ -7,8 +7,8 @@
 //! The HTML entity tables (`entities.txt`) are read off PHP itself (`ORACLE` names the PHP) and
 //! built into whp. Where PHP throws, a function gives the [`Fault`] PHP throws; where PHP prints a
 //! warning or a notice, it gives the [`Fault`] that refuses the call by name, until the warnings
-//! milestone. The built-ins are wired to these functions in their own waves; nothing here is wired
-//! in yet.
+//! milestone. `htmlspecialchars` is wired to its function here; the other built-ins are wired in
+//! their own waves.
 
 #![allow(dead_code, unused_imports)]
 

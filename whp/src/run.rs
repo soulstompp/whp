@@ -681,27 +681,20 @@ fn arith(op: BinOp, x: Num, y: Num, line: u32) -> Result<Value, Refusal> {
         (BinOp::Div, Num::Int(p), Num::Int(q)) if p.checked_rem(q) == Some(0) => {
             p.checked_div(q).map_or(floats(|a, b| a / b), Value::Int)
         }
-        (BinOp::Pow, Num::Int(0), Num::Int(q)) if q < 0 => {
-            return Err(Refusal::at(
-                "0 to a negative power, which PHP deprecates",
-                line,
-            ));
-        }
-        (BinOp::Pow, Num::Int(p), Num::Int(q)) if q >= 0 => u32::try_from(q)
-            .ok()
-            .and_then(|q| p.checked_pow(q))
-            .map_or(floats(f64::powf), Value::Int),
-        (BinOp::Pow, _, _) if x.float() == 0.0 && y.float() < 0.0 => {
-            return Err(Refusal::at(
-                "0 to a negative power, which PHP deprecates",
-                line,
-            ));
+        (BinOp::Pow, _, _) => {
+            let p = crate::math::pow(x, y);
+            if p.deprecated.is_some() {
+                return Err(Refusal::at(
+                    "0 to a negative power, which PHP deprecates",
+                    line,
+                ));
+            }
+            p.value.value()
         }
         (BinOp::Add, _, _) => floats(|a, b| a + b),
         (BinOp::Sub, _, _) => floats(|a, b| a - b),
         (BinOp::Mul, _, _) => floats(|a, b| a * b),
         (BinOp::Div, _, _) => floats(|a, b| a / b),
-        (BinOp::Pow, _, _) => floats(f64::powf),
         _ => unreachable!("an arithmetic operator"),
     })
 }

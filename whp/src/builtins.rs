@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 use crate::Refusal;
 use crate::block::{At, Blocks, Move};
 use crate::compile::Class;
+use crate::json::{self, Tree};
 use crate::parse::ClassKind;
 use crate::number::Mode;
 use crate::value::{
@@ -167,11 +168,11 @@ pub enum Texts {
 /// Which arguments the built-in of lowercased `name` takes as strings.
 pub fn text_params(name: &[u8]) -> Texts {
     Texts::Args(match name {
-        b"strlen" | b"strval" | b"str_repeat" | b"htmlspecialchars" | b"strtoupper"
-        | b"strtolower" | b"ucfirst" | b"lcfirst" | b"substr" | b"ord" => &[0],
+        b"strlen" | b"strval" | b"str_repeat" | b"strtoupper" | b"strtolower" | b"ucfirst"
+        | b"lcfirst" | b"substr" | b"ord" => &[0],
         b"trim" | b"ltrim" | b"rtrim" | b"str_contains" | b"str_starts_with"
         | b"str_ends_with" | b"strpos" | b"explode" | b"strcmp" => &[0, 1],
-        b"str_pad" => &[0, 2],
+        b"str_pad" | b"htmlspecialchars" => &[0, 2],
         b"implode" => return Texts::Joined,
         b"sprintf" | b"printf" => return Texts::Format,
         b"in_array" | b"array_search" => return Texts::Search,
@@ -516,57 +517,37 @@ fn str_repeat(
     Ok(Value::Str(b.adopt(b.depth(), out)))
 }
 
-/// How many bytes the character at the start of `s` takes, as PHP reads UTF-8, and whether they
-/// are a character. Its lead byte says how many bytes it should have; it takes each byte that
-/// follows from 0x80 up, to that many, and stops before a byte below 0x80.
-fn utf8_at(s: &[u8]) -> (usize, bool) {
-    let len = match s[0] {
-        0x00..=0x7f => return (1, true),
-        0xc2..=0xdf => 2,
-        0xe0..=0xef => 3,
-        0xf0..=0xf4 => 4,
-        _ => return (1, false),
-    };
-    let taken = 1 + s[1..]
-        .iter()
-        .take(len - 1)
-        .take_while(|&&b| b >= 0x80)
-        .count();
-    if taken < len {
-        return (taken, false);
-    }
-    (len, std::str::from_utf8(&s[..len]).is_ok())
-}
+/// The flags `htmlspecialchars` takes where none are given: `ENT_QUOTES | ENT_SUBSTITUTE |
+/// ENT_HTML401`.
+const ENT_DEFAULT: i64 = 3 | 8;
 
-/// `&`, `"`, `'`, `<` and `>` as entities, and each sequence of bytes that is not a character as
-/// U+FFFD: PHP 8's default flags, with UTF-8 as the charset.
+/// `htmlspecialchars($string, $flags, $encoding, $double_encode)`, as `strings` gives it; a null
+/// encoding is `default_charset`'s, which whp holds at PHP's own, UTF-8.
 fn htmlspecialchars(
     b: &mut Blocks,
     args: &[Value],
     _: &mut Vec<u8>,
     line: u32,
 ) -> Result<Value, Refusal> {
-    arity(args, 1, 1, "htmlspecialchars", line)?;
-    let out = {
-        let s = string_arg(b, args[0], line)?;
-        let mut out = Vec::with_capacity(s.len());
-        let mut at = 0;
-        while at < s.len() {
-            let (n, character) = utf8_at(&s[at..]);
-            match (character, s[at]) {
-                (false, _) => out.extend_from_slice("\u{FFFD}".as_bytes()),
-                (true, b'&') => out.extend_from_slice(b"&amp;"),
-                (true, b'"') => out.extend_from_slice(b"&quot;"),
-                (true, b'\'') => out.extend_from_slice(b"&#039;"),
-                (true, b'<') => out.extend_from_slice(b"&lt;"),
-                (true, b'>') => out.extend_from_slice(b"&gt;"),
-                (true, _) => out.extend_from_slice(&s[at..at + n]),
-            }
-            string_fits(out.len(), line)?;
-            at += n;
-        }
-        out
+    arity(args, 1, 4, "htmlspecialchars", line)?;
+    let flags = match args.get(1) {
+        None => ENT_DEFAULT,
+        Some(&v) => int_arg(b, v, line)?,
     };
+    let double_encode = match args.get(3) {
+        None => true,
+        Some(&v) => bool_arg(b, v, "htmlspecialchars", line)?,
+    };
+    let out = {
+        let encoding = match args.get(2) {
+            None | Some(Value::Null) => Cow::Borrowed(&b""[..]),
+            Some(&v) => string_arg(b, v, line)?,
+        };
+        let s = string_arg(b, args[0], line)?;
+        crate::strings::htmlspecialchars(&s, flags, &encoding, double_encode)
+            .map_err(|f| f.refusal(line))?
+    };
+    string_fits(out.len(), line)?;
     Ok(Value::Str(b.adopt(b.depth(), out)))
 }
 
@@ -2979,303 +2960,94 @@ fn array_reverse(
 // ---------------------------------------------------------------------------------------------
 // json_encode
 
-const JSON_HEX_TAG: i64 = 1;
-const JSON_HEX_AMP: i64 = 2;
-const JSON_HEX_APOS: i64 = 4;
-const JSON_HEX_QUOT: i64 = 8;
-const JSON_FORCE_OBJECT: i64 = 16;
-const JSON_NUMERIC_CHECK: i64 = 32;
-const JSON_UNESCAPED_SLASHES: i64 = 64;
-const JSON_PRETTY_PRINT: i64 = 128;
-const JSON_UNESCAPED_UNICODE: i64 = 256;
-const JSON_PARTIAL_OUTPUT_ON_ERROR: i64 = 512;
-const JSON_PRESERVE_ZERO_FRACTION: i64 = 1024;
-const JSON_UNESCAPED_LINE_TERMINATORS: i64 = 2048;
-const JSON_INVALID_UTF8_IGNORE: i64 = 1048576;
-const JSON_INVALID_UTF8_SUBSTITUTE: i64 = 2097152;
-const JSON_THROW_ON_ERROR: i64 = 4194304;
+/// The flags `json_encode` encodes by: every flag of its own.
+const JSON_FLAGS: i64 = json::HEX_TAG
+    | json::HEX_AMP
+    | json::HEX_APOS
+    | json::HEX_QUOT
+    | json::FORCE_OBJECT
+    | json::NUMERIC_CHECK
+    | json::UNESCAPED_SLASHES
+    | json::PRETTY_PRINT
+    | json::UNESCAPED_UNICODE
+    | json::PARTIAL_OUTPUT_ON_ERROR
+    | json::PRESERVE_ZERO_FRACTION
+    | json::UNESCAPED_LINE_TERMINATORS
+    | json::INVALID_UTF8_IGNORE
+    | json::INVALID_UTF8_SUBSTITUTE
+    | json::THROW_ON_ERROR;
 
-/// The flags whp encodes by: all of the above.
-const JSON_FLAGS: i64 = JSON_HEX_TAG
-    | JSON_HEX_AMP
-    | JSON_HEX_APOS
-    | JSON_HEX_QUOT
-    | JSON_FORCE_OBJECT
-    | JSON_NUMERIC_CHECK
-    | JSON_UNESCAPED_SLASHES
-    | JSON_PRETTY_PRINT
-    | JSON_UNESCAPED_UNICODE
-    | JSON_PARTIAL_OUTPUT_ON_ERROR
-    | JSON_PRESERVE_ZERO_FRACTION
-    | JSON_UNESCAPED_LINE_TERMINATORS
-    | JSON_INVALID_UTF8_IGNORE
-    | JSON_INVALID_UTF8_SUBSTITUTE
-    | JSON_THROW_ON_ERROR;
-
-/// The errors `json_encode` leaves, as `json_last_error` numbers them.
-const JSON_ERROR_DEPTH: i64 = 1;
-const JSON_ERROR_UTF8: i64 = 5;
-const JSON_ERROR_INF_OR_NAN: i64 = 7;
-
-/// One `json_encode`: its flags, the deepest array it may enter, the error it met, the text, and
-/// the most arrays it was inside at once.
-struct Json {
-    flags: i64,
-    depth: i64,
-    error: Option<i64>,
-    out: Vec<u8>,
-    deepest: usize,
+/// An array being made into a tree: the array, its entries still to make, the key of the entry
+/// being made, and the entries made.
+struct Building {
+    a: ArrayRef,
+    entries: std::vec::IntoIter<(Key, Value)>,
+    key: Option<json::Key>,
+    made: Vec<(json::Key, Tree)>,
 }
 
-impl Json {
-    fn has(&self, flag: i64) -> bool {
-        self.flags & flag != 0
-    }
-
-    /// An error met. A second error of another kind, whose number PHP picks by a rule whp has not
-    /// read off it, is refused.
-    fn met(&mut self, e: i64, line: u32) -> Result<(), Refusal> {
-        match self.error {
-            Some(k) if k != e => Err(Refusal::at(
-                "json_encode() of a value with errors of two kinds",
-                line,
-            )),
-            _ => {
-                self.error = Some(e);
-                Ok(())
+/// A value as the tree `json_encode` writes. The arrays being made are kept on a list of the
+/// walk's own, never on the thread's stack. An object, or an array met inside itself, is refused.
+fn json_tree(b: &Blocks, v: Value, line: u32) -> Result<Tree, Refusal> {
+    let mut path = HashSet::new();
+    let mut walk: Vec<Building> = Vec::new();
+    let mut next = Some(v);
+    loop {
+        let mut made = match next.take() {
+            Some(Value::Array(a)) => {
+                enter(a, &mut path, "encoded by json_encode()", line)?;
+                let entries = b.entries(a);
+                walk.push(Building {
+                    a,
+                    made: Vec::with_capacity(entries.len()),
+                    entries: entries.into_iter(),
+                    key: None,
+                });
+                None
             }
-        }
-    }
-
-    fn indent(&mut self, level: usize) {
-        if self.has(JSON_PRETTY_PRINT) {
-            self.out.push(b'\n');
-            spaces(&mut self.out, level * 4);
-        }
-    }
-
-    fn float(&mut self, x: f64, line: u32) -> Result<(), Refusal> {
-        if !x.is_finite() {
-            self.met(JSON_ERROR_INF_OR_NAN, line)?;
-            self.out.push(b'0');
-            return Ok(());
-        }
-        let start = self.out.len();
-        if self.has(JSON_PRESERVE_ZERO_FRACTION) {
-            crate::print::export(x, &mut self.out);
-        } else {
-            crate::print::shortest(x, &mut self.out);
-        }
-        for c in &mut self.out[start..] {
-            if *c == b'E' {
-                *c = b'e';
+            Some(Value::Object(_)) => return Err(Refusal::at("json_encode() of an object", line)),
+            Some(Value::Null) | None => Some(Tree::Null),
+            Some(Value::Bool(x)) => Some(Tree::Bool(x)),
+            Some(Value::Int(i)) => Some(Tree::Int(i)),
+            Some(Value::Float(x)) => Some(Tree::Float(x)),
+            Some(Value::Str(s)) => Some(Tree::Bytes(b.bytes(s).to_vec())),
+        };
+        loop {
+            let Some(top) = walk.last_mut() else {
+                return Ok(made.expect("a value made"));
+            };
+            if let Some(t) = made.take() {
+                let k = top.key.take().expect("the key of the entry made");
+                top.made.push((k, t));
             }
-        }
-        Ok(())
-    }
-
-    /// A string in double quotes, escaped as the flags ask. One that is not UTF-8 gives false
-    /// where the flags neither drop nor replace what is not a character.
-    fn string(&mut self, s: &[u8]) -> bool {
-        let start = self.out.len();
-        self.out.push(b'"');
-        let mut at = 0;
-        while at < s.len() {
-            let (n, character) = utf8_at(&s[at..]);
-            let bytes = &s[at..at + n];
-            at += n;
-            if !character {
-                if self.has(JSON_INVALID_UTF8_IGNORE) {
-                    continue;
-                }
-                if !self.has(JSON_INVALID_UTF8_SUBSTITUTE) {
-                    self.out.truncate(start);
-                    return false;
-                }
-                if self.has(JSON_UNESCAPED_UNICODE) {
-                    self.out.extend_from_slice("\u{FFFD}".as_bytes());
-                } else {
-                    self.out.extend_from_slice(b"\\ufffd");
-                }
-                continue;
-            }
-            if n > 1 {
-                let c = std::str::from_utf8(bytes)
-                    .ok()
-                    .and_then(|t| t.chars().next())
-                    .map_or(0xfffd, |c| c as u32);
-                let line_end = c == 0x2028 || c == 0x2029;
-                if self.has(JSON_UNESCAPED_UNICODE)
-                    && (!line_end || self.has(JSON_UNESCAPED_LINE_TERMINATORS))
-                {
-                    self.out.extend_from_slice(bytes);
-                } else {
-                    let mut units = [0u16; 2];
-                    let ch = char::from_u32(c).unwrap_or('\u{FFFD}');
-                    for u in ch.encode_utf16(&mut units) {
-                        self.out
-                            .extend_from_slice(format!("\\u{:04x}", u).as_bytes());
-                    }
-                }
-                continue;
-            }
-            let c = bytes[0];
-            let flags = self.flags;
-            let hex = |flag: i64| flags & flag != 0;
-            match c {
-                b'"' if hex(JSON_HEX_QUOT) => self.out.extend_from_slice(b"\\u0022"),
-                b'"' => self.out.extend_from_slice(b"\\\""),
-                b'\\' => self.out.extend_from_slice(b"\\\\"),
-                b'/' if !hex(JSON_UNESCAPED_SLASHES) => self.out.extend_from_slice(b"\\/"),
-                0x08 => self.out.extend_from_slice(b"\\b"),
-                0x0c => self.out.extend_from_slice(b"\\f"),
-                b'\n' => self.out.extend_from_slice(b"\\n"),
-                b'\r' => self.out.extend_from_slice(b"\\r"),
-                b'\t' => self.out.extend_from_slice(b"\\t"),
-                0..0x20 => self
-                    .out
-                    .extend_from_slice(format!("\\u{:04x}", c).as_bytes()),
-                b'<' if hex(JSON_HEX_TAG) => self.out.extend_from_slice(b"\\u003C"),
-                b'>' if hex(JSON_HEX_TAG) => self.out.extend_from_slice(b"\\u003E"),
-                b'&' if hex(JSON_HEX_AMP) => self.out.extend_from_slice(b"\\u0026"),
-                b'\'' if hex(JSON_HEX_APOS) => self.out.extend_from_slice(b"\\u0027"),
-                c => self.out.push(c),
-            }
-        }
-        self.out.push(b'"');
-        true
-    }
-
-    /// `v` as JSON text. The arrays being written are kept on a list of the walk's own, never on
-    /// the thread's stack.
-    fn value(
-        &mut self,
-        b: &Blocks,
-        v: Value,
-        path: &mut HashSet<ArrayRef>,
-        line: u32,
-    ) -> Result<(), Refusal> {
-        let mut walk: Vec<Encoding> = Vec::new();
-        self.value_one(b, v, 0, path, &mut walk, line)?;
-        while let Some(top) = walk.last_mut() {
-            let n = top.next;
-            match top.entries.get(n).copied() {
+            match top.entries.next() {
                 Some((k, e)) => {
-                    top.next += 1;
-                    let (list, level) = (top.list, top.level);
-                    if n > 0 {
-                        self.out.push(b',');
-                    }
-                    self.indent(level + 1);
-                    if !list {
-                        let written = match k {
-                            Key::Int(i) => {
-                                self.out.push(b'"');
-                                self.out.extend_from_slice(Text::of_int(i).bytes());
-                                self.out.push(b'"');
-                                true
-                            }
-                            Key::Str(s) => self.string(b.bytes(s)),
-                        };
-                        if !written {
-                            return Err(Refusal::at(
-                                "json_encode() of a key that is not UTF-8",
-                                line,
-                            ));
-                        }
-                        self.out.push(b':');
-                        if self.has(JSON_PRETTY_PRINT) {
-                            self.out.push(b' ');
-                        }
-                    }
-                    self.value_one(b, e, level + 1, path, &mut walk, line)?;
+                    top.key = Some(match k {
+                        Key::Int(i) => json::Key::Int(i),
+                        Key::Str(s) => json::Key::Bytes(b.bytes(s).to_vec()),
+                    });
+                    next = Some(e);
+                    break;
                 }
                 None => {
-                    let done = walk.pop().expect("a walk");
-                    if !done.entries.is_empty() {
-                        self.indent(done.level);
-                    }
-                    self.out.push(done.close);
+                    let done = walk.pop().expect("an array being made");
                     path.remove(&done.a);
+                    made = Some(Tree::array(done.made));
                 }
             }
         }
-        Ok(())
-    }
-
-    /// Writes `v` at `level`: all of it, or, for an array, its opening bracket, with the array
-    /// put on `walk` to write its entries and its closing bracket.
-    fn value_one(
-        &mut self,
-        b: &Blocks,
-        v: Value,
-        level: usize,
-        path: &mut HashSet<ArrayRef>,
-        walk: &mut Vec<Encoding>,
-        line: u32,
-    ) -> Result<(), Refusal> {
-        match v {
-            Value::Null => self.out.extend_from_slice(b"null"),
-            Value::Bool(x) => self
-                .out
-                .extend_from_slice(if x { b"true" } else { b"false" }),
-            Value::Int(i) => self.out.extend_from_slice(Text::of_int(i).bytes()),
-            Value::Float(x) => self.float(x, line)?,
-            Value::Object(_) => return Err(Refusal::at("json_encode() of an object", line)),
-            Value::Str(s) => {
-                let s = b.bytes(s);
-                if self.has(JSON_NUMERIC_CHECK) {
-                    match numeric(s) {
-                        Numeric::Int(i) => {
-                            self.out.extend_from_slice(Text::of_int(i).bytes());
-                            return Ok(());
-                        }
-                        Numeric::Float(x) if x.is_finite() => return self.float(x, line),
-                        _ => {}
-                    }
-                }
-                if !self.string(s) {
-                    self.met(JSON_ERROR_UTF8, line)?;
-                    self.out.extend_from_slice(b"null");
-                }
-            }
-            Value::Array(a) => {
-                enter(a, path, "encoded by json_encode()", line)?;
-                if level as i64 + 1 > self.depth {
-                    self.met(JSON_ERROR_DEPTH, line)?;
-                }
-                let entries = b.entries(a);
-                let list = !self.has(JSON_FORCE_OBJECT)
-                    && entries
-                        .iter()
-                        .enumerate()
-                        .all(|(i, (k, _))| matches!(*k, Key::Int(j) if j == i as i64));
-                let (open, close) = if list { (b'[', b']') } else { (b'{', b'}') };
-                self.out.push(open);
-                walk.push(Encoding {
-                    a,
-                    entries,
-                    next: 0,
-                    list,
-                    close,
-                    level,
-                });
-                self.deepest = self.deepest.max(walk.len());
-            }
-        }
-        Ok(())
     }
 }
 
-/// An array `json_encode` is writing: its entries, the next to write, whether it is written as a
-/// list, its closing bracket, and its level.
-struct Encoding {
-    a: ArrayRef,
-    entries: Vec<(Key, Value)>,
-    next: usize,
-    list: bool,
-    close: u8,
-    level: usize,
+/// What `json_encode` is handed for the parts of a tree an object gives: whp's trees hold none.
+struct NoParts;
+
+impl json::encode::Supply for NoParts {
+    type Stop = std::convert::Infallible;
+
+    fn expand(&mut self, _: usize) -> Result<Tree, Self::Stop> {
+        unreachable!("a tree whp made holds no part an object gives")
+    }
 }
 
 /// What `json_encode` of arrays nested deeper than PHP encodes meets, where PHP's answer moves
@@ -3288,10 +3060,10 @@ const JSON_TOO_DEEP: &str = "json_encode() of arrays nested deeper than PHP can"
 /// "Maximum stack depth exceeded", whatever depth it was given.
 const PHP_ENCODES_ARRAYS: usize = 22_550 + 1;
 
-/// `json_encode($v, $flags, $depth)`: the value as JSON text, or false where it meets an error
-/// and `JSON_PARTIAL_OUTPUT_ON_ERROR` is not given; `json_last_error` then gives the error, and 0
-/// after a call that met none; with `JSON_THROW_ON_ERROR`, the error is thrown as a
-/// `JsonException` instead. A flag whp does not encode by is refused.
+/// `json_encode($v, $flags, $depth)`, as `json` writes it: the value as JSON text, or false where
+/// it meets an error and `JSON_PARTIAL_OUTPUT_ON_ERROR` is not given; `json_last_error` then
+/// gives the error, and 0 after a call that met none; with `JSON_THROW_ON_ERROR`, the error is
+/// thrown as a `JsonException` instead. A flag that is not `json_encode`'s is refused.
 fn json_encode(
     b: &mut Blocks,
     args: &[Value],
@@ -3320,34 +3092,31 @@ fn json_encode(
             line,
         ));
     }
-    let mut j = Json {
-        flags,
-        depth,
-        error: None,
-        out: Vec::new(),
-        deepest: 0,
+    let tree = json_tree(b, args[0], line)?;
+    let e = match json::encode::encode(tree, flags, depth, &mut NoParts, STRING_LIMIT) {
+        Ok(e) => e,
+        Err(json::encode::Failed::TooLong(n)) => {
+            string_fits(n, line)?;
+            unreachable!("a text past the ceiling does not fit")
+        }
     };
-    j.value(b, args[0], &mut HashSet::new(), line)?;
     // Past PHP's depth its answer moves from run to run, unless a depth error makes it false.
-    if j.deepest > PHP_ENCODES_ARRAYS
-        && (flags & JSON_PARTIAL_OUTPUT_ON_ERROR != 0 || j.error != Some(JSON_ERROR_DEPTH))
+    if e.deepest > PHP_ENCODES_ARRAYS
+        && (flags & json::PARTIAL_OUTPUT_ON_ERROR != 0 || e.error != Some(json::Error::Depth))
     {
         return Err(Refusal::at(JSON_TOO_DEEP, line));
     }
-    string_fits(j.out.len(), line)?;
-    let partial = flags & JSON_PARTIAL_OUTPUT_ON_ERROR != 0;
-    // Asked to throw, and not to give back what it wrote, it leaves the last error as it was.
-    if flags & JSON_THROW_ON_ERROR != 0 && !partial {
-        return match j.error {
-            Some(e) => Err(Refusal::throws(b"JsonException", json_message(e), line).with_code(e)),
-            None => Ok(made(b, j.out)),
-        };
+    let o = json::encoded(flags, e);
+    if let Some(last) = o.last {
+        b.set_json_error(last);
     }
-    b.set_json_error(j.error.unwrap_or(0));
-    if j.error.is_some() && !partial {
-        return Ok(Value::Bool(false));
+    match o.answer {
+        json::Answer::Value(Some(text)) => Ok(made(b, text)),
+        json::Answer::Value(None) => Ok(Value::Bool(false)),
+        json::Answer::Throw(err) => {
+            Err(Refusal::throws(b"JsonException", err.message(), line).with_code(err.code()))
+        }
     }
-    Ok(made(b, j.out))
 }
 
 fn json_last_error(
@@ -3367,17 +3136,7 @@ fn json_last_error_msg(
     line: u32,
 ) -> Result<Value, Refusal> {
     arity(args, 0, 0, "json_last_error_msg", line)?;
-    Ok(Value::Str(Str::Page(json_message(b.json_error()))))
-}
-
-/// The message of a `json_encode` error, by its number.
-fn json_message(e: i64) -> &'static [u8] {
-    match e {
-        JSON_ERROR_DEPTH => b"Maximum stack depth exceeded",
-        JSON_ERROR_UTF8 => b"Malformed UTF-8 characters, possibly incorrectly encoded",
-        JSON_ERROR_INF_OR_NAN => b"Inf and NaN cannot be JSON encoded",
-        _ => b"No error",
-    }
+    Ok(Value::Str(Str::Page(json::message(b.json_error()))))
 }
 
 // ---------------------------------------------------------------------------------------------

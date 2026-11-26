@@ -1,0 +1,31 @@
+0: [�¿] [a¿&amp;b] [] [�¿'"]
+1: [��¿] [a¿&amp;b] [] [��¿'"]
+2: [�¿] [a¿&amp;b] [] [�¿'"]
+3: [�¿] [a¿&amp;b] [] [�¿'"]
+4: [�¿] [a¿&amp;b] [] [�¿'"]
+5: [�¿] [a¿&amp;b] [] [�¿'"]
+6: [�€] [a€&amp;b] [] [�€'"]
+7: [�😀] [a😀&amp;b] [] [�😀'"]
+8: [�€] [a€&amp;b] [] [�€'"]
+9: [�􏿿] [a􏿿&amp;b] [] [�􏿿'"]
+10: [� ] [a &amp;b] [] [� '"]
+11: [� ] [a &amp;b] [] [� '"]
+12: [�] [a&amp;b] [] [�'"]
+13: [��] [a&amp;b] [] [��'"]
+14: [��] [a&amp;b] [] [��'"]
+15: [��] [a&amp;b] [] [��'"]
+16: [��] [a&amp;b] [] [��'"]
+17: [�€] [a€&amp;b] [] [�€'"]
+18: [�é&lt;] [aé&lt;&amp;b] [] [�é&lt;'"]
+19: [�©] [a©&amp;b] [] [�©'"]
+20: [�©] [a©&amp;b] [] [�©'"]
+21: [�©] [a©&amp;b] [] [�©'"]
+22: [a�] [aa&amp;b] [] [a�'"]
+23: [a�] [aa&amp;b] [] [a�'"]
+24: [�] [a&amp;b] [] [�'"]
+&lt;a href=&#039;x&#039;&gt;&quot;&amp;amp;&amp;#039;&amp;#x41;&amp;bogus;&amp;&lt;/a&gt;
+&lt;a href=&#039;x&#039;&gt;&quot;&amp;&#039;&#x41;&amp;bogus;&amp;&lt;/a&gt;
+'&quot; &apos;&quot; &apos;&quot; &apos;&quot;
+a�b�c &apos;&hellip; &amp;apos;&hellip;
+&lt;&amp;&gt;&quot;&#039; &lt;&amp;&gt; &lt;�¿&gt; &lt;�¿&gt;
+[] [] 12.5 x

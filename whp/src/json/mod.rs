@@ -13,7 +13,7 @@
 //! values into a tree and a tree into PHP's values (objects, `JsonSerializable`, references, an
 //! array that holds itself) is the caller's.
 //!
-//! The built-ins are wired on it in their own step; nothing here is wired in yet.
+//! `json_encode` is wired on [`encode::encode`]; the other built-ins are wired in their own step.
 
 #![allow(dead_code)]
 
