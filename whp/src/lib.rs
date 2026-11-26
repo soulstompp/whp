@@ -71,6 +71,7 @@ mod print;
 mod run;
 mod store;
 mod strings;
+mod text;
 mod throwables;
 mod tree;
 mod value;
