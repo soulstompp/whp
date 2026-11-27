@@ -1,0 +1,91 @@
+K: J
+L: K,I,J
+M: L,J,I,K
+P: I,J
+Q: J,I
+R: I,J
+Q2: I,J,K
+Q4: I,J
+P3: K,I,J
+Q3: J,I,K
+R3: K,I,J
+E: Throwable,Stringable
+E2: Stringable,Throwable
+E3: Throwable,Stringable
+Ei: Stringable,Throwable,I
+Ei2: I,Throwable,Stringable
+Es: Stringable,Throwable
+Ec: Stringable,Throwable,Countable
+Ec2: Countable,Throwable,Stringable
+Er: Stringable,Throwable
+Er2: Throwable,Stringable
+Ea: Throwable,Stringable
+Eb: Throwable,Stringable
+Ee: Stringable,Throwable
+G: Throwable,Stringable
+G2: Stringable,Throwable
+S: Stringable
+S2: Stringable
+Si: I,Stringable
+Si2: Stringable,I
+Ss: IS,Stringable
+Ss2: Stringable,IS
+Pt: J,I,Stringable
+Pt2: Stringable,I,J
+Et: Throwable,Stringable
+Pl: L,J,I,K
+Pl2: K,I,J,L
+Pm: M,Countable,K,I,J,L
+Pm2: L,J,I,K,Countable,M
+Pm3: M,Countable,K,I,J,L
+Pm4: L,J,I,K,Countable,M,Stringable
+It: Iterator,Traversable
+It2: Traversable,Iterator
+It3: Traversable,Iterator,Countable
+Ag: IteratorAggregate,Traversable
+Ag2: Traversable,IteratorAggregate
+Ab: I,J,Countable
+Ab2: Countable,J,I
+Ab3: I,J,Countable
+En: UnitEnum
+Eb2: I,UnitEnum,BackedEnum
+Exception: Stringable,Throwable
+ErrorException: Throwable,Stringable
+Error: Stringable,Throwable
+TypeError: Throwable,Stringable
+ArgumentCountError: Stringable,Throwable
+ValueError: Throwable,Stringable
+ArithmeticError: Throwable,Stringable
+DivisionByZeroError: Stringable,Throwable
+UnhandledMatchError: Throwable,Stringable
+RuntimeException: Throwable,Stringable
+LogicException: Throwable,Stringable
+InvalidArgumentException: Stringable,Throwable
+DomainException: Stringable,Throwable
+LengthException: Stringable,Throwable
+OutOfRangeException: Stringable,Throwable
+BadFunctionCallException: Stringable,Throwable
+BadMethodCallException: Throwable,Stringable
+OutOfBoundsException: Stringable,Throwable
+OverflowException: Stringable,Throwable
+RangeException: Stringable,Throwable
+UnderflowException: Stringable,Throwable
+UnexpectedValueException: Stringable,Throwable
+JsonException: Throwable,Stringable
+stdClass: 
+I,Throwable,Stringable
+Stringable,Throwable
+array(6) {
+  ["L"]=>
+  string(1) "L"
+  ["J"]=>
+  string(1) "J"
+  ["I"]=>
+  string(1) "I"
+  ["K"]=>
+  string(1) "K"
+  ["Countable"]=>
+  string(9) "Countable"
+  ["M"]=>
+  string(1) "M"
+}

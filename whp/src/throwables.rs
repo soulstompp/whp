@@ -13,7 +13,7 @@ use crate::compile::{Class, Page, compile_prelude};
 /// The page of PHP's throwables.
 const SOURCE: &str = r#"<?php
 interface Throwable extends Stringable {}
-class Exception implements Throwable {
+class Exception implements Stringable, Throwable {
     protected $message = "";
     private string $string = "";
     protected $code = 0;
@@ -46,7 +46,7 @@ class Exception implements Throwable {
     final public function getTraceAsString() { return __whp_trace_text(); }
     public function __toString() { return __whp_text(); }
 }
-class Error implements Throwable {
+class Error implements Stringable, Throwable {
     protected $message = "";
     private string $string = "";
     protected $code = 0;

@@ -9,21 +9,8 @@ use std::sync::LazyLock;
 
 use hashbrown::HashMap;
 
-/// The extensions of the base, as `get_defined_constants(true)` names them.
-const BASE: &[&str] = &[
-    "Core",
-    "date",
-    "lexbor",
-    "pcre",
-    "uri",
-    "json",
-    "hash",
-    "SPL",
-    "Zend OPcache",
-    "standard",
-    "random",
-    "Reflection",
-];
+// The extensions of the base, as `get_defined_constants(true)` names them.
+use crate::extensions::BASE;
 
 /// A constant's value as PHP gives it.
 #[derive(Debug, Clone, PartialEq)]
@@ -40,6 +27,7 @@ pub enum PhpValue {
 /// One constant of `constants.txt`.
 struct Entry {
     name: Box<str>,
+    ext: &'static str,
     base: bool,
     /// Its value on PHP's command line, and on its server; none where that one has none.
     cli: Option<PhpValue>,
@@ -62,6 +50,7 @@ static TABLE: LazyLock<HashMap<&'static [u8], Entry>> = LazyLock::new(|| {
         };
         let entry = Entry {
             name: name.into(),
+            ext,
             base: BASE.contains(&ext),
             cli: value(cli),
             server: value(server),
@@ -108,7 +97,13 @@ fn hex(s: &str) -> Option<Vec<u8>> {
 /// Why whp refuses constant `e`, read where `served` says which of PHP's to follow.
 fn refused(e: &Entry, served: bool) -> Option<String> {
     if !e.base {
-        return Some(format!("the constant {}", e.name));
+        return Some(crate::extensions::lacking(&format!("the constant {}", e.name), e.ext));
+    }
+    if matches!(&*e.name, "PHP_EXTENSION_DIR" | "PEAR_EXTENSION_DIR") {
+        return Some(format!(
+            "the constant {}: whp has no directory of extensions; its plugins are compiled in",
+            e.name
+        ));
     }
     if e.deprecated {
         return Some(format!("the constant {}, which PHP 8.5 deprecates", e.name));
@@ -136,9 +131,15 @@ pub fn php_defines(name: &[u8], served: bool) -> Result<bool, String> {
         return Ok(false);
     };
     if !e.base {
-        return Err(format!("the constant {}", e.name));
+        return Err(crate::extensions::lacking(&format!("the constant {}", e.name), e.ext));
     }
     Ok(if served { e.server.is_some() } else { e.cli.is_some() })
+}
+
+/// Whether PHP has a constant by exactly `name` of an extension whp lacks, which whp's own
+/// truth then has no constant of.
+pub fn php_lacks(name: &[u8]) -> bool {
+    TABLE.get(name).is_some_and(|e| !e.base)
 }
 
 /// Why whp refuses the constant PHP has by exactly `name` wherever it is read, if it does: one
@@ -191,7 +192,10 @@ mod tests {
             php_constant(b"STDIN", false),
             Some(Err("the constant STDIN, a resource".into()))
         );
-        assert_eq!(php_refuses(b"CURLOPT_URL"), Some("the constant CURLOPT_URL".into()));
+        assert_eq!(
+            php_refuses(b"CURLOPT_URL").as_deref(),
+            Some("the constant CURLOPT_URL: the extension curl is not in whp")
+        );
         assert_eq!(
             php_refuses(b"E_STRICT"),
             Some("the constant E_STRICT, which PHP 8.5 deprecates".into())

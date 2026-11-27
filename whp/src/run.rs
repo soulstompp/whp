@@ -17,6 +17,7 @@ mod cloning;
 mod constants;
 mod drive;
 mod enums;
+mod extensions;
 mod magic;
 mod members;
 mod opcache;
@@ -428,6 +429,12 @@ struct Walk {
     pos: usize,
     /// The cell a walk by reference holds; it holds no array or object of its own then.
     cell: Option<CellRef>,
+    /// The object PHP makes for a walk over an `Iterator` once it has the iterator, which takes
+    /// an id of its own and goes after the iterator when the walk ends.
+    keeper: Option<ObjRef>,
+    /// The `IteratorAggregate` a walk over one holds until the iterator's first `valid()` has
+    /// answered.
+    aggregate: Option<Value>,
 }
 
 /// What a walk walks: an array, or an object's properties, with the array of those made on it
@@ -497,6 +504,8 @@ enum Callee {
     Define,
     /// `function_exists()`.
     FunctionExists,
+    /// What a page asks of the extensions loaded.
+    Extensions(extensions::Ask),
     /// The constructor of a class that declares none: its arguments run and are let go.
     NoCtor,
     /// `gc_collect_cycles()`, whose collection may run destructors.
@@ -1089,10 +1098,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             return refused(format!("declaring {}() again", String::from_utf8_lossy(&f.name)));
         }
         if builtins::php_has(&f.key) {
-            return refused(format!(
-                "declaring {}(), which PHP already has",
-                String::from_utf8_lossy(&f.name)
-            ));
+            return refused(builtins::declares_php_s(&f.key, &f.name));
         }
         if self.plugin_function(&f.key).is_some() {
             return refused(format!(
@@ -1139,13 +1145,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 "a class whose parent another page declares",
                 line,
             )),
-            (None, _) if builtins::php_has_class(&p.key) => Err(Refusal::at(
-                format!(
-                    "the class {}, which whp does not have",
-                    String::from_utf8_lossy(&p.key)
-                ),
-                line,
-            )),
+            (None, _) if builtins::php_has_class(&p.key) => {
+                Err(Refusal::at(builtins::lacks_class(&p.key), line))
+            }
             (None, _) => Err(Refusal::throws(ERROR, not_found(b"Class", &p.name), line)),
         }
     }
@@ -1177,13 +1179,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     ));
                 }
                 (None, _) if builtins::php_has_class(&n.key) => {
-                    return Err(Refusal::at(
-                        format!(
-                            "the class {}, which whp does not have",
-                            String::from_utf8_lossy(&n.key)
-                        ),
-                        line,
-                    ));
+                    return Err(Refusal::at(builtins::lacks_class(&n.key), line));
                 }
                 (None, _) => {
                     let kind: &[u8] = match n.kind {
@@ -1210,13 +1206,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             return Ok(c);
         }
         if builtins::php_has_class(key) {
-            return Err(Refusal::at(
-                format!(
-                    "the class {}, which whp does not have",
-                    String::from_utf8_lossy(key)
-                ),
-                line,
-            ));
+            return Err(Refusal::at(builtins::lacks_class(key), line));
         }
         self.opcache_missed(key, line)?;
         Err(Refusal::throws(ERROR, not_found(b"Class", spelled), line))
@@ -1647,6 +1637,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     (Slot::Val(Value::Object(o)), "a walk by value")
                 }
             });
+            if let Some(a) = w.aggregate {
+                roots.push((Slot::Val(a), "a walk's aggregate"));
+            }
+            if let Some(k) = w.keeper {
+                roots.push((Slot::Val(Value::Object(k)), "a walk's keeper"));
+            }
         }
         roots.extend(
             self.lists
@@ -2837,6 +2833,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     on,
                     pos: 0,
                     cell: None,
+                    keeper: None,
+                    aggregate: None,
                 });
             }
             Op::IterInitRef(place) => {
@@ -2878,6 +2876,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     on,
                     pos: 0,
                     cell: Some(c),
+                    keeper: None,
+                    aggregate: None,
                 });
             }
             Op::IterNext { key, value, end } if self.walked_iterator().is_some() => {
@@ -4523,12 +4523,19 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
     }
 
-    /// Lets a walk go: its array or its object, or its holder of its cell.
+    /// Lets a walk go: its array or its object, or its holder of its cell; then the aggregate
+    /// it still holds, and the object PHP made for it.
     fn end_walk(&mut self, w: Walk) {
         match (w.cell, w.on) {
             (Some(c), _) => self.blocks.release_cell_temp(c),
             (None, On::Array(a)) => self.blocks.release_temp(Value::Array(a)),
             (None, On::Object(o, _) | On::Iter(o)) => self.blocks.release_temp(Value::Object(o)),
+        }
+        if let Some(a) = w.aggregate {
+            self.blocks.release_temp(a);
+        }
+        if let Some(k) = w.keeper {
+            self.blocks.release_temp(Value::Object(k));
         }
     }
 
@@ -4871,6 +4878,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if key == crate::plugin::RESERVED && self.in_plugin_page() {
             return Ok(Callee::PluginMethod);
         }
+        if let Some(why) = crate::extensions::lacking_function(key) {
+            return Err(Refusal::at(why, line));
+        }
+        if let Some(found) = self.loader_call(key, spelled, line) {
+            return found;
+        }
         if builtins::waits(key) {
             return Ok(Callee::Waits);
         }
@@ -4884,6 +4897,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             b"defined" => return Ok(Callee::Constant(true)),
             b"define" => return Ok(Callee::Define),
             b"function_exists" => return Ok(Callee::FunctionExists),
+            b"extension_loaded" => return Ok(Callee::Extensions(extensions::Ask::Loaded)),
+            b"get_loaded_extensions" => return Ok(Callee::Extensions(extensions::Ask::List)),
+            b"get_extension_funcs" => return Ok(Callee::Extensions(extensions::Ask::Functions)),
+            b"phpversion" => return Ok(Callee::Extensions(extensions::Ask::Version)),
             b"iterator_to_array" => return Ok(Callee::Iterate(true)),
             b"iterator_count" => return Ok(Callee::Iterate(false)),
             _ => {}
@@ -4911,13 +4928,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 m.extend_from_slice(b"()");
                 Err(Refusal::throws(ERROR, m, line))
             }
-            None => Err(Refusal::at(
-                format!(
-                    "a call to {}(), which whp does not have",
-                    String::from_utf8_lossy(key)
-                ),
-                line,
-            )),
+            None => Err(Refusal::at(builtins::lacks_function(key), line)),
         }
     }
 
@@ -5186,6 +5197,16 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
                 Ok(None)
             }
+            Callee::Extensions(ask) => {
+                let args: Vec<Value> = self.stack[at..].to_vec();
+                self.stack.truncate(at);
+                let r = self.extensions_answer(ask, &args, line);
+                for a in args {
+                    self.blocks.release_temp(a);
+                }
+                self.stack.push(r?);
+                Ok(None)
+            }
             Callee::FunctionExists => {
                 let args: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
@@ -5196,11 +5217,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                             .strip_prefix(b"\\")
                             .unwrap_or(bytes)
                             .to_ascii_lowercase();
-                        Ok(Value::Bool(
-                            self.functions.contains_key(&key[..])
-                                || builtins::php_has(&key)
-                                || self.plugin_function(&key).is_some(),
-                        ))
+                        Ok(Value::Bool(self.function_exists(&key)))
                     }
                     _ => Err(Refusal::at("function_exists() given other than one string", line)),
                 };

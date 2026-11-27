@@ -65,3 +65,50 @@ fn everything_after_the_page_is_the_page_s() {
     let want = std::fs::read_to_string(corpus().join("argv_dashes.out")).unwrap();
     assert_eq!(out, want);
 }
+
+/// What `whp <args>` writes, run from the corpus: stdout, stderr and its status.
+fn whp(args: &[&str]) -> (String, String, Option<i32>) {
+    let out = Command::new(env!("CARGO_BIN_EXE_whp"))
+        .args(args)
+        .current_dir(corpus())
+        .output()
+        .unwrap();
+    (
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+        out.status.code(),
+    )
+}
+
+/// `whp run -m` prints what `php -m` prints on PHP 8.5.13 for the names whp has: the base's
+/// twelve, sorted without regard to case, then the Zend extensions.
+#[test]
+fn run_m_prints_the_modules_as_php_m_does() {
+    let want = "[PHP Modules]\nCore\ndate\nhash\njson\nlexbor\npcre\nrandom\nReflection\nSPL\n\
+                standard\nuri\nZend OPcache\n\n[Zend Modules]\nZend OPcache\n\n";
+    assert_eq!(whp(&["run", "-m"]), (want.to_string(), String::new(), Some(0)));
+}
+
+/// Nothing is loaded at run time: `-d extension=` and `-d zend_extension=`, in either of PHP's
+/// spellings, are refused by name with whp's refusal status, and so is any other `-d`, on
+/// `whp run` and `whp serve` alike.
+#[test]
+fn a_setting_on_the_command_line_is_refused_by_name() {
+    let loads = "loads nothing at run time; its plugins are compiled in\n";
+    for (args, what) in [
+        (&["run", "-d", "extension=pdo_sqlite", "html_only.php"][..], "extension="),
+        (&["run", "-dextension=sodium.so", "html_only.php"][..], "extension="),
+        (&["run", "-d", "zend_extension=opcache", "html_only.php"][..], "zend_extension="),
+        (&["serve", "-d", "extension=pdo", "."][..], "extension="),
+    ] {
+        let (out, err, status) = whp(args);
+        assert_eq!(out, "", "{args:?}");
+        assert_eq!(err, format!("whp refuses {what}: whp {loads}"), "{args:?}");
+        assert_eq!(status, Some(3), "{args:?}");
+    }
+    let (_, err, status) = whp(&["run", "-d", "memory_limit=1M", "html_only.php"]);
+    assert_eq!(
+        (err.as_str(), status),
+        ("whp refuses -d memory_limit: whp takes no setting from its command line\n", Some(3))
+    );
+}

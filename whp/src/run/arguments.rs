@@ -20,6 +20,7 @@ fn builtin(callee: Callee) -> bool {
             | Callee::Constant(_)
             | Callee::Define
             | Callee::FunctionExists
+            | Callee::Extensions(_)
             | Callee::Iterate(_)
             | Callee::Collect
             | Callee::Waits

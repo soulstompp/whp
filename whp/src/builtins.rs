@@ -25,7 +25,7 @@ use crate::value::{
 mod constants;
 mod signatures;
 
-pub use constants::{PhpValue, php_constant, php_defines, php_folds, php_refuses};
+pub use constants::{PhpValue, php_constant, php_defines, php_folds, php_lacks, php_refuses};
 
 /// The classes of what PHP throws for the built-ins' arguments, by name.
 const TYPE_ERROR: &[u8] = b"TypeError";
@@ -61,6 +61,30 @@ static PHP_CLASSES: LazyLock<HashSet<&'static [u8]>> = LazyLock::new(|| {
 /// not declare again.
 pub fn php_has_class(name: &[u8]) -> bool {
     PHP_CLASSES.contains(name)
+}
+
+/// What whp refuses the function of lowercased name `key` as, which PHP has and whp does not
+/// run: one of an extension outside the base by that extension's name.
+pub fn lacks_function(key: &[u8]) -> String {
+    crate::extensions::lacking_function(key).map(str::to_string).unwrap_or_else(|| {
+        format!("a call to {}(), which whp does not have", String::from_utf8_lossy(key))
+    })
+}
+
+/// What whp refuses the class of lowercased name `key` as, which PHP has and whp does not: one
+/// of an extension outside the base by that extension's name.
+pub fn lacks_class(key: &[u8]) -> String {
+    crate::extensions::lacking_class(key).map(str::to_string).unwrap_or_else(|| {
+        format!("the class {}, which whp does not have", String::from_utf8_lossy(key))
+    })
+}
+
+/// What whp refuses a page declaring the function of lowercased name `key`, spelled `name`, as,
+/// where PHP has one by that name.
+pub fn declares_php_s(key: &[u8], name: &[u8]) -> String {
+    crate::extensions::lacking_function(key).map(str::to_string).unwrap_or_else(|| {
+        format!("declaring {}(), which PHP already has", String::from_utf8_lossy(name))
+    })
 }
 
 /// A built-in: its blocks, its arguments, the bytes it writes to the page, and its line.
@@ -3090,13 +3114,7 @@ fn class_arg(
                 return Ok(Some(c));
             }
             if php_has_class(&key) {
-                return Err(Refusal::at(
-                    format!(
-                        "the class {}, which whp does not have",
-                        String::from_utf8_lossy(&key)
-                    ),
-                    line,
-                ));
+                return Err(Refusal::at(lacks_class(&key), line));
             }
             Ok(None)
         }
@@ -3468,8 +3486,15 @@ fn class_parents(
 }
 
 /// The lowercased name `class_exists` and its kin are asked about: a string, its leading `\`
-/// left aside.
-fn asked_name(b: &Blocks, args: &[Value], name: &str, line: u32) -> Result<Vec<u8>, Refusal> {
+/// left aside; none where it names a class of an extension whp lacks, which no plugin compiled in
+/// declares, and which whp's own truth then has no class of.
+fn asked_name(
+    b: &Blocks,
+    at: &ClassesAt<'_>,
+    args: &[Value],
+    name: &str,
+    line: u32,
+) -> Result<Option<Vec<u8>>, Refusal> {
     arity(args, 1, 2, name, line)?;
     let Value::Str(s) = args[0] else {
         return Err(Refusal::at(
@@ -3478,10 +3503,12 @@ fn asked_name(b: &Blocks, args: &[Value], name: &str, line: u32) -> Result<Vec<u
         ));
     };
     let written = b.bytes(s);
-    Ok(written
+    let key = written
         .strip_prefix(b"\\")
         .unwrap_or(written)
-        .to_ascii_lowercase())
+        .to_ascii_lowercase();
+    let lacked = crate::extensions::lacking_class(&key).is_some() && (at.find)(&key).is_none();
+    Ok((!lacked).then_some(key))
 }
 
 /// `class_exists($name)`: whether a class of that name is declared, the request's or PHP's own.
@@ -3491,7 +3518,9 @@ fn class_exists(
     args: &[Value],
     line: u32,
 ) -> Result<Value, Refusal> {
-    let key = asked_name(b, args, "class_exists", line)?;
+    let Some(key) = asked_name(b, at, args, "class_exists", line)? else {
+        return Ok(Value::Bool(false));
+    };
     let declared = (at.find)(&key)
         .is_some_and(|c| matches!(c.kin.kind, ClassKind::Class | ClassKind::Enum));
     Ok(Value::Bool(declared || php_class(&key)))
@@ -3505,7 +3534,9 @@ fn enum_exists(
     args: &[Value],
     line: u32,
 ) -> Result<Value, Refusal> {
-    let key = asked_name(b, args, "enum_exists", line)?;
+    let Some(key) = asked_name(b, at, args, "enum_exists", line)? else {
+        return Ok(Value::Bool(false));
+    };
     if let Some(c) = (at.find)(&key) {
         return Ok(Value::Bool(c.kin.kind == ClassKind::Enum));
     }
@@ -3524,7 +3555,9 @@ fn interface_exists(
     args: &[Value],
     line: u32,
 ) -> Result<Value, Refusal> {
-    let key = asked_name(b, args, "interface_exists", line)?;
+    let Some(key) = asked_name(b, at, args, "interface_exists", line)? else {
+        return Ok(Value::Bool(false));
+    };
     if crate::interfaces::own(&key).is_some() {
         return Ok(Value::Bool(true));
     }
@@ -3542,7 +3575,9 @@ fn trait_exists(
     args: &[Value],
     line: u32,
 ) -> Result<Value, Refusal> {
-    let key = asked_name(b, args, "trait_exists", line)?;
+    let Some(key) = asked_name(b, at, args, "trait_exists", line)? else {
+        return Ok(Value::Bool(false));
+    };
     if php_has_class(&key) && !php_class(&key) {
         return Err(Refusal::at("trait_exists() of one of PHP's own", line));
     }
@@ -3610,8 +3645,8 @@ fn class_uses(
     named_list(b, class.kin.traits.iter().map(|n| &**n), line)
 }
 
-/// `get_declared_classes()`: PHP's own classes, in its order, then the request's, in the order
-/// declared.
+/// `get_declared_classes()`: PHP's own classes, in its order, but those of an extension whp
+/// lacks, then the request's, in the order declared.
 fn get_declared_classes(
     b: &mut Blocks,
     at: &ClassesAt<'_>,
@@ -3621,7 +3656,9 @@ fn get_declared_classes(
     arity(args, 0, 0, "get_declared_classes", line)?;
     let a = b.new_array(b.depth());
     for c in PHP_DECLARED.iter() {
-        b.push(a, Value::Str(Str::Page(c)), line)?;
+        if crate::extensions::lacking_class(&c.to_ascii_lowercase()).is_none() {
+            b.push(a, Value::Str(Str::Page(c)), line)?;
+        }
     }
     for c in at.declared.iter().filter(|c| c.kin.kind == ClassKind::Class) {
         b.push(a, Value::Str(Str::Page(&c.name)), line)?;

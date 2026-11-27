@@ -19,6 +19,10 @@
 //! `whp serve <dir> [--addr <addr>]`: serves the pages under `<dir>` over HTTP/1.1, each HTTP
 //! request one request, until the process is stopped.
 //!
+//! `whp run -m` prints the extensions loaded, the plugins compiled in among them, as `php -m`
+//! does. Nothing is loaded at run time: a setting given with `-d`, `extension=` and
+//! `zend_extension=` among them, is refused by name, with whp's refusal status.
+//!
 //! `whp run` exits with the page's status when the page went out whole (0, or what its `exit`
 //! gave), 3 when whp refused it (the refusal, its page and its line, on stderr), and 2 when it
 //! could not start: a wrong argument, or a directory it cannot serve.
@@ -72,10 +76,38 @@ pub(crate) struct ServeArgs {
 enum Command {
     Run(Args),
     Serve(ServeArgs),
+    /// `whp run -m`: the extensions loaded, as `php -m` prints them.
+    Modules,
+    /// A command line whp refuses by name: what it is.
+    Refused(String),
+}
+
+/// What whp refuses a setting given on its command line (`-d name=value`, or `-dname=value`)
+/// as: `extension=` and `zend_extension=` because nothing is loaded at run time, any other
+/// because whp takes no setting from its command line.
+fn setting_refused(setting: &[u8]) -> String {
+    let name = setting.split(|&c| c == b'=').next().unwrap_or_default();
+    let name = String::from_utf8_lossy(name);
+    match name.trim() {
+        n @ ("extension" | "zend_extension") => {
+            format!("{n}=: whp loads nothing at run time; its plugins are compiled in")
+        }
+        n => format!("-d {n}: whp takes no setting from its command line"),
+    }
+}
+
+/// The setting `-d` gives, where `arg` is one: written after it, or as the next argument.
+fn setting(arg: &[u8], it: &mut impl Iterator<Item = OsString>) -> Option<Option<Vec<u8>>> {
+    match arg.strip_prefix(b"-d") {
+        Some([]) => Some(it.next().map(OsStringExt::into_vec)),
+        Some(rest) => Some(Some(rest.to_vec())),
+        None => None,
+    }
 }
 
 fn usage() -> ExitCode {
     eprintln!("usage: whp run <page.php> [<arg>...]");
+    eprintln!("       whp run -m");
     eprintln!("       whp serve <dir> [--addr <addr>]");
     #[cfg(feature = "round")]
     {
@@ -134,7 +166,16 @@ fn args() -> Option<Command> {
             };
             // whp's own flags come before the page; everything after it is the page's.
             let mut arg = it.next()?.into_vec();
-            while run_flag(&mut a, &arg, &mut it)? {
+            if arg == b"-m" {
+                return it.next().is_none().then_some(Command::Modules);
+            }
+            loop {
+                if let Some(s) = setting(&arg, &mut it) {
+                    return Some(Command::Refused(setting_refused(&s?)));
+                }
+                if !run_flag(&mut a, &arg, &mut it)? {
+                    break;
+                }
                 arg = it.next()?.into_vec();
             }
             if arg.is_empty() || arg.starts_with(b"--") {
@@ -153,6 +194,9 @@ fn args() -> Option<Command> {
                 round: None,
             };
             while let Some(arg) = it.next() {
+                if let Some(s) = setting(arg.as_encoded_bytes(), &mut it) {
+                    return Some(Command::Refused(setting_refused(&s?)));
+                }
                 let arg = arg.into_string().ok()?;
                 match arg.as_str() {
                     "--addr" => a.addr = text(&mut it)?.parse().ok()?,
@@ -195,6 +239,14 @@ pub fn main(plugins: Host) -> ExitCode {
     match args() {
         Some(Command::Run(args)) => run(args, plugins),
         Some(Command::Serve(args)) => serve(args, plugins),
+        Some(Command::Modules) => {
+            print!("{}", plugins.modules());
+            ExitCode::SUCCESS
+        }
+        Some(Command::Refused(what)) => {
+            eprintln!("whp refuses {what}");
+            ExitCode::from(REFUSED)
+        }
         None => usage(),
     }
 }

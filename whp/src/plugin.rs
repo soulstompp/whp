@@ -61,22 +61,9 @@ use crate::compile::{Class as Compiled, Page, Returns, compile_page};
 use crate::types::{self, Decided, Declared, Other};
 use crate::value::{Key as Held, Value};
 
-/// The base's extensions, by name, in PHP's order: what a plugin may require beside the plugins
-/// compiled in before it.
-const BASE: [&str; 12] = [
-    "Core",
-    "date",
-    "lexbor",
-    "pcre",
-    "uri",
-    "json",
-    "hash",
-    "SPL",
-    "Zend OPcache",
-    "standard",
-    "random",
-    "Reflection",
-];
+// The base's extensions, by name, in PHP's order: what a plugin may require beside the plugins
+// compiled in before it.
+use crate::extensions::BASE;
 
 /// What an extension that cannot be compiled in meets where one of its names is taken.
 const TAKEN: &str = "takes a name whp or a plugin compiled in has";
@@ -1578,6 +1565,32 @@ impl Host {
     /// The names of the extensions compiled in, in order.
     pub fn names(&self) -> Vec<&'static str> {
         self.extensions.iter().map(|e| e.ext.name()).collect()
+    }
+
+    /// The extensions compiled in, in the order the host added them.
+    pub(crate) fn installed(&self) -> impl Iterator<Item = &dyn Extension> {
+        self.extensions.iter().map(|e| &*e.ext)
+    }
+
+    /// What `php -m` prints on PHP's command line, for a command line with this host's plugins
+    /// compiled in: the base's extensions and the plugins', sorted without regard to case, then
+    /// the Zend extensions.
+    pub fn modules(&self) -> String {
+        let mut names: Vec<&str> = crate::extensions::base().map(|e| e.name).collect();
+        names.extend(self.installed().map(|e| e.name()));
+        names.sort_by_key(|n| n.to_ascii_lowercase());
+        let mut out = String::from("[PHP Modules]\n");
+        for n in names {
+            out.push_str(n);
+            out.push('\n');
+        }
+        out.push_str("\n[Zend Modules]\n");
+        for e in crate::extensions::base().filter(|e| e.zend) {
+            out.push_str(e.name);
+            out.push('\n');
+        }
+        out.push('\n');
+        out
     }
 
     /// The function the lowercased full name `key` names, by its place.

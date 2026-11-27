@@ -38,8 +38,6 @@ echo "PHP_OS: "; var_dump(PHP_OS);
 echo "PHP_OS_FAMILY: "; var_dump(PHP_OS_FAMILY);
 echo "DEFAULT_INCLUDE_PATH: "; var_dump(DEFAULT_INCLUDE_PATH);
 echo "PEAR_INSTALL_DIR: "; var_dump(PEAR_INSTALL_DIR);
-echo "PEAR_EXTENSION_DIR: "; var_dump(PEAR_EXTENSION_DIR);
-echo "PHP_EXTENSION_DIR: "; var_dump(PHP_EXTENSION_DIR);
 echo "PHP_PREFIX: "; var_dump(PHP_PREFIX);
 echo "PHP_BINDIR: "; var_dump(PHP_BINDIR);
 echo "PHP_SBINDIR: "; var_dump(PHP_SBINDIR);

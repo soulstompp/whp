@@ -2640,7 +2640,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             } else if kind == ClassKind::Interface && matches!(&*k, b"unitenum" | b"backedenum") {
                 // Rejected as the class is linked.
             } else if kind == ClassKind::Interface && php_has(&k) {
-                return refuse_at(self, CLASSES, class_line);
+                let why = crate::extensions::lacking_class(&k);
+                return refuse_at(self, why.unwrap_or(CLASSES), class_line);
             }
         }
         // Its parent, found on the page where it declares it once.
@@ -2663,7 +2664,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     // host the page is compiled for declares.
                     Ok(None) if outer_at(&pkey).is_some() => outer_at(&pkey),
                     Ok(None) if php_has(&pkey) => {
-                        return refuse_at(self, CLASSES, class_line);
+                        let why = crate::extensions::lacking_class(&pkey);
+                        return refuse_at(self, why.unwrap_or(CLASSES), class_line);
                     }
                     Ok(None) => {
                         // Its parent is found when its statement runs.
@@ -2766,9 +2768,13 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             return rejected(class_line);
         }
         // Its interfaces, in `class_implements`'s order: its parent's, then those it names, then
-        // what each of those extends, nearest last.
+        // what each of those extends, nearest last. A class that names none, and declares no
+        // `__toString` of its own, takes its parent's the other way round.
+        let names_its_own = !named.is_empty()
+            || c.methods.iter().zip(&lines.from_trait).any(|(f, &t)| !t && *f.key == *b"__tostring");
         let mut interfaces: Vec<Named> = match parent {
-            Some(j) => self.cls(j).kin.interfaces.clone(),
+            Some(j) if names_its_own => self.cls(j).kin.interfaces.clone(),
+            Some(j) => self.cls(j).kin.interfaces.iter().rev().cloned().collect(),
             None => Vec::new(),
         };
         let add = |list: &mut Vec<Named>, k: &[u8], n: &[u8]| {
@@ -3431,13 +3437,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         let key: Box<[u8]> = name.to_ascii_lowercase().into();
         // One declared when its statement runs is refused there, if it runs.
         if hoisted && builtins::php_has(&key) {
-            return self.refuse(
-                &e,
-                format!(
-                    "declaring {}(), which PHP already has",
-                    String::from_utf8_lossy(f.name)
-                ),
-            );
+            return self.refuse(&e, builtins::declares_php_s(&key, f.name));
         }
         let params: Vec<&Param<'_>> = f.params.iter().collect();
         let mut func = self.routine(&mut e, &name, &params, &[], &f.body, f.end)?;
@@ -6928,6 +6928,16 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
         ClassKind::Interface => &[][..],
         _ => &c.extends[..],
     };
+    if let Some(why) = parents
+        .iter()
+        .chain(interfaces.iter())
+        .find_map(|p| {
+            let key = p.to_ascii_lowercase();
+            php_has(&key).then(|| crate::extensions::lacking_class(&key)).flatten()
+        })
+    {
+        return Some((why, c.line));
+    }
     let php_parent = parents.iter().any(|p| {
         let key = p.to_ascii_lowercase();
         key != b"stdclass" && php_has(&key) && outer_at(&key).is_none()

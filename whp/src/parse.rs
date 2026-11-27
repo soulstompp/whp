@@ -4442,7 +4442,7 @@ mod tests {
         // A constant PHP has and whp does not is refused by its name.
         assert_eq!(
             refusal("<?php\necho CURLOPT_URL;"),
-            ("the constant CURLOPT_URL".into(), 2)
+            ("the constant CURLOPT_URL: the extension curl is not in whp".into(), 2)
         );
         assert_eq!(
             refusal("<?php\nfunction f($a = (object) []) {}"),

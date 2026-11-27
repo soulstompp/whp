@@ -64,6 +64,7 @@
 mod block;
 mod builtins;
 mod compile;
+mod extensions;
 mod family;
 mod http;
 mod interfaces;

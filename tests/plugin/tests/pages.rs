@@ -369,3 +369,47 @@ fn every_holder_count_is_exact_on_every_page() {
         assert_eq!(as_twin(&out), String::from_utf8_lossy(&want), "{name}");
     }
 }
+
+/// What `whp-test-host run <page>` writes for a page of `learn/`, run from that directory.
+fn learn(page: &str) -> (String, String, Option<i32>) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("learn");
+    let out = Command::new(env!("CARGO_BIN_EXE_whp-test-host"))
+        .arg("run")
+        .arg(page)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    (
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+        out.status.code(),
+    )
+}
+
+/// A plugin's extension is loaded after the base's twelve, in the host's order, with its own
+/// version and its functions as it declares them.
+#[test]
+fn a_plugin_s_extension_is_loaded_after_the_base() {
+    let (out, err, status) = learn("extensions.php");
+    let want = "Core,date,lexbor,pcre,uri,json,hash,SPL,Zend OPcache,standard,random,Reflection,whp_test\n\
+                Zend OPcache\n\
+                bool(true)\nbool(true)\nstring(5) \"0.1.0\"\n\
+                WhpTest\\greet,WhpTest\\shout,WhpTest\\kinds,WhpTest\\tally,WhpTest\\fail,WhpTest\\nap,\
+                WhpTest\\live,WhpTest\\warn,WhpTest\\oops\n\
+                bool(true)\nbool(false)\n";
+    assert_eq!((out.as_str(), status), (want, Some(0)), "{err}");
+}
+
+/// `whp-test-host run -m` lists the plugin's extension among the base's, sorted as `php -m`
+/// sorts.
+#[test]
+fn run_m_lists_the_plugin() {
+    let out = Command::new(env!("CARGO_BIN_EXE_whp-test-host"))
+        .args(["run", "-m"])
+        .output()
+        .unwrap();
+    let want = "[PHP Modules]\nCore\ndate\nhash\njson\nlexbor\npcre\nrandom\nReflection\nSPL\n\
+                standard\nuri\nwhp_test\nZend OPcache\n\n[Zend Modules]\nZend OPcache\n\n";
+    assert_eq!(String::from_utf8_lossy(&out.stdout), want);
+    assert_eq!(out.status.code(), Some(0));
+}

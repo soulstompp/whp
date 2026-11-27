@@ -403,23 +403,52 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// `foreach` over `v`, popped, where it is a `Traversable` object: an `Iterator` walked
     /// from `rewind()`, or an `IteratorAggregate`'s iterator. Gives back whether it was one.
     pub(super) fn own_walk(&mut self, v: Value, line: u32) -> Result<bool, Refusal> {
+        self.own_walk_of(v, None, line)
+    }
+
+    /// As [`Machine::own_walk`], where `aggregate` is the `IteratorAggregate` whose
+    /// `getIterator()` gave `v`, held by the walk until its first `valid()` has answered.
+    fn own_walk_of(
+        &mut self,
+        v: Value,
+        aggregate: Option<Value>,
+        line: u32,
+    ) -> Result<bool, Refusal> {
         if let Some(o) = self.own_object(v, b"iterator") {
+            let keeper = self.keeper();
             self.walks.push(Walk {
                 on: On::Iter(o),
                 pos: 0,
                 cell: None,
+                keeper: Some(keeper),
+                aggregate,
             });
             self.dup(Value::Object(o));
             self.call_own(b"rewind", 0, false, line)?;
             return Ok(true);
         }
         if self.own_object(v, b"iteratoraggregate").is_some() {
+            if let Some(a) = aggregate {
+                self.blocks.release_temp(a);
+            }
+            // The walk holds the aggregate under its call, beside the call's own holder.
             self.stack.push(v);
+            self.dup(v);
             self.after(Then::Aggregate, line);
             self.call_own(b"getiterator", 0, true, line)?;
             return Ok(true);
         }
+        if let Some(a) = aggregate {
+            self.blocks.release_temp(a);
+        }
         Ok(false)
+    }
+
+    /// The object PHP makes for a walk over an `Iterator`, once it has the iterator: nothing
+    /// reaches it, and it takes an id as any object made does.
+    fn keeper(&mut self) -> ObjRef {
+        let d = self.blocks.depth();
+        self.blocks.new_object(&STD_CLASS, Vec::new(), d)
     }
 
     /// What `foreach` by reference over `v` meets where it is a `Traversable` object.
@@ -579,6 +608,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// `rewind()`.
     fn collect_from(&mut self, it: Value, c: Collecting, line: u32) -> Result<(), Refusal> {
         if self.own_object(it, b"iterator").is_some() {
+            // The object PHP makes for the walk, under what is being made, goes after the
+            // iterator and before the argument.
+            let keeper = self.keeper();
+            let at = self.stack.len() - 1;
+            self.stack.insert(at, Value::Object(keeper));
             self.stack.push(it);
             self.dup(it);
             self.after(Then::Collect(c, Stage::Moved), line);
@@ -729,7 +763,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             Then::Aggregate => {
                 let it = self.pop();
-                if !self.own_walk(it, line)? {
+                let aggregate = self.pop();
+                if !self.own_walk_of(it, Some(aggregate), line)? {
                     self.blocks.release_temp(it);
                     return Err(Refusal::at(NOT_TRAVERSABLE, line));
                 }
@@ -744,6 +779,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 let r = self.pop();
                 let valid = truthy(&self.blocks, r, line);
                 self.blocks.release_temp(r);
+                // An aggregate the walk holds goes once the first `valid()` has answered.
+                if let Some(a) = self.walks.last_mut().and_then(|w| w.aggregate.take()) {
+                    self.blocks.release_temp(a);
+                }
                 if !valid? {
                     self.frame().pc = w.end as usize;
                     return Ok(Flow::Go);
@@ -833,10 +872,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 let valid = truthy(&self.blocks, r, line);
                 self.blocks.release_temp(r);
                 if !valid? {
-                    // The iterator goes, then the argument, and what was made is the answer.
+                    // The iterator goes, then the object PHP made for the walk, then the
+                    // argument, and what was made is the answer.
                     let it = self.pop();
                     self.blocks.release_temp(it);
                     let made = self.pop();
+                    let keeper = self.pop();
+                    self.blocks.release_temp(keeper);
                     let arg = self.pop();
                     self.blocks.release_temp(arg);
                     // A spread passes what the walk gave.

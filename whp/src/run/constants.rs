@@ -202,6 +202,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 if literal(name).is_some() {
                     return Ok(Value::Bool(true));
                 }
+                // A constant of an extension whp lacks is none, by whp's own truth.
+                if builtins::php_lacks(name) {
+                    return Ok(Value::Bool(false));
+                }
                 return match builtins::php_defines(name, self.served_constants()) {
                     Ok(b) => Ok(Value::Bool(b)),
                     Err(why) => Err(Refusal::at(why, line)),

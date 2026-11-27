@@ -1,0 +1,43 @@
+loaded:
+Core
+date
+lexbor
+pcre
+uri
+json
+hash
+SPL
+Zend OPcache
+standard
+random
+Reflection
+loaded(false):
+Core
+date
+lexbor
+pcre
+uri
+json
+hash
+SPL
+Zend OPcache
+standard
+random
+Reflection
+zend:
+Zend OPcache
+PHP_VERSION 8.5.13
+phpversion() 8.5.13
+phpversion(null) 8.5.13
+Core           true '8.5.13'
+date           true '8.5.13'
+lexbor         true '8.5.13'
+pcre           true '8.5.13'
+uri            true '8.5.13'
+json           true '8.5.13'
+hash           true '8.5.13'
+SPL            true '8.5.13'
+Zend OPcache   true '8.5.13'
+standard       true '8.5.13'
+random         true '8.5.13'
+Reflection     true '8.5.13'
