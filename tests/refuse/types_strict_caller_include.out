@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: cd_i(): Argument #1 ($x) must be of type int, string given, called in @@WHP_CORPUS@@/types_strict_caller_include.php on line 6 and defined in @@WHP_CORPUS@@/inc/types_coercive_defs_inc.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/types_strict_caller_include.php(6): cd_i('5')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/inc/types_coercive_defs_inc.php on line 2
