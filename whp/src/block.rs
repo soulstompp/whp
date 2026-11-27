@@ -802,6 +802,9 @@ pub struct Blocks {
     /// What `__debugInfo` gave for each argument of the `var_dump` or `print_r` about to run, by
     /// position: none for an argument with no `__debugInfo`.
     debug: Vec<Option<ArrayRef>>,
+    /// The Rust state of each object of a plugin's class, by the object's place: freed with the
+    /// object.
+    states: HashMap<u32, Box<dyn std::any::Any + Send>>,
 }
 
 impl Blocks {
@@ -844,7 +847,27 @@ impl Blocks {
             typed_refs: Vec::new(),
             strict: false,
             debug: Vec::new(),
+            states: HashMap::new(),
         }
+    }
+
+    /// Gives object `o`, of a plugin's class, its Rust state, in place of any it held.
+    pub fn set_state(&mut self, o: ObjRef, state: Box<dyn std::any::Any + Send>) {
+        self.object(o);
+        self.states.insert(o.index, state);
+    }
+
+    /// Takes the Rust state of object `o` out, for a call of its class's to run on; the call
+    /// gives it back with [`Blocks::set_state`].
+    pub fn take_state(&mut self, o: ObjRef) -> Option<Box<dyn std::any::Any + Send>> {
+        self.object(o);
+        self.states.remove(&o.index)
+    }
+
+    /// Whether object `o` holds Rust state.
+    pub fn has_state(&self, o: ObjRef) -> bool {
+        self.object(o);
+        self.states.contains_key(&o.index)
     }
 
     /// The error the last `json_encode` left: 0 where it had none.
@@ -1402,6 +1425,9 @@ impl Blocks {
     /// Frees the place of an object whose properties have gone.
     fn free_place(&mut self, o: ObjRef) {
         self.forget_root(collect::Root::Object(o));
+        if !self.states.is_empty() {
+            self.states.remove(&o.index);
+        }
         if !self.cleared.is_empty() {
             self.cleared.retain(|&(c, _)| c != o);
         }

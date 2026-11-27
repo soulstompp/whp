@@ -173,6 +173,8 @@ impl Write for Frames {
 #[derive(Clone, Copy)]
 pub struct Server {
     pub store: &'static FileStore,
+    /// The plugins compiled in, which every request has.
+    pub plugins: &'static whp::plugin::Host,
     pub addr: SocketAddr,
     pub env: &'static [(Vec<u8>, Vec<u8>)],
     #[cfg(feature = "round")]
@@ -674,6 +676,7 @@ async fn answer(
     let (to, frames) = unbounded_channel();
     let mut sink = Frames::new(to, req.method() == Method::HEAD);
     let store = server.store;
+    let plugins = server.plugins;
     let dir = temp_dir(server.env);
     let body = req.into_body();
     let request = async move {
@@ -698,7 +701,7 @@ async fn answer(
         let result = match read {
             Ok(()) => {
                 let fill = host::Fill::Http(Box::new(given));
-                match host::run(store, entry, &mut sink, fill).await {
+                match host::run(store, plugins, entry, &mut sink, fill).await {
                     Ok(mut served) => {
                         served.waits += waited;
                         Ok(served)

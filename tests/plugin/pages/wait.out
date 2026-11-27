@@ -1,0 +1,13 @@
+before
+20
+between
+RuntimeException: late
+0 4
+1 5
+2 6
+51
+WhpTest\nap(): Argument #1 ($ms) must be greater than or equal to 0
+NAP 44
+NAP 42
+after
+Counter at 6 goes

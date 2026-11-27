@@ -44,13 +44,19 @@
 //!             let loaded = store.load(&path, &from_dir, &cwd).map_err(|r| request.failed(r));
 //!             request.loaded(loaded.unwrap());
 //!         }
+//!         // A plugin's wait: a host with a runtime polls it and hands back its answer.
+//!         Step::Wait(Wait::Later(later)) => panic!("{} waits on a runtime", later.function()),
 //!     }
 //! }
 //! assert_eq!(out, b"<p>Hello, world</p>\n");
 //! ```
 //!
+//! Plugins are Rust crates compiled into a host with whp, through [`plugin`], the one part of
+//! whp a plugin uses: their functions and classes a page calls as it calls PHP's own.
+//!
 //! The `whp-tokio` crate is the host on the tokio stack, the `whp` command: `whp run` runs a page
-//! from the command line, and `whp serve` serves a directory's pages over HTTP.
+//! from the command line, and `whp serve` serves a directory's pages over HTTP. Its library
+//! builds the same command with plugins compiled in.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -68,6 +74,7 @@ mod names;
 mod number;
 mod opcache;
 mod parse;
+pub mod plugin;
 mod print;
 mod run;
 mod store;

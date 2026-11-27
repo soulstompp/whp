@@ -1,0 +1,27 @@
+[package]
+name = "whp-test-plugin"
+description = "whp's own test plugin: a function, a class with Rust state and a destructor, a constant, a setting, a throw, a warning and a wait, each page of it held to a plain-PHP twin on PHP's own binary."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "whp-test-host"
+path = "src/main.rs"
+doc = false
+
+[features]
+round = ["whp-tokio/round"]
+count = ["whp/count"]
+
+[dependencies]
+whp = { path = "../../whp" }
+whp-tokio = { path = "../../whp-tokio" }
+tokio = { version = "1", features = ["time", "rt"] }

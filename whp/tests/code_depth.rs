@@ -49,6 +49,7 @@ fn run(source: String) -> (Vec<u8>, Option<Refusal>) {
                     Ok(Step::Done(_)) => break None,
                     Ok(Step::Wait(Wait::Sleep(_))) => {}
                     Ok(Step::Wait(Wait::Page { .. })) => panic!("the page includes nothing"),
+                    Ok(Step::Wait(Wait::Later(_))) => panic!("no plugin is compiled in"),
                     Err(r) => break Some(r),
                 }
             };

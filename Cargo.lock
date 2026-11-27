@@ -203,6 +203,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "whp-test-plugin"
+version = "0.0.1"
+dependencies = [
+ "tokio",
+ "whp",
+ "whp-tokio",
+]
+
+[[package]]
 name = "whp-tokio"
 version = "0.0.1"
 dependencies = [

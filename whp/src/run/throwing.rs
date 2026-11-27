@@ -183,7 +183,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         line: u32,
     ) -> Result<(), Refusal> {
         let top = self.frames.len() - 1;
-        let page = self.frames[top].page;
+        let (page, at) = self.thrown_at(top, line);
         let d = self.blocks.depth();
         let trace = self.blocks.new_array(d);
         let key = |k: &'static [u8]| Key::Str(Str::Page(k));
@@ -191,7 +191,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             let entry = self.blocks.new_array(d);
             self.blocks
                 .set(entry, key(b"file"), Value::Str(Str::Page(&page.path)), line)?;
-            self.blocks.set(entry, key(b"line"), Value::Int(line as i64), line)?;
+            self.blocks.set(entry, key(b"line"), Value::Int(at as i64), line)?;
             self.blocks
                 .set(entry, key(b"function"), Value::Str(Str::Page(name)), line)?;
             if let Some(class) = class {
@@ -293,7 +293,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let file = Value::Str(Str::Page(&page.path));
         self.blocks.write(At::Declared(o, throwables::FILE), file, line)?;
         self.blocks
-            .write(At::Declared(o, throwables::LINE), Value::Int(line as i64), line)?;
+            .write(At::Declared(o, throwables::LINE), Value::Int(at as i64), line)?;
         self.blocks
             .write(At::Declared(o, throwables::TRACE), Value::Array(trace), line)
     }

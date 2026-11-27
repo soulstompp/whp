@@ -1,0 +1,20 @@
+ArgumentCountError: WhpTest\greet() expects at least 1 argument, 0 given
+ArgumentCountError: WhpTest\greet() expects at most 2 arguments, 3 given
+TypeError: WhpTest\greet(): Argument #1 ($name) must be of type string, array given
+TypeError: WhpTest\greet(): Argument #2 ($times) must be of type int, string given
+ValueError: WhpTest\greet(): Argument #2 ($times) must be greater than 0
+TypeError: WhpTest\kinds(): Argument #4 ($s) must be of type ?string, array given
+ArgumentCountError: WhpTest\kinds() expects at least 3 arguments, 2 given
+TypeError: WhpTest\tally(): Argument #1 ($words) must be of type array, string given
+ValueError: WhpTest\tally(): Argument #1 ($words) must hold only strings and ints
+ArgumentCountError: WhpTest\live() expects exactly 0 arguments, 1 given
+RuntimeException: boom
+7
+ArgumentCountError: WhpTest\Counter::__construct() expects at most 1 argument, 2 given
+TypeError: WhpTest\Counter::__construct(): Argument #1 ($start) must be of type int, array given
+TypeError: WhpTest\Counter::add(): Argument #1 ($by) must be of type int, string given
+ArgumentCountError: WhpTest\Counter::value() expects exactly 0 arguments, 1 given
+10
+1
+end
+Counter at 10 goes

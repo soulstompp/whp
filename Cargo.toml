@@ -1,5 +1,5 @@
 [workspace]
-members = ["whp", "whp-tokio"]
+members = ["whp", "whp-tokio", "tests/plugin"]
 resolver = "3"
 
 [workspace.lints.rust]

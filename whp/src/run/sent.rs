@@ -21,6 +21,9 @@ const EXTRA_BY_REF: &str = "a named argument a variadic parameter taken by refer
 /// What a named argument to one of an enum's own methods meets.
 const ENUM_NAMED: &str = "a named argument to one of an enum's own methods";
 
+/// What a named argument to a plugin's function or method meets.
+const PLUGIN_NAMED: &str = "a named argument to a plugin's function or method";
+
 /// What a named argument to a built-in whose signature whp does not hold meets.
 const UNHELD_NAMED: &str = "a named argument to a built-in whose parameters whp does not name";
 
@@ -157,6 +160,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Callee::Hooked { .. } => Goes::Extra,
             Callee::NoCtor => Goes::Unknown,
             Callee::Enum(..) => Goes::Unheld(ENUM_NAMED),
+            Callee::Plugin(_) | Callee::PluginMethod => Goes::Unheld(PLUGIN_NAMED),
             _ => match builtins::named(p.name, name) {
                 Some(Ok(n)) => Goes::At(n as u32),
                 Some(Err(true)) => Goes::NoUnknown,

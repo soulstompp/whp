@@ -1,0 +1,5 @@
+before
+
+Warning: WhpTest\warn(): careful in /w/body.php on line 90
+bool(true)
+after

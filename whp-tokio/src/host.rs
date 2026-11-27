@@ -2,22 +2,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! One request on the tokio stack: each wait the request hands back is an await, so its thread
-//! runs other requests meanwhile, and the page's bytes so far go out at every wait.
+//! runs other requests meanwhile, and the page's bytes so far go out at every wait. A plugin's
+//! wait is its future, awaited inside the request's task on the stack's own runtime, and dropped
+//! with the request if the request goes first.
 
 use std::io::Write;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use whp::plugin::Host;
 use whp::{CommandLine, HttpRequest, Outcome, Page, Refusal, Request, Step, Store, Wait};
 
 use crate::store::FileStore;
 
 /// What `whp run`'s command line gives each request of its page: the page's path and the
-/// arguments after it as written, and the environment as the process received it.
+/// arguments after it as written, the environment as the process received it, and the plugins
+/// compiled in.
 pub struct Given {
     pub path: Vec<u8>,
     pub args: Vec<Vec<u8>>,
     pub env: Vec<(Vec<u8>, Vec<u8>)>,
+    pub plugins: &'static Host,
 }
 
 impl Given {
@@ -84,7 +89,7 @@ pub async fn page(
             (p, 1)
         }
     };
-    match run(store, entry, sink, Fill::CommandLine(filled)).await {
+    match run(store, given.plugins, entry, sink, Fill::CommandLine(filled)).await {
         Ok(mut served) => {
             served.waits += waited;
             Ok(served)
@@ -104,9 +109,11 @@ pub enum Fill {
 
 /// Runs `entry` to its end, writing it to `sink`: filled as the command line gives it, its
 /// working directory the store's root; or served by `whp serve`, filled from the HTTP request,
-/// its working directory its own directory, as PHP's server has it.
+/// its working directory its own directory, as PHP's server has it. The request has the
+/// plugins compiled in.
 pub async fn run(
     store: &'static FileStore,
+    plugins: &'static Host,
     entry: &'static Page,
     sink: &mut (dyn Write + Send),
     filled: Fill,
@@ -114,6 +121,7 @@ pub async fn run(
     let mut waits = 0;
     let refused = |refusal: Refusal, waits: u64| Refused { refusal, waits };
     let mut request = Request::new(store, entry);
+    request.plugins(plugins);
     match filled {
         Fill::CommandLine(given) => {
             request.command_line(given);
@@ -143,6 +151,7 @@ pub async fn run(
                             .map_err(|r| refused(request.failed(r), waits))?;
                         request.loaded(page);
                     }
+                    Wait::Later(later) => request.answered(later.await),
                 }
             }
         }

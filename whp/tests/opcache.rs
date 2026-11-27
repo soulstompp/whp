@@ -45,6 +45,7 @@ fn request(page: &'static Page, served: bool) -> (String, Result<u8, Refusal>) {
             Ok(Step::Done(o)) => break Ok(o.status),
             Ok(Step::Wait(Wait::Sleep(_))) => {}
             Ok(Step::Wait(Wait::Page { .. })) => panic!("an include"),
+            Ok(Step::Wait(Wait::Later(_))) => panic!("no plugin is compiled in"),
             Err(e) => break Err(e),
         }
     };

@@ -164,6 +164,7 @@ fn run_page(
                     .map_err(|r| request.failed(r))?;
                 request.loaded(loaded);
             }
+            Step::Wait(Wait::Later(_)) => panic!("no plugin is compiled in"),
         }
     }
 }
@@ -590,6 +591,7 @@ fn an_id_opcache_moves_is_refused_only_where_the_request_is_served() {
             Ok(whp::Step::Done(_)) => panic!("a served page ran to its end"),
             Ok(whp::Step::Wait(whp::Wait::Sleep(_))) => {}
             Ok(whp::Step::Wait(whp::Wait::Page { .. })) => panic!("an include"),
+            Ok(whp::Step::Wait(whp::Wait::Later(_))) => panic!("no plugin is compiled in"),
             Err(r) => break r,
         }
     };

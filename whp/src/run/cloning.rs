@@ -33,8 +33,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let props = with.then(|| self.pop());
         let v = self.pop();
         let thrown = match (v, props) {
+            // An enum's case, and an object of a plugin's class, whose Rust state PHP cannot copy.
             (Value::Object(o), _)
-                if self.blocks.class_of(o).kin.kind == ClassKind::Enum =>
+                if self.blocks.class_of(o).kin.kind == ClassKind::Enum
+                    || self.plugin_class(self.blocks.class_of(o)) =>
             {
                 let mut m = b"Trying to clone an uncloneable object of class ".to_vec();
                 m.extend_from_slice(&self.blocks.class_of(o).name);

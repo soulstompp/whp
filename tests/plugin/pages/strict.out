@@ -1,0 +1,31 @@
+array(4) {
+  [0]=>
+  int(1)
+  [1]=>
+  float(2)
+  [2]=>
+  bool(false)
+  [3]=>
+  NULL
+}
+array(4) {
+  [0]=>
+  int(1)
+  [1]=>
+  float(2.5)
+  [2]=>
+  bool(true)
+  [3]=>
+  string(4) "text"
+}
+TypeError: WhpTest\kinds(): Argument #1 ($i) must be of type int, string given
+TypeError: WhpTest\kinds(): Argument #2 ($f) must be of type float, string given
+TypeError: WhpTest\kinds(): Argument #3 ($b) must be of type bool, int given
+TypeError: WhpTest\kinds(): Argument #4 ($s) must be of type ?string, int given
+TypeError: WhpTest\greet(): Argument #1 ($name) must be of type string, int given
+TypeError: WhpTest\greet(): Argument #1 ($name) must be of type string, null given
+TypeError: WhpTest\Counter::add(): Argument #1 ($by) must be of type int, string given
+TypeError: WhpTest\Counter::__construct(): Argument #1 ($start) must be of type int, string given
+3
+1
+Counter at 3 goes

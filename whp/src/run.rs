@@ -20,6 +20,7 @@ mod enums;
 mod magic;
 mod members;
 mod opcache;
+mod plugins;
 mod sent;
 mod throwing;
 mod traces;
@@ -94,7 +95,7 @@ pub struct Outcome {
 }
 
 /// What a request waits on before it can go on.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum Wait {
     /// `sleep()` or `usleep()`: the request waits this long.
     Sleep(Duration),
@@ -108,10 +109,14 @@ pub enum Wait {
         /// The request's working directory, where PHP looks for a relative path first.
         cwd: Vec<u8>,
     },
+    /// A plugin's call that waits: the host polls the future to its end on its own runtime,
+    /// hands the request its answer ([`Request::answered`]), and resumes the request, which
+    /// goes on with the call's value or throws what it threw.
+    Later(crate::plugin::Later),
 }
 
 /// Where a request stands after it ran: waiting, or done.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum Step {
     /// It waits on this; its page so far has gone to the sink.
     Wait(Wait),
@@ -253,6 +258,18 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
         self.machine.loaded = Some(page);
     }
 
+    /// Gives the request the plugins its host compiled in, before it first runs: their
+    /// functions, classes and constants are the page's to use as PHP's own are.
+    pub fn plugins(&mut self, host: &'static crate::plugin::Host) {
+        self.machine.plugins = Some(host);
+    }
+
+    /// Hands the request the answer of the plugin's future it waited on ([`Wait::Later`]):
+    /// when it resumes, the call gives that value, or throws that throwable.
+    pub fn answered(&mut self, answer: Result<crate::plugin::Data, crate::plugin::Throw>) {
+        self.machine.answer = Some(answer);
+    }
+
     /// Audits every array's, every cell's and every object's holder count as the request runs:
     /// after each of its first 20,000 instructions, every 1,000th to a million, and every
     /// 100,000th past it. A count that differs from the holders found stops the request with a
@@ -273,33 +290,50 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
             _ => r,
         }
     }
+
+    /// Runs the request to its end on the calling thread, writing its page to `sink`: each
+    /// sleep blocks the thread, and each page is loaded from the request's store where the
+    /// request waits for it. It has no runtime to poll a plugin's wait on, and refuses one by the
+    /// plugin's call, at its line.
+    pub fn finish(mut self, sink: &mut dyn Write) -> Result<Outcome, Refusal> {
+        loop {
+            match self.resume(sink)? {
+                Step::Done(outcome) => return Ok(outcome),
+                Step::Wait(Wait::Sleep(d)) => std::thread::sleep(d),
+                Step::Wait(Wait::Page {
+                    path,
+                    from_dir,
+                    cwd,
+                }) => {
+                    let page = self
+                        .machine
+                        .store
+                        .load(&path, &from_dir, &cwd)
+                        .map_err(|r| self.failed(r))?;
+                    self.loaded(page);
+                }
+                Step::Wait(Wait::Later(later)) => {
+                    let what = format!(
+                        "a wait of the plugin's {}(), which a request run on its own thread has \
+                         no runtime to poll",
+                        later.function()
+                    );
+                    return Err(self.failed(Refusal::at(what, 0)));
+                }
+            }
+        }
+    }
 }
 
-/// Runs `entry` as one request to its end, writing its page to `sink`: each sleep blocks the
-/// thread, and each page is loaded where the request waits for it. No host fills its
-/// superglobals ([`Request::command_line`]).
+/// Runs `entry` as one request to its end, writing its page to `sink`, as
+/// [`Request::finish`] runs it: each sleep blocks the thread, and each page is loaded where the
+/// request waits for it. No host fills its superglobals ([`Request::command_line`]).
 pub fn run<S: Store + ?Sized>(
     store: &S,
     entry: &'static Page,
     sink: &mut dyn Write,
 ) -> Result<Outcome, Refusal> {
-    let mut request = Request::new(store, entry);
-    loop {
-        match request.resume(sink)? {
-            Step::Done(outcome) => return Ok(outcome),
-            Step::Wait(Wait::Sleep(d)) => std::thread::sleep(d),
-            Step::Wait(Wait::Page {
-                path,
-                from_dir,
-                cwd,
-            }) => {
-                let page = store
-                    .load(&path, &from_dir, &cwd)
-                    .map_err(|r| request.failed(r))?;
-                request.loaded(page);
-            }
-        }
-    }
+    Request::new(store, entry).finish(sink)
 }
 
 /// The first number of calls in progress at which PHP 8.5.13 runs out of its default
@@ -436,6 +470,11 @@ enum Callee {
     /// `sleep()` or `usleep()`.
     Waits,
     Builtin(builtins::Builtin),
+    /// A plugin's function, by its place among its host's.
+    Plugin(u32),
+    /// The call the page whp wrote for a plugin's class makes in each of its methods, to the
+    /// class's Rust method of the same name.
+    PluginMethod,
     /// One of PHP's that takes its first argument by reference, by its lowercased name.
     ByRef(builtins::ByRef, &'static [u8]),
     /// One of PHP's that may name a class by a string.
@@ -648,6 +687,11 @@ struct Machine<'s, S: Store + ?Sized> {
     fasts: Vec<Fast>,
     /// What OPcache does to the request in PHP's server, where `whp serve` serves it.
     opcache: opcache::Opcache,
+    /// The plugins the request's host compiled in.
+    plugins: Option<&'static crate::plugin::Host>,
+    /// The plugin's call the request waits on, and the answer its host handed it.
+    later: Option<plugins::Waiting>,
+    answer: Option<Result<crate::plugin::Data, crate::plugin::Throw>>,
     /// Whether the holder counts are audited as the request runs, and the instructions it ran.
     #[cfg(feature = "count")]
     audits: bool,
@@ -997,6 +1041,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             caught: None,
             fasts: Vec::new(),
             opcache: opcache::Opcache::new(opcache::ENABLE_CLI),
+            plugins: None,
+            later: None,
+            answer: None,
             #[cfg(feature = "count")]
             audits: false,
             #[cfg(feature = "count")]
@@ -1044,6 +1091,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if builtins::php_has(&f.key) {
             return refused(format!(
                 "declaring {}(), which PHP already has",
+                String::from_utf8_lossy(&f.name)
+            ));
+        }
+        if self.plugin_function(&f.key).is_some() {
+            return refused(format!(
+                "declaring {}(), which a plugin compiled in has",
                 String::from_utf8_lossy(&f.name)
             ));
         }
@@ -1666,6 +1719,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             self.started = true;
             let entry = self.frames[0].page;
             self.fill().map_err(|r| r.in_file(&entry.path))?;
+            self.plugins_begin();
             self.superglobals_of(entry);
             // The request's variables are walked at its end in the order they were made, the
             // superglobals first, then the entry page's in the order its code first names them,
@@ -1677,6 +1731,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 .map_err(|r| r.in_file(&entry.path))?;
             self.included.insert(&entry.path);
         }
+        // A plugin's call that waited goes on with its future's answer.
+        self.plugin_resumed()?;
         loop {
             let top = self.frames.last().copied();
             let (end_page, end_line) = self.end_at.expect("a request started");
@@ -2423,10 +2479,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 global,
                 spelled,
             } => {
+                let plugin = self.plugin_function(name(key));
                 let (callee, found) = match self.functions.get(name(key)) {
                     Some(&(page, func)) => {
                         self.shared_lookup(f.page, name(key), line)?;
                         (Callee::Own(page, func), name(key))
+                    }
+                    // A plugin's function in the namespace is found as PHP finds a built-in's.
+                    None if plugin.is_some() => {
+                        (Callee::Plugin(plugin.expect("a plugin's function")), name(key))
                     }
                     None => {
                         let callee = self.find(name(global), name(spelled), line)?;
@@ -2633,14 +2694,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 if let Some(d) = debugged {
                     self.drop_debugged(d);
                 }
-                if let Some(w) = called? {
-                    return Ok(Flow::Wait(w));
-                }
+                let called = called?;
                 if !self.printed.is_empty() {
                     self.out_bytes += self.printed.len() as u64;
                     sink.write_all(&self.printed)
                         .map_err(|e| Refusal::at(format!("writing the page out: {e}"), line))?;
                     self.printed.clear();
+                }
+                if let Some(w) = called {
+                    return Ok(Flow::Wait(w));
                 }
             }
             Op::Return => return self.ret(None, line),
@@ -4800,6 +4862,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if let Some(&(page, func)) = self.functions.get(key) {
             return Ok(Callee::Own(page, func));
         }
+        if let Some(n) = self.plugin_function(key) {
+            return Ok(Callee::Plugin(n));
+        }
+        if key == crate::plugin::RESERVED && self.in_plugin_page() {
+            return Ok(Callee::PluginMethod);
+        }
         if builtins::waits(key) {
             return Ok(Callee::Waits);
         }
@@ -5126,7 +5194,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                             .unwrap_or(bytes)
                             .to_ascii_lowercase();
                         Ok(Value::Bool(
-                            self.functions.contains_key(&key[..]) || builtins::php_has(&key),
+                            self.functions.contains_key(&key[..])
+                                || builtins::php_has(&key)
+                                || self.plugin_function(&key).is_some(),
                         ))
                     }
                     _ => Err(Refusal::at("function_exists() given other than one string", line)),
@@ -5221,6 +5291,18 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 Ok(None)
             }
             Callee::Waits => self.wait(key, argc, line),
+            Callee::Plugin(n) => {
+                for (_, c) in cells {
+                    self.blocks.release_cell(c);
+                }
+                self.plugin_call(n, at, line)
+            }
+            Callee::PluginMethod => {
+                for (_, c) in cells {
+                    self.blocks.release_cell(c);
+                }
+                self.plugin_method_call(at, line)
+            }
             Callee::Collect => {
                 if argc != 0 {
                     return Err(Refusal::at(

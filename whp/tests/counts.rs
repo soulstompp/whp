@@ -77,6 +77,7 @@ fn audited(store: &Files, page: &Path, dir: &Path) {
                 Err(_) => return,
             },
             Ok(Step::Wait(Wait::Sleep(_))) => {}
+            Ok(Step::Wait(Wait::Later(_))) => panic!("no plugin is compiled in"),
             Ok(Step::Done(_)) | Err(_) => return,
         }
     }

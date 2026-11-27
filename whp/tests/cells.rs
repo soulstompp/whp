@@ -127,6 +127,7 @@ fn cells_at_end(page: &Path) -> usize {
                 request.loaded(Disk.load(&path, &from_dir, &cwd).expect("the page compiles"))
             }
             whp::Step::Wait(whp::Wait::Sleep(_)) => {}
+            whp::Step::Wait(whp::Wait::Later(_)) => panic!("no plugin is compiled in"),
         }
     }
 }
