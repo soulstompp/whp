@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use whp::{Page, Refusal, Store, compile_page};
+use whp::plugin::Host;
+use whp::{Page, Refusal, Store};
 
 /// A page as a request names it: its path as written, the directory of the page naming it, and
 /// the request's working directory.
@@ -22,6 +23,8 @@ type Named = (Vec<u8>, Vec<u8>, Vec<u8>);
 /// filesystem. Its root is the directory `whp serve` serves, or the working directory of `whp run`.
 pub struct FileStore {
     root: PathBuf,
+    /// The host whose plugins' classes the pages it compiles may extend.
+    plugins: &'static Host,
     kept: Mutex<HashMap<Named, &'static Page>>,
     by_path: Mutex<HashMap<PathBuf, &'static Page>>,
     reads: AtomicU64,
@@ -29,9 +32,10 @@ pub struct FileStore {
 }
 
 impl FileStore {
-    pub fn new(root: PathBuf) -> Self {
+    pub fn new(root: PathBuf, plugins: &'static Host) -> Self {
         FileStore {
             root,
+            plugins,
             kept: Mutex::default(),
             by_path: Mutex::default(),
             reads: AtomicU64::new(0),
@@ -107,7 +111,9 @@ impl Store for FileStore {
                     self.reads.fetch_add(1, Ordering::Relaxed);
                     self.bytes.fetch_add(source.len() as u64, Ordering::Relaxed);
                     let page: &'static Page = Box::leak(Box::new(
-                        compile_page(real.as_os_str().as_bytes(), &source)?.modified_at(modified),
+                        self.plugins
+                            .compile_page(real.as_os_str().as_bytes(), &source)?
+                            .modified_at(modified),
                     ));
                     by_path.insert(real, page);
                     page

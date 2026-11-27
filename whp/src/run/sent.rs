@@ -9,6 +9,7 @@
 use super::*;
 use crate::builtins::Left;
 use crate::compile::NAMED;
+use crate::plugin::Target;
 use crate::types;
 
 /// What a spread meets that would pass an argument to a parameter taken by reference: PHP passes
@@ -160,7 +161,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Callee::Hooked { .. } => Goes::Extra,
             Callee::NoCtor => Goes::Unknown,
             Callee::Enum(..) => Goes::Unheld(ENUM_NAMED),
-            Callee::Plugin(_) | Callee::PluginMethod => Goes::Unheld(PLUGIN_NAMED),
+            Callee::Plugin(n) => self.plugin_goes(Target::Function(n), name),
+            Callee::PluginMethod => match self.plugin_method_target() {
+                Some(t) => self.plugin_goes(t, name),
+                None => Goes::Unheld(PLUGIN_NAMED),
+            },
             _ => match builtins::named(p.name, name) {
                 Some(Ok(n)) => Goes::At(n as u32),
                 Some(Err(true)) => Goes::NoUnknown,
@@ -397,6 +402,54 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 | Callee::Enum(..)
         );
         let mut laid = shown.clone();
+        // A plugin's parameter passed nothing takes its default, or PHP throws inside the call.
+        let plugin = match callee {
+            Callee::Plugin(n) => Some(Target::Function(n)),
+            Callee::PluginMethod => self.plugin_method_target(),
+            _ => None,
+        };
+        if let Some(target) = plugin {
+            let host = self.plugins.expect("a host with plugins");
+            let (_, shown_name, params) = host.about(target);
+            let mut missing = None;
+            for &g in &gaps {
+                match params.get(g as usize).and_then(|p| p.default) {
+                    Some(d) => laid[g as usize] = super::plugins::scalar_value(d),
+                    None => {
+                        missing = Some(g);
+                        break;
+                    }
+                }
+            }
+            if let Some(g) = missing {
+                let param = params.get(g as usize).map_or("", |p| p.name);
+                let m = format!("{shown_name}(): Argument #{} (${param}) not passed", g + 1);
+                let r = Refusal::throws(b"ArgumentCountError", m, line);
+                let inside = match target {
+                    Target::Function(n) => Some((None, host.function_name(n), &shown[..])),
+                    _ => None,
+                };
+                self.throw_named(r, inside, line)?;
+                let p = self.pending.pop().expect("a found call");
+                for (_, c) in p.cells {
+                    self.blocks.release_cell_temp(c);
+                }
+                for v in shown.into_iter().chain(extra_values) {
+                    self.blocks.release_temp(v);
+                }
+                return Ok(());
+            }
+            self.stack.extend(laid);
+            self.stack.extend(extra_values);
+            s.settled = Some(Settled {
+                argc: s.count,
+                gaps: Vec::new(),
+                extras,
+            });
+            let p = self.pending.last_mut().expect("a found call");
+            p.sent = Some(s);
+            return Ok(());
+        }
         if !own {
             for &g in &gaps {
                 let n = g as usize;
@@ -458,5 +511,18 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let p = self.pending.last_mut().expect("a found call");
         p.sent = Some(s);
         Ok(())
+    }
+}
+
+impl<S: Store + ?Sized> Machine<'_, S> {
+    /// Where the name `name` sends an argument in a call of a plugin's function or method: to
+    /// the parameter of that name, which the plugin declares, or nowhere.
+    fn plugin_goes(&self, target: Target, name: &[u8]) -> Goes {
+        let host = self.plugins.expect("a host with plugins");
+        let (_, _, params) = host.about(target);
+        match params.iter().position(|p| p.name.as_bytes() == name) {
+            Some(k) => Goes::At(k as u32),
+            None => Goes::Unknown,
+        }
     }
 }

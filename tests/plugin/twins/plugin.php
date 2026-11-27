@@ -4,7 +4,7 @@
 namespace WhpTest\Twin;
 
 function call(string $f, int $min, int $max, array $a) {
-    counted($f, $min, $max, $a);
+    $a = prepared($f, $min, $max, $a);
     $g = 'WhpTest\\Inner\\' . $f;
     try {
         return $g(...$a);

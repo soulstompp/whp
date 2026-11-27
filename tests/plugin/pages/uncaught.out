@@ -1,0 +1,8 @@
+before
+
+Fatal error: Uncaught WhpTest\Oops: nobody caught it in /w/uncaught.php:5
+Stack trace:
+#0 /w/uncaught.php(5): WhpTest\oops('nobody caught i...', 'LATE')
+#1 /w/uncaught.php(7): inner('nobody caught i...')
+#2 {main}
+  thrown in /w/uncaught.php on line 5

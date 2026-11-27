@@ -8,12 +8,29 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use whp::plugin::{Answer, Args, Call, Data, Function, Host, Stop};
+use whp::plugin::{Answer, Args, Call, Class, Data, Function, Host, Method, Param, Stop};
 use whp::{Page, Refusal, Store, compile_page};
 
 /// The test plugin's pages.
 fn pages() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("pages")
+}
+
+/// The pages a throwable no one caught ends, with PHP's status.
+const UNCAUGHT: &[&str] = &["uncaught"];
+
+/// The directory the twins' outputs name their pages in: the oracle ran them from `/w`.
+const TWIN_DIR: &str = "/w";
+
+/// What a page gives with the pages' directory named as the oracle named its twin's.
+fn as_twin(out: &[u8]) -> String {
+    let dir = pages().canonicalize().unwrap();
+    String::from_utf8_lossy(out).replace(&*dir.to_string_lossy(), TWIN_DIR)
+}
+
+/// The status a page ends with on PHP's own binary.
+fn status_of(page: &str) -> i32 {
+    if UNCAUGHT.contains(&page) { 255 } else { 0 }
 }
 
 /// What `whp-test-host run <page>` writes, run from the pages' directory: stdout, stderr and its
@@ -41,16 +58,12 @@ fn every_page_gives_its_twin_s_bytes() {
         .filter(|n| n != "warn")
         .collect();
     names.sort();
-    assert!(names.len() >= 7, "the pages: {names:?}");
+    assert!(names.len() >= 13, "the pages: {names:?}");
     for name in names {
         let want = std::fs::read(pages().join(format!("{name}.out"))).unwrap();
         let (got, err, status) = run(&format!("{name}.php"));
-        assert_eq!(
-            String::from_utf8_lossy(&got),
-            String::from_utf8_lossy(&want),
-            "{name}: {err}"
-        );
-        assert_eq!(status, Some(0), "{name}: {err}");
+        assert_eq!(as_twin(&got), String::from_utf8_lossy(&want), "{name}: {err}");
+        assert_eq!(status, Some(status_of(&name)), "{name}: {err}");
     }
 }
 
@@ -177,6 +190,143 @@ fn a_plugin_takes_no_name_whp_has() {
     assert!(why.contains("whp_test cannot be compiled in"), "{why}");
 }
 
+/// A plugin's class another of the plugin's extends.
+struct Base {
+    n: i64,
+}
+
+impl Base {
+    fn value(&mut self, _: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
+        Ok(Data::Int(self.n).into())
+    }
+}
+
+impl Class for Base {
+    const NAME: &'static str = "Base";
+    const CONSTRUCTOR: &'static [Param] = &[Param::int("n")];
+    const METHODS: &'static [Method<Self>] = &[Method::new("value", &[], Base::value)];
+
+    fn construct(args: &Args, _: &mut Call<'_>) -> Result<Self, Stop> {
+        Ok(Base { n: args.int(0) })
+    }
+}
+
+/// A plugin's class extending `Base`, its state holding its parent's.
+struct Child {
+    base: Base,
+}
+
+impl Child {
+    fn twice(&mut self, _: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
+        Ok(Data::Int(self.base.n * 2).into())
+    }
+}
+
+impl Class for Child {
+    const NAME: &'static str = "Child";
+    const PARENT: Option<&'static str> = Some("Base");
+    const CONSTRUCTOR: &'static [Param] = &[Param::int("n")];
+    const METHODS: &'static [Method<Self>] = &[Method::new("twice", &[], Child::twice)];
+
+    fn construct(args: &Args, _: &mut Call<'_>) -> Result<Self, Stop> {
+        Ok(Child {
+            base: Base { n: args.int(0) },
+        })
+    }
+
+    fn parent_state(&mut self) -> Option<&mut (dyn std::any::Any + Send)> {
+        Some(&mut self.base)
+    }
+}
+
+whp::extension! {
+    /// An extension whose second class extends its first.
+    struct Family;
+    name: "family",
+    version: "1.0.0",
+    requires: [],
+    settings: [],
+    constants: [],
+    functions: [],
+    classes: [Base, Child],
+}
+
+/// A plugin's class extending another plugin's: the method it inherits runs on the parent's
+/// state its own holds.
+#[test]
+fn a_plugin_class_extends_a_plugin_class() {
+    let page = "<?php\n$c = new Child(4);\necho $c->value(), ' ', $c->twice(), ' ', get_parent_class($c), \"\\n\";\nvar_dump($c instanceof Base);\n";
+    let out = run_with(Host::new().with(Family), page).unwrap();
+    assert_eq!(String::from_utf8_lossy(&out), "4 8 Base\nbool(true)\n");
+}
+
+/// A class extending one no one compiled in.
+struct Orphan;
+
+impl Class for Orphan {
+    const NAME: &'static str = "Orphan";
+    const PARENT: Option<&'static str> = Some("Missing");
+}
+
+/// A class implementing an interface whp does not have.
+struct Json;
+
+impl Class for Json {
+    const NAME: &'static str = "Json";
+    const INTERFACES: &'static [&'static str] = &["JsonSerializable"];
+}
+
+whp::extension! {
+    /// An extension whose class extends a class no one compiled in.
+    struct Orphans;
+    name: "orphans",
+    version: "1.0.0",
+    requires: [],
+    settings: [],
+    constants: [],
+    functions: [],
+    classes: [Orphan],
+}
+
+whp::extension! {
+    /// An extension whose class implements an interface whp lacks.
+    struct Serial;
+    name: "serial",
+    version: "1.0.0",
+    requires: [],
+    settings: [],
+    constants: [],
+    functions: [],
+    classes: [Json],
+}
+
+/// A plugin's class extends only a throwable of PHP's or a plugin's class, and implements only
+/// PHP's interfaces whp has.
+#[test]
+fn a_plugin_class_names_only_what_whp_has() {
+    let orphan = std::panic::catch_unwind(|| Host::new().with(Orphans)).unwrap_err();
+    let why = orphan.downcast_ref::<String>().unwrap();
+    assert!(why.contains("Orphan extends Missing"), "{why}");
+    let serial = std::panic::catch_unwind(|| Host::new().with(Serial)).unwrap_err();
+    let why = serial.downcast_ref::<String>().unwrap();
+    assert!(why.contains("implements JsonSerializable"), "{why}");
+}
+
+/// A page's class extends a plugin's only on a page compiled for the host, and declares none of
+/// the plugin's methods again.
+#[test]
+fn a_page_class_extends_a_plugin_class_on_its_host_s_page() {
+    let page = "<?php\nclass Mine extends WhpTest\\Counter {}\n$m = new Mine(1);\necho $m->add();\n";
+    let plain = Host::new().with(whp_test_plugin::Test);
+    let r = run_with(plain, page).unwrap_err();
+    assert!(r.what.contains("not compiled for its host"), "{r}");
+    let host = Host::new().with(whp_test_plugin::Test);
+    let over = "<?php\nclass Mine extends WhpTest\\Counter {\n    public function add($by = 1) {}\n}\n";
+    let r = host.compile_page(b"/page.php", over.as_bytes()).unwrap_err();
+    assert!(r.what.contains("over a plugin's method"), "{r}");
+    assert_eq!(r.line, 3);
+}
+
 /// Built with whp's `count`: every holder of every page is counted exactly after each of its
 /// instructions, across each wait too, and each page still gives its twin's bytes.
 #[cfg(feature = "count")]
@@ -197,9 +347,9 @@ fn every_holder_count_is_exact_on_every_page() {
     for name in names {
         let path = pages().join(format!("{name}.php"));
         let source = std::fs::read(&path).unwrap();
-        let real = path.to_string_lossy().into_owned();
+        let real = path.canonicalize().unwrap().to_string_lossy().into_owned();
         let page: &'static Page =
-            Box::leak(Box::new(compile_page(real.as_bytes(), &source).unwrap()));
+            Box::leak(Box::new(host.compile_page(real.as_bytes(), &source).unwrap()));
         let store = Source(page);
         let mut request = whp::Request::new(&store, page);
         request.plugins(host);
@@ -216,6 +366,6 @@ fn every_holder_count_is_exact_on_every_page() {
             }
         }
         let want = std::fs::read(pages().join(format!("{name}.out"))).unwrap();
-        assert_eq!(String::from_utf8_lossy(&out), String::from_utf8_lossy(&want), "{name}");
+        assert_eq!(as_twin(&out), String::from_utf8_lossy(&want), "{name}");
     }
 }

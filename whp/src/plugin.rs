@@ -6,15 +6,22 @@
 //! A plugin is a Rust crate compiled into a host with whp. It declares one extension with
 //! [`extension!`](crate::extension): its name, its version, the extensions it requires, its
 //! settings, its constants, its functions and its classes. A host compiles it in with
-//! [`Host::with`] and gives the host to each request ([`crate::Request::plugins`]); a page then
-//! calls the extension's functions and makes objects of its classes as it calls any built-in.
+//! [`Host::with`], compiles its pages for it ([`Host::compile_page`]) and gives the host to each
+//! request ([`crate::Request::plugins`]); a page then calls the extension's functions, by
+//! position or by name, and uses its classes as it uses any built-in's.
+//!
+//! A plugin's class is as PHP's own classes are ([`Class`]): its constants, its properties, its
+//! methods and static methods, a parent among PHP's throwables or the plugins' classes, and
+//! PHP's interfaces, so `foreach`, `instanceof`, `catch`, `count()` and the printers answer as
+//! PHP does; a page's class may extend it. A throwable class of a plugin's is thrown by the
+//! plugin ([`Throw`]) and caught by the page as any throwable is.
 //!
 //! A plugin never holds a value of the request's: a call's arguments are read into Rust by PHP's
 //! parameter rules ([`Args`]), and what the call gives back is plain data ([`Data`]) the request
-//! copies in. An object of a plugin's class ([`Class`]) holds Rust state of the plugin's own,
-//! freed when PHP frees the object. A call that must wait gives back a future ([`Later`]); the
-//! request hands it to its host as a wait and resumes with its answer, so the thread runs other
-//! requests meanwhile.
+//! copies in. An object of a plugin's class holds Rust state of the plugin's own, freed when PHP
+//! frees the object. A call that must wait gives back a future ([`Later`]); the request hands it
+//! to its host as a wait and resumes with its answer, so the thread runs other requests
+//! meanwhile.
 //!
 //! ```
 //! use whp::plugin::{Answer, Args, Call, Data, Function, Host, Param, Stop};
@@ -50,7 +57,7 @@ use std::task::{Context, Poll};
 use crate::Refusal;
 use crate::block::Blocks;
 use crate::builtins;
-use crate::compile::{Class as Compiled, Page, compile_page};
+use crate::compile::{Class as Compiled, Page, Returns, compile_page};
 use crate::types::{self, Decided, Declared, Other};
 use crate::value::{Key as Held, Value};
 
@@ -76,6 +83,10 @@ const TAKEN: &str = "takes a name whp or a plugin compiled in has";
 
 /// The name the code whp writes for a plugin's class calls to reach the class's Rust methods.
 pub(crate) const RESERVED: &[u8] = b"__whp_plugin";
+
+/// What a method of a plugin's class meets on an object holding another class's state, none of
+/// whose parents' is the method's class's.
+const OTHER_STATE: &str = "a plugin's method called on an object holding another class's state";
 
 /// A value written in a declaration: a parameter's default, a constant's value.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -305,21 +316,32 @@ impl From<Data> for Answer {
     }
 }
 
-/// A new object of a plugin's class with the state it holds, made by [`Object::new`].
+/// A new object of a plugin's class with the state it holds, made by [`Object::new`], and the
+/// values its declared properties are given.
 pub struct Object {
     class: &'static str,
     type_id: TypeId,
     state: Box<dyn Any + Send>,
+    props: Vec<(&'static str, Data)>,
 }
 
 impl Object {
-    /// A new object of class `T`, holding `state`. PHP's `new` does not run for it.
+    /// A new object of class `T`, holding `state`. PHP's `new` does not run for it; each of its
+    /// properties holds its default until [`Object::with`] gives it a value.
     pub fn new<T: Class>(state: T) -> Self {
         Object {
             class: T::NAME,
             type_id: TypeId::of::<T>(),
             state: Box::new(state),
+            props: Vec::new(),
         }
+    }
+
+    /// The object with its property `name`, one its class declares or inherits, given `value`,
+    /// a value of the property's type, as PHP's own code sets one, read-only or not.
+    pub fn with(mut self, name: &'static str, value: Data) -> Self {
+        self.props.push((name, value));
+        self
     }
 }
 
@@ -415,28 +437,40 @@ impl Args {
     }
 }
 
-/// A PHP throwable a call throws: one of PHP's own classes whp has, by name, with a message and
-/// a code. It is thrown where the call was made, as a built-in throws.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A PHP throwable a call throws: one of PHP's own classes whp has, or a throwable class of a
+/// plugin compiled in, by name, with a message, a code and the values of its properties. It is
+/// thrown where the call was made, as a built-in throws.
+#[derive(Debug)]
 pub struct Throw {
     pub(crate) class: String,
     pub(crate) message: Vec<u8>,
     pub(crate) code: i64,
+    pub(crate) props: Vec<(&'static str, Data)>,
 }
 
 impl Throw {
-    /// A throwable of `class`, such as `"RuntimeException"` or `"ValueError"`, with `message`.
+    /// A throwable of `class`, such as `"RuntimeException"`, `"ValueError"` or a plugin's own
+    /// throwable class, with `message`.
     pub fn new(class: &str, message: impl Into<Vec<u8>>) -> Self {
         Throw {
             class: class.to_string(),
             message: message.into(),
             code: 0,
+            props: Vec::new(),
         }
     }
 
     /// The throwable with `code` as its code.
     pub fn code(self, code: i64) -> Self {
         Throw { code, ..self }
+    }
+
+    /// The throwable with its property `name`, one its class declares or inherits, given
+    /// `value`, set after its message and code: `code` given a string, as PHP's own code may
+    /// give it one, or a plugin's class's own property.
+    pub fn with(mut self, name: &'static str, value: Data) -> Self {
+        self.props.push((name, value));
+        self
     }
 }
 
@@ -686,6 +720,72 @@ impl Constant {
     }
 }
 
+/// A public property of a plugin's class, as PHP declares one of its own classes': its name,
+/// its type where it has one, whether it takes null, its default, and whether it is read-only.
+/// A typed property with no default starts uninitialized, as PHP's do; an untyped one starts
+/// null.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Property {
+    /// Its name, without `$`.
+    pub name: &'static str,
+    /// Its type, none for an untyped property.
+    pub ty: Option<Type>,
+    /// Whether its type takes null.
+    pub nullable: bool,
+    /// Its default.
+    pub default: Option<Scalar>,
+    /// Whether it is `readonly`: set by the plugin ([`Object::with`]) and never by a page.
+    pub readonly: bool,
+}
+
+impl Property {
+    /// A property of type `ty`, not taking null, with no default.
+    pub const fn new(name: &'static str, ty: Type) -> Self {
+        Property {
+            name,
+            ty: Some(ty),
+            nullable: false,
+            default: None,
+            readonly: false,
+        }
+    }
+
+    /// An untyped property, null by default.
+    pub const fn untyped(name: &'static str) -> Self {
+        Property {
+            name,
+            ty: None,
+            nullable: false,
+            default: None,
+            readonly: false,
+        }
+    }
+
+    /// The property's type taking null too.
+    pub const fn nullable(self) -> Self {
+        Property {
+            nullable: true,
+            ..self
+        }
+    }
+
+    /// The property with `default` as its default.
+    pub const fn or(self, default: Scalar) -> Self {
+        Property {
+            default: Some(default),
+            ..self
+        }
+    }
+
+    /// The property `readonly`.
+    pub const fn readonly(self) -> Self {
+        Property {
+            readonly: true,
+            ..self
+        }
+    }
+}
+
 /// A method of a plugin's class `T`: its name, its parameters, and its body, given the object's
 /// state.
 pub struct Method<T> {
@@ -708,27 +808,74 @@ impl<T> Method<T> {
     }
 }
 
-/// A class of a plugin's, whose objects each hold a `Self` as their state: made by its
-/// constructor when a page writes `new`, or given back by a call ([`Object::new`]), and freed
-/// when PHP frees the object, after its destructor, at PHP's moments. Its objects take no
-/// property, and PHP cannot clone them.
+/// A class of a plugin's, as PHP's own classes are: its constants, its properties, its methods
+/// and static methods, a parent and interfaces, its objects each holding a `Self` as their
+/// state. The state is made by its constructor when a page writes `new` (or `parent::__construct`
+/// in a class extending it), or given back by a call ([`Object::new`]), and freed when PHP frees
+/// the object, after its destructor, at PHP's moments. PHP cannot clone its objects, nor those
+/// of a class extending it.
+///
+/// A page's class may extend it, where the page is compiled for its host
+/// ([`Host::compile_page`]), and add methods of its own; a method of the plugin's it declares
+/// again is refused by name.
 pub trait Class: Sized + Send + 'static {
     /// Its full name as PHP writes it: a namespace's with it, as `Vendor\Name`.
     const NAME: &'static str;
+    /// The class it extends, by its full name: one of PHP's throwables whp has, such as
+    /// `RuntimeException`, or a class of a plugin compiled in before it or listed before it in
+    /// its extension.
+    const PARENT: Option<&'static str> = None;
+    /// The interfaces it implements, of PHP's own that whp has: `IteratorAggregate`, `Iterator`,
+    /// `Countable`, `ArrayAccess`, `Stringable`. Each of their methods is one of its
+    /// [`Class::METHODS`] (`__toString` for `Stringable`), declared with PHP's return type.
+    const INTERFACES: &'static [&'static str] = &[];
+    /// Whether it is `final`.
+    const FINAL: bool = false;
+    /// Its constants, each named by its own name (`FETCH_ASSOC`), in the order PHP lists them.
+    const CONSTANTS: &'static [Constant] = &[];
+    /// Its properties, in the order PHP lists them, after those it inherits.
+    const PROPERTIES: &'static [Property] = &[];
+    /// Whether it has a constructor of its own: one that makes the object's state
+    /// ([`Class::construct`]). A class without one inherits its parent's, PHP's own
+    /// throwables' among them, and its objects made by `new` hold no state.
+    const CONSTRUCTS: bool = true;
     /// The parameters of its constructor.
-    const CONSTRUCTOR: &'static [Param];
+    const CONSTRUCTOR: &'static [Param] = &[];
     /// Its methods, in the order PHP lists them, after its constructor.
-    const METHODS: &'static [Method<Self>];
+    const METHODS: &'static [Method<Self>] = &[];
+    /// Its static methods, after its methods, each called with no object.
+    const STATIC_METHODS: &'static [Function] = &[];
     /// Whether it has a destructor, run as PHP runs `__destruct`.
     const DESTRUCTS: bool = false;
 
-    /// The object's state, made of `new`'s arguments.
-    fn construct(args: &Args, call: &mut Call<'_>) -> Result<Self, Stop>;
+    /// The object's state, made of `new`'s arguments, where it constructs
+    /// ([`Class::CONSTRUCTS`]).
+    fn construct(_args: &Args, _call: &mut Call<'_>) -> Result<Self, Stop> {
+        Err(Refusal::at("a plugin's class with no constructor of its own constructed", 0).into())
+    }
 
     /// Its destructor, where it declares one: run once the object's last holder has gone, the
     /// state freed after it.
     fn destruct(&mut self, _call: &mut Call<'_>) -> Result<(), Stop> {
         Ok(())
+    }
+
+    /// What a method of the class meets on an object whose state its constructor never made:
+    /// an object of a page's class extending it whose constructor did not call its parent's.
+    /// `class` is the object's class, as PHP names it. Refused by name, unless the class says
+    /// what PHP's own class throws there.
+    fn uninitialized(class: &str) -> Stop {
+        Refusal::at(
+            format!("a plugin's method called on an object of {class} its constructor did not make"),
+            0,
+        )
+        .into()
+    }
+
+    /// The state of its parent's class within this one, where its parent is a plugin's class:
+    /// what a method the class inherits from its parent runs on.
+    fn parent_state(&mut self) -> Option<&mut (dyn Any + Send)> {
+        None
     }
 }
 
@@ -752,6 +899,15 @@ impl fmt::Debug for ClassDecl {
 trait Erased: Send + Sync {
     fn name(&self) -> &'static str;
     fn state(&self) -> TypeId;
+    fn parent(&self) -> Option<&'static str>;
+    fn interfaces(&self) -> &'static [&'static str];
+    fn is_final(&self) -> bool;
+    fn constants(&self) -> &'static [Constant];
+    fn properties(&self) -> &'static [Property];
+    fn constructs(&self) -> bool;
+    fn statics(&self) -> &'static [Function];
+    fn uninitialized(&self, class: &str) -> Stop;
+    fn parent_state<'a>(&self, state: &'a mut (dyn Any + Send)) -> Option<&'a mut (dyn Any + Send)>;
     fn constructor(&self) -> &'static [Param];
     fn methods(&self) -> Vec<(&'static str, &'static [Param])>;
     fn destructs(&self) -> bool;
@@ -775,6 +931,42 @@ impl<T: Class> Erased for Of<T> {
 
     fn state(&self) -> TypeId {
         TypeId::of::<T>()
+    }
+
+    fn parent(&self) -> Option<&'static str> {
+        T::PARENT
+    }
+
+    fn interfaces(&self) -> &'static [&'static str] {
+        T::INTERFACES
+    }
+
+    fn is_final(&self) -> bool {
+        T::FINAL
+    }
+
+    fn constants(&self) -> &'static [Constant] {
+        T::CONSTANTS
+    }
+
+    fn properties(&self) -> &'static [Property] {
+        T::PROPERTIES
+    }
+
+    fn constructs(&self) -> bool {
+        T::CONSTRUCTS
+    }
+
+    fn statics(&self) -> &'static [Function] {
+        T::STATIC_METHODS
+    }
+
+    fn uninitialized(&self, class: &str) -> Stop {
+        T::uninitialized(class)
+    }
+
+    fn parent_state<'a>(&self, state: &'a mut (dyn Any + Send)) -> Option<&'a mut (dyn Any + Send)> {
+        state.downcast_mut::<T>()?.parent_state()
     }
 
     fn constructor(&self) -> &'static [Param] {
@@ -896,21 +1088,17 @@ struct Installed {
     settings: Vec<(&'static str, Vec<u8>)>,
 }
 
-/// A plugin's class compiled in: its extension, its class, the page whp wrote for it, and its
-/// methods by lowercased name.
+/// A plugin's class compiled in: its extension, its class, its place on the host's page of
+/// plugin classes, and its methods and static methods by lowercased name.
 pub(crate) struct PluginClass {
     pub ext: usize,
     decl: ClassDecl,
-    pub page: &'static Page,
+    at: usize,
     methods: HashMap<Box<[u8]>, usize>,
+    statics: HashMap<Box<[u8]>, usize>,
 }
 
 impl PluginClass {
-    /// The class as the request runs it.
-    pub fn class(&self) -> &'static Compiled {
-        &self.page.classes[0]
-    }
-
     /// The class's name as PHP writes it.
     pub fn name(&self) -> &'static str {
         self.decl.0.name()
@@ -926,18 +1114,23 @@ pub(crate) enum Target {
     Construct { class: u32 },
     /// Class `class`'s method `method`.
     Method { class: u32, method: u32 },
+    /// Class `class`'s static method `method`.
+    Static { class: u32, method: u32 },
     /// Class `class`'s destructor.
     Destruct { class: u32 },
 }
 
 /// The extensions a host compiles in, in the order it adds them: what each request it gives
-/// them to ([`crate::Request::plugins`]) can call.
+/// them to ([`crate::Request::plugins`]) can call, and the pages compiled for it
+/// ([`Host::compile_page`]) can extend.
 pub struct Host {
     extensions: Vec<Installed>,
     functions: Vec<(usize, &'static Function)>,
     by_name: HashMap<Box<[u8]>, u32>,
     classes: Vec<PluginClass>,
     class_keys: HashMap<Box<[u8]>, u32>,
+    /// The page whp wrote for every plugin class compiled in, in the host's order.
+    page: Option<&'static Page>,
 }
 
 impl Default for Host {
@@ -987,29 +1180,231 @@ fn whp_class(key: &[u8]) -> bool {
         )
 }
 
-/// The PHP whp writes for a plugin's class: each method a public one that hands its arguments
-/// to the class's Rust method, in a namespace where the class's name has one.
-fn class_source(name: &str, decl: &ClassDecl) -> String {
-    let (space, short) = match name.rfind('\\') {
-        Some(i) => (Some(&name[..i]), &name[i + 1..]),
-        None => (None, name),
-    };
-    let mut s = String::from("<?php\n");
-    if let Some(space) = space {
-        s.push_str(&format!("namespace {space};\n"));
+/// Whether `name` is one PHP takes as a plain name: letters, digits and `_`, not led by a digit.
+fn plain(name: &str) -> bool {
+    !name.is_empty()
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && !name.as_bytes()[0].is_ascii_digit()
+}
+
+/// A value as PHP source writes it.
+fn literal(v: Scalar) -> String {
+    match v {
+        Scalar::Null => "null".into(),
+        Scalar::Bool(b) => b.to_string(),
+        Scalar::Int(i64::MIN) => "\\PHP_INT_MIN".into(),
+        Scalar::Int(i) => i.to_string(),
+        Scalar::Float(x) if x.is_nan() => "\\NAN".into(),
+        Scalar::Float(x) if x.is_infinite() => {
+            if x > 0.0 { "\\INF" } else { "-\\INF" }.into()
+        }
+        Scalar::Float(x) => format!("{x:?}"),
+        Scalar::Str(s) => format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'")),
     }
-    s.push_str(&format!("class {short} {{\n"));
-    s.push_str("    public function __construct(...$args) { \\__whp_plugin(...$args); }\n");
-    for (m, _) in decl.0.methods() {
+}
+
+/// A type as PHP source writes it.
+fn type_text(ty: Type, nullable: bool) -> String {
+    let t = match ty {
+        Type::Int => "int",
+        Type::Float => "float",
+        Type::Bool => "bool",
+        Type::String => "string",
+        Type::Array => "array",
+        Type::Mixed => "mixed",
+    };
+    match nullable && ty != Type::Mixed {
+        true => format!("?{t}"),
+        false => t.into(),
+    }
+}
+
+/// The methods of PHP's interfaces a class implementing `interfaces` has, with those the
+/// interfaces extend.
+fn interface_methods(interfaces: &[&str]) -> Vec<&'static crate::interfaces::OwnMethod> {
+    let mut out = Vec::new();
+    let mut keys: Vec<Vec<u8>> = interfaces.iter().map(|i| key_of(i).into_bytes()).collect();
+    let mut n = 0;
+    while n < keys.len() {
+        if let Some(o) = crate::interfaces::own(&keys[n]) {
+            out.extend(o.methods.iter());
+            keys.extend(o.extends.iter().map(|k| k.to_vec()));
+        }
+        n += 1;
+    }
+    out
+}
+
+/// The interfaces a plugin's class implements: those it names, and `Stringable` where it has
+/// `__toString`, as PHP gives a class.
+fn implemented(d: &dyn Erased) -> Vec<&'static str> {
+    let mut out = d.interfaces().to_vec();
+    if d.methods().iter().any(|(m, _)| m.eq_ignore_ascii_case("__tostring")) {
+        out.push("Stringable");
+    }
+    out
+}
+
+/// A full class or function name as whp finds it: without a leading `\`, lowercased.
+fn key_of(name: &str) -> String {
+    name.trim_start_matches('\\').to_ascii_lowercase()
+}
+
+/// The PHP whp writes for a plugin's class, in a block of its namespace: its constants and
+/// properties as declared, and each method a public one that hands its arguments to the
+/// class's Rust method, those of PHP's interfaces declared with PHP's return types.
+fn class_source(decl: &ClassDecl) -> String {
+    let d = &decl.0;
+    let name = d.name().trim_start_matches('\\');
+    let (space, short) = match name.rfind('\\') {
+        Some(i) => (&name[..i], &name[i + 1..]),
+        None => ("", name),
+    };
+    let mut s = format!("namespace {space} {{\n");
+    if d.is_final() {
+        s.push_str("final ");
+    }
+    s.push_str(&format!("class {short}"));
+    if let Some(p) = d.parent() {
+        s.push_str(&format!(" extends \\{}", p.trim_start_matches('\\')));
+    }
+    if !d.interfaces().is_empty() {
+        let list: Vec<String> = d
+            .interfaces()
+            .iter()
+            .map(|i| format!("\\{}", i.trim_start_matches('\\')))
+            .collect();
+        s.push_str(&format!(" implements {}", list.join(", ")));
+    }
+    s.push_str(" {\n");
+    for c in d.constants() {
+        s.push_str(&format!("    const {} = {};\n", c.name, literal(c.value)));
+    }
+    for p in d.properties() {
+        let readonly = if p.readonly { "readonly " } else { "" };
+        let ty = p.ty.map(|t| format!("{} ", type_text(t, p.nullable))).unwrap_or_default();
+        let default = p.default.map(|v| format!(" = {}", literal(v))).unwrap_or_default();
+        s.push_str(&format!("    public {readonly}{ty}${}{default};\n", p.name));
+    }
+    if d.constructs() {
+        s.push_str("    public function __construct(...$args) { \\__whp_plugin(...$args); }\n");
+    }
+    let theirs = interface_methods(&implemented(&**d));
+    for (m, params) in d.methods() {
+        let key = m.to_ascii_lowercase();
+        let Some(own) = theirs.iter().find(|o| *o.key == *key.as_bytes()) else {
+            s.push_str(&format!(
+                "    public function {m}(...$args) {{ return \\__whp_plugin(...$args); }}\n"
+            ));
+            continue;
+        };
+        let ret = match own.returns {
+            Returns::Mixed => "mixed",
+            Returns::Void => "void",
+            Returns::Bool => "bool",
+            Returns::Int => "int",
+            Returns::Str => "string",
+            _ => "\\Iterator",
+        };
+        let give = if own.returns == Returns::Void { "" } else { "return " };
+        if own.params == 0 && key != "__tostring" {
+            s.push_str(&format!(
+                "    public function {m}(...$args): {ret} {{ {give}\\__whp_plugin(...$args); }}\n"
+            ));
+            continue;
+        }
+        let names: Vec<String> = params.iter().map(|p| format!("${}", p.name)).collect();
+        let typed: Vec<String> = names.iter().map(|n| format!("mixed {n}")).collect();
         s.push_str(&format!(
-            "    public function {m}(...$args) {{ return \\__whp_plugin(...$args); }}\n"
+            "    public function {m}({}): {ret} {{ {give}\\__whp_plugin({}); }}\n",
+            typed.join(", "),
+            names.join(", ")
         ));
     }
-    if decl.0.destructs() {
+    for f in d.statics() {
+        s.push_str(&format!(
+            "    public static function {}(...$args) {{ return \\__whp_plugin(...$args); }}\n",
+            f.name
+        ));
+    }
+    if d.destructs() {
         s.push_str("    public function __destruct() { \\__whp_plugin(); }\n");
     }
-    s.push_str("}\n");
+    s.push_str("}\n}\n");
     s
+}
+
+/// Whether class `decl`, to be compiled in after the classes `before` (by lowercased name) and
+/// beside `beside`, those of its own extension listed before it, is one whp writes: why not where
+/// it is not.
+fn check_class(decl: &ClassDecl, before: &dyn Fn(&str) -> bool) -> Result<(), String> {
+    let d = &decl.0;
+    let name = d.name();
+    if let Some(p) = d.parent() {
+        let k = key_of(p);
+        if crate::throwables::class(k.as_bytes()).is_none() && !before(&k) {
+            return Err(format!(
+                "its class {name} extends {p}, which is neither one of PHP's throwables whp has \
+                 nor a plugin's class compiled in before it"
+            ));
+        }
+    }
+    let theirs = interface_methods(&implemented(&**d));
+    for i in d.interfaces() {
+        if crate::interfaces::own(key_of(i).as_bytes()).is_none() {
+            return Err(format!(
+                "its class {name} implements {i}, which is not one of PHP's interfaces whp has"
+            ));
+        }
+    }
+    let mut names: Vec<String> = Vec::new();
+    for c in d.constants() {
+        if !plain(c.name) || c.name.eq_ignore_ascii_case("class") || names.contains(&c.name.into()) {
+            return Err(format!("its constant {name}::{} is not a name it may take", c.name));
+        }
+        names.push(c.name.into());
+    }
+    names.clear();
+    for p in d.properties() {
+        if !plain(p.name) || names.contains(&p.name.into()) || (p.readonly && p.ty.is_none()) {
+            return Err(format!("its property {name}::${} is not one whp declares", p.name));
+        }
+        if p.readonly && p.default.is_some() {
+            return Err(format!("its read-only property {name}::${} has a default", p.name));
+        }
+        names.push(p.name.into());
+    }
+    if !d.constructs() && !d.constructor().is_empty() {
+        return Err(format!("its class {name} takes constructor parameters with no constructor"));
+    }
+    check_params(name, d.constructor())?;
+    let mut keys: Vec<String> = Vec::new();
+    for (m, params) in d.methods() {
+        let k = m.to_ascii_lowercase();
+        if !plain(m) || (k.starts_with("__") && k != "__tostring") || keys.contains(&k) {
+            return Err(format!("its method {name}::{m}() is not a name it may take"));
+        }
+        if let Some(own) = theirs.iter().find(|o| *o.key == *k.as_bytes())
+            && (own.params > 0 || k == "__tostring")
+            && params.len() != own.params
+        {
+            return Err(format!(
+                "its method {name}::{m}() does not take the {} parameters PHP's interface gives it",
+                own.params
+            ));
+        }
+        check_params(m, params)?;
+        keys.push(k);
+    }
+    for f in d.statics() {
+        let k = f.name.to_ascii_lowercase();
+        if !plain(f.name) || k.starts_with("__") || keys.contains(&k) {
+            return Err(format!("its static method {name}::{}() is not a name it may take", f.name));
+        }
+        check_params(f.name, f.params)?;
+        keys.push(k);
+    }
+    Ok(())
 }
 
 impl Host {
@@ -1021,6 +1416,17 @@ impl Host {
             by_name: HashMap::new(),
             classes: Vec::new(),
             class_keys: HashMap::new(),
+            page: None,
+        }
+    }
+
+    /// Compiles one page for this host, as [`crate::compile_page`] does: a class of the page may
+    /// extend a plugin's class. A host's store compiles its pages so, once every extension is
+    /// compiled in.
+    pub fn compile_page(&self, path: &[u8], source: &[u8]) -> Result<Page, Refusal> {
+        match self.page {
+            Some(host) => crate::compile::compile_for(path, source, host),
+            None => compile_page(path, source),
         }
     }
 
@@ -1062,38 +1468,58 @@ impl Host {
                 .insert(key.into_bytes().into(), self.functions.len() as u32);
             self.functions.push((n, f));
         }
+        let first_class = self.classes.len();
         for decl in extension.classes() {
             let name = decl.0.name();
-            let key = name.trim_start_matches('\\').to_ascii_lowercase();
+            let key = key_of(name);
             if whp_class(key.as_bytes()) || self.class_keys.contains_key(key.as_bytes()) {
                 stop(format!("its class {name} {TAKEN}"));
             }
-            check_params(name, decl.0.constructor()).unwrap_or_else(|w| stop(w));
-            let mut methods = HashMap::new();
-            for (i, (m, params)) in decl.0.methods().into_iter().enumerate() {
-                let mk = m.to_ascii_lowercase();
-                let plain = !mk.is_empty()
-                    && !mk.starts_with("__")
-                    && mk.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                    && !mk.as_bytes()[0].is_ascii_digit();
-                if !plain || methods.contains_key(mk.as_bytes()) {
-                    stop(format!("its method {name}::{m}() is not a name it may take"));
-                }
-                check_params(m, params).unwrap_or_else(|w| stop(w));
-                methods.insert(mk.into_bytes().into_boxed_slice(), i);
-            }
-            let path = format!("[{ext}]");
-            let page = compile_page(path.as_bytes(), class_source(name, &decl).as_bytes())
-                .unwrap_or_else(|r| stop(format!("its class {name}: {r}")));
-            let page: &'static Page = Box::leak(Box::new(page));
+            let before = |k: &str| self.class_keys.contains_key(k.as_bytes());
+            check_class(&decl, &before).unwrap_or_else(|w| stop(w));
+            let methods = decl
+                .0
+                .methods()
+                .into_iter()
+                .enumerate()
+                .map(|(i, (m, _))| (m.to_ascii_lowercase().into_bytes().into_boxed_slice(), i))
+                .collect();
+            let statics = decl
+                .0
+                .statics()
+                .iter()
+                .enumerate()
+                .map(|(i, f)| (f.name.to_ascii_lowercase().into_bytes().into_boxed_slice(), i))
+                .collect();
             self.class_keys
                 .insert(key.into_bytes().into(), self.classes.len() as u32);
             self.classes.push(PluginClass {
                 ext: n,
                 decl,
-                page,
+                at: self.classes.len(),
                 methods,
+                statics,
             });
+        }
+        // Every class compiled in is written on one page, so a class may extend one listed
+        // before it, of its own extension or of another.
+        if self.classes.len() > first_class {
+            let mut source = String::from("<?php\n");
+            for c in &self.classes {
+                source.push_str(&class_source(&c.decl));
+            }
+            let page = crate::compile::compile_host(b"[plugins]", source.as_bytes())
+                .unwrap_or_else(|r| stop(format!("its classes: {r}")));
+            for c in &self.classes[first_class..] {
+                let compiled = &page.classes[c.at];
+                if *compiled.key != *key_of(c.name()).as_bytes() {
+                    stop(format!("its class {} was not written as declared", c.name()));
+                }
+                if compiled.kin.rejected.is_some() {
+                    stop(format!("its class {} is one PHP rejects", c.name()));
+                }
+            }
+            self.page = Some(Box::leak(Box::new(page)));
         }
         let mut seen: Vec<String> = Vec::new();
         for c in extension.constants() {
@@ -1181,36 +1607,72 @@ impl Host {
             .map(|&i| &self.classes[i as usize])
     }
 
-    /// Every class compiled in, with its place.
-    pub(crate) fn classes(&self) -> impl Iterator<Item = (u32, &PluginClass)> {
-        self.classes.iter().enumerate().map(|(i, c)| (i as u32, c))
+    /// The page whp wrote for every plugin class compiled in.
+    pub(crate) fn page(&self) -> Option<&'static Page> {
+        self.page
+    }
+
+    /// Plugin class `c` as the request runs it.
+    pub(crate) fn compiled(&self, c: &PluginClass) -> &'static Compiled {
+        &self.page.expect("a host's page of plugin classes").classes[c.at]
+    }
+
+    /// Every class compiled in, as the request runs it.
+    pub(crate) fn classes(&self) -> impl Iterator<Item = &'static Compiled> + '_ {
+        self.classes.iter().map(|c| self.compiled(c))
     }
 
     /// The place of a class whp runs, where it is a plugin's.
     pub(crate) fn class_at(&self, class: &Compiled) -> Option<u32> {
         let i = *self.class_keys.get(&class.key)?;
-        std::ptr::eq(self.classes[i as usize].class(), class).then_some(i)
+        std::ptr::eq(self.compiled(&self.classes[i as usize]), class).then_some(i)
     }
 
-    /// Whether `page` is one whp wrote for a plugin's class.
+    /// Whether `page` is the one whp wrote for the plugin classes.
     pub(crate) fn owns_page(&self, page: &Page) -> bool {
-        self.classes.iter().any(|c| std::ptr::eq(c.page, page))
+        self.page.is_some_and(|p| std::ptr::eq(p, page))
     }
 
     /// The method `key`, lowercased, of class `class`, by its place: `__construct` and
-    /// `__destruct` by their own targets.
-    pub(crate) fn method(&self, class: u32, key: &[u8]) -> Option<Target> {
+    /// `__destruct` by their own targets, a static method where `is_static`.
+    pub(crate) fn method(&self, class: u32, key: &[u8], is_static: bool) -> Option<Target> {
+        let c = &self.classes[class as usize];
         match key {
             b"__construct" => Some(Target::Construct { class }),
             b"__destruct" => Some(Target::Destruct { class }),
-            _ => self.classes[class as usize]
-                .methods
-                .get(key)
-                .map(|&m| Target::Method {
-                    class,
-                    method: m as u32,
-                }),
+            _ if is_static => c.statics.get(key).map(|&m| Target::Static {
+                class,
+                method: m as u32,
+            }),
+            _ => c.methods.get(key).map(|&m| Target::Method {
+                class,
+                method: m as u32,
+            }),
         }
+    }
+
+    /// What a method of class `class` meets on an object of class `object` holding no state.
+    pub(crate) fn uninitialized(&self, class: u32, object: &str) -> Stop {
+        self.classes[class as usize].decl.0.uninitialized(object)
+    }
+
+    /// The state of class `class` within `state`, an object's: the object's own, or one its
+    /// class holds of its parent's, and so on up.
+    fn reach<'a>(
+        &self,
+        class: u32,
+        state: &'a mut (dyn Any + Send),
+    ) -> Option<&'a mut (dyn Any + Send)> {
+        let want = self.classes[class as usize].decl.0.state();
+        if (*state).type_id() == want {
+            return Some(state);
+        }
+        let holder = self
+            .classes
+            .iter()
+            .find(|c| c.decl.0.state() == (*state).type_id())?;
+        let inner = holder.decl.0.parent_state(state)?;
+        self.reach(class, inner)
     }
 
     /// Every constant compiled in, with its value.
@@ -1239,6 +1701,11 @@ impl Host {
                 let c = &self.classes[class as usize];
                 let (m, params) = c.decl.0.methods()[method as usize];
                 (c.ext, format!("{}::{m}", c.name()), params)
+            }
+            Target::Static { class, method } => {
+                let c = &self.classes[class as usize];
+                let f = &c.decl.0.statics()[method as usize];
+                (c.ext, format!("{}::{}", c.name(), f.name), f.params)
             }
             Target::Destruct { class } => {
                 let c = &self.classes[class as usize];
@@ -1280,8 +1747,24 @@ impl Host {
         out: &mut Vec<u8>,
     ) -> Result<Answer, Stop> {
         let c = &self.classes[class as usize];
+        let Some(state) = self.reach(class, state) else {
+            return Err(Refusal::at(OTHER_STATE, 0).into());
+        };
         let mut call = self.call(c.ext, out);
         c.decl.0.call(state, method as usize, args, &mut call)
+    }
+
+    /// Runs static method `method` of class `class` with `args`, writing to `out`.
+    pub(crate) fn run_static(
+        &self,
+        (class, method): (u32, u32),
+        args: &Args,
+        out: &mut Vec<u8>,
+    ) -> Result<Answer, Stop> {
+        let c = &self.classes[class as usize];
+        let f = &c.decl.0.statics()[method as usize];
+        let mut call = self.call(c.ext, out);
+        (f.run)(args, &mut call)
     }
 
     /// Runs the destructor of class `class` on `state`, writing to `out`.
@@ -1292,6 +1775,9 @@ impl Host {
         out: &mut Vec<u8>,
     ) -> Result<(), Stop> {
         let c = &self.classes[class as usize];
+        let Some(state) = self.reach(class, state) else {
+            return Err(Refusal::at(OTHER_STATE, 0).into());
+        };
         let mut call = self.call(c.ext, out);
         c.decl.0.destruct(state, &mut call)
     }
@@ -1422,9 +1908,18 @@ fn data_of(b: &Blocks, v: Value, line: u32) -> Result<Data, Refusal> {
     })
 }
 
-/// The state an object given back holds, and the type it must be of for its class.
-pub(crate) fn object_parts(o: Object) -> (&'static str, TypeId, Box<dyn Any + Send>) {
-    (o.class, o.type_id, o.state)
+/// An object given back, in its parts: its class's name, the type its state must be of for its
+/// class, its state, and the values its properties are given.
+pub(crate) type Parts = (
+    &'static str,
+    TypeId,
+    Box<dyn Any + Send>,
+    Vec<(&'static str, Data)>,
+);
+
+/// An object given back, in its parts.
+pub(crate) fn object_parts(o: Object) -> Parts {
+    (o.class, o.type_id, o.state, o.props)
 }
 
 /// The type of state class `c` holds.

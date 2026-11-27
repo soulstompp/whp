@@ -10,6 +10,18 @@
 use super::*;
 use crate::compile::const_key;
 use crate::plugin::{self, Answer, Data, Host, Stop, Target, Throw};
+use super::throwing;
+
+/// A value a plugin declares, as the request holds it.
+pub(super) fn scalar_value(v: plugin::Scalar) -> Value {
+    match v {
+        plugin::Scalar::Null => Value::Null,
+        plugin::Scalar::Bool(b) => Value::Bool(b),
+        plugin::Scalar::Int(i) => Value::Int(i),
+        plugin::Scalar::Float(x) => Value::Float(x),
+        plugin::Scalar::Str(s) => Value::Str(Str::Page(s.as_bytes())),
+    }
+}
 
 /// A plugin's call waiting on the future it gave back: what it was, its arguments, kept for the
 /// trace of what its answer may throw, and where it was made.
@@ -42,9 +54,50 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             .is_some_and(|h| h.owns_page(self.frames[i].page))
     }
 
-    /// Whether `class` is a plugin's.
-    pub(super) fn plugin_class(&self, class: &Class) -> bool {
-        self.plugins.is_some_and(|h| h.class_at(class).is_some())
+    /// Whether `class` is a plugin's, or extends one.
+    pub(super) fn plugin_class(&self, class: &'static Class) -> bool {
+        let Some(host) = self.plugins else {
+            return false;
+        };
+        let mut at = Some(class);
+        for _ in 0..=self.classes.len() {
+            let Some(c) = at else {
+                return false;
+            };
+            if host.class_at(c).is_some() {
+                return true;
+            }
+            at = c.parent.as_ref().and_then(|p| self.declared_class(&p.key));
+        }
+        false
+    }
+
+    /// Whether a page's class, whose parent the lowercased `parent` names, may be declared with
+    /// a plugin's class as its parent: where the parent is one and the page was compiled for the
+    /// request's host. Where it is a plugin's class and the page was not, the refusal.
+    pub(super) fn plugin_parent(&self, page: &Page, parent: &[u8], line: u32) -> Option<Result<(), Refusal>> {
+        let host = self.plugins?;
+        host.class_named(parent)?;
+        let compiled_for = page
+            .host
+            .is_some_and(|h| host.page().is_some_and(|p| std::ptr::eq(h.0, p)));
+        Some(match compiled_for {
+            true => Ok(()),
+            false => Err(Refusal::at(
+                "a class extending a plugin's class, on a page not compiled for its host",
+                line,
+            )),
+        })
+    }
+
+    /// The method of a plugin's class the innermost frame runs, in the page whp wrote for the
+    /// class, as its target.
+    pub(super) fn plugin_method_target(&self) -> Option<Target> {
+        let host = self.plugins?;
+        let f = self.frames.last()?;
+        let (func, _) = f.func?;
+        let class = host.class_at(f.class?)?;
+        host.method(class, &func.key, func.is_static)
     }
 
     /// The host's classes and constants, made the request's before its page runs, as PHP's own
@@ -53,18 +106,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let Some(host) = self.plugins else {
             return;
         };
-        for (_, c) in host.classes() {
-            let class = c.class();
-            self.classes.insert(&class.key, (class, 0, c.page));
+        if let Some(page) = host.page() {
+            for class in host.classes() {
+                self.classes.insert(&class.key, (class, 0, page));
+            }
         }
         for k in host.constants() {
-            let v = match k.value {
-                plugin::Scalar::Null => Value::Null,
-                plugin::Scalar::Bool(b) => Value::Bool(b),
-                plugin::Scalar::Int(i) => Value::Int(i),
-                plugin::Scalar::Float(x) => Value::Float(x),
-                plugin::Scalar::Str(s) => Value::Str(Str::Page(s.as_bytes())),
-            };
+            let v = scalar_value(k.value);
             let key = const_key(k.name.trim_start_matches('\\').as_bytes());
             self.constants.insert(key.into(), v);
         }
@@ -120,18 +168,18 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         at: usize,
         line: u32,
     ) -> Result<Option<Wait>, Refusal> {
-        let host = self.plugins.expect("a host with plugins");
         let f = *self.frames.last().expect("a method's frame");
-        let target = f
-            .class
-            .and_then(|c| host.class_at(c))
-            .zip(f.func)
-            .and_then(|(c, (func, _))| host.method(c, &func.key));
+        let target = self.plugin_method_target();
         let this = match self.blocks.var(f.scope, b"this") {
             Some(Value::Object(o)) => Some(o),
             _ => None,
         };
-        let (Some(target), Some(this)) = (target, this) else {
+        let fits = match target {
+            Some(Target::Static { .. }) => this.is_none(),
+            Some(_) => this.is_some(),
+            None => false,
+        };
+        let (Some(target), true) = (target, fits) else {
             let (at_line, file) = self.plugin_at(line);
             for v in self.stack.split_off(at) {
                 self.blocks.release_temp(v);
@@ -140,7 +188,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 .in_file(file));
         };
         let args = self.stack.split_off(at);
-        self.plugin_run(target, Some(this), args, f.strict_call, line)
+        self.plugin_run(target, this, args, f.strict_call, line)
     }
 
     /// Runs `target` with `args`, on `this` where it is a method, its arguments read from code
@@ -176,6 +224,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.printed.clear();
         let ran = match target {
             Target::Function(n) => host.run_function(n, &bound, &mut self.printed),
+            Target::Static { class, method } => {
+                host.run_static((class, method), &bound, &mut self.printed)
+            }
             Target::Construct { class } => {
                 let o = this.expect("a constructor's object");
                 if self.blocks.has_state(o) {
@@ -190,17 +241,22 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             Target::Method { class, method } => {
                 let o = this.expect("a method's object");
-                let Some(mut state) = self.blocks.take_state(o) else {
-                    self.release_args(args);
-                    let r = Refusal::at(
-                        "a plugin's method called on an object its constructor did not make",
-                        0,
-                    );
-                    return Err(placed(r, ext, &shown, at));
-                };
-                let r = host.run_method((class, method), &mut *state, &bound, &mut self.printed);
-                self.blocks.set_state(o, state);
-                r
+                match self.blocks.take_state(o) {
+                    Some(mut state) => {
+                        let r = host.run_method(
+                            (class, method),
+                            &mut *state,
+                            &bound,
+                            &mut self.printed,
+                        );
+                        self.blocks.set_state(o, state);
+                        r
+                    }
+                    None => {
+                        let object = String::from_utf8_lossy(&self.blocks.class_of(o).name);
+                        Err(host.uninitialized(class, &object))
+                    }
+                }
             }
             Target::Destruct { class } => {
                 let o = this.expect("a destructor's object");
@@ -234,16 +290,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 Ok(Some(Wait::Later(later.named(shown))))
             }
             Err(Stop::Throw(t)) => {
-                let r = throw_of(t, line).map_err(|r| placed(r, ext, &shown, at));
-                let r = match r {
-                    Ok(r) => r,
-                    Err(r) => {
-                        self.release_args(args);
-                        return Err(r);
-                    }
-                };
-                self.plugin_throw(r, target, name, &args, line)?;
+                let thrown = self.plugin_raise(t, target, name, &args, line);
                 self.release_args(args);
+                thrown.map_err(|r| placed(r, ext, &shown, at))?;
                 Ok(None)
             }
             Err(Stop::Refused(r)) => {
@@ -277,16 +326,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 Ok(())
             }
             Err(t) => {
-                let r = match throw_of(t, w.line) {
-                    Ok(r) => r,
-                    Err(r) => {
-                        self.release_args(w.args);
-                        return Err(placed(r, ext, &shown, w.at));
-                    }
-                };
-                let thrown = self.plugin_throw(r, w.target, w.name, &w.args, w.line);
+                let thrown = self.plugin_raise(t, w.target, w.name, &w.args, w.line);
                 self.release_args(w.args);
-                thrown.map_err(|r| r.in_file(w.at.1))
+                thrown.map_err(|r| placed(r, ext, &shown, w.at))
             }
         }
     }
@@ -305,6 +347,111 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.throw_named(r, inside, line)
     }
 
+    /// What a plugin's call throws, thrown where the call was made, as [`Machine::plugin_throw`]
+    /// throws: an object of its class, one of PHP's throwables whp has or a plugin's throwable
+    /// class, with its message, its code and its properties as the plugin gave them.
+    fn plugin_raise(
+        &mut self,
+        t: Throw,
+        target: Target,
+        name: &'static [u8],
+        args: &[Value],
+        line: u32,
+    ) -> Result<(), Refusal> {
+        let key = t.class.trim_start_matches('\\').to_ascii_lowercase();
+        let host = self.plugins.expect("a host with plugins");
+        let class = match crate::throwables::class(key.as_bytes()) {
+            Some(c) => c,
+            None => match host.class_named(key.as_bytes()).map(|c| host.compiled(c)) {
+                Some(c) if crate::throwables::is_throwable(c) => c,
+                _ => {
+                    return Err(Refusal::at(
+                        format!(
+                            "a throwable of the class {}, which is neither one of PHP's that whp \
+                             has nor a plugin's throwable class",
+                            t.class
+                        ),
+                        line,
+                    ));
+                }
+            },
+        };
+        let inside = matches!(target, Target::Function(_)).then_some((None, name, args));
+        let o = self.instantiate(class, line)?;
+        let made = self.plugin_thrown(o, t, inside, line);
+        match made {
+            Ok(()) => {
+                self.raise(o);
+                Ok(())
+            }
+            Err(r) => {
+                self.blocks.release(Value::Object(o));
+                Err(r)
+            }
+        }
+    }
+
+    /// Throwable `o` made as a plugin's call throws it: its file, line and trace where the call
+    /// was made, then its message, its code and the properties the plugin gave it.
+    fn plugin_thrown(
+        &mut self,
+        o: ObjRef,
+        t: Throw,
+        inside: Option<throwing::Inside<'_>>,
+        line: u32,
+    ) -> Result<(), Refusal> {
+        self.made_throwable(o, inside, line)?;
+        let d = self.blocks.depth();
+        let message = self.blocks.adopt(d, t.message);
+        self.blocks
+            .write(At::Declared(o, crate::throwables::MESSAGE), Value::Str(message), line)?;
+        if t.code != 0 {
+            self.blocks
+                .write(At::Declared(o, crate::throwables::CODE), Value::Int(t.code), line)?;
+        }
+        self.plugin_props(o, t.props, line)
+    }
+
+    /// Object `o`'s declared properties given the values a plugin gave them, each of its type.
+    fn plugin_props(
+        &mut self,
+        o: ObjRef,
+        props: Vec<(&'static str, Data)>,
+        line: u32,
+    ) -> Result<(), Refusal> {
+        let class = self.blocks.class_of(o);
+        for (name, d) in props {
+            let Some(at) = class.declared(name.as_bytes()) else {
+                return Err(Refusal::at(
+                    format!(
+                        "a value for ${name}, a property {} does not declare",
+                        String::from_utf8_lossy(&class.name)
+                    ),
+                    line,
+                ));
+            };
+            let v = self.data_value(d, line)?;
+            let v = match &class.info[at].ty {
+                Some(t) => match self.fit(t, v, self.blocks.depth(), true, line) {
+                    Ok(v) => v,
+                    Err(r) => {
+                        self.blocks.release_temp(v);
+                        return Err(match r.what == typed::NOT_ITS_TYPE {
+                            true => Refusal::at(
+                                format!("a value of another type for its property ${name}"),
+                                line,
+                            ),
+                            false => r,
+                        });
+                    }
+                },
+                None => v,
+            };
+            self.blocks.write(At::Declared(o, at as u32), v, line)?;
+        }
+        Ok(())
+    }
+
     fn release_args(&mut self, args: Vec<Value>) {
         for v in args {
             self.blocks.release_temp(v);
@@ -313,7 +460,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// What a plugin gave back, made in the running call's block: an array's elements in order,
     /// a string key PHP reads as an int made one, an object of a plugin's class holding its
-    /// state.
+    /// state, its properties given the values the plugin gave them.
     fn data_value(&mut self, d: Data, line: u32) -> Result<Value, Refusal> {
         let home = self.blocks.depth();
         Ok(match d {
@@ -357,7 +504,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             Data::Object(o) => {
                 let host = self.plugins.expect("a host with plugins");
-                let (name, type_id, state) = plugin::object_parts(o);
+                let (name, type_id, state, props) = plugin::object_parts(o);
                 let key = name.trim_start_matches('\\').to_ascii_lowercase();
                 let Some(c) = host
                     .class_named(key.as_bytes())
@@ -368,28 +515,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                         line,
                     ));
                 };
-                let o = self.instantiate(c.class(), line)?;
+                let o = self.instantiate(host.compiled(c), line)?;
                 self.blocks.set_state(o, state);
+                if let Err(r) = self.plugin_props(o, props, line) {
+                    self.blocks.release_temp(Value::Object(o));
+                    return Err(r);
+                }
                 Value::Object(o)
             }
         })
     }
-}
-
-/// What a plugin's throwable is thrown as: one of PHP's own throwables whp has, by its name.
-fn throw_of(t: Throw, line: u32) -> Result<Refusal, Refusal> {
-    let key = t.class.trim_start_matches('\\').to_ascii_lowercase();
-    let Some(c) = crate::throwables::class(key.as_bytes()) else {
-        return Err(Refusal::at(
-            format!(
-                "a throwable of the class {}, which is not one of PHP's that whp has",
-                t.class
-            ),
-            line,
-        ));
-    };
-    let class: &'static [u8] = &c.name;
-    Ok(Refusal::throws(class, t.message, line).with_code(t.code))
 }
 
 /// A refusal met in a plugin's call, named by the call and its extension, placed where the call

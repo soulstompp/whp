@@ -207,7 +207,7 @@ fn run(args: Args, plugins: &'static Host) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let store: &'static FileStore = Box::leak(Box::new(FileStore::new(cwd)));
+    let store: &'static FileStore = Box::leak(Box::new(FileStore::new(cwd, plugins)));
     let runtime = match runtime(args.workers, false) {
         Ok(r) => r,
         Err(code) => return code,
@@ -261,7 +261,7 @@ fn serve(args: ServeArgs, plugins: &'static Host) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let store: &'static FileStore = Box::leak(Box::new(FileStore::new(dir)));
+    let store: &'static FileStore = Box::leak(Box::new(FileStore::new(dir, plugins)));
     #[cfg(feature = "round")]
     let log = match args.round.as_deref().map(round::Log::create).transpose() {
         Ok(log) => log,

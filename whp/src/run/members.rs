@@ -100,6 +100,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if let Some(found) = Self::prelude_func(at) {
             return found;
         }
+        // One a class of a page compiled for the request's host inherits from a plugin's class.
+        if at.class != crate::compile::OWN_CLASS
+            && let Some(k) = at.class.checked_sub(crate::compile::HOST_CLASS)
+            && let Some(page) = self.plugins.and_then(|h| h.page())
+        {
+            return (page, &page.classes[k as usize].methods[at.method as usize]);
+        }
         let page = self.page_of(class);
         (
             page,

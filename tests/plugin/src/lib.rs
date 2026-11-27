@@ -14,7 +14,14 @@
 //! - `nap(int $ms, ?string $fail = null): int`, a wait on the host's timer;
 //! - `live(): int`, the `Counter` states alive in the process;
 //! - `warn(string $message): bool`, a call PHP would warn in;
-//! - the class `Counter`, holding an int in Rust, with `add`, `value`, `split` and a destructor;
+//! - `oops(string $message, ?string $code = null): never`, an `Oops`;
+//! - the class `Counter`, holding an int in Rust, with `add`, `value`, `split` and a destructor,
+//!   which a page's class may extend;
+//! - the class `Bag`, a list of strings: `IteratorAggregate` and `Countable`, with the constants
+//!   `LIMIT` and `KIND`, the read-only property `$name` and the property `$note`, the static
+//!   method `of`, and `__toString`;
+//! - the final class `BagIterator`, an `Iterator` over a bag's strings;
+//! - the throwable class `Oops`, a `RuntimeException` with the property `$detail`;
 //! - the constants `ANSWER` and `VERSION`.
 
 #![forbid(unsafe_code)]
@@ -23,8 +30,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use whp::plugin::{
-    Answer, Args, Call, Class, Constant, Data, Function, Key, Later, Method, Object, Param, Scalar,
-    Setting, Stop, Throw,
+    Answer, Args, Call, Class, Constant, Data, Function, Key, Later, Method, Object, Param,
+    Property, Scalar, Setting, Stop, Throw, Type,
 };
 
 /// The `Counter` states alive in the process.
@@ -92,6 +99,174 @@ impl Class for Counter {
         call.echo(format!("Counter at {} goes\n", self.n).as_bytes());
         Ok(())
     }
+
+    fn uninitialized(class: &str) -> Stop {
+        Throw::new("Error", format!("{class} object is uninitialized")).into()
+    }
+}
+
+/// How many strings a `Bag` holds at most.
+const LIMIT: i64 = 3;
+
+/// `WhpTest\Bag`: a list of strings, kept in Rust.
+pub struct Bag {
+    items: Vec<Vec<u8>>,
+}
+
+/// What a bag full meets: an `Oops` with code `FULL` and, as its detail, the limit and the
+/// string that did not fit.
+fn full(item: &[u8]) -> Stop {
+    Throw::new("WhpTest\\Oops", "the bag is full")
+        .with("code", Data::bytes("FULL"))
+        .with(
+            "detail",
+            Data::List(vec![Data::Int(LIMIT), Data::bytes(item.to_vec())]),
+        )
+        .into()
+}
+
+impl Bag {
+    fn add(&mut self, args: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
+        if self.items.len() as i64 >= LIMIT {
+            return Err(full(args.bytes(0)));
+        }
+        self.items.push(args.bytes(0).to_vec());
+        Ok(Data::Int(self.items.len() as i64).into())
+    }
+
+    fn iterator(&mut self, _: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
+        let it = BagIterator {
+            items: self.items.clone(),
+            at: 0,
+        };
+        Ok(Data::Object(Object::new(it)).into())
+    }
+
+    fn count(&mut self, _: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
+        Ok(Data::Int(self.items.len() as i64).into())
+    }
+
+    fn text(&mut self, _: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
+        Ok(Data::bytes(format!("bag({})", self.items.len())).into())
+    }
+
+    /// `Bag::of(string $name, ?array $items = null): Bag`.
+    fn of(args: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
+        let mut items = Vec::new();
+        if let Data::Map(given) = args.get(1) {
+            for (_, v) in given {
+                let Some(b) = v.as_bytes() else {
+                    let m = "WhpTest\\Bag::of(): Argument #2 ($items) must hold only strings";
+                    return Err(Throw::new("ValueError", m).into());
+                };
+                if items.len() as i64 >= LIMIT {
+                    return Err(full(b));
+                }
+                items.push(b.to_vec());
+            }
+        }
+        let bag = Object::new(Bag { items }).with("name", Data::bytes(args.bytes(0).to_vec()));
+        Ok(Data::Object(bag).into())
+    }
+}
+
+impl Class for Bag {
+    const NAME: &'static str = "WhpTest\\Bag";
+    const INTERFACES: &'static [&'static str] = &["IteratorAggregate", "Countable"];
+    const CONSTANTS: &'static [Constant] = &[
+        Constant::new("LIMIT", Scalar::Int(LIMIT)),
+        Constant::new("KIND", Scalar::Str("bag")),
+    ];
+    const PROPERTIES: &'static [Property] = &[
+        Property::new("name", Type::String).readonly(),
+        Property::new("note", Type::String).nullable().or(Scalar::Null),
+    ];
+    const METHODS: &'static [Method<Self>] = &[
+        Method::new("add", &[Param::string("item")], Bag::add),
+        Method::new("getIterator", &[], Bag::iterator),
+        Method::new("count", &[], Bag::count),
+        Method::new("__toString", &[], Bag::text),
+    ];
+    const STATIC_METHODS: &'static [Function] = &[Function::new(
+        "of",
+        &[Param::string("name"), Param::array("items").nullable().or(Scalar::Null)],
+        Bag::of,
+    )];
+
+    fn construct(_: &Args, _: &mut Call<'_>) -> Result<Self, Stop> {
+        Ok(Bag { items: Vec::new() })
+    }
+}
+
+/// `WhpTest\BagIterator`: a bag's strings as they were when it was made, and where it stands.
+pub struct BagIterator {
+    items: Vec<Vec<u8>>,
+    at: usize,
+}
+
+impl BagIterator {
+    fn current(&mut self, _: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
+        Ok(match self.items.get(self.at) {
+            Some(b) => Data::bytes(b.clone()),
+            None => Data::Null,
+        }
+        .into())
+    }
+
+    fn key(&mut self, _: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
+        Ok(match self.at < self.items.len() {
+            true => Data::Int(self.at as i64),
+            false => Data::Null,
+        }
+        .into())
+    }
+
+    fn next(&mut self, _: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
+        self.at += 1;
+        Ok(Data::Null.into())
+    }
+
+    fn valid(&mut self, _: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
+        Ok(Data::Bool(self.at < self.items.len()).into())
+    }
+
+    fn rewind(&mut self, _: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
+        self.at = 0;
+        Ok(Data::Null.into())
+    }
+}
+
+impl Class for BagIterator {
+    const NAME: &'static str = "WhpTest\\BagIterator";
+    const INTERFACES: &'static [&'static str] = &["Iterator"];
+    const FINAL: bool = true;
+    const CONSTRUCTS: bool = false;
+    const METHODS: &'static [Method<Self>] = &[
+        Method::new("current", &[], BagIterator::current),
+        Method::new("key", &[], BagIterator::key),
+        Method::new("next", &[], BagIterator::next),
+        Method::new("valid", &[], BagIterator::valid),
+        Method::new("rewind", &[], BagIterator::rewind),
+    ];
+}
+
+/// `WhpTest\Oops`: the test plugin's own throwable, a `RuntimeException`.
+pub struct Oops;
+
+impl Class for Oops {
+    const NAME: &'static str = "WhpTest\\Oops";
+    const PARENT: Option<&'static str> = Some("RuntimeException");
+    const CONSTRUCTS: bool = false;
+    const PROPERTIES: &'static [Property] =
+        &[Property::new("detail", Type::Array).nullable().or(Scalar::Null)];
+}
+
+fn oops(args: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
+    let mut t = Throw::new("WhpTest\\Oops", args.bytes(0));
+    if let Some(code) = args.get(1).as_bytes() {
+        t = t.with("code", Data::bytes(code.to_vec()));
+    }
+    Err(t.into())
 }
 
 fn greet(args: &Args, call: &mut Call<'_>) -> Result<Answer, Stop> {
@@ -223,6 +398,11 @@ whp::extension! {
         ),
         Function::new("WhpTest\\live", &[], live),
         Function::new("WhpTest\\warn", &[Param::string("message")], warn),
+        Function::new(
+            "WhpTest\\oops",
+            &[Param::string("message"), Param::string("code").nullable().or(Scalar::Null)],
+            oops,
+        ),
     ],
-    classes: [Counter],
+    classes: [Counter, Bag, BagIterator, Oops],
 }

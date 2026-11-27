@@ -33,6 +33,8 @@ const REJECTED: &str = "a class PHP rejects as it is declared";
 /// What a method with a variadic parameter meets where its signature is checked against another.
 const VARIADIC_VARIANCE: &str =
     "a method with a variadic parameter checked against the signature it stands for";
+/// What a method declared again over one of a plugin's class's meets.
+const OVER_PLUGIN: &str = "a method declared again over a plugin's method";
 const VARIADIC_PROMOTED: &str = "a variadic promoted parameter, a compile error PHP raises";
 const POSITIONAL_AFTER_NAMED: &str =
     "a positional argument after a named one, a compile error PHP raises";
@@ -201,6 +203,19 @@ pub struct Page {
     /// What PHP's server rejects in a page whose shebang line its command line skips: a
     /// declaration that must come first, after it, and the line.
     pub(crate) served_unrun: Option<(&'static str, u32)>,
+    /// The host's page of plugin classes the page was compiled for, whose classes its own may
+    /// extend: none for a page compiled with no host.
+    pub(crate) host: Option<HostPage>,
+}
+
+/// A host's page of plugin classes, as a page compiled for it names it.
+#[derive(Clone, Copy)]
+pub(crate) struct HostPage(pub &'static Page);
+
+impl std::fmt::Debug for HostPage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "HostPage({})", String::from_utf8_lossy(&self.0.path))
+    }
 }
 
 impl Page {
@@ -405,28 +420,62 @@ pub const OWN_CLASS: u32 = u32::MAX;
 /// another page inherits: the class is this plus its place on the page of throwables.
 pub const PRELUDE_CLASS: u32 = 1 << 30;
 
+/// The first class of a [`MethodRef`] to a method of a class a host's plugins declare, which a
+/// class of a page compiled for that host inherits: the class is this plus its place on the
+/// host's page of plugin classes.
+pub const HOST_CLASS: u32 = 1 << 29;
+
 thread_local! {
     /// Whether the thread compiles the page of PHP's throwables, which declares PHP's own names
     /// and calls whp's own steps.
     static PRELUDE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// What the thread compiles for: a host's page of plugin classes, whose names may be PHP's
+    /// own (`Some(None)`), or a page for a host whose plugin classes are on that page
+    /// (`Some(Some(page))`).
+    static HOST: std::cell::Cell<Option<Option<&'static Page>>> =
+        const { std::cell::Cell::new(None) };
 }
 
 fn in_prelude() -> bool {
     PRELUDE.with(|p| p.get())
 }
 
-/// Whether PHP has a class of lowercased name `key` that the page being compiled does not
-/// declare: none, for the page of throwables, which declares them.
-fn php_has(key: &[u8]) -> bool {
-    !in_prelude() && builtins::php_has_class(key)
+/// Whether the thread compiles a host's page of plugin classes.
+fn in_host_page() -> bool {
+    HOST.with(|h| matches!(h.get(), Some(None)))
 }
 
-/// A method of a parent's table as its child on another page names it: one of PHP's throwables'
-/// by its class's place from [`PRELUDE_CLASS`] on, where `from_prelude`.
-fn exported_ref(at: MethodRef, from_prelude: bool) -> MethodRef {
-    match from_prelude && at.class != OWN_CLASS {
+/// The host's page of plugin classes the page being compiled is compiled for.
+fn host_page() -> Option<&'static Page> {
+    HOST.with(|h| h.get().flatten())
+}
+
+/// Whether PHP has a class of lowercased name `key` that the page being compiled does not
+/// declare: none, for the page of throwables, which declares them, nor for a host's page of
+/// plugin classes, which may declare an extension's classes PHP names; none either that a
+/// plugin of the host the page is compiled for declares.
+fn php_has(key: &[u8]) -> bool {
+    !in_prelude() && !in_host_page() && host_at(key).is_none() && builtins::php_has_class(key)
+}
+
+/// Where the methods of a class at place `j` live as a class of the page names them: on the
+/// page (0), on the host's page of plugin classes ([`HOST_CLASS`]) or on the page of throwables
+/// ([`PRELUDE_CLASS`]).
+fn base_of(j: usize) -> u32 {
+    match j {
+        _ if j >= PRELUDE_CLASS as usize => PRELUDE_CLASS,
+        _ if j >= HOST_CLASS as usize => HOST_CLASS,
+        _ => 0,
+    }
+}
+
+/// A method of a parent's table as its child on another page names it: one of a class on the
+/// parent's own page by its class's place from `base` on ([`base_of`]); one the parent's page
+/// names on another page already, as it names it.
+fn exported_ref(at: MethodRef, base: u32) -> MethodRef {
+    match base != 0 && at.class != OWN_CLASS && at.class < HOST_CLASS {
         true => MethodRef {
-            class: at.class + PRELUDE_CLASS,
+            class: at.class + base,
             ..at
         },
         false => at,
@@ -434,9 +483,9 @@ fn exported_ref(at: MethodRef, from_prelude: bool) -> MethodRef {
 }
 
 /// An entry of a parent's table as its child names it ([`exported_ref`]).
-fn exported(m: &MethodEntry, from_prelude: bool) -> MethodEntry {
+fn exported(m: &MethodEntry, base: u32) -> MethodEntry {
     MethodEntry {
-        at: exported_ref(m.at, from_prelude),
+        at: exported_ref(m.at, base),
         ..m.clone()
     }
 }
@@ -447,6 +496,28 @@ fn prelude_at(key: &[u8]) -> Option<usize> {
         return None;
     }
     crate::throwables::class_at(key)
+}
+
+/// The place on the host's page of plugin classes of the class lowercased `key` names, on a
+/// page compiled for that host.
+fn host_at(key: &[u8]) -> Option<usize> {
+    host_page()?.classes.iter().position(|c| *c.key == *key)
+}
+
+/// The place, from [`HOST_CLASS`] or [`PRELUDE_CLASS`] on, of the class lowercased `key` names
+/// that is on no page but the one being compiled: a plugin's class, or one of PHP's throwables.
+fn outer_at(key: &[u8]) -> Option<usize> {
+    host_at(key)
+        .map(|k| HOST_CLASS as usize + k)
+        .or_else(|| prelude_at(key).map(|k| PRELUDE_CLASS as usize + k))
+}
+
+/// The class at place `j` from [`HOST_CLASS`] on: a plugin's class or one of PHP's throwables.
+fn outer_class(j: usize) -> &'static Class {
+    match j.checked_sub(PRELUDE_CLASS as usize) {
+        Some(k) => &crate::throwables::page().classes[k],
+        None => &host_page().expect("a host's page").classes[j - HOST_CLASS as usize],
+    }
 }
 
 /// A method in a class's table: its lowercased name and its name as declared, who may call it,
@@ -1220,13 +1291,29 @@ const WALK_PER_SYMBOL: usize = 4 * 1024;
 /// thread of its own, whose stack holds the most deeply nested page PHP parses, and compiled on
 /// another, whose stack holds the page's nesting, whatever stack the caller runs on.
 pub fn compile_page(path: &[u8], source: &[u8]) -> Result<Page, Refusal> {
-    on_thread(path, PARSE_STACK, || parsed(path, source, false))
+    on_thread(path, PARSE_STACK, || parsed(path, source, false, None))
+}
+
+/// Compiles one page as [`compile_page`] does, for a host whose plugins declare the classes on
+/// `host`: a class of the page may extend one of them.
+pub(crate) fn compile_for(
+    path: &[u8],
+    source: &[u8],
+    host: &'static Page,
+) -> Result<Page, Refusal> {
+    on_thread(path, PARSE_STACK, || parsed(path, source, false, Some(Some(host))))
+}
+
+/// Compiles a host's page of plugin classes, which may declare an extension's classes PHP
+/// names.
+pub(crate) fn compile_host(path: &[u8], source: &[u8]) -> Result<Page, Refusal> {
+    on_thread(path, PARSE_STACK, || parsed(path, source, false, Some(None)))
 }
 
 /// Compiles the page of PHP's throwables, which declares PHP's own classes and calls whp's own
 /// steps by name.
 pub(crate) fn compile_prelude(source: &[u8]) -> Result<Page, Refusal> {
-    on_thread(b"", PARSE_STACK, || parsed(b"", source, true))
+    on_thread(b"", PARSE_STACK, || parsed(b"", source, true, None))
 }
 
 /// Runs `f` on a thread of its own with `stack`, and gives back what it gives.
@@ -1256,7 +1343,12 @@ fn on_thread<T: Send>(
 
 /// Parses a page, then compiles it on a thread whose stack holds its nesting. A page refused
 /// here is let go here, on the parser's stack.
-fn parsed(path: &[u8], source: &[u8], prelude: bool) -> Result<Page, Refusal> {
+fn parsed(
+    path: &[u8],
+    source: &[u8],
+    prelude: bool,
+    host: Option<Option<&'static Page>>,
+) -> Result<Page, Refusal> {
     let refuse = |what: String, line: u32| Refusal {
         what,
         file: String::from_utf8_lossy(path).into_owned(),
@@ -1275,6 +1367,7 @@ fn parsed(path: &[u8], source: &[u8], prelude: bool) -> Result<Page, Refusal> {
     let stack = WALK_STACK + crate::parse::deepest() as usize * WALK_PER_SYMBOL;
     on_thread(path, stack, move || {
         PRELUDE.with(|p| p.set(prelude));
+        HOST.with(|h| h.set(host));
         compiled(path, stmts, unparsed)
     })
 }
@@ -1401,6 +1494,7 @@ fn compiled(
         superglobals,
         strict,
         served_unrun,
+        host: host_page().map(HostPage),
     })
 }
 
@@ -2492,7 +2586,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                         at = j as usize;
                         steps += 1;
                     }
-                    None if prelude_at(&p.key).is_some() => break,
+                    None if outer_at(&p.key).is_some() => break,
                     _ => early = false,
                 }
             }
@@ -2565,10 +2659,9 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                         // when the statement runs.
                         (state[j] == Linking::Done).then_some(j)
                     }
-                    // One of PHP's throwables, which every page has.
-                    Ok(None) if prelude_at(&pkey).is_some() => {
-                        prelude_at(&pkey).map(|k| PRELUDE_CLASS as usize + k)
-                    }
+                    // One of PHP's throwables, which every page has, or a class a plugin of the
+                    // host the page is compiled for declares.
+                    Ok(None) if outer_at(&pkey).is_some() => outer_at(&pkey),
                     Ok(None) if php_has(&pkey) => {
                         return refuse_at(self, CLASSES, class_line);
                     }
@@ -2594,7 +2687,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         // one that names an interface is.
         let stringable = self.classes[i].methods.iter().any(|f| *f.key == *b"__tostring");
         let hoisted = self.classes[i].hoisted
-            && parent.is_none_or(|j| j >= PRELUDE_CLASS as usize || (self.classes[j].hoisted && j < i))
+            && parent.is_none_or(|j| j >= HOST_CLASS as usize || (self.classes[j].hoisted && j < i))
             && self.classes[i].kin.needs.is_empty()
             && self.classes[i].kin.kind != ClassKind::Enum
             && !stringable;
@@ -2606,7 +2699,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             c.kin.needs.remove(n);
         }
         if let Some(j) = parent
-            && j < PRELUDE_CLASS as usize
+            && j < HOST_CLASS as usize
             && let Some(p) = &mut c.parent
         {
             p.on_page = Some(j as u32);
@@ -2737,7 +2830,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         let mut table = c.table.clone();
         if let Some(j) = parent {
             let p = self.cls(j);
-            let from_prelude = j >= PRELUDE_CLASS as usize;
+            let base = base_of(j);
             // Properties: the parent's first; one redeclared takes the parent's place.
             for (n, name) in c.props.iter().enumerate() {
                 let mine = &c.info[n];
@@ -2821,21 +2914,26 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 let mine = &table[n];
                 let traits = self.class_lines[i].from_trait[mine.at.method as usize];
                 if mine.is_abstract && traits && !theirs.is_abstract {
-                    table[n] = exported(theirs, from_prelude);
+                    table[n] = exported(theirs, base);
                     continue;
                 }
                 let line = method_line(self, mine.at);
                 let f = &c.methods[mine.at.method as usize];
-                let g = self.method_of(exported(theirs, from_prelude).at);
-                if f.variadic || g.variadic {
+                let g = self.method_of(exported(theirs, base).at);
+                // A constructor's signature is checked only against an abstract one.
+                let signed = *mine.key != *b"__construct" || theirs.is_abstract;
+                let theirs_at = exported(theirs, base).at.class;
+                if signed && (HOST_CLASS..PRELUDE_CLASS).contains(&theirs_at) {
+                    return Err((OVER_PLUGIN, line));
+                }
+                if signed && (f.variadic || g.variadic) {
                     return Err((VARIADIC_VARIANCE, line));
                 }
                 let is_a = |a: &[u8], b: &[u8]| self.key_is_a(a, b, (&this_key, &this_up, up_known), state);
                 if theirs.is_final
                     || theirs.is_static != mine.is_static
                     || rank(mine.vis) > rank(theirs.vis)
-                    || ((*mine.key != *b"__construct" || theirs.is_abstract)
-                        && !fits(f, g, &this_key, &is_a))
+                    || (signed && !fits(f, g, &this_key, &is_a))
                 {
                     return rejected(line);
                 }
@@ -2843,7 +2941,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             }
             for theirs in &p.table {
                 if !table.iter().any(|m| m.key == theirs.key) {
-                    table.push(exported(theirs, from_prelude));
+                    table.push(exported(theirs, base));
                 }
             }
         }
@@ -2877,7 +2975,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                         if mine.is_abstract {
                             continue;
                         }
-                        let line = match mine.at.class >= PRELUDE_CLASS {
+                        let line = match mine.at.class >= HOST_CLASS {
                             true => class_line,
                             false => method_line(self, mine.at),
                         };
@@ -2924,7 +3022,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         let (ctor, dtor) = match parent {
             Some(j) => {
                 let p = self.cls(j);
-                let out = |at: Option<MethodRef>| at.map(|at| exported_ref(at, j >= PRELUDE_CLASS as usize));
+                let out = |at: Option<MethodRef>| at.map(|at| exported_ref(at, base_of(j)));
                 (c.ctor.or(out(p.ctor)), c.dtor.or(out(p.dtor)))
             }
             None => (c.ctor, c.dtor),
@@ -2969,7 +3067,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             for (n, theirs) in OWN[o].methods.iter().enumerate() {
                 match table.iter().position(|m| *m.key == *theirs.key) {
                     // One a throwable of PHP's gives was checked as PHP declared it.
-                    Some(at) if table[at].is_abstract || table[at].at.class >= PRELUDE_CLASS => {}
+                    Some(at) if table[at].is_abstract || table[at].at.class >= HOST_CLASS => {}
                     Some(at) => {
                         let mine = &table[at];
                         let f = &self.classes[mine.at.class as usize].methods
@@ -3028,16 +3126,17 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         Ok(())
     }
 
-    /// The class at place `j`: one of the page's, or, from [`PRELUDE_CLASS`] on, one of PHP's
-    /// throwables.
+    /// The class at place `j`: one of the page's, or, from [`HOST_CLASS`] on, a plugin's class or
+    /// one of PHP's throwables.
     fn cls(&self, j: usize) -> &Class {
-        match j.checked_sub(PRELUDE_CLASS as usize) {
-            Some(k) => &crate::throwables::page().classes[k],
-            None => &self.classes[j],
+        match j >= HOST_CLASS as usize {
+            true => outer_class(j),
+            false => &self.classes[j],
         }
     }
 
-    /// The method a class's table names, on the page or among PHP's throwables.
+    /// The method a class's table names, on the page, among a host's plugin classes or among
+    /// PHP's throwables.
     fn method_of(&self, at: MethodRef) -> &Function {
         &self.cls(at.class as usize).methods[at.method as usize]
     }
@@ -3045,13 +3144,13 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
     /// The lowercased names of the classes the class at place `j` is of, linked: itself, its
     /// interfaces and its parents'; none where one of them is not known.
     fn ancestors_at(&self, j: usize, state: &[Linking]) -> Option<Vec<Box<[u8]>>> {
-        if let Some(k) = j.checked_sub(PRELUDE_CLASS as usize) {
+        if j >= HOST_CLASS as usize {
             let mut up = Vec::new();
-            let mut at = Some(&crate::throwables::page().classes[k]);
+            let mut at = Some(outer_class(j));
             while let Some(c) = at {
                 up.push(c.key.clone());
                 up.extend(c.kin.interfaces.iter().map(|(k, _)| k.clone()));
-                at = c.parent.as_ref().and_then(|p| crate::throwables::class(&p.key));
+                at = c.parent.as_ref().and_then(|p| outer_at(&p.key)).map(outer_class);
             }
             return Some(up);
         }
@@ -3067,7 +3166,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             Some(p) => {
                 let at = match p.on_page {
                     Some(at) => at as usize,
-                    None => PRELUDE_CLASS as usize + prelude_at(&p.key)?,
+                    None => outer_at(&p.key)?,
                 };
                 up.extend(self.ancestors_at(at, state)?);
             }
@@ -3095,8 +3194,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             up.to_vec()
         } else if let Ok(Some(j)) = self.on_page(a) {
             self.ancestors_at(j, state)?
-        } else if let Some(k) = prelude_at(a) {
-            self.ancestors_at(PRELUDE_CLASS as usize + k, state)?
+        } else if let Some(k) = outer_at(a) {
+            self.ancestors_at(k, state)?
         } else if a == b"stdclass" {
             vec![a.into()]
         } else {
@@ -3111,7 +3210,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
     /// The static property `name` of class `i` or of the nearest of its parents the page declares
     /// that declares it: the class's place, and the property's among its own.
     fn static_in_line(&self, i: usize, name: &[u8]) -> Option<(usize, usize)> {
-        let mut at = Some(i).filter(|&k| k < PRELUDE_CLASS as usize);
+        let mut at = Some(i).filter(|&k| k < HOST_CLASS as usize);
         while let Some(k) = at {
             let c = &self.classes[k];
             if let Some(n) = c.statics.iter().position(|s| *s.name == *name) {
@@ -3125,7 +3224,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
     /// The constant `name` of class `i` or of the nearest of its parents the page declares that
     /// declares it.
     fn const_in_line(&self, i: usize, name: &[u8]) -> Option<&ClassConst> {
-        let mut at = Some(i).filter(|&k| k < PRELUDE_CLASS as usize);
+        let mut at = Some(i).filter(|&k| k < HOST_CLASS as usize);
         while let Some(k) = at {
             let c = &self.classes[k];
             if let Some(found) = c.consts.iter().find(|s| *s.name == *name) {
@@ -3139,7 +3238,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
     /// The class that declares the constant `name` class `i`, linked, has: itself, a parent the
     /// page declares (a private one not inherited), or an interface of its.
     fn const_from(&self, i: usize, name: &[u8]) -> Option<usize> {
-        if i >= PRELUDE_CLASS as usize {
+        if i >= HOST_CLASS as usize {
             return None;
         }
         let c = &self.classes[i];
@@ -6831,7 +6930,7 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
     };
     let php_parent = parents.iter().any(|p| {
         let key = p.to_ascii_lowercase();
-        key != b"stdclass" && php_has(&key) && prelude_at(&key).is_none()
+        key != b"stdclass" && php_has(&key) && outer_at(&key).is_none()
     }) || interfaces.iter().any(|p| {
         let key = p.to_ascii_lowercase();
         // A class naming `UnitEnum` or `BackedEnum` is rejected as it is linked.

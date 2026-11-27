@@ -1,0 +1,59 @@
+3 bag 3
+bool(true)
+bool(false)
+bool(false)
+object(WhpTest\Bag)#1 (2) {
+  ["name"]=>
+  string(5) "fruit"
+  ["note"]=>
+  NULL
+}
+WhpTest\Bag Object
+(
+    [name] => fruit
+    [note] => 
+)
+
+\WhpTest\Bag::__set_state(array(
+   'name' => 'fruit',
+   'note' => NULL,
+))
+fruit bag 2 2 bag(2)
+NULL
+bool(true)
+bool(false)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+array(4) {
+  ["IteratorAggregate"]=>
+  string(17) "IteratorAggregate"
+  ["Countable"]=>
+  string(9) "Countable"
+  ["Stringable"]=>
+  string(10) "Stringable"
+  ["Traversable"]=>
+  string(11) "Traversable"
+}
+bool(false)
+string(11) "WhpTest\Bag"
+bool(true)
+bool(true)
+ripe
+Error: Cannot modify readonly property WhpTest\Bag::$name
+TypeError: Cannot assign array to property WhpTest\Bag::$note of type ?string
+object(WhpTest\Bag)#2 (1) {
+  ["name"]=>
+  uninitialized(string)
+  ["note"]=>
+  NULL
+}
+int(0)
+Error: Typed property WhpTest\Bag::$name must not be accessed before initialization
+12 bag(2)
+ArgumentCountError: WhpTest\Bag::of() expects at least 1 argument, 0 given
+ValueError: WhpTest\Bag::of(): Argument #2 ($items) must hold only strings
+ArgumentCountError: WhpTest\Bag::count() expects exactly 0 arguments, 1 given
+Error: Trying to clone an uncloneable object of class WhpTest\Bag
+end

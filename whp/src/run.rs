@@ -1128,6 +1128,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if *p.key == *b"stdclass" || crate::throwables::class(&p.key).is_some() {
             return Ok(());
         }
+        if let Some(found) = self.plugin_parent(page, &p.key, line) {
+            return found;
+        }
         match (self.classes.get(&*p.key), p.on_page) {
             (Some(&(found, _, _)), Some(at)) if std::ptr::eq(found, &page.classes[at as usize]) => {
                 Ok(())
