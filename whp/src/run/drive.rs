@@ -68,11 +68,13 @@ impl Walking {
 }
 
 /// What `iterator_to_array()` or `iterator_count()` makes: an array, with the iterator's keys
-/// where `keys`, or a count.
+/// where `keys`, or a count. A spread of an iterator keeps the list of the values it passes,
+/// where each goes found as the walk gives it.
 #[derive(Clone, Copy)]
 pub(super) enum Collecting {
     Array { keys: bool },
     Count,
+    Pairs,
 }
 
 /// What a drive does with the value its call returned.
@@ -235,7 +237,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let class = self.blocks.class_of(o);
         let m = class.method(key).expect("a method of an interface its class implements");
         let (page, func) = self.func_at(class, m.at);
-        self.enter(page, func, at, Vec::new(), false, (Some(o), Some(class)), line)?;
+        self.enter(page, func, at, Vec::new(), false, (Some(o), Some(class)), None, line)?;
         let frame = self.frame();
         frame.inner = if keep { Inner::Keep } else { Inner::Drop };
         frame.base -= 1;
@@ -561,6 +563,17 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.collect_from(it, collecting, line)
     }
 
+    /// A spread of `it`, a Traversable object, after the call's `plain` arguments: each key and
+    /// value its walk gives sent where it goes as it gives it, the values passed once it ends.
+    pub(super) fn spread_walk(&mut self, it: Value, plain: u32, line: u32) -> Result<(), Refusal> {
+        self.spread_begins(plain);
+        let made = self.blocks.new_array(self.blocks.depth());
+        self.stack.push(it);
+        self.stack.push(Value::Array(made));
+        self.blocks.share(it);
+        self.collect_from(it, Collecting::Pairs, line)
+    }
+
     /// The walk of `iterator_to_array()` or `iterator_count()` over `it`, on top of the stack
     /// with what it makes under it: `getIterator()` first where it is an aggregate, else
     /// `rewind()`.
@@ -826,6 +839,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     let made = self.pop();
                     let arg = self.pop();
                     self.blocks.release_temp(arg);
+                    // A spread passes what the walk gave.
+                    if let (Collecting::Pairs, Value::Array(values)) = (c, made) {
+                        self.spread_walked(values);
+                        self.blocks.release_temp(made);
+                        return Ok(());
+                    }
                     self.stack.push(made);
                     return Ok(());
                 }
@@ -838,13 +857,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                         self.stack[at] = Value::Int(n + 1);
                         self.call_on_top(b"next", false, Then::Collect(c, Stage::Moved), line)
                     }
-                    Collecting::Array { .. } => {
+                    Collecting::Array { .. } | Collecting::Pairs => {
                         self.call_on_top(b"current", true, Then::Collect(c, Stage::Current), line)
                     }
                 }
             }
             Stage::Current => {
-                if let Collecting::Array { keys: true } = c {
+                if let Collecting::Array { keys: true } | Collecting::Pairs = c {
                     let it = self.stack[self.stack.len() - 2];
                     self.dup(it);
                     self.after(Then::Collect(c, Stage::Key), line);
@@ -860,6 +879,15 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Stage::Key => {
                 let k = self.pop();
                 let v = self.pop();
+                if let Collecting::Pairs = c {
+                    let Value::Array(a) = self.stack[self.stack.len() - 2] else {
+                        unreachable!("the values being kept")
+                    };
+                    let r = self.spread_one(k, v, a, line);
+                    self.blocks.release_temp(k);
+                    r?;
+                    return self.call_on_top(b"next", false, Then::Collect(c, Stage::Moved), line);
+                }
                 let key = match k {
                     Value::Int(_) | Value::Str(_) => to_key(&self.blocks, k, line),
                     _ => Err(Refusal::at(

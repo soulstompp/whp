@@ -71,10 +71,66 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         (scope, argc): (usize, usize),
         strict: bool,
         from: (&'static [u8], u32),
+        gaps: &[u32],
     ) -> Result<bool, Refusal> {
-        for n in 0..argc.min(func.types.len()) {
-            if func.types[n].is_some() && !self.typed_param(page, func, scope, n, strict, from)? {
+        let fixed = func.params.len() - usize::from(func.variadic);
+        for n in 0..argc.min(fixed) {
+            if func.types[n].is_some()
+                && !gaps.contains(&(n as u32))
+                && !self.typed_param(page, func, scope, n, strict, from)?
+            {
                 return Ok(true);
+            }
+        }
+        if func.variadic && func.types[fixed].is_some() {
+            return self.typed_variadic(page, func, (scope, argc), strict, from);
+        }
+        Ok(false)
+    }
+
+    /// Converts each argument the variadic parameter of the call of `func` running in the block
+    /// at `scope` collected to its declared type, in strict mode where `strict`, in order. Where
+    /// one does not fit, PHP's TypeError is thrown at the parameter, naming its position among
+    /// the call's `argc` arguments by position, each passed by name as the one after them and
+    /// after the parameters before the variadic, and the call made from `from`. Gives back whether it threw.
+    fn typed_variadic(
+        &mut self,
+        page: &'static Page,
+        func: &'static Function,
+        (scope, argc): (usize, usize),
+        strict: bool,
+        (from, called): (&'static [u8], u32),
+    ) -> Result<bool, Refusal> {
+        let fixed = func.params.len() - 1;
+        let t = func.types[fixed].as_ref().expect("a typed parameter");
+        let name: &'static [u8] = &page.names[func.params[fixed] as usize];
+        let line = func.lines[fixed];
+        let Some(Value::Array(a)) = self.blocks.var(scope, name) else {
+            unreachable!("a variadic parameter's array")
+        };
+        for (i, (k, v)) in self.blocks.entries(a).into_iter().enumerate() {
+            let position = match k {
+                Key::Int(_) => fixed + i + 1,
+                Key::Str(_) => argc.max(fixed) + 1,
+            };
+            let at = At::Elem(a, k);
+            let home = self.blocks.value_home(at);
+            match self.take(t, v, strict, home) {
+                Fit::Kept => {}
+                Fit::Takes(new) => self.blocks.write(at, new, line)?,
+                Fit::Refused => {
+                    let m = format!(
+                        "{}(): Argument #{} must be of type {}, {} given, called in {} on line {called}",
+                        func.shown(),
+                        position,
+                        String::from_utf8_lossy(&t.shown()),
+                        String::from_utf8_lossy(&types::given(&self.blocks, v)),
+                        String::from_utf8_lossy(from),
+                    );
+                    self.throw_named(Refusal::throws(TYPE_ERROR, m, line), None, line)?;
+                    return Ok(true);
+                }
+                Fit::Unrun(what) => return Err(Refusal::at(what, line).in_file(&page.path)),
             }
         }
         Ok(false)
@@ -133,11 +189,20 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if self.strict_here() || func.types.iter().all(Option::is_none) {
             return Ok(false);
         }
+        let (gaps, named) = self.laid_out();
+        if named {
+            return Ok(false);
+        }
+        let gaps = gaps.to_vec();
         let at = self.stack.len() - argc;
-        for n in 0..argc.min(func.types.len()) {
+        let fixed = func.params.len() - usize::from(func.variadic);
+        for n in 0..argc.min(fixed) {
             let Some(t) = &func.types[n] else {
                 continue;
             };
+            if gaps.contains(&(n as u32)) {
+                continue;
+            }
             if func.by_ref[n] {
                 return Ok(false);
             }

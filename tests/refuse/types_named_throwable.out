@@ -1,0 +1,8 @@
+xstring(1) "m"
+int(3)
+bool(true)
+
+Fatal error: Uncaught LogicException: z in @@WHP_CORPUS@@/types_named_throwable.php:7
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/types_named_throwable.php on line 7

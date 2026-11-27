@@ -1,0 +1,4 @@
+
+Fatal error: Only the last parameter can be variadic in @@WHP_CORPUS@@/types_variadic_not_last.php on line 2
+Stack trace:
+#0 {main}

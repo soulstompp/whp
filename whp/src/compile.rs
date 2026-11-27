@@ -30,6 +30,18 @@ enum Step<'a, 's> {
 const REFERENCES: &str = "references";
 const LONG_PLACE: &str = "a place of more than 32 elements and properties";
 const REJECTED: &str = "a class PHP rejects as it is declared";
+/// What a method with a variadic parameter meets where its signature is checked against another.
+const VARIADIC_VARIANCE: &str =
+    "a method with a variadic parameter checked against the signature it stands for";
+const VARIADIC_PROMOTED: &str = "a variadic promoted parameter, a compile error PHP raises";
+const POSITIONAL_AFTER_NAMED: &str =
+    "a positional argument after a named one, a compile error PHP raises";
+const SPREAD_AFTER_NAMED: &str = "a spread after a named argument, a compile error PHP raises";
+const POSITIONAL_AFTER_SPREAD: &str =
+    "a positional argument after a spread, a compile error PHP raises";
+/// The position an argument instruction names for the named argument being passed, which the
+/// call finds by its name.
+pub const NAMED: u32 = u32::MAX;
 /// What a write through a property of a temporary object meets: PHP's compile error.
 const TEMP_WRITE: &str = "a write to a temporary value";
 const CLASSES: &str = "classes";
@@ -661,6 +673,8 @@ pub struct Function {
     /// Which parameters are taken by reference.
     pub by_ref: Vec<bool>,
     pub required: usize,
+    /// Whether its last parameter is variadic, collecting the arguments past those before it.
+    pub variadic: bool,
     /// Whether it returns by reference.
     pub returns_ref: bool,
     /// Its return type.
@@ -904,6 +918,18 @@ pub enum Op {
     /// After the argument at position `n` that is a call: the cell it returned passed where the
     /// function found takes `n` by reference, and its value otherwise.
     ArgCall(u32),
+    /// Pops the value of a spread, `...value`, and passes what it holds: each element under a
+    /// whole number by position, each under a string by its name. `plain` is how many plain
+    /// arguments the call was given before.
+    Spread(u32),
+    /// Before the argument passed by the name `name`: the parameter it goes to found, after the
+    /// call's `plain` arguments by position.
+    NameArg { name: u32, plain: u32 },
+    /// After the argument passed by name: it goes to its parameter, or PHP throws for it.
+    PassNamed,
+    /// Before a call given a spread or a named argument: its arguments laid out by position, those
+    /// none was given for taking their defaults, those a variadic collects by name after them.
+    Settle,
     /// Calls the function [`Op::Find`] found with the arguments on the stack. Where `want_ref`,
     /// a cell the call returns by reference is kept for the instruction after it.
     Call {
@@ -2801,6 +2827,9 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 let line = method_line(self, mine.at);
                 let f = &c.methods[mine.at.method as usize];
                 let g = self.method_of(exported(theirs, from_prelude).at);
+                if f.variadic || g.variadic {
+                    return Err((VARIADIC_VARIANCE, line));
+                }
                 let is_a = |a: &[u8], b: &[u8]| self.key_is_a(a, b, (&this_key, &this_up, up_known), state);
                 if theirs.is_final
                     || theirs.is_static != mine.is_static
@@ -2854,6 +2883,9 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                         };
                         let f = self.method_of(mine.at);
                         let g = &self.classes[j].methods[theirs.at.method as usize];
+                        if f.variadic || g.variadic {
+                            return Err((VARIADIC_VARIANCE, line));
+                        }
                         let is_a = |a: &[u8], b: &[u8]| {
                             self.key_is_a(a, b, (&this_key, &this_up, up_known), state)
                         };
@@ -3431,6 +3463,15 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 return self.refuse(e, "a parameter named twice");
             }
             params.push(idx);
+            if p.variadic {
+                if p.default.is_some() {
+                    return self.refuse(e, crate::types::VARIADIC_DEFAULT);
+                }
+                if n + 1 < given.len() {
+                    return self.refuse(e, crate::types::VARIADIC_NOT_LAST);
+                }
+                continue;
+            }
             match &p.default {
                 Some(d) if !constant(d) && !new_default(d) => {
                     return self.refuse(e, "a parameter default that is not a constant expression");
@@ -3525,6 +3566,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             lines: given.iter().map(|p| p.line).collect(),
             by_ref: given.iter().map(|p| p.by_ref.is_some()).collect(),
             required,
+            variadic: given.last().is_some_and(|p| p.variadic),
             returns_ref: e.returns_ref,
             returns: e.returns,
             types: given
@@ -4658,53 +4700,96 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
 
     /// The arguments of the call found last, each in turn: a place as its slot or its value and a
     /// call as the cell it returns or its value, as the function takes that position.
+    /// A spread, `...value`, passes what it holds by position and by name; a named argument,
+    /// `name: value`, goes to the parameter of its name. Where the call has either, its arguments
+    /// are laid out by position before it is made.
     fn args(&mut self, e: &mut Emitter, args: &[Expr<'_>]) -> Result<(), Refusal> {
-        for (at, a) in args.iter().enumerate() {
-            let at = at as u32;
+        let plain = args
+            .iter()
+            .take_while(|a| !matches!(a, Expr::Spread(..) | Expr::Named { .. }))
+            .count();
+        let (mut named, mut spread) = (false, false);
+        for a in &args[plain..] {
             match a {
-                // `$GLOBALS` whole is a copy, which PHP passes by value and throws for by
-                // reference.
-                a if is_globals(a) => {
-                    self.expr(e, a)?;
-                    e.emit(Op::ArgValue { n: at, thrown: true });
+                Expr::Spread(..) if named => return self.refuse(e, SPREAD_AFTER_NAMED),
+                Expr::Spread(..) => spread = true,
+                Expr::Named { .. } => named = true,
+                _ if named => return self.refuse(e, POSITIONAL_AFTER_NAMED),
+                _ => return self.refuse(e, POSITIONAL_AFTER_SPREAD),
+            }
+        }
+        for (at, a) in args.iter().enumerate() {
+            match a {
+                Expr::Spread(value, line) => {
+                    self.expr(e, value)?;
+                    e.at_line(*line);
+                    e.emit(Op::Spread(plain as u32));
                 }
-                Expr::Var(_, l) | Expr::VarVar(_, l) | Expr::Dim(_, _, l)
-                    if is_place(a) && !is_this(a) =>
-                {
-                    let place = self.place(e, a)?;
-                    e.at_line(*l);
-                    e.emit(Op::Arg { n: at, place });
-                }
-                Expr::Call { name, form, args, line } => {
-                    self.call(e, name, *form, args, *line, true)?;
-                    e.emit(Op::ArgCall(at));
-                }
-                // A property, or an element of one, is read where the function takes it by
-                // value, and passed as its place where it takes it by reference.
-                a if through_prop(a) && place_rooted(e, a) => {
-                    let by_ref = e.emit(Op::JumpIfByRef { n: at, to: 0 });
-                    self.expr(e, a)?;
-                    let done = e.emit(Op::Jump(0));
-                    let here = e.here();
-                    e.patch(by_ref, here);
-                    let line = e.line;
-                    let place = self.place(e, a)?;
-                    e.at_line(line);
-                    e.emit(Op::Arg { n: at, place });
-                    let here = e.here();
-                    e.patch(done, here);
-                }
-                a if through_prop(a) => {
-                    self.expr(e, a)?;
-                    e.emit(Op::ArgProp(at));
-                }
-                a => {
-                    self.expr(e, a)?;
-                    e.emit(Op::ArgValue {
-                        n: at,
-                        thrown: no_variable(a),
+                Expr::Named { name, value, line } => {
+                    e.at_line(*line);
+                    let name = self.name(name);
+                    e.emit(Op::NameArg {
+                        name,
+                        plain: plain as u32,
                     });
+                    self.arg(e, NAMED, value)?;
+                    e.at_line(*line);
+                    e.emit(Op::PassNamed);
                 }
+                a => self.arg(e, at as u32, a)?,
+            }
+        }
+        if named || spread {
+            e.emit(Op::Settle);
+        }
+        Ok(())
+    }
+
+    /// The argument `a` at position `at`, [`NAMED`] for the named argument being passed.
+    fn arg(&mut self, e: &mut Emitter, at: u32, a: &Expr<'_>) -> Result<(), Refusal> {
+        match a {
+            // `$GLOBALS` whole is a copy, which PHP passes by value and throws for by
+            // reference.
+            a if is_globals(a) => {
+                self.expr(e, a)?;
+                e.emit(Op::ArgValue { n: at, thrown: true });
+            }
+            Expr::Var(_, l) | Expr::VarVar(_, l) | Expr::Dim(_, _, l)
+                if is_place(a) && !is_this(a) =>
+            {
+                let place = self.place(e, a)?;
+                e.at_line(*l);
+                e.emit(Op::Arg { n: at, place });
+            }
+            Expr::Call { name, form, args, line } => {
+                self.call(e, name, *form, args, *line, true)?;
+                e.emit(Op::ArgCall(at));
+            }
+            // A property, or an element of one, is read where the function takes it by
+            // value, and passed as its place where it takes it by reference.
+            a if through_prop(a) && place_rooted(e, a) => {
+                let by_ref = e.emit(Op::JumpIfByRef { n: at, to: 0 });
+                self.expr(e, a)?;
+                let done = e.emit(Op::Jump(0));
+                let here = e.here();
+                e.patch(by_ref, here);
+                let line = e.line;
+                let place = self.place(e, a)?;
+                e.at_line(line);
+                e.emit(Op::Arg { n: at, place });
+                let here = e.here();
+                e.patch(done, here);
+            }
+            a if through_prop(a) => {
+                self.expr(e, a)?;
+                e.emit(Op::ArgProp(at));
+            }
+            a => {
+                self.expr(e, a)?;
+                e.emit(Op::ArgValue {
+                    n: at,
+                    thrown: no_variable(a),
+                });
             }
         }
         Ok(())
@@ -5542,6 +5627,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 let l = self.lit(Lit::Int(*n as i64));
                 e.emit(Op::Lit(l));
             }
+            Expr::Spread(_, line) | Expr::Named { line, .. } => {
+                e.at_line(*line);
+                return self.refuse(e, "a spread or a named argument where PHP takes neither");
+            }
             Expr::Refused { what, line } => {
                 e.at_line(*line);
                 return self.refuse(e, *what);
@@ -6145,6 +6234,7 @@ fn same_signature(a: &crate::parse::Method<'_>, b: &crate::parse::Method<'_>) ->
             ty(&p.param.ty) == ty(&q.param.ty)
                 && p.param.by_ref.is_some() == q.param.by_ref.is_some()
                 && p.param.default.is_some() == q.param.default.is_some()
+                && p.param.variadic == q.param.variadic
         })
         && ty(&a.returns) == ty(&b.returns)
         && a.by_ref.is_some() == b.by_ref.is_some()
@@ -6452,6 +6542,9 @@ fn own_error(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                     return rejected(p.param.line);
                 }
                 for p in m.params.iter().filter(|p| p.modifiers.any()) {
+                    if p.param.variadic {
+                        return Some((VARIADIC_PROMOTED, p.param.line));
+                    }
                     if prop_rejected(&p.modifiers, p.param.ty.as_ref(), c.modifiers.is_readonly) {
                         return rejected(p.param.line);
                     }
@@ -6469,7 +6562,7 @@ fn own_error(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                 for p in &m.params {
                     if p.param.default.is_some() {
                         optional = true;
-                    } else if optional {
+                    } else if optional && !p.param.variadic {
                         return Some((DEPRECATION, line));
                     }
                 }
@@ -7069,6 +7162,8 @@ fn unrun(first: Look<'_, '_>) -> Option<(&'static str, u32)> {
             | Expr::Cast(_, a, _)
             | Expr::Empty(a)
             | Expr::Include(_, a, _)
+            | Expr::Spread(a, _)
+            | Expr::Named { value: a, .. }
             | Expr::Print(a, _)
             | Expr::ObjectCast(a, _) => left.push(Look::Expr(a)),
             Expr::IncDec { place: a, .. } => left.push(Look::Write(a)),
@@ -7524,6 +7619,8 @@ fn vars<'a, 's>(first: Names<'a, 's>, out: &mut Naming<'_, 's>) {
             | Expr::Empty(a)
             | Expr::Include(_, a, _)
             | Expr::Print(a, _)
+            | Expr::Spread(a, _)
+            | Expr::Named { value: a, .. }
             | Expr::Throw(a, _)
             | Expr::ObjectCast(a, _)
             | Expr::IncDec { place: a, .. } => left.push(Names::Expr(a)),

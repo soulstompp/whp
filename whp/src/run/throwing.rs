@@ -15,6 +15,10 @@ use crate::types;
 /// it is one, the function's name, and its arguments.
 pub(super) type Inside<'a> = (Option<&'static [u8]>, &'static [u8], &'a [Value]);
 
+/// What a trace of a call meets whose variadic parameter was given another value than its array.
+const VARIADIC_REPLACED: &str =
+    "a trace of a call whose variadic parameter was given another value";
+
 /// The status PHP's process ends with once a throwable went uncaught.
 const UNCAUGHT_STATUS: u8 = 255;
 
@@ -246,20 +250,41 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     self.blocks
                         .set(entry, key(b"type"), Value::Str(Str::Page(kind)), line)?;
                 }
-                if argc as usize > func.params.len() {
+                if argc as usize > func.params.len() && !func.variadic {
                     return Err(Refusal::at(
                         "a trace of a call given more arguments than it names",
                         line,
                     ));
                 }
+                let fixed = func.params.len() - usize::from(func.variadic);
                 let args = self.blocks.new_array(d);
-                for &p in &func.params[..argc as usize] {
+                for &p in &func.params[..(argc as usize).min(fixed)] {
                     let v = self
                         .blocks
                         .var(fr.scope, &fr.page.names[p as usize])
                         .unwrap_or(Value::Null);
                     self.blocks.share(v);
                     self.blocks.push(args, v, line)?;
+                }
+                // A variadic parameter's arguments show one by one, those it collected by name
+                // under their names.
+                if func.variadic {
+                    let name = &fr.page.names[func.params[fixed] as usize];
+                    match self.blocks.var(fr.scope, name) {
+                        Some(Value::Array(a)) => {
+                            for (k, v) in self.blocks.entries(a) {
+                                self.blocks.share(v);
+                                match k {
+                                    Key::Int(_) => {
+                                        self.blocks.push(args, v, line)?;
+                                    }
+                                    Key::Str(_) => self.blocks.set(args, k, v, line)?,
+                                }
+                            }
+                        }
+                        Some(_) => return Err(Refusal::at(VARIADIC_REPLACED, line)),
+                        None => {}
+                    }
                 }
                 self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
             }

@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: array_push() does not accept unknown named parameters in @@WHP_CORPUS@@/types_named_unknown_variadic_builtin.php:4
+Stack trace:
+#0 @@WHP_CORPUS@@/types_named_unknown_variadic_builtin.php(4): array_push(Array, 1, values: 1)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_named_unknown_variadic_builtin.php on line 4

@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use argument unpacking after named arguments in @@WHP_CORPUS@@/types_spread_after_named.php on line 4
+Stack trace:
+#0 {main}

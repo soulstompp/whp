@@ -174,6 +174,12 @@ const DEFAULT_TYPE: &str =
 const DEFAULT_WORKED: &str = "a typed parameter's default worked out from literals";
 const IMPLICIT_NULLABLE: &str = "a parameter implicitly nullable (PHP deprecates)";
 const OPTIONAL_FIRST: &str = "an optional parameter before a required one (PHP deprecates)";
+/// What a variadic parameter with a default meets.
+pub const VARIADIC_DEFAULT: &str =
+    "a variadic parameter with a default, a compile error PHP raises";
+/// What a variadic parameter before the last meets.
+pub const VARIADIC_NOT_LAST: &str =
+    "a variadic parameter before the last, a compile error PHP raises";
 const VOID_VALUE: &str = "a void function returning a value, a compile error PHP raises";
 const NEVER_RETURN: &str = "a never-returning function with a return, a compile error PHP raises";
 const VOID_LINES: &str = "a void function returning a value written across lines, a compile error PHP raises";
@@ -470,6 +476,12 @@ pub fn signature_error(
 ) -> Option<(&'static str, u32)> {
     let mut found: Vec<(&'static str, u32)> = Vec::new();
     for (n, p) in params.iter().enumerate() {
+        if p.variadic && p.default.is_some() {
+            found.push((VARIADIC_DEFAULT, p.line));
+        }
+        if p.variadic && n + 1 < params.len() {
+            found.push((VARIADIC_NOT_LAST, p.line));
+        }
         let mut implicit = false;
         if let Some(t) = &p.ty {
             match declared(t, true, scope) {
@@ -483,7 +495,9 @@ pub fn signature_error(
                     }
                 }
             }
-            if !implicit && p.default.is_some() && params[n + 1..].iter().any(|q| q.default.is_none())
+            if !implicit
+                && p.default.is_some()
+                && params[n + 1..].iter().any(|q| q.default.is_none() && !q.variadic)
             {
                 found.push((OPTIONAL_FIRST, p.line));
             }

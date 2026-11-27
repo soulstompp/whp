@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Named parameter $a overwrites previous argument in @@WHP_CORPUS@@/types_named_overwrite.php:4
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/types_named_overwrite.php on line 4

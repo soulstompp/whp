@@ -1,0 +1,28 @@
+1: array(3) {
+  [0]=>
+  int(1)
+  [1]=>
+  float(2)
+  [2]=>
+  array(0) {
+  }
+}
+2: TypeError: i(): Argument #4 must be of type string, int given, called in @@WHP_CORPUS@@/types_named_strict.php on line 6
+3: TypeError: i(): Argument #1 ($a) must be of type int, string given, called in @@WHP_CORPUS@@/types_named_strict.php on line 7
+4: TypeError: i(): Argument #3 must be of type string, int given, called in @@WHP_CORPUS@@/types_named_strict.php on line 8
+5: TypeError: str_repeat(): Argument #2 ($times) must be of type int, string given
+6: string(3) "  a"
+7: float(3)
+8: array(3) {
+  [0]=>
+  int(1)
+  [1]=>
+  float(2)
+  [2]=>
+  array(2) {
+    [0]=>
+    string(1) "a"
+    [1]=>
+    string(1) "b"
+  }
+}

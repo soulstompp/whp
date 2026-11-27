@@ -33,6 +33,20 @@ struct Param {
     name: &'static str,
     reflected: Option<Declared>,
     check: Check,
+    /// What it takes where a call passes it nothing but passes one after it by name.
+    default: Left,
+}
+
+/// What a built-in's parameter takes where a call passes it nothing but passes a parameter after
+/// it by name: its default, none where PHP's reflection knows none, or one whp does not hold.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Left {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Str(&'static [u8]),
+    Unknown,
+    Unheld,
 }
 
 /// A built-in's parameters, how many must be given, and whether the last takes any number.
@@ -67,7 +81,7 @@ static TABLE: LazyLock<Table> = LazyLock::new(|| {
                     },
                 );
             }
-            ["p", name, _, param, reflected, checked, form, ..] => {
+            ["p", name, _, param, reflected, checked, form, optional, _, _, default] => {
                 let typed = |s: &str| (s != "-").then(|| parse(s));
                 let check = match form {
                     "mixed" => Check::Mixed,
@@ -80,6 +94,10 @@ static TABLE: LazyLock<Table> = LazyLock::new(|| {
                     name: param,
                     reflected: typed(reflected),
                     check,
+                    default: match optional {
+                        "1" => default_of(default),
+                        _ => Left::Unknown,
+                    },
                 });
             }
             ["x", name, argc] => {
@@ -144,6 +162,96 @@ fn param(s: &Signature, n: usize) -> Option<&Param> {
 /// The name of a parameter of the built-in of lowercased `name`, at position `n`.
 pub fn param_name(name: &[u8], n: usize) -> Option<&'static str> {
     param(signature(name)?, n).map(|p| p.name)
+}
+
+/// Where an argument passed by the name `param` goes in a call of the built-in of lowercased
+/// `name`, whose signature whp holds: to the parameter of that name, a variadic one taking no
+/// name; or none, with whether the built-in is variadic, which PHP says takes no unknown name.
+pub fn named(name: &[u8], param: &[u8]) -> Option<Result<usize, bool>> {
+    let s = signature(name)?;
+    let last = s.params.len().wrapping_sub(1);
+    Some(
+        match s.params.iter().position(|p| p.name.as_bytes() == param) {
+            Some(n) if !(s.variadic && n == last) => Ok(n),
+            _ => Err(s.variadic),
+        },
+    )
+}
+
+/// What the parameter at position `n` of the built-in of lowercased `name` takes where a call
+/// passes it nothing but passes a parameter after it by name.
+pub fn left(name: &[u8], n: usize) -> Left {
+    signature(name)
+        .and_then(|s| s.params.get(n))
+        .map_or(Left::Unheld, |p| p.default)
+}
+
+/// Whether the built-in of lowercased `name` must be given its parameter at position `n`.
+pub fn required(name: &[u8], n: usize) -> bool {
+    signature(name).is_some_and(|s| n < s.required)
+}
+
+/// A default as `signatures.txt` writes it: PHP's `var_export` of it, as a JSON string, or `-`
+/// where reflection knows none.
+fn default_of(text: &str) -> Left {
+    let Some(inner) = text.strip_prefix('"').and_then(|t| t.strip_suffix('"')) else {
+        return Left::Unknown;
+    };
+    // The JSON string's escapes.
+    let mut code = String::new();
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            code.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => code.push('\n'),
+            Some('r') => code.push('\r'),
+            Some('t') => code.push('\t'),
+            Some('u') => {
+                let hex: String = chars.by_ref().take(4).collect();
+                match u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
+                    Some(c) => code.push(c),
+                    None => return Left::Unheld,
+                }
+            }
+            Some(c @ ('"' | '\\' | '/')) => code.push(c),
+            _ => return Left::Unheld,
+        }
+    }
+    match code.as_str() {
+        "NULL" => return Left::Null,
+        "true" => return Left::Bool(true),
+        "false" => return Left::Bool(false),
+        _ => {}
+    }
+    if let Ok(n) = code.parse::<i64>() {
+        return Left::Int(n);
+    }
+    // Strings: quoted pieces joined by ` . `, as `var_export` writes a NUL byte.
+    let mut bytes = Vec::new();
+    for piece in code.split(" . ") {
+        if piece == "\"\\0\"" {
+            bytes.push(0);
+            continue;
+        }
+        let Some(body) = piece.strip_prefix('\'').and_then(|p| p.strip_suffix('\'')) else {
+            return Left::Unheld;
+        };
+        let mut it = body.bytes();
+        while let Some(b) = it.next() {
+            match b {
+                b'\\' => match it.next() {
+                    Some(e @ (b'\\' | b'\'')) => bytes.push(e),
+                    Some(e) => bytes.extend_from_slice(&[b'\\', e]),
+                    None => bytes.push(b'\\'),
+                },
+                b => bytes.push(b),
+            }
+        }
+    }
+    Left::Str(Box::leak(bytes.into_boxed_slice()))
 }
 
 /// Whether PHP's trace shows the built-in's own call when it throws, called with `argc`
@@ -408,3 +516,22 @@ pub fn misfit(b: &Blocks, name: &[u8], args: &[Value], line: u32) -> Option<(usi
 
 const ARGUMENT_COUNT_ERROR: &[u8] = b"ArgumentCountError";
 const TYPE_ERROR: &[u8] = b"TypeError";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_read_as_reflection_writes_them() {
+        assert_eq!(left(b"trim", 1), Left::Str(b" \n\r\t\x0b\0"));
+        assert_eq!(left(b"explode", 2), Left::Int(i64::MAX));
+        assert_eq!(left(b"number_format", 2), Left::Str(b"."));
+        assert_eq!(left(b"htmlspecialchars", 2), Left::Null);
+        assert_eq!(left(b"in_array", 2), Left::Bool(false));
+        assert_eq!(left(b"array_keys", 1), Left::Unknown);
+        assert_eq!(left(b"round", 2), Left::Unheld);
+        assert_eq!(named(b"str_pad", b"pad_type"), Some(Ok(3)));
+        assert_eq!(named(b"sprintf", b"values"), Some(Err(true)));
+        assert_eq!(named(b"strlen", b"str"), Some(Err(false)));
+    }
+}

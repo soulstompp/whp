@@ -200,6 +200,8 @@ pub(crate) fn expr_parts<'a, 's>(x: &'a Expr<'s>, f: &mut impl FnMut(&'a Expr<'s
         | Expr::Empty(a)
         | Expr::Include(_, a, _)
         | Expr::Print(a, _)
+        | Expr::Spread(a, _)
+        | Expr::Named { value: a, .. }
         | Expr::Throw(a, _)
         | Expr::ObjectCast(a, _)
         | Expr::IncDec { place: a, .. } => f(a),
@@ -500,6 +502,8 @@ fn take_parts<'s>(x: &mut Expr<'s>, out: &mut Vec<Expr<'s>>) {
         | Expr::Empty(a)
         | Expr::Include(_, a, _)
         | Expr::Print(a, _)
+        | Expr::Spread(a, _)
+        | Expr::Named { value: a, .. }
         | Expr::Throw(a, _)
         | Expr::ObjectCast(a, _)
         | Expr::IncDec { place: a, .. } => take(a, out),
@@ -854,6 +858,8 @@ fn expr_parts_mut<'a, 's>(x: &'a mut Expr<'s>, out: &mut Vec<&'a mut Expr<'s>>) 
         | Expr::Empty(a)
         | Expr::Include(_, a, _)
         | Expr::Print(a, _)
+        | Expr::Spread(a, _)
+        | Expr::Named { value: a, .. }
         | Expr::Throw(a, _)
         | Expr::ObjectCast(a, _)
         | Expr::IncDec { place: a, .. } => out.push(a),

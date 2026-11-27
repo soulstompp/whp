@@ -1,0 +1,35 @@
+rvcknvcknvarray(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+}
+rvcknvcknvarray(2) {
+  [0]=>
+  int(2)
+  [1]=>
+  int(1)
+}
+rvcknvcknvarray(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+}
+rvcknvcknvarray(2) {
+  [0]=>
+  int(5)
+  [1]=>
+  int(6)
+}
+rvckError: Keys must be of type int|string during argument unpacking
+rvcknvckError: Cannot use positional argument after named argument during unpacking
+rvckError: Unknown named parameter $z
+rvcknvarray(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(3)
+}
+rvarray(0) {
+}

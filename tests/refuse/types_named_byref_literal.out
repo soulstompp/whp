@@ -1,0 +1,5 @@
+x
+Fatal error: Uncaught Error: g(): Argument #1 ($a) could not be passed by reference in @@WHP_CORPUS@@/types_named_byref_literal.php:4
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/types_named_byref_literal.php on line 4

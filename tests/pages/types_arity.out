@@ -1,0 +1,24 @@
+1: ArgumentCountError: Too few arguments to function two(), 1 passed in @@WHP_CORPUS@@/types_arity.php on line 4 and exactly 2 expected
+2: ArgumentCountError: Too few arguments to function two(), 0 passed in @@WHP_CORPUS@@/types_arity.php on line 5 and exactly 2 expected
+3: ArgumentCountError: Too few arguments to function opt(), 0 passed in @@WHP_CORPUS@@/types_arity.php on line 6 and at least 1 expected
+4: ArgumentCountError: Too few arguments to function va(), 0 passed in @@WHP_CORPUS@@/types_arity.php on line 7 and exactly 1 expected
+5: int(3)
+6: int(3)
+8: ArgumentCountError: strlen() expects exactly 1 argument, 0 given
+9: ArgumentCountError: strlen() expects exactly 1 argument, 2 given
+10: ArgumentCountError: str_repeat() expects exactly 2 arguments, 1 given
+11: ArgumentCountError: substr() expects at least 2 arguments, 0 given
+12: ArgumentCountError: substr() expects at least 2 arguments, 1 given
+13: ArgumentCountError: substr() expects at most 3 arguments, 4 given
+14: ArgumentCountError: max() expects at least 1 argument, 0 given
+15: ArgumentCountError: array_push() expects at least 1 argument, 0 given
+16: ArgumentCountError: pi() expects exactly 0 arguments, 1 given
+17: Error: Unknown named parameter $c
+18: Error: Named parameter $a overwrites previous argument
+19: ArgumentCountError: two(): Argument #1 ($a) not passed
+20: int(4)
+21: Error: Unknown named parameter $str
+22: string(4) "abab"
+23: ArgumentCountError: str_repeat(): Argument #1 ($string) not passed
+24: TypeError: two(): Argument #2 ($b) must be of type int, string given, called in @@WHP_CORPUS@@/types_arity.php on line 26
+25: TypeError: str_repeat(): Argument #2 ($times) must be of type int, string given

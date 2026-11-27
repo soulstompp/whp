@@ -1,0 +1,4 @@
+
+Fatal error: Variadic parameter cannot have a default value in @@WHP_CORPUS@@/types_variadic_default.php on line 2
+Stack trace:
+#0 {main}

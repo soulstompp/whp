@@ -36,6 +36,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         callee: Callee,
         at: usize,
         cells: &[(u32, CellRef)],
+        laid: bool,
         line: u32,
     ) -> Result<bool, Refusal> {
         if !builtin(callee) {
@@ -86,7 +87,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             None => return Ok(false),
         };
-        let inside = builtins::framed(key, shown.len()).then_some((None, key, &shown[..]));
+        // A call given a spread or a named argument is always a call of its own in the trace.
+        let framed = laid || builtins::framed(key, shown.len());
+        let inside = framed.then_some((None, key, &shown[..]));
         self.throw_named(r, inside, line)?;
         for &(_, c) in cells {
             self.blocks.release_cell_temp(c);
@@ -109,7 +112,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// the innermost frame's page on `line`.
     pub(super) fn too_few(&self, func: &Function, argc: usize, line: u32) -> Refusal {
         let from = self.frames.last().map_or(&b""[..], |f| &f.page.path[..]);
-        let how = if func.required == func.params.len() {
+        let how = if func.required == func.params.len() - usize::from(func.variadic) {
             "exactly"
         } else {
             "at least"
@@ -126,9 +129,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// What PHP's error says of an expression passed at position `n` where the function the
     /// innermost running call found takes a variable by reference.
     pub(super) fn not_by_reference(&self, n: u32) -> Option<Vec<u8>> {
+        let n = self.at_of(n)?;
         let (shown, param) = match self.pending.last()?.callee {
             Callee::Own(page, func) | Callee::Method(page, func) | Callee::Static { page, func, .. } => {
-                let &p = func.params.get(n as usize)?;
+                let last = func.params.last().filter(|_| func.variadic);
+                let &p = func.params.get(n as usize).or(last)?;
                 (func.shown(), String::from_utf8_lossy(&page.names[p as usize]).into_owned())
             }
             Callee::ByRef(_, key) => (

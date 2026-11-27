@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: v(): Argument #2 must be of type int, string given, called in @@WHP_CORPUS@@/types_variadic_type.php on line 4 and defined in @@WHP_CORPUS@@/types_variadic_type.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/types_variadic_type.php(4): v(1, 'x')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_variadic_type.php on line 2

@@ -20,6 +20,7 @@ mod enums;
 mod magic;
 mod members;
 mod opcache;
+mod sent;
 mod throwing;
 mod traces;
 mod typed;
@@ -449,6 +450,8 @@ enum Callee {
     },
     /// `get_called_class()`.
     CalledClass,
+    /// `func_num_args()`.
+    NumArgs,
     /// `constant()`, or, where true, `defined()`.
     Constant(bool),
     /// `define()`.
@@ -485,6 +488,22 @@ const REORDERING_A_WALK: &str = "reordering an array a foreach walks by referenc
 struct Pending {
     callee: Callee,
     cells: Vec<(u32, CellRef)>,
+    /// The name a call of a function found it by, lowercased; empty for a method.
+    name: &'static [u8],
+    /// What a call given spreads or named arguments has been sent so far.
+    sent: Option<Box<sent::Sent>>,
+}
+
+impl Pending {
+    /// A call of `callee`, found by `name`, whose arguments are about to run.
+    fn of(callee: Callee, name: &'static [u8]) -> Self {
+        Pending {
+            callee,
+            cells: Vec::new(),
+            name,
+            sent: None,
+        }
+    }
 }
 
 /// What one instruction leaves the machine to do.
@@ -2397,31 +2416,25 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Op::Find { key, spelled } => {
                 let callee = self.find(name(key), name(spelled), line)?;
-                self.pending.push(Pending {
-                    callee,
-                    cells: Vec::new(),
-                });
+                self.pending.push(Pending::of(callee, name(key)));
             }
             Op::FindOrGlobal {
                 key,
                 global,
                 spelled,
             } => {
-                let callee = match self.functions.get(name(key)) {
+                let (callee, found) = match self.functions.get(name(key)) {
                     Some(&(page, func)) => {
                         self.shared_lookup(f.page, name(key), line)?;
-                        Callee::Own(page, func)
+                        (Callee::Own(page, func), name(key))
                     }
                     None => {
                         let callee = self.find(name(global), name(spelled), line)?;
                         self.fell_back.insert(name(key));
-                        callee
+                        (callee, name(global))
                     }
                 };
-                self.pending.push(Pending {
-                    callee,
-                    cells: Vec::new(),
-                });
+                self.pending.push(Pending::of(callee, found));
             }
             Op::DeclareFunction(n) => self.declare_function(f.page, &f.page.functions[n as usize])?,
             Op::Arg { n, place } => {
@@ -2461,6 +2474,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         let v = self.pop();
                         self.blocks.release_temp(v);
                         self.stack.push(Value::Null);
+                        let n = self.at_of(n).unwrap_or(n);
                         self.pending
                             .last_mut()
                             .expect("a found call")
@@ -2475,6 +2489,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     }
                 }
             }
+            Op::Spread(plain) => self.spread(plain, line)?,
+            Op::NameArg { name: n, plain } => self.name_arg(name(n), plain, line),
+            Op::PassNamed => self.pass_named()?,
+            Op::Settle => self.settle(line)?,
             Op::ReturnRef(place) => {
                 let at = self.stack.len() - place.keys();
                 let keys: Vec<Value> = self.stack[at..].to_vec();
@@ -2595,10 +2613,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             // A built-in that takes an object with `__toString` as a string takes its string,
             // and `var_dump` and `print_r` print what `__debugInfo` gives.
-            Op::Call { argc, .. } if self.own_text_typed(argc as usize, line)? => {}
-            Op::Call { name: n, argc, .. } if self.own_text_args(name(n), argc as usize, line)? => {}
+            Op::Call { argc, .. } if self.own_text_typed(self.argc_now(argc), line)? => {}
             Op::Call { name: n, argc, .. }
-                if self.debug_due(name(n), argc as usize, sink, line)? => {}
+                if self.own_text_args(name(n), self.argc_now(argc), line)? => {}
+            Op::Call { name: n, argc, .. }
+                if self.debug_due(name(n), self.argc_now(argc), sink, line)? => {}
             Op::Call {
                 name: n,
                 argc,
@@ -2609,7 +2628,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 if f.code.folds.contains(&(f.pc as u32)) && self.cached(f.page) {
                     self.blocks.fold_next();
                 }
-                let called = self.call(name(n), argc as usize, want_ref, false, line);
+                let called = self.call(name(n), self.argc_now(argc), want_ref, false, line);
                 self.blocks.take_fold();
                 if let Some(d) = debugged {
                     self.drop_debugged(d);
@@ -3104,14 +3123,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     .or_else(|e| self.missing_method(spelled).ok_or(e));
                 self.blocks.release_temp(named);
                 let callee = found?;
-                self.pending.push(Pending {
-                    callee,
-                    cells: Vec::new(),
-                });
+                self.pending.push(Pending::of(callee, b""));
             }
-            Op::CallMethod { argc, .. } if self.own_text_typed(argc as usize, line)? => {}
+            Op::CallMethod { argc, .. } if self.own_text_typed(self.argc_now(argc), line)? => {}
             Op::CallMethod { argc, keep } => {
-                if let Some(w) = self.call(b"", argc as usize, false, keep, line)? {
+                if let Some(w) = self.call(b"", self.argc_now(argc), false, keep, line)? {
                     return Ok(Flow::Wait(w));
                 }
             }
@@ -3142,14 +3158,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 for v in [named, by].into_iter().flatten() {
                     self.blocks.release_temp(v);
                 }
-                self.pending.push(Pending {
-                    callee: found?,
-                    cells: Vec::new(),
-                });
+                self.pending.push(Pending::of(found?, b""));
             }
-            Op::CallStatic(argc) if self.own_text_typed(argc as usize, line)? => {}
+            Op::CallStatic(argc) if self.own_text_typed(self.argc_now(argc), line)? => {}
             Op::CallStatic(argc) => {
-                if let Some(w) = self.call(b"", argc as usize, false, false, line)? {
+                if let Some(w) = self.call(b"", self.argc_now(argc), false, false, line)? {
                     return Ok(Flow::Wait(w));
                 }
             }
@@ -3356,10 +3369,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             self.made_throwable(o, None, line)?;
         }
         self.stack.push(Value::Object(o));
-        self.pending.push(Pending {
-            callee,
-            cells: Vec::new(),
-        });
+        self.pending.push(Pending::of(callee, b""));
         Ok(())
     }
 
@@ -4798,6 +4808,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
         match key {
             b"get_called_class" => return Ok(Callee::CalledClass),
+            b"func_num_args" => return Ok(Callee::NumArgs),
             b"constant" => return Ok(Callee::Constant(false)),
             b"defined" => return Ok(Callee::Constant(true)),
             b"define" => return Ok(Callee::Define),
@@ -4841,9 +4852,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
 
     /// Whether the function the innermost running call found takes position `n` by reference.
     fn takes_ref(&self, n: u32) -> bool {
+        let Some(n) = self.at_of(n) else {
+            return false;
+        };
         match self.pending.last().expect("a found call").callee {
             Callee::Own(_, func) | Callee::Method(_, func) | Callee::Static { func, .. } => {
-                func.by_ref.get(n as usize).copied().unwrap_or(false)
+                match func.by_ref.get(n as usize) {
+                    Some(&r) if !(func.variadic && n as usize + 1 >= func.params.len()) => r,
+                    _ => func.variadic && func.by_ref.last() == Some(&true),
+                }
             }
             Callee::ByRef(..) => n == 0,
             _ => false,
@@ -4864,6 +4881,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if self.takes_ref(n) {
             let slot = self.place_of(scope, var, path, keys, Writing::Ref, line)?;
             let c = self.blocks.cell_at(slot, line)?;
+            let n = self.at_of(n).unwrap_or(n);
             let call = self.pending.last_mut().expect("a found call");
             call.cells.push((n, c));
             return Ok(Some(Value::Null));
@@ -4904,9 +4922,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         cells: Vec<(u32, CellRef)>,
         want_ref: bool,
         (this, called): (Option<ObjRef>, Option<&'static Class>),
+        laid: Option<sent::Settled>,
         line: u32,
     ) -> Result<(), Refusal> {
-        let argc = self.stack.len() - at;
+        let (gaps, extras) = laid.map_or((Vec::new(), Vec::new()), |s| (s.gaps, s.extras));
+        let argc = self.stack.len() - at - extras.len();
         let too_few = (argc < func.required).then(|| self.too_few(func, argc, line));
         let caller = self.frames.last().map(|f| f.page);
         let strict = caller.is_some_and(|p| p.strict);
@@ -4924,10 +4944,29 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             self.blocks.share(Value::Object(o));
             self.blocks.set_var(scope, b"this", Value::Object(o));
         }
+        // A variadic parameter collects the arguments from its position on, then those passed by
+        // a name no parameter has, under their names.
+        let fixed = func.params.len() - usize::from(func.variadic);
+        let collected = func.variadic.then(|| self.blocks.new_array(scope));
         let mut cells = cells.into_iter().peekable();
         for n in 0..argc {
             let arg = self.stack[at + n];
             let cell = cells.next_if(|&(i, _)| i as usize == n).map(|(_, c)| c);
+            // A parameter passed nothing stands unset, for its default.
+            if gaps.contains(&(n as u32)) {
+                continue;
+            }
+            if n >= fixed
+                && let Some(a) = collected
+            {
+                match cell {
+                    Some(c) => self.blocks.push_ref(a, c, line)?,
+                    None => {
+                        self.blocks.push(a, arg, line)?;
+                    }
+                }
+                continue;
+            }
             match (func.params.get(n), cell) {
                 (Some(&p), Some(c)) => {
                     self.blocks
@@ -4939,6 +4978,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 (None, Some(c)) => self.blocks.release_cell(c),
                 (None, None) => self.blocks.release(arg),
             }
+        }
+        if let Some(a) = collected {
+            for (k, n) in extras.iter().zip(at + argc..) {
+                let v = self.stack[n];
+                self.blocks.set(a, Key::Str(*k), v, line)?;
+            }
+            let name = &page.names[func.params[fixed] as usize];
+            self.blocks.set_var(scope, name, Value::Array(a));
         }
         self.stack.truncate(at);
         let (base, walks) = (self.stack.len(), self.walks.len());
@@ -4969,7 +5016,20 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         // PHP throws inside the call, at the first parameter not taking its argument, then at the
         // parameter left out, in the page that declares it.
         let from = caller.map_or(&b""[..], |p| &p.path[..]);
-        if self.typed_args(page, func, (scope, argc), strict, (from, line))? {
+        // A parameter passed nothing that has no default PHP throws for first.
+        if let Some(&g) = gaps.iter().find(|&&g| (g as usize) < func.required) {
+            let n = g as usize;
+            let m = format!(
+                "{}(): Argument #{} (${}) not passed",
+                func.shown(),
+                n + 1,
+                String::from_utf8_lossy(&page.names[func.params[n] as usize])
+            );
+            let r = Refusal::throws(b"ArgumentCountError", m, func.lines[n]);
+            self.throw_named(r, None, func.lines[n])?;
+            return Ok(());
+        }
+        if self.typed_args(page, func, (scope, argc), strict, (from, line), &gaps)? {
             return Ok(());
         }
         if let Some(r) = too_few {
@@ -4991,13 +5051,16 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         line: u32,
     ) -> Result<Option<Wait>, Refusal> {
         let at = self.stack.len() - argc;
-        let Pending { callee, cells } = self.pending.pop().expect("a found call");
-        if self.misfit_thrown(key, callee, at, &cells, line)? {
+        let Pending {
+            callee, cells, sent, ..
+        } = self.pending.pop().expect("a found call");
+        let laid = sent.and_then(|s| s.settled);
+        if self.misfit_thrown(key, callee, at, &cells, laid.is_some(), line)? {
             return Ok(None);
         }
         match callee {
             Callee::Own(page, func) => {
-                self.enter(page, func, at, cells, want_ref, (None, None), line)?;
+                self.enter(page, func, at, cells, want_ref, (None, None), laid, line)?;
                 Ok(None)
             }
             Callee::Static {
@@ -5006,7 +5069,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 this,
                 called,
             } => {
-                self.enter(page, func, at, cells, want_ref, (this, Some(called)), line)?;
+                self.enter(page, func, at, cells, want_ref, (this, Some(called)), laid, line)?;
                 Ok(None)
             }
             Callee::CalledClass => {
@@ -5023,6 +5086,33 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     ));
                 };
                 self.stack.push(Value::Str(Str::Page(&c.name)));
+                Ok(None)
+            }
+            Callee::NumArgs => {
+                if argc != 0 {
+                    return Err(Refusal::at(
+                        format!("func_num_args() with {argc} arguments, an error PHP throws"),
+                        line,
+                    ));
+                }
+                let f = self.frames.last().expect("a frame");
+                match (f.kind, f.func) {
+                    (FrameKind::Function, Some((_, n))) => self.stack.push(Value::Int(n as i64)),
+                    (FrameKind::Main, _) => {
+                        let r = Refusal::throws(
+                            ERROR,
+                            "func_num_args() must be called from a function context",
+                            line,
+                        );
+                        self.throw_named(r, Some((None, key, &[])), line)?;
+                    }
+                    _ => {
+                        return Err(Refusal::at(
+                            "func_num_args() outside a function's own code",
+                            line,
+                        ));
+                    }
+                }
                 Ok(None)
             }
             Callee::FunctionExists => {
@@ -5076,7 +5166,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 };
                 let class = self.blocks.class_of(o);
                 let this = (!func.is_static).then_some(o);
-                self.enter(page, func, at, cells, want_ref, (this, Some(class)), line)?;
+                self.enter(page, func, at, cells, want_ref, (this, Some(class)), laid, line)?;
                 if !keep {
                     // The call's frame holds the object now; the stack lets go of it.
                     let base = self.stack.remove(at - 1);
@@ -5096,14 +5186,19 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 for (_, c) in cells {
                     self.blocks.release_cell(c);
                 }
-                let args = self.stack.split_off(at);
+                let mut args = self.stack.split_off(at);
+                let extras = laid.map_or(Vec::new(), |s| s.extras);
+                let named = args.split_off(args.len() - extras.len());
                 let a = self.blocks.new_array(self.blocks.depth());
                 for v in args {
                     self.blocks.push(a, v, line)?;
                 }
+                for (k, v) in extras.into_iter().zip(named) {
+                    self.blocks.set(a, Key::Str(k), v, line)?;
+                }
                 self.stack.push(Value::Str(name));
                 self.stack.push(Value::Array(a));
-                self.enter(page, func, at, Vec::new(), want_ref, (this, Some(called)), line)?;
+                self.enter(page, func, at, Vec::new(), want_ref, (this, Some(called)), None, line)?;
                 if under && !keep {
                     let base = self.stack.remove(at - 1);
                     self.blocks.release_temp(base);
@@ -5151,7 +5246,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let r = match builtin(&mut self.blocks, &args, &mut self.printed, line) {
                     Ok(r) => r,
                     Err(r) if r.thrown.is_some() => {
-                        let inside = builtins::framed(key, argc).then_some((None, key, &args[..]));
+                        let framed = laid.is_some() || builtins::framed(key, argc);
+                        let inside = framed.then_some((None, key, &args[..]));
                         self.throw_named(r, inside, line)?;
                         for a in args {
                             self.blocks.release_temp(a);
@@ -5189,7 +5285,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let r = match builtin(&mut self.blocks, &at, &args, line) {
                     Ok(r) => r,
                     Err(r) if r.thrown.is_some() => {
-                        let inside = builtins::framed(key, argc).then_some((None, key, &args[..]));
+                        let framed = laid.is_some() || builtins::framed(key, argc);
+                        let inside = framed.then_some((None, key, &args[..]));
                         self.throw_named(r, inside, line)?;
                         for a in args {
                             self.blocks.release_temp(a);
@@ -5436,6 +5533,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 Vec::new(),
                 false,
                 (Some(o), Some(class)),
+                None,
                 line,
             )?;
             self.frame().kind = FrameKind::Collected;
@@ -5466,6 +5564,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Vec::new(),
             false,
             (Some(o), Some(class)),
+            None,
             line,
         )?;
         self.frame().kind = FrameKind::Destructor;

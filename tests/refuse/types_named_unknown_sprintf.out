@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: sprintf() does not accept unknown named parameters in @@WHP_CORPUS@@/types_named_unknown_sprintf.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/types_named_unknown_sprintf.php(3): sprintf('%s', k: 1, values: 2)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_named_unknown_sprintf.php on line 3

@@ -163,9 +163,14 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             out.push(b'(');
             if let Some(Value::Array(args)) = field(e, b"args") {
-                for (i, (_, v)) in b.entries(args).into_iter().enumerate() {
+                for (i, (k, v)) in b.entries(args).into_iter().enumerate() {
                     if i > 0 {
                         out.extend_from_slice(b", ");
+                    }
+                    // An argument passed by a name no parameter has shows under it.
+                    if let Key::Str(name) = k {
+                        out.extend_from_slice(b.bytes(name));
+                        out.extend_from_slice(b": ");
                     }
                     arg(b, v, out);
                 }

@@ -522,6 +522,8 @@ pub struct Param<'s> {
     pub by_ref: Option<u32>,
     /// Whether its default names a constant, which PHP reads as the call takes the default.
     pub default_names: bool,
+    /// Whether it is variadic, `...$name`, collecting the arguments past those before it.
+    pub variadic: bool,
 }
 
 /// An item of an array literal: its key if it names one, and its value.
@@ -706,6 +708,14 @@ pub enum Expr<'s> {
     Line(u32),
     Refused {
         what: &'static str,
+        line: u32,
+    },
+    /// An argument `...value`, spread over the call's parameters, and the line of its `...`.
+    Spread(Box<Expr<'s>>, u32),
+    /// An argument `name: value`, passed by its parameter's name, and the line of its name.
+    Named {
+        name: &'s [u8],
+        value: Box<Expr<'s>>,
         line: u32,
     },
     /// A constant read when it runs: its name as written, without a leading `\` or
@@ -1744,7 +1754,7 @@ fn function_name(k: Kind) -> bool {
     matches!(k, Kind::String | Kind::Keyword(Kw::Readonly))
 }
 
-/// A parameter: its type, `&`, its name and its default.
+/// A parameter: its type, `&`, `...`, its name and its default.
 fn param<'s>(i: &mut In<'_, 's>) -> PResult<Param<'s>> {
     let ty = opt(type_decl).parse_next(i)?;
     let by_ref = amp(i)?;
@@ -1752,6 +1762,7 @@ fn param<'s>(i: &mut In<'_, 's>) -> PResult<Param<'s>> {
     let line = ty
         .as_ref()
         .map_or_else(|| i.first().map_or(0, |t| t.line), |t| t.line);
+    let variadic = opt(kind(Kind::Op(Op::Ellipsis))).parse_next(i)?.is_some();
     let name = variable_name(i)?;
     let before = *i;
     let default = opt(preceded(ch(b'='), value_within(3))).parse_next(i)?;
@@ -1763,6 +1774,7 @@ fn param<'s>(i: &mut In<'_, 's>) -> PResult<Param<'s>> {
         default,
         by_ref,
         default_names: written.iter().any(names_constant),
+        variadic,
     })
 }
 
@@ -3272,10 +3284,17 @@ fn constant_name(text: &[u8], form: Form, line: u32) -> Expr<'_> {
 }
 
 fn argument<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
-    if let (Some(a), Some(b)) = (i.first(), i.get(1)) {
-        if a.kind == Kind::String && b.kind == Kind::Char(b':') {
-            return Ok(Expr::Refused {
-                what: "named arguments",
+    if let (Some(&a), Some(b)) = (i.first(), i.get(1)) {
+        // A name, any word PHP reserves among them, then `:`.
+        if matches!(a.kind, Kind::String | Kind::Keyword(_) | Kind::Enum)
+            && b.kind == Kind::Char(b':')
+        {
+            any.parse_next(i)?;
+            any.parse_next(i)?;
+            let value = within(i, 2, expr)?;
+            return Ok(Expr::Named {
+                name: a.text,
+                value: Box::new(value),
                 line: a.line,
             });
         }
@@ -3288,11 +3307,8 @@ fn argument<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
                     line,
                 });
             }
-            expr(i)?;
-            return Ok(Expr::Refused {
-                what: "spreads",
-                line,
-            });
+            let value = within(i, 1, expr)?;
+            return Ok(Expr::Spread(Box::new(value), line));
         }
     }
     expr(i)
@@ -4345,11 +4361,24 @@ mod tests {
     }
 
     #[test]
+    fn variadics_spreads_and_named_arguments() {
+        let stmts = try_parse("<?php function f(int &...$xs) {} f(...$a, array: 1);").unwrap();
+        let StmtKind::Function(f) = &stmts[0].kind else {
+            panic!("a function");
+        };
+        assert!(f.params[0].variadic && f.params[0].by_ref.is_some());
+        let StmtKind::Expr(Expr::Call { args, .. }) = &stmts[1].kind else {
+            panic!("a call");
+        };
+        assert!(matches!(args[0], Expr::Spread(..)));
+        assert!(matches!(args[1], Expr::Named { name: b"array", .. }));
+    }
+
+    #[test]
     fn what_milestone_5_leaves_refused_does_not_parse() {
         for src in [
             "<?php class A { public string $s { get => 'x'; } }",
             "<?php $o = new class {};",
-            "<?php class A { function f(...$a) {} }",
         ] {
             let err = try_parse(src).unwrap_err();
             assert!(

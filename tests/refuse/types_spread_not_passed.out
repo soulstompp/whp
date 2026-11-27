@@ -1,0 +1,6 @@
+x
+Fatal error: Uncaught ArgumentCountError: g(): Argument #1 ($a) not passed in @@WHP_CORPUS@@/types_spread_not_passed.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/types_spread_not_passed.php(4): g(NULL, 1)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_spread_not_passed.php on line 2
