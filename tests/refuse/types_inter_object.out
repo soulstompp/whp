@@ -1,0 +1,4 @@
+
+Fatal error: Type object cannot be part of an intersection type in @@WHP_CORPUS@@/types_inter_object.php on line 2
+Stack trace:
+#0 {main}

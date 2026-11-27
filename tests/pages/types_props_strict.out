@@ -1,0 +1,2 @@
+1: TypeError: Cannot assign string to property T::$n of type int
+2: float(7)

@@ -66,7 +66,9 @@ fn slots<'n>(s: &mut Stmt<'n>, f: &mut impl FnMut(Slot<'_, 'n>)) {
                                     f(Slot::Class(&mut a.name));
                                 }
                                 if let Some(t) = &mut p.ty {
-                                    f(Slot::Type(&mut t.name));
+                                    for n in &mut t.names {
+                                        f(Slot::Type(&mut n.text));
+                                    }
                                 }
                             }
                             Member::Const(k) => {
@@ -85,12 +87,16 @@ fn slots<'n>(s: &mut Stmt<'n>, f: &mut impl FnMut(Slot<'_, 'n>)) {
                                     for a in &mut p.attributes {
                                         f(Slot::Class(&mut a.name));
                                     }
-                                    if let Some(t) = &mut p.ty {
-                                        f(Slot::Type(&mut t.name));
+                                    if let Some(t) = &mut p.param.ty {
+                                        for n in &mut t.names {
+                                            f(Slot::Type(&mut n.text));
+                                        }
                                     }
                                 }
                                 if let Some(t) = &mut m.returns {
-                                    f(Slot::Type(&mut t.name));
+                                    for n in &mut t.names {
+                                        f(Slot::Type(&mut n.text));
+                                    }
                                 }
                             }
                             Member::Use(u) => {
@@ -128,7 +134,21 @@ fn slots<'n>(s: &mut Stmt<'n>, f: &mut impl FnMut(Slot<'_, 'n>)) {
                         }
                     }
                 }
-                StmtKind::Function(func) => f(Slot::Function(func.name, line)),
+                StmtKind::Function(func) => {
+                    f(Slot::Function(func.name, line));
+                    for p in &mut func.params {
+                        if let Some(t) = &mut p.ty {
+                            for n in &mut t.names {
+                                f(Slot::Type(&mut n.text));
+                            }
+                        }
+                    }
+                    if let Some(t) = &mut func.returns {
+                        for n in &mut t.names {
+                            f(Slot::Type(&mut n.text));
+                        }
+                    }
+                }
                 _ => {}
             }
         }

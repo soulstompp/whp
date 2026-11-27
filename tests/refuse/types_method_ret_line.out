@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught TypeError: A::f(): Return value must be of type int, string returned in @@WHP_CORPUS@@/types_method_ret_line.php:4
+Stack trace:
+#0 @@WHP_CORPUS@@/types_method_ret_line.php(5): A->f()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_method_ret_line.php on line 4

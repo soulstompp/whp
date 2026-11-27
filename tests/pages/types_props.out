@@ -1,0 +1,10 @@
+1: int(7)
+2: TypeError: Cannot assign string to property T::$n of type int
+3: TypeError: Cannot assign null to property T::$n of type int
+4: Error: Typed property T::$u must not be accessed before initialization
+5: float(1)
+6: string(1) "5"
+7: int(9)
+8: TypeError: Cannot assign string to reference held by property T::$n of type int
+9: TypeError: Cannot increment property T::$n of type int past its maximal value
+10: int(1)

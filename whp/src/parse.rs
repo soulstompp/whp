@@ -184,7 +184,9 @@ pub enum StmtKind<'s> {
     Break(u32),
     /// `continue`, with how many loops it leaves.
     Continue(u32),
-    Return(Option<Expr<'s>>),
+    /// The value returned, and the line PHP names for it: the line its tokens are on, 0 where
+    /// they span lines.
+    Return(Option<Expr<'s>>, u32),
     Function(Function<'s>),
     Unset(Vec<Expr<'s>>),
     Block(Vec<Stmt<'s>>),
@@ -340,11 +342,32 @@ pub struct TypeDecl<'s> {
     pub line: u32,
 }
 
-/// A name in a type, as written, and whether it is unqualified.
+/// A name in a type, as written, whether it is unqualified, and the intersection it is in:
+/// 0 for none, and one number for each intersection of the type.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TypeName<'s> {
     pub text: &'s [u8],
     pub plain: bool,
+    pub group: u16,
+}
+
+impl<'s> TypeDecl<'s> {
+    /// The type as one name or its nullable form, where it is one.
+    pub fn single(&self) -> Option<Type<'s>> {
+        match self.names[..] {
+            [n] if n.group == 0 && self.unrun.is_none() => Some(Type {
+                name: n.text,
+                nullable: self.nullable,
+                line: self.line,
+            }),
+            _ => None,
+        }
+    }
+
+    /// Its names lowercased, each with its intersection, as written.
+    pub fn spelled(&self) -> Vec<(Vec<u8>, u16)> {
+        self.names.iter().map(|n| (n.text.to_ascii_lowercase(), n.group)).collect()
+    }
 }
 
 /// One attribute of a `#[…]`: its name, its arguments, and the line of its `#[`.
@@ -402,7 +425,7 @@ pub enum Member<'s> {
 pub struct Property<'s> {
     pub attributes: Vec<Attribute<'s>>,
     pub modifiers: Modifiers,
-    pub ty: Option<Type<'s>>,
+    pub ty: Option<TypeDecl<'s>>,
     #[allow(clippy::type_complexity)]
     pub items: Vec<(&'s [u8], Option<Expr<'s>>)>,
     pub line: u32,
@@ -424,7 +447,7 @@ pub struct Method<'s> {
     pub modifiers: Modifiers,
     pub name: &'s [u8],
     pub params: Vec<MethodParam<'s>>,
-    pub returns: Option<Type<'s>>,
+    pub returns: Option<TypeDecl<'s>>,
     /// None for an abstract or interface method, written with `;`.
     pub body: Option<Vec<Stmt<'s>>>,
     pub line: u32,
@@ -444,7 +467,6 @@ pub struct MethodParam<'s> {
     pub param: Param<'s>,
     pub attributes: Vec<Attribute<'s>>,
     pub modifiers: Modifiers,
-    pub ty: Option<Type<'s>>,
 }
 
 /// `use A, B { A::m insteadof B; m as protected n; }` in a class.
@@ -491,7 +513,7 @@ pub struct Function<'s> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Param<'s> {
     pub name: &'s [u8],
-    /// Its type, as written: none for a method's, which [`MethodParam`] holds.
+    /// Its type, as written.
     pub ty: Option<TypeDecl<'s>>,
     /// The line of its name, where PHP reports a call that leaves it out.
     pub line: u32,
@@ -1137,9 +1159,16 @@ fn statement_here<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
         Kind::Keyword(Kw::Break) => jump(i).map(StmtKind::Break),
         Kind::Keyword(Kw::Continue) => jump(i).map(StmtKind::Continue),
         Kind::Keyword(Kw::Return) => {
-            let value =
-                |i: &mut In<'_, 's>| within(i, 1, |i: &mut In<'_, 's>| opt(expr).parse_next(i));
-            delimited(any, value, end).map(StmtKind::Return).parse_next(i)
+            any.parse_next(i)?;
+            let before = *i;
+            let value = within(i, 1, |i: &mut In<'_, 's>| opt(expr).parse_next(i))?;
+            let first = before.first().map_or(0, |t| t.line);
+            let at = match last_line(before, i) == first {
+                true => first,
+                false => 0,
+            };
+            end.parse_next(i)?;
+            Ok(StmtKind::Return(value, at))
         }
         Kind::Keyword(Kw::Unset) => delimited(
             (any, ch(b'(')),
@@ -1695,7 +1724,9 @@ fn function_declaration<'s>(i: &mut In<'_, 's>) -> PResult<Function<'s>> {
         ch(b'}'),
     )
         .parse_next(i)?;
-    let refused = crate::types::signature_error(&params, returns.as_ref(), &body, f.line);
+    let given: Vec<&Param<'s>> = params.iter().collect();
+    let refused =
+        crate::types::signature_error(&given, returns.as_ref(), &body, f.line, Default::default());
     Ok(Function {
         name: name.text,
         params,
@@ -1752,10 +1783,12 @@ fn type_name<'s>(i: &mut In<'_, 's>) -> PResult<TypeName<'s>> {
         Kind::String | Kind::Keyword(Kw::Array | Kw::Callable | Kw::Static) => Some(TypeName {
             text: t.text,
             plain: true,
+            group: 0,
         }),
         Kind::NameQualified | Kind::NameFullyQualified | Kind::NameRelative => Some(TypeName {
             text: t.text,
             plain: false,
+            group: 0,
         }),
         _ => None,
     })
@@ -1763,37 +1796,62 @@ fn type_name<'s>(i: &mut In<'_, 's>) -> PResult<TypeName<'s>> {
 }
 
 /// type_decl: a type, `?T`, a union of types with `|`, an intersection with `&`, or a union of
-/// intersections in parentheses. An intersection, and a `?T` in a union, which PHP cannot
-/// parse, are read through and marked.
+/// intersections in parentheses. A `?T` in a union, a nullable intersection, an intersection in
+/// a union without parentheses and parentheses around one name, which PHP cannot parse, are
+/// read through and marked.
 fn type_decl<'s>(i: &mut In<'_, 's>) -> PResult<TypeDecl<'s>> {
     let Some(first) = i.first().copied() else {
         return fail.parse_next(i);
     };
     let nullable = opt(ch(b'?')).parse_next(i)?.is_some();
     let mut unrun = None;
-    let mut names = Vec::new();
+    let mut names: Vec<TypeName<'s>> = Vec::new();
+    let mut groups: u16 = 0;
+    let mut unions = false;
+    let mut bare = false;
     loop {
         if opt(ch(b'(')).parse_next(i)?.is_some() {
+            groups += 1;
+            let start = names.len();
             names.push(type_name(i)?);
             while opt(kind(Kind::AmpNotVar)).parse_next(i)?.is_some() {
                 names.push(type_name(i)?);
             }
             ch(b')').parse_next(i)?;
-            unrun = unrun.or(Some(INTERSECTION));
+            if names.len() - start < 2 {
+                unrun = unrun.or(Some(PARENTHESIZED));
+            }
+            for n in &mut names[start..] {
+                n.group = groups;
+            }
         } else {
+            let start = names.len();
             names.push(type_name(i)?);
-        }
-        if opt(kind(Kind::AmpNotVar)).parse_next(i)?.is_some() {
-            unrun = unrun.or(Some(INTERSECTION));
-            continue;
+            if matches!(i.first(), Some(t) if t.kind == Kind::AmpNotVar) {
+                groups += 1;
+                while opt(kind(Kind::AmpNotVar)).parse_next(i)?.is_some() {
+                    names.push(type_name(i)?);
+                }
+                for n in &mut names[start..] {
+                    n.group = groups;
+                }
+                bare = true;
+            }
         }
         if opt(ch(b'|')).parse_next(i)?.is_some() {
+            unions = true;
             if nullable {
                 unrun = unrun.or(Some(NULLABLE_UNION));
             }
             continue;
         }
         break;
+    }
+    if bare && unions {
+        unrun = unrun.or(Some(BARE_INTERSECTION));
+    }
+    if nullable && groups > 0 {
+        unrun = unrun.or(Some(NULLABLE_INTERSECTION));
     }
     Ok(TypeDecl {
         names,
@@ -1803,8 +1861,15 @@ fn type_decl<'s>(i: &mut In<'_, 's>) -> PResult<TypeDecl<'s>> {
     })
 }
 
-/// What a type with `&` in it is refused as.
-pub const INTERSECTION: &str = "intersection types";
+/// What an intersection in a union without parentheses is refused as.
+pub const BARE_INTERSECTION: &str =
+    "an intersection in a union without parentheses, which PHP cannot parse";
+
+/// What a nullable intersection is refused as.
+pub const NULLABLE_INTERSECTION: &str = "a nullable intersection type, which PHP cannot parse";
+
+/// What parentheses around one name of a type are refused as.
+pub const PARENTHESIZED: &str = "parentheses around one name of a type, which PHP cannot parse";
 
 /// What a `?T` in a union is refused as.
 pub const NULLABLE_UNION: &str = "a nullable type in a union, which PHP cannot parse";
@@ -2105,7 +2170,7 @@ fn member<'s>(i: &mut In<'_, 's>) -> PResult<Member<'s>> {
             method(i, attributes, modifiers, first.line).map(Member::Method)
         }
         _ if modifiers.any() => {
-            let ty = opt(single_type).parse_next(i)?;
+            let ty = opt(type_decl).parse_next(i)?;
             let items = separated(
                 1..,
                 (variable_name, opt(preceded(ch(b'='), value_within(3)))),
@@ -2139,7 +2204,7 @@ fn method<'s>(
         ch(b')'),
     )
     .parse_next(i)?;
-    let returns = opt(preceded(ch(b':'), single_type)).parse_next(i)?;
+    let returns = opt(preceded(ch(b':'), type_decl)).parse_next(i)?;
     let (body, end) = match opt(ch(b';')).parse_next(i)? {
         Some(semi) => (None, semi.line),
         None => {
@@ -2149,12 +2214,7 @@ fn method<'s>(
             (Some(body), close.line)
         }
     };
-    // Types on parameters not promoted wait for milestone 7.
-    let refused = params
-        .iter()
-        .find(|p| !p.modifiers.any() && p.ty.is_some())
-        .and_then(|p| p.ty)
-        .map(|t| ("type declarations", t.line));
+    let refused = None;
     Ok(Method {
         attributes,
         modifiers,
@@ -2174,23 +2234,11 @@ fn method<'s>(
 fn method_param<'s>(i: &mut In<'_, 's>) -> PResult<MethodParam<'s>> {
     let attributes = attributes(i)?;
     let modifiers = modifiers(i)?;
-    let ty = opt(single_type).parse_next(i)?;
-    let by_ref = amp(i)?;
-    let line = i.first().map_or(0, |t| t.line);
-    let name = variable_name(i)?;
-    let default = opt(preceded(ch(b'='), value_within(3))).parse_next(i)?;
+    let param = param(i)?;
     Ok(MethodParam {
-        param: Param {
-            ty: None,
-            default_names: false,
-            name,
-            line,
-            default,
-            by_ref,
-        },
+        param,
         attributes,
         modifiers,
-        ty,
     })
 }
 
@@ -3887,7 +3935,7 @@ mod tests {
         for (src, what) in [
             ("<?php\nfunction f(int|INT $a) {}", "a type naming one kind twice, a compile error PHP raises"),
             ("<?php\nfunction f(?int|string $a) {}", NULLABLE_UNION),
-            ("<?php\nfunction f(A&B $a) {}", INTERSECTION),
+            ("<?php\nfunction f(?A&B $a) {}", NULLABLE_INTERSECTION),
             ("<?php\nfunction f(): void { return 1; }", "a void function returning a value, a compile error PHP raises"),
         ] {
             let stmts = try_parse(src).unwrap();
@@ -3993,7 +4041,7 @@ mod tests {
             .collect();
         assert!(props[0].modifiers.is_static);
         assert_eq!(props[0].items.len(), 2);
-        assert!(props[0].ty.is_some_and(|t| t.nullable));
+        assert!(props[0].ty.as_ref().is_some_and(|t| t.nullable));
         assert_eq!(props[1].modifiers.visibility, Some(Visibility::Public));
         assert!(props[2].modifiers.is_readonly);
         assert_eq!(props[3].modifiers.set_visibility, Some(Visibility::Private));
@@ -4036,7 +4084,7 @@ mod tests {
         };
         assert!(g.modifiers.is_static && g.modifiers.is_final && g.by_ref.is_some());
         assert_eq!(g.params.len(), 2);
-        assert!(g.returns.is_some_and(|t| t.nullable && t.name == b"self"));
+        assert!(g.returns.as_ref().is_some_and(|t| t.nullable && t.names[0].text == b"self"));
         assert!(g.refused.is_none());
     }
 
@@ -4055,12 +4103,13 @@ mod tests {
     }
 
     #[test]
-    fn a_method_parameter_type_not_promoted_is_refused() {
+    fn a_method_parameter_type_not_promoted_is_read() {
         let c = class("<?php class A {\nfunction f(int $a) {} }");
         let Member::Method(m) = &c.members[0] else {
             panic!()
         };
-        assert_eq!(m.refused, Some(("type declarations", 2)));
+        assert_eq!(m.refused, None);
+        assert_eq!(m.params[0].param.ty.as_ref().map(|t| t.line), Some(2));
     }
 
     #[test]
@@ -4300,10 +4349,6 @@ mod tests {
         for src in [
             "<?php class A { public string $s { get => 'x'; } }",
             "<?php $o = new class {};",
-            "<?php class A { public int|string $u; }",
-            "<?php class A { function f(int|string $a) {} }",
-            "<?php class A { function f(A&B $a) {} }",
-            "<?php class A { function f(): int|string {} }",
             "<?php class A { function f(...$a) {} }",
         ] {
             let err = try_parse(src).unwrap_err();
@@ -4353,10 +4398,6 @@ mod tests {
             ("a ?-> chain in parentheses with more after it".into(), 3)
         );
         assert_eq!(refusal("<?php\n$a = &f()\n->c;"), ("objects".into(), 3));
-        assert_eq!(
-            refusal("<?php\nclass C { const iterable X = []; }"),
-            ("a union type".into(), 2)
-        );
         assert_eq!(
             refusal("<?php\nforeach ([1] as $x) {\n try { } finally { break; } }"),
             (

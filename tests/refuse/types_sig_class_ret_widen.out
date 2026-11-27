@@ -1,0 +1,4 @@
+
+Fatal error: Declaration of B::m(): P must be compatible with A::m(): Q in @@WHP_CORPUS@@/types_sig_class_ret_widen.php on line 3
+Stack trace:
+#0 {main}

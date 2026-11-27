@@ -352,7 +352,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 continue;
             };
             let v = self.eval(default, class, line).and_then(|v| match &s.ty {
-                Some(t) => self.fit(t, v, 0, line),
+                Some(t) => self.fit(t, v, 0, true, line),
                 None => Ok(v),
             });
             let v = match v {

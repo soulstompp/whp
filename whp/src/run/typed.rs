@@ -2,23 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Properties that keep to their declaration as they are written: a typed one takes a value of
-//! its type, converted as a call outside strict types converts an argument; a `readonly` one is
+//! its type, converted as a call converts an argument, in the mode of the code that writes it;
+//! a `readonly` one is
 //! written once, from code that may set it; one declared `private(set)` or `protected(set)` is
 //! written only from code that reaches that far.
 
 use super::*;
-use crate::compile::{PropType, TypeOf};
+use crate::compile::PropType;
 use crate::family;
 use crate::parse::Visibility;
+use crate::types::{self, Fit, Other};
 
 /// What a value a property's type does not take meets, where the property is not known.
 pub(super) const NOT_ITS_TYPE: &str = "a value a typed property does not take, an error PHP throws";
 
-/// What a value a typed property takes only converted meets, written from code in strict mode.
-const STRICT_PROPERTY: &str = "a value converted to a typed property under strict types";
-
-/// What a float past the int range meets, taken as an int.
-const PAST_THE_RANGE: &str = "a float past the int range taken as an int, an error PHP throws";
 
 /// What a reference meets to a typed static property, a property typed with a class, or one
 /// declared `private(set)` or `protected(set)`.
@@ -97,7 +94,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             m.extend_from_slice(&self.prop_shown(at));
             return Err(Refusal::throws(ERROR, m, line));
         }
-        let class_typed = g.ty.is_some_and(|t| matches!(t.of, TypeOf::Class(_)));
+        let class_typed = g.ty.is_some_and(|t| t.set.names_classes());
         if !matches!(at, At::Declared(..)) || g.set_vis.is_some() || class_typed {
             return Err(Refusal::at(GUARDED_REF, line));
         }
@@ -182,23 +179,15 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// holder.
     pub(super) fn fit_at(&mut self, at: At, v: Value, line: u32) -> Result<Value, Refusal> {
         self.check_write(at, Reach::Assign, line)?;
+        let strict = self.strict_here();
         let v = match self.guard(at).and_then(|g| g.ty) {
             Some(ty) => {
                 let home = self.blocks.value_home(at);
                 // Only a scalar is converted, and a scalar holds nothing to let go of.
-                let strict = self.frames.last().is_some_and(|f| f.page.strict);
-                match self.fit(ty, v, home, line) {
-                    Err(r) if r.what == NOT_ITS_TYPE || r.what == PAST_THE_RANGE => {
+                match self.fit(ty, v, home, strict, line) {
+                    Err(r) if r.what == NOT_ITS_TYPE => {
                         let named = self.prop_shown(at);
                         return Err(misfit(&self.blocks, b"property", &named, ty, v, line));
-                    }
-                    // Code in strict mode converts nothing but an int to a float.
-                    Ok(new)
-                        if strict
-                            && std::mem::discriminant(&new) != std::mem::discriminant(&v)
-                            && !matches!((v, new), (Value::Int(_), Value::Float(_))) =>
-                    {
-                        return Err(Refusal::at(STRICT_PROPERTY, line));
                     }
                     r => r?,
                 }
@@ -210,6 +199,17 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         // Through a reference a typed property holds, the value is converted as it takes it.
         self.blocks.fit_for(at, v, line)
+    }
+
+    /// Whether the code running is in strict mode: its file declares `strict_types=1`.
+    pub(super) fn strict_here(&self) -> bool {
+        self.frames.last().is_some_and(|f| f.page.strict)
+    }
+
+    /// What the type table asks of the machine as it stands, of a value its kinds alone do not
+    /// decide.
+    pub(super) fn others(&self) -> impl Fn(&Blocks, &types::Declared, Value) -> Other + '_ {
+        move |b: &Blocks, t: &types::Declared, v: Value| self.other(b, t, v)
     }
 
     /// `new`, what `++` (`inc`) or `--` made of `old`, as the property at `at` takes it: an int
@@ -224,7 +224,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     ) -> Result<Value, Refusal> {
         if let (Value::Int(_), Value::Float(_)) = (old, new)
             && let Some(ty) = self.guard(at).and_then(|g| g.ty)
-            && ty.of == TypeOf::Int
+            && !ty.has(types::FLOAT | types::MIXED)
         {
             self.check_write(at, Reach::Assign, line)?;
             let mut m = match inc {
@@ -248,113 +248,47 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     pub(super) fn takes_array(&self, at: At) -> bool {
         self.guard(at)
             .and_then(|g| g.ty)
-            .is_none_or(|t| matches!(t.of, TypeOf::Array | TypeOf::Mixed))
+            .is_none_or(|t| t.has(types::ARRAY | types::MIXED))
     }
 
-    /// `v` as a property of type `t` takes it, a string made in block `home`: a value of the
-    /// type as it is, and a scalar converted as PHP converts an argument outside strict types.
-    /// What PHP throws for, deprecates or warns about is refused.
+    /// `v` as a property of type `t` takes it, written from code in strict mode where `strict`,
+    /// a string it makes made in block `home`: as the type table converts it, a value the type
+    /// does not take refused as [`NOT_ITS_TYPE`], and what PHP deprecates or warns about refused
+    /// by name.
     pub(super) fn fit(
         &mut self,
         t: &PropType,
         v: Value,
         home: usize,
+        strict: bool,
         line: u32,
     ) -> Result<Value, Refusal> {
-        let classes = &self.classes;
-        let find = |key: &[u8]| -> Option<&'static Class> {
-            match classes.get(key) {
-                Some(&(c, _, _)) => Some(c),
-                None if key == b"stdclass" => Some(&STD_CLASS),
-                None => crate::throwables::class(key),
-            }
-        };
-        let is_a = |b: &Blocks, o: ObjRef, k: &[u8]| family::is_a(&find, b.class_of(o), k);
-        fit_value(&mut self.blocks, t, v, home, line, &is_a)
+        match self.take(&t.set, v, strict, home) {
+            Fit::Kept => Ok(v),
+            Fit::Takes(new) => Ok(new),
+            Fit::Refused => Err(Refusal::at(NOT_ITS_TYPE, line)),
+            Fit::Unrun(what) => Err(Refusal::at(what, line)),
+        }
     }
 }
 
-/// `v` as a property of type `t` takes it, a string made in block `home`: a value of the type
-/// as it is, and a scalar converted as PHP converts an argument outside strict types. `is_a`
-/// says whether an object is of the class a lowercased name names. What PHP throws for,
-/// deprecates or warns about is refused.
+/// `v` as a property of type `t` takes it, written from code in strict mode where `strict`, a
+/// string it makes made in block `home`, `other` deciding what the kinds alone do not: as
+/// [`Machine::fit`] takes it.
 pub(crate) fn fit_value(
     b: &mut Blocks,
     t: &PropType,
     v: Value,
-    home: usize,
+    (home, strict): (usize, bool),
     line: u32,
-    is_a: &dyn Fn(&Blocks, ObjRef, &[u8]) -> bool,
+    other: &dyn Fn(&Blocks, &types::Declared, Value) -> Other,
 ) -> Result<Value, Refusal> {
-    let wrong = || Refusal::at(NOT_ITS_TYPE, line);
-    let nan = || Refusal::at("NAN written to a typed property, a warning PHP prints", line);
-    Ok(match (v, &t.of) {
-        (Value::Null, _) if t.nullable => v,
-        (_, TypeOf::Mixed) => v,
-        (Value::Null, _) => return Err(wrong()),
-        (Value::Int(_), TypeOf::Int)
-        | (Value::Float(_), TypeOf::Float)
-        | (Value::Str(_), TypeOf::Str)
-        | (Value::Bool(_), TypeOf::Bool)
-        | (Value::Array(_), TypeOf::Array)
-        | (Value::Object(_), TypeOf::Object) => v,
-        (Value::Object(o), TypeOf::Class(k)) => match is_a(b, o, k) {
-            true => v,
-            false => return Err(wrong()),
-        },
-        (Value::Bool(x), TypeOf::Int) => Value::Int(x as i64),
-        (Value::Float(x), TypeOf::Int) => whole(x, false, line)?,
-        (Value::Str(s), TypeOf::Int) => match numeric(b.bytes(s)) {
-            Numeric::Int(i) => Value::Int(i),
-            Numeric::Float(x) => whole(x, true, line)?,
-            _ => return Err(wrong()),
-        },
-        (Value::Int(i), TypeOf::Float) => Value::Float(i as f64),
-        (Value::Bool(x), TypeOf::Float) => Value::Float(x as i64 as f64),
-        (Value::Str(s), TypeOf::Float) => match numeric(b.bytes(s)) {
-            Numeric::Int(i) => Value::Float(i as f64),
-            Numeric::Float(x) => Value::Float(x),
-            _ => return Err(wrong()),
-        },
-        (Value::Float(x), TypeOf::Str) if x.is_nan() => return Err(nan()),
-        (Value::Int(_) | Value::Float(_) | Value::Bool(_), TypeOf::Str) => {
-            match text_piece(b, v, line)? {
-                Piece::Str(s) => Value::Str(s),
-                Piece::Text(t) => Value::Str(b.adopt(home, t.bytes().to_vec())),
-            }
-        }
-        (Value::Float(x), TypeOf::Bool) if x.is_nan() => return Err(nan()),
-        (Value::Int(_) | Value::Float(_) | Value::Str(_), TypeOf::Bool) => {
-            Value::Bool(truthy(b, v, line)?)
-        }
-        (Value::Object(_), TypeOf::Str) => {
-            return Err(Refusal::at(
-                "an object written to a string property, which PHP converts or throws for",
-                line,
-            ));
-        }
-        _ => return Err(wrong()),
-    })
-}
-
-/// A float, or a numeric string read as one, as a typed place takes it for an int: a whole one
-/// in the int range as that int. One with a fraction PHP deprecates; one past the range, NAN and
-/// the infinities PHP throws for.
-pub(super) fn whole(x: f64, from_string: bool, line: u32) -> Result<Value, Refusal> {
-    const LIMIT: f64 = 9_223_372_036_854_775_808.0;
-    if !x.is_finite() || x >= LIMIT || x < -LIMIT {
-        return Err(Refusal::at(PAST_THE_RANGE, line));
+    match types::convert(b, &t.set, v, strict, home, other) {
+        Fit::Kept => Ok(v),
+        Fit::Takes(new) => Ok(new),
+        Fit::Refused => Err(Refusal::at(NOT_ITS_TYPE, line)),
+        Fit::Unrun(what) => Err(Refusal::at(what, line)),
     }
-    if x.fract() != 0.0 {
-        return Err(Refusal::at(
-            match from_string {
-                true => "a numeric string with a fraction taken as an int, a deprecation PHP prints",
-                false => "a float with a fraction taken as an int, a deprecation PHP prints",
-            },
-            line,
-        ));
-    }
-    Ok(Value::Int(x as i64))
 }
 
 impl<S: Store + ?Sized> Machine<'_, S> {
@@ -367,25 +301,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         v: Value,
         line: u32,
     ) -> Result<Value, Refusal> {
-        let fits = match (v, &t.of) {
-            (Value::Null, _) => t.nullable || t.of == TypeOf::Mixed,
-            (_, TypeOf::Mixed) => true,
-            (Value::Int(i), TypeOf::Float) => return Ok(Value::Float(i as f64)),
-            (Value::Int(_), TypeOf::Int)
-            | (Value::Float(_), TypeOf::Float)
-            | (Value::Str(_), TypeOf::Str)
-            | (Value::Bool(_), TypeOf::Bool)
-            | (Value::Array(_), TypeOf::Array)
-            | (Value::Object(_), TypeOf::Object) => true,
-            (Value::Object(o), TypeOf::Class(k)) => {
-                let find = |key: &[u8]| self.declared_class(key);
-                family::is_a(&find, self.blocks.class_of(o), k)
-            }
-            _ => false,
-        };
-        match fits {
-            true => Ok(v),
-            false => Err(misfit(&self.blocks, b"class constant", named, t, v, line)),
+        let other = self.others();
+        match types::decide(&self.blocks, &t.set, v, true, &other) {
+            types::Decided::Kept => Ok(v),
+            types::Decided::Takes(new) => Ok(new),
+            _ => Err(misfit(&self.blocks, b"class constant", named, t, v, line)),
         }
     }
 }
@@ -393,7 +313,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 /// What PHP throws in place of refusal `r`, where the typed property at place `i` of object `o`
 /// holds the reference written and does not take `v`: refusal `r` itself where it is another.
 pub(crate) fn ref_misfit(b: &Blocks, (o, i): (ObjRef, u32), v: Value, r: Refusal) -> Refusal {
-    if r.what != NOT_ITS_TYPE && r.what != PAST_THE_RANGE {
+    if r.what != NOT_ITS_TYPE {
         return r;
     }
     let class = b.class_of(o);
@@ -425,4 +345,27 @@ pub(super) fn misfit(
     m.extend_from_slice(b" of type ");
     m.extend_from_slice(&ty.shown);
     Refusal::throws(TYPE_ERROR, m, line)
+}
+
+/// What a float past the int range meets, taken as an int.
+const PAST_THE_RANGE: &str = "a float past the int range taken as an int, an error PHP throws";
+
+/// A float, or a numeric string read as one, as an int-backed place takes it: a whole one in the
+/// int range as that int. One with a fraction PHP deprecates; one past the range, NAN and the
+/// infinities PHP throws for.
+pub(super) fn whole(x: f64, from_string: bool, line: u32) -> Result<Value, Refusal> {
+    const LIMIT: f64 = 9_223_372_036_854_775_808.0;
+    if !x.is_finite() || x >= LIMIT || x < -LIMIT {
+        return Err(Refusal::at(PAST_THE_RANGE, line));
+    }
+    if x.fract() != 0.0 {
+        return Err(Refusal::at(
+            match from_string {
+                true => "a numeric string with a fraction taken as an int, a deprecation PHP prints",
+                false => "a float with a fraction taken as an int, a deprecation PHP prints",
+            },
+            line,
+        ));
+    }
+    Ok(Value::Int(x as i64))
 }

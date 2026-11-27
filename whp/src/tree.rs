@@ -327,7 +327,7 @@ fn stmt_parts<'a, 's>(s: &'a Stmt<'s>, f: &mut impl FnMut(&'a Expr<'s>)) {
             xs.iter().for_each(&mut *f)
         }
         StmtKind::Expr(x) => f(x),
-        StmtKind::Return(x) => x.iter().for_each(&mut *f),
+        StmtKind::Return(x, _) => x.iter().for_each(&mut *f),
         StmtKind::If { arms, .. } => arms.iter().for_each(|(c, _)| f(c)),
         StmtKind::While { cond, .. } | StmtKind::DoWhile { cond, .. } => f(cond),
         StmtKind::For {
@@ -426,7 +426,7 @@ fn stmt_bodies<'a, 's>(s: &'a Stmt<'s>, f: &mut impl FnMut(&'a Stmt<'s>)) {
         | StmtKind::Expr(_)
         | StmtKind::Break(_)
         | StmtKind::Continue(_)
-        | StmtKind::Return(_)
+        | StmtKind::Return(..)
         | StmtKind::Unset(_)
         | StmtKind::Static(_)
         | StmtKind::Global(_)
@@ -690,7 +690,7 @@ fn stmt_parts_mut<'a, 's>(
             out.extend(xs.iter_mut())
         }
         StmtKind::Expr(x) => out.push(x),
-        StmtKind::Return(x) => out.extend(x.iter_mut()),
+        StmtKind::Return(x, _) => out.extend(x.iter_mut()),
         StmtKind::If { arms, otherwise } => {
             for (c, b) in arms {
                 out.push(c);

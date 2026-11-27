@@ -1,0 +1,12 @@
+P::a(): Return value must be of type ?R, int returned
+P::b(): Return value must be of type R|int, array returned
+P::c(): Return value must be of type P|R, array returned
+P::d(): Return value must be of type P|R, array returned
+P::e(): Return value must be of type ?R, int returned
+P::f(): Return value must be of type P|R|int|null, array returned
+enum(E::X)
+pe(): Argument #1 ($e) must be of type E, F given, called in @@WHP_CORPUS@@/types_static_names.php on line 13
+pe(): Argument #1 ($e) must be of type E, string given, called in @@WHP_CORPUS@@/types_static_names.php on line 14
+enum(F::Y)
+int(1)
+string(1) "S"

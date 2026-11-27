@@ -1757,6 +1757,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
 
     /// One instruction.
     fn step(&mut self, op: Op, f: Frame, line: u32, sink: &mut dyn Write) -> Result<Flow, Refusal> {
+        // A write through a reference a typed property holds converts in the mode of the code
+        // making it.
+        self.blocks.strict = f.page.strict;
         let name = |i: u32| -> &'static [u8] { &f.page.names[i as usize] };
         // A place rooted at `$GLOBALS[k]` or `$$name` names no variable of the page: its `var`
         // is no index, and the page may record no name at all.
@@ -1943,6 +1946,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let new = stepped(&self.blocks, old, inc, line)?;
                 // An int stepped past its range through a typed property's reference PHP throws
                 // for in words of its own.
+                if let (Value::Int(_), Value::Float(_)) = (old, new)
+                    && let Some(r) = self.blocks.step_misfit(At::Var(f.scope, name(var)), inc, line)
+                {
+                    return Err(r);
+                }
                 let new = self
                     .blocks
                     .fit_for(At::Var(f.scope, name(var)), new, line)
@@ -2587,6 +2595,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             // A built-in that takes an object with `__toString` as a string takes its string,
             // and `var_dump` and `print_r` print what `__debugInfo` gives.
+            Op::Call { argc, .. } if self.own_text_typed(argc as usize, line)? => {}
             Op::Call { name: n, argc, .. } if self.own_text_args(name(n), argc as usize, line)? => {}
             Op::Call { name: n, argc, .. }
                 if self.debug_due(name(n), argc as usize, sink, line)? => {}
@@ -3100,6 +3109,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     cells: Vec::new(),
                 });
             }
+            Op::CallMethod { argc, .. } if self.own_text_typed(argc as usize, line)? => {}
             Op::CallMethod { argc, keep } => {
                 if let Some(w) = self.call(b"", argc as usize, false, keep, line)? {
                     return Ok(Flow::Wait(w));
@@ -3137,6 +3147,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     cells: Vec::new(),
                 });
             }
+            Op::CallStatic(argc) if self.own_text_typed(argc as usize, line)? => {}
             Op::CallStatic(argc) => {
                 if let Some(w) = self.call(b"", argc as usize, false, false, line)? {
                     return Ok(Flow::Wait(w));
@@ -3416,7 +3427,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     let owner = self.declared_class(&info.owner).unwrap_or(class);
                     let v = self.eval(x, owner, line)?;
                     match &info.ty {
-                        Some(t) => match self.fit(t, v, d, line) {
+                        Some(t) => match self.fit(t, v, d, true, line) {
                             Ok(v) => v,
                             // A default PHP finds its property's type does not take it throws
                             // for where `new` runs, the defaults made before it let go.
@@ -3735,10 +3746,19 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             self.check_write(at, typed::Reach::Through, line)?;
         }
         match held {
-            None | Some(Value::Null) if !self.takes_array(at) => Err(Refusal::at(
-                "an array made in a typed property that does not take one, an error PHP throws",
-                line,
-            )),
+            None | Some(Value::Null) if !self.takes_array(at) => {
+                let Some(t) = self.guard(at).and_then(|g| g.ty) else {
+                    return Err(Refusal::at(
+                        "an array made in a typed property that does not take one, an error PHP throws",
+                        line,
+                    ));
+                };
+                let mut m = b"Cannot auto-initialize an array inside property ".to_vec();
+                m.extend_from_slice(&self.prop_shown(at));
+                m.extend_from_slice(b" of type ");
+                m.extend_from_slice(&t.shown);
+                Err(Refusal::throws(TYPE_ERROR, m, line))
+            }
             None | Some(Value::Null) => {
                 let a = self.blocks.new_array(home);
                 if let Err(r) = self.blocks.hold(at, Value::Array(a), line) {

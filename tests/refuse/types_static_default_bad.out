@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use string as default value for property A::$x of type int in @@WHP_CORPUS@@/types_static_default_bad.php on line 2
+Stack trace:
+#0 {main}

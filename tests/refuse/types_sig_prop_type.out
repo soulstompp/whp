@@ -1,0 +1,4 @@
+
+Fatal error: Type of B::$p must be int (as in class A) in @@WHP_CORPUS@@/types_sig_prop_type.php on line 3
+Stack trace:
+#0 {main}

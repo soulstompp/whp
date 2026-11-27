@@ -212,7 +212,7 @@ fn cond(x: &Expr<'_>) -> Cond {
 fn jumps(s: &Stmt<'_>) -> bool {
     matches!(
         &s.kind,
-        StmtKind::Return(_)
+        StmtKind::Return(..)
             | StmtKind::Break(_)
             | StmtKind::Continue(_)
             | StmtKind::Expr(Expr::Throw(..))
@@ -273,7 +273,7 @@ fn live_exprs<'a, 's>(s: &'a Stmt<'s>, out: &mut Vec<&'a Expr<'s>>) {
     match &s.kind {
         StmtKind::Echo(xs) | StmtKind::Unset(xs) | StmtKind::Global(xs) => out.extend(xs),
         StmtKind::Expr(x) => out.push(x),
-        StmtKind::Return(x) => out.extend(x.as_ref()),
+        StmtKind::Return(x, _) => out.extend(x.as_ref()),
         StmtKind::If { arms, .. } => {
             for (c, _) in arms {
                 out.push(c);
@@ -516,7 +516,7 @@ fn stmt_exprs<'a, 's>(s: &'a Stmt<'s>, out: &mut Vec<&'a Expr<'s>>) {
     match &s.kind {
         StmtKind::Echo(xs) | StmtKind::Unset(xs) | StmtKind::Global(xs) => out.extend(xs),
         StmtKind::Expr(x) => out.push(x),
-        StmtKind::Return(x) => out.extend(x.as_ref()),
+        StmtKind::Return(x, _) => out.extend(x.as_ref()),
         StmtKind::If { arms, .. } => out.extend(arms.iter().map(|(c, _)| c)),
         StmtKind::While { cond, .. } | StmtKind::DoWhile { cond, .. } => out.push(cond),
         StmtKind::For {

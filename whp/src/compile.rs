@@ -15,7 +15,8 @@ use crate::opcache::{Dropped, Plain};
 use crate::types::Declared;
 use crate::parse::{
     AsValue, Attribute, BinOp, CastTo, ClassKind, ClassRef, Expr, Form, IncludeKind, Item, Member,
-    MemberName, Modifiers, Param, Part, Pattern, Stmt, StmtKind, Target, Type, UnOp, Visibility,
+    MemberName, Modifiers, Param, Part, Pattern, Stmt, StmtKind, Target, Type, TypeDecl, UnOp,
+    Visibility,
     EXIT, TOO_DEEP, parse_page, significant,
 };
 
@@ -321,26 +322,42 @@ pub struct PropInfo {
     pub is_final: bool,
 }
 
-/// A property's declared type: one type, or its nullable form, and the type as PHP prints it.
+/// A property's declared type: the set, and the type as PHP prints it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PropType {
-    pub of: TypeOf,
-    pub nullable: bool,
+    pub set: Declared,
     pub shown: Box<[u8]>,
 }
 
-/// The one type a property declares.
-#[derive(Debug, Clone, PartialEq)]
-pub enum TypeOf {
-    Int,
-    Float,
-    Str,
-    Bool,
-    Array,
-    Object,
-    Mixed,
-    /// A class, an interface or an enum, by its lowercased name.
-    Class(Box<[u8]>),
+impl PropType {
+    /// The type of the kinds `kinds`, printed `shown`.
+    pub fn of(kinds: u16, shown: &[u8]) -> PropType {
+        PropType {
+            set: Declared {
+                kinds,
+                ..Declared::default()
+            },
+            shown: shown.into(),
+        }
+    }
+
+    /// The type naming one class, lowercased `key`, or null where `nullable`, printed `shown`.
+    pub fn class(key: &[u8], nullable: bool, shown: &[u8]) -> PropType {
+        let name = shown.strip_prefix(b"?").unwrap_or(shown);
+        PropType {
+            set: Declared {
+                kinds: if nullable { crate::types::NULL } else { 0 },
+                classes: vec![(name.into(), key.into())],
+                ..Declared::default()
+            },
+            shown: shown.into(),
+        }
+    }
+
+    /// Whether it takes a value of kind `k` as it is.
+    pub fn has(&self, k: u16) -> bool {
+        self.set.has(k)
+    }
 }
 
 /// An enum's backing type.
@@ -1959,7 +1976,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         let mut ctor = None;
         let mut dtor = None;
         let class_readonly = c.modifiers.is_readonly;
-        let own = |m: &Modifiers, ty: Option<&Type<'_>>, name: &[u8]| {
+        let parent_name: Option<Box<[u8]>> = parent.as_ref().map(|p| p.name.clone());
+        let own = |m: &Modifiers, ty: Option<&TypeDecl<'_>>, name: &[u8], from: Option<&[u8]>| {
             let vis = vis_of(m);
             let readonly = m.is_readonly || class_readonly;
             PropInfo {
@@ -1968,7 +1986,9 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 owner_name: c.name.into(),
                 root: key.clone(),
                 key: mangled(vis, c.name, name),
-                ty: ty.and_then(|t| prop_type(t, c.name).ok()),
+                ty: ty.and_then(|t| {
+                    prop_type(t, from.is_none().then_some(c.name), parent_name.as_deref()).ok()
+                }),
                 readonly,
                 set_vis: set_vis_of(m, readonly),
                 is_final: m.is_final || m.set_visibility == Some(Visibility::Private),
@@ -1997,11 +2017,41 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             }
         }
         for t in &taken.methods {
-            let mine = c.members.iter().any(|m| {
-                matches!(m, Member::Method(own) if own.name.eq_ignore_ascii_case(&t.name))
+            let mine = c.members.iter().find_map(|m| match m {
+                Member::Method(own) if own.name.eq_ignore_ascii_case(&t.name) => Some(own),
+                _ => None,
             });
-            if !mine {
+            if mine.is_none() {
                 trait_methods.push(t);
+            }
+        }
+        // PHP checks a method against a trait's abstract one it takes the place of; whp runs it
+        // where the two declare the same types.
+        for u in &uses {
+            for name in &u.traits {
+                let k = name.to_ascii_lowercase();
+                let Some([t]) = self.asts.get(k.as_slice()).map(|v| &v[..]) else {
+                    continue;
+                };
+                for m in &t.members {
+                    let Member::Method(theirs) = m else {
+                        continue;
+                    };
+                    let own = c.members.iter().find_map(|m| match m {
+                        Member::Method(own) if own.name.eq_ignore_ascii_case(theirs.name) => {
+                            Some(own)
+                        }
+                        _ => None,
+                    });
+                    if let Some(own) = own
+                        && theirs.body.is_none()
+                        && !same_signature(own, theirs)
+                    {
+                        let mut e = Emitter::default();
+                        e.at_line(own.line);
+                        return self.refuse(&e, TRAIT_ABSTRACT);
+                    }
+                }
             }
         }
         // Each property named so far, the trait that gave it, and whether it is static.
@@ -2035,10 +2085,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                             continue;
                         }
                         own_props.push(((*name).into(), from, is_static));
-                        let ty = p
-                            .ty
-                            .as_ref()
-                            .and_then(|t| prop_type(t, c.name).ok());
+                        let ty = p.ty.as_ref().and_then(|t| {
+                            prop_type(t, from.is_none().then_some(c.name), parent_name.as_deref())
+                                .ok()
+                        });
                         if is_static {
                             let default = match default {
                                 Some(d) => Some(match self.fold(&at_member, d) {
@@ -2059,7 +2109,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                             continue;
                         }
                         props.push((*name).into());
-                        info.push(own(&p.modifiers, p.ty.as_ref(), name));
+                        info.push(own(&p.modifiers, p.ty.as_ref(), name, from));
                         lines.props.push(p.line);
                         defaults.push(match default {
                             Some(d) => match self.fold(&at_member, d) {
@@ -2099,7 +2149,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                         let ty = k
                             .ty
                             .as_ref()
-                            .and_then(|t| prop_type(t, c.name).ok());
+                            .and_then(|t| const_type(t, c.name, parent_name.as_deref()).ok());
                         let value = match value {
                             CExpr::Lit(l) => CExpr::Lit(typed_lit(l, ty.as_ref())),
                             v => v,
@@ -2125,9 +2175,9 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     }
                     for p in m.params.iter().filter(|p| p.modifiers.any()) {
                         props.push(p.param.name.into());
-                        info.push(own(&p.modifiers, p.ty.as_ref(), p.param.name));
+                        info.push(own(&p.modifiers, p.param.ty.as_ref(), p.param.name, None));
                         lines.props.push(p.param.line);
-                        defaults.push(match p.ty {
+                        defaults.push(match p.param.ty {
                             Some(_) => Konst::Unset,
                             None => Konst::Lit(Lit::Null),
                         });
@@ -2171,9 +2221,9 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                         continue;
                     }
                     props.push(p.param.name.into());
-                    info.push(own(&p.modifiers, p.ty.as_ref(), p.param.name));
+                    info.push(own(&p.modifiers, p.param.ty.as_ref(), p.param.name, Some(t.from)));
                     lines.props.push(p.param.line);
-                    defaults.push(match p.ty {
+                    defaults.push(match p.param.ty {
                         Some(_) => Konst::Unset,
                         None => Konst::Lit(Lit::Null),
                     });
@@ -2213,7 +2263,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         // An enum's case holds its name and, where the enum is backed, its value, each a public
         // readonly property.
         if c.kind == ClassKind::Enum {
-            let mut add = |name: &'static [u8], of: TypeOf, shown: &'static [u8]| {
+            let mut add = |name: &'static [u8], of: u16, shown: &'static [u8]| {
                 props.push(name.into());
                 info.push(PropInfo {
                     vis: Visibility::Public,
@@ -2221,21 +2271,17 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     owner_name: c.name.into(),
                     root: key.clone(),
                     key: name.into(),
-                    ty: Some(PropType {
-                        of,
-                        nullable: false,
-                        shown: shown.into(),
-                    }),
+                    ty: Some(PropType::of(of, shown)),
                     readonly: true,
                     set_vis: Some(Visibility::Private),
                     is_final: true,
                 });
                 defaults.push(Konst::Unset);
             };
-            add(b"name", TypeOf::Str, b"string");
+            add(b"name", crate::types::STRING, b"string");
             match backing {
-                Some(Backing::Int) => add(b"value", TypeOf::Int, b"int"),
-                Some(Backing::Str) => add(b"value", TypeOf::Str, b"string"),
+                Some(Backing::Int) => add(b"value", crate::types::INT, b"int"),
+                Some(Backing::Str) => add(b"value", crate::types::STRING, b"string"),
                 None => {}
             }
         }
@@ -2286,7 +2332,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         from: Option<&[u8]>,
         name: &[u8],
     ) -> bool {
-        type Decl = (Modifiers, Option<Lit>, Option<(Vec<u8>, bool)>);
+        type Decl = (Modifiers, Option<Lit>, Option<(Vec<(Vec<u8>, u16)>, bool)>);
         let decl = |this: &Self, t: Option<&[u8]>| -> Option<Decl> {
             let members: Vec<&Member<'_>> = match t {
                 None => c.members.iter().collect(),
@@ -2308,7 +2354,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                             _ => None,
                         },
                     };
-                    let ty = p.ty.map(|t| (t.name.to_ascii_lowercase(), t.nullable));
+                    let ty = p.ty.as_ref().map(|t| (t.spelled(), t.nullable));
                     Some((p.modifiers, lit, ty))
                 }
                 _ => None,
@@ -2358,6 +2404,21 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         };
         let params: Vec<&Param<'_>> = m.params.iter().map(|p| &p.param).collect();
         let body = m.body.as_deref().unwrap_or(&[]);
+        let scope = crate::types::Scope {
+            class: Some(c.name),
+            parent: parent.map(|p| &p.name[..]),
+            prop: false,
+        };
+        if let Some((what, line)) =
+            crate::types::signature_error(&params, m.returns.as_ref(), body, m.line, scope)
+        {
+            e.at_line(line);
+            return self.refuse(&e, what);
+        }
+        e.ret = m
+            .returns
+            .as_ref()
+            .and_then(|t| crate::types::declared(t, false, scope).ok());
         let promoted = match m.body {
             Some(_) => promoted,
             None => Vec::new(),
@@ -2511,7 +2572,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             && self.classes[i].kin.needs.is_empty()
             && self.classes[i].kin.kind != ClassKind::Enum
             && !stringable;
-        let checked = self.link_checks(i, parent, &ifaces, stringable);
+        let checked = self.link_checks(i, parent, &ifaces, stringable, state);
         let c = &mut self.classes[i];
         c.hoisted = hoisted;
         // PHP's own interfaces are there for every statement.
@@ -2546,6 +2607,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         parent: Option<usize>,
         named: &[Iface],
         stringable: bool,
+        state: &[Linking],
     ) -> Result<(), (&'static str, u32)> {
         let lines = &self.class_lines[i];
         let class_line = lines.class;
@@ -2626,6 +2688,15 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 }
             }
         }
+        // The classes it is of, to check its methods' types against those it inherits: itself,
+        // its interfaces, and its parent's line.
+        let mut this_up: Vec<Box<[u8]>> = vec![c.key.clone()];
+        this_up.extend(interfaces.iter().map(|(k, _)| k.clone()));
+        let up_known = match parent {
+            Some(j) => self.ancestors_at(j, state).map(|up| this_up.extend(up)).is_some(),
+            None => true,
+        };
+        let this_key = c.key.clone();
         let iface_at: Vec<usize> = interfaces
             .iter()
             .filter_map(|(k, _)| self.on_page(k).ok().flatten())
@@ -2730,10 +2801,12 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 let line = method_line(self, mine.at);
                 let f = &c.methods[mine.at.method as usize];
                 let g = self.method_of(exported(theirs, from_prelude).at);
+                let is_a = |a: &[u8], b: &[u8]| self.key_is_a(a, b, (&this_key, &this_up, up_known), state);
                 if theirs.is_final
                     || theirs.is_static != mine.is_static
                     || rank(mine.vis) > rank(theirs.vis)
-                    || ((*mine.key != *b"__construct" || theirs.is_abstract) && !fits(f, g))
+                    || ((*mine.key != *b"__construct" || theirs.is_abstract)
+                        && !fits(f, g, &this_key, &is_a))
                 {
                     return rejected(line);
                 }
@@ -2781,9 +2854,12 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                         };
                         let f = self.method_of(mine.at);
                         let g = &self.classes[j].methods[theirs.at.method as usize];
+                        let is_a = |a: &[u8], b: &[u8]| {
+                            self.key_is_a(a, b, (&this_key, &this_up, up_known), state)
+                        };
                         if theirs.is_static != mine.is_static
                             || mine.vis != Visibility::Public
-                            || !fits(f, g)
+                            || !fits(f, g, &this_key, &is_a)
                         {
                             return rejected(line);
                         }
@@ -2867,15 +2943,22 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                         let f = &self.classes[mine.at.class as usize].methods
                             [mine.at.method as usize];
                         let line = line_of(mine.at);
+                        // PHP's interfaces' parameters are all `mixed`.
+                        let narrowed = f.types.iter().take(theirs.params).any(|t| {
+                            t.as_ref().is_some_and(|t| !t.has(crate::types::MIXED))
+                        });
                         if mine.is_static
                             || mine.vis != Visibility::Public
                             || f.params.len() < theirs.params
                             || f.required > theirs.params
                             || f.by_ref.iter().take(theirs.params).any(|&r| r)
+                            || narrowed
                         {
                             return Err((REJECTED, line));
                         }
-                        if f.returns == Returns::Untyped {
+                        let declared = f.ret.is_some()
+                            && !crate::interfaces::fits_own_return(theirs.key, f.returns);
+                        if f.returns == Returns::Untyped || declared {
                             return Err((DEPRECATED, line));
                         }
                     }
@@ -2906,7 +2989,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         }
         for f in &c.methods {
             let typed = !matches!(f.returns, Returns::Untyped | Returns::WillChange);
-            if typed && !own_method(&f.key) {
+            if typed && f.ret.is_none() && !own_method(&f.key) {
                 return Err((CLASSES, class_line));
             }
         }
@@ -2925,6 +3008,72 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
     /// The method a class's table names, on the page or among PHP's throwables.
     fn method_of(&self, at: MethodRef) -> &Function {
         &self.cls(at.class as usize).methods[at.method as usize]
+    }
+
+    /// The lowercased names of the classes the class at place `j` is of, linked: itself, its
+    /// interfaces and its parents'; none where one of them is not known.
+    fn ancestors_at(&self, j: usize, state: &[Linking]) -> Option<Vec<Box<[u8]>>> {
+        if let Some(k) = j.checked_sub(PRELUDE_CLASS as usize) {
+            let mut up = Vec::new();
+            let mut at = Some(&crate::throwables::page().classes[k]);
+            while let Some(c) = at {
+                up.push(c.key.clone());
+                up.extend(c.kin.interfaces.iter().map(|(k, _)| k.clone()));
+                at = c.parent.as_ref().and_then(|p| crate::throwables::class(&p.key));
+            }
+            return Some(up);
+        }
+        if state[j] != Linking::Done {
+            return None;
+        }
+        let c = &self.classes[j];
+        let mut up: Vec<Box<[u8]>> = vec![c.key.clone()];
+        up.extend(c.kin.interfaces.iter().map(|(k, _)| k.clone()));
+        match &c.parent {
+            None => {}
+            Some(p) if *p.key == *b"stdclass" => up.push(p.key.clone()),
+            Some(p) => {
+                let at = match p.on_page {
+                    Some(at) => at as usize,
+                    None => PRELUDE_CLASS as usize + prelude_at(&p.key)?,
+                };
+                up.extend(self.ancestors_at(at, state)?);
+            }
+        }
+        Some(up)
+    }
+
+    /// Whether the class lowercased `a` is the class or interface lowercased `b` or is of it, the
+    /// class being linked (lowercased `this`) being of those `up` names, all of them where
+    /// `known`; none where `a` is not known.
+    fn key_is_a(
+        &self,
+        a: &[u8],
+        b: &[u8],
+        (this, up, known): (&[u8], &[Box<[u8]>], bool),
+        state: &[Linking],
+    ) -> Option<bool> {
+        if a == b {
+            return Some(true);
+        }
+        let ups: Vec<Box<[u8]>> = if a == this {
+            if !known {
+                return None;
+            }
+            up.to_vec()
+        } else if let Ok(Some(j)) = self.on_page(a) {
+            self.ancestors_at(j, state)?
+        } else if let Some(k) = prelude_at(a) {
+            self.ancestors_at(PRELUDE_CLASS as usize + k, state)?
+        } else if a == b"stdclass" {
+            vec![a.into()]
+        } else {
+            let o = crate::interfaces::own(a)?;
+            let mut up: Vec<Box<[u8]>> = vec![o.key.into()];
+            up.extend(o.extends.iter().map(|&k| k.into()));
+            up
+        };
+        Some(ups.iter().any(|k| **k == *b))
     }
 
     /// The static property `name` of class `i` or of the nearest of its parents the page declares
@@ -3137,7 +3286,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             ret: f
                 .returns
                 .as_ref()
-                .and_then(|t| crate::types::declared(t, false).ok()),
+                .and_then(|t| crate::types::declared(t, false, Default::default()).ok()),
             ..Default::default()
         };
         if let Some((what, line)) = f.refused {
@@ -3380,7 +3529,14 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             returns: e.returns,
             types: given
                 .iter()
-                .map(|p| p.ty.as_ref().and_then(|t| crate::types::declared(t, true).ok()))
+                .map(|p| {
+                    let scope = crate::types::Scope {
+                        class: e.class_name.as_deref(),
+                        parent: e.parent_name.as_deref(),
+                        prop: false,
+                    };
+                    p.ty.as_ref().and_then(|t| crate::types::declared(t, true, scope).ok())
+                })
                 .collect(),
             ret: e.ret.clone(),
             code,
@@ -3390,7 +3546,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
     /// Before a return of the method `e` compiles: the value checked against its return type,
     /// where that is one whp checks.
     fn check_return(&mut self, e: &mut Emitter) {
-        if matches!(
+        if e.ret.is_none() && matches!(
             e.returns,
             Returns::Bool | Returns::Int | Returns::Str | Returns::Iface(_)
         ) {
@@ -3667,10 +3823,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             }
             StmtKind::Break(levels) => self.jump_out(e, *levels, true)?,
             StmtKind::Continue(levels) => self.jump_out(e, *levels, false)?,
-            StmtKind::Return(_) if e.returns_ref && !e.tries.is_empty() => {
+            StmtKind::Return(..) if e.returns_ref && !e.tries.is_empty() => {
                 return self.refuse(e, "a return by reference from inside a try statement");
             }
-            StmtKind::Return(x) if e.returns_ref => match x {
+            StmtKind::Return(x, _) if e.returns_ref => match x {
                 Some(x) if is_place(x) => {
                     let place = self.path(e, x, false)?;
                     e.at_line(s.line);
@@ -3691,7 +3847,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     e.emit(Op::Refuse(NON_VARIABLE_RETURNED));
                 }
             },
-            StmtKind::Return(x) => {
+            StmtKind::Return(x, at) => {
                 // PHP rejects a value returned from a void method, and a bare `return` from one
                 // that declares any other type.
                 let typed = !matches!(e.returns, Returns::Untyped | Returns::WillChange);
@@ -3707,8 +3863,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 }
                 self.check_return(e);
                 if x.is_some() && e.ret.as_ref().is_some_and(|t| !t.has(crate::types::VOID)) {
-                    e.at_line(s.line);
-                    e.emit(Op::Returned(s.end != s.line));
+                    // PHP names the line of the value returned, which whp reads where the value
+                    // stands on one line.
+                    e.at_line(if *at == 0 { s.line } else { *at });
+                    e.emit(Op::Returned(*at == 0));
                 }
                 // A return passes every `finally` around it, innermost first.
                 self.leave_tries(e, 0, true);
@@ -5713,13 +5871,34 @@ fn walking<T>(method: bool, walk: impl FnOnce() -> T) -> T {
 /// or more, no more of them required, each of `g`'s taken by reference where `g` takes it, a
 /// reference returned where `g` returns one, and `g`'s return type declared where it declares
 /// one, `mixed` taking any but `void`.
-fn fits(f: &Function, g: &Function) -> bool {
+fn fits(
+    f: &Function,
+    g: &Function,
+    this: &[u8],
+    is_a: crate::types::IsA<'_>,
+) -> bool {
+    use crate::types::within;
     let untyped = |r: Returns| matches!(r, Returns::Untyped | Returns::WillChange);
-    let returns = untyped(g.returns)
-        || f.returns == g.returns
-        || (g.returns == Returns::Mixed && !untyped(f.returns) && f.returns != Returns::Void)
-        || (g.returns == Returns::Iface(b"traversable") && matches!(f.returns, Returns::Iface(_)));
-    f.params.len() >= g.params.len()
+    let returns = match &g.ret {
+        // A return type declared narrows or stays; one left out is `mixed`, which only
+        // `#[\ReturnTypeWillChange]` lets a type narrow without.
+        Some(theirs) => within(f.ret.as_ref(), Some(theirs), this, is_a) == Some(true),
+        None => {
+            untyped(g.returns)
+                || f.returns == g.returns
+                || (g.returns == Returns::Mixed && !untyped(f.returns) && f.returns != Returns::Void)
+                || (g.returns == Returns::Iface(b"traversable")
+                    && matches!(f.returns, Returns::Iface(_)))
+        }
+    };
+    // Each parameter takes what it took, or more.
+    let params = (0..g.params.len().min(f.params.len())).all(|n| {
+        let none = None;
+        let (theirs, mine) = (g.types.get(n).unwrap_or(&none), f.types.get(n).unwrap_or(&none));
+        within(theirs.as_ref(), mine.as_ref(), this, is_a) == Some(true)
+    });
+    params
+        && f.params.len() >= g.params.len()
         && f.required <= g.required
         && g.by_ref.iter().zip(&f.by_ref).all(|(a, b)| a == b)
         && (!g.returns_ref || f.returns_ref)
@@ -5943,21 +6122,39 @@ fn set_vis_of(m: &Modifiers, readonly: bool) -> Option<Visibility> {
 /// where the class is: a type no property takes; `readonly`, `private(set)` or
 /// `protected(set)` without a type, or on a static property; a set visibility wider than the
 /// property's own; `final` with `private`.
-fn prop_rejected(m: &Modifiers, ty: Option<&Type<'_>>, class_readonly: bool) -> bool {
+fn prop_rejected(m: &Modifiers, ty: Option<&TypeDecl<'_>>, class_readonly: bool) -> bool {
     let readonly = m.is_readonly || class_readonly;
     let narrowed = readonly || m.set_visibility.is_some();
-    ty.is_some_and(rejected_prop_type)
+    ty.is_some_and(|t| t.single().is_some_and(|t| rejected_prop_type(&t)))
         || (narrowed && (ty.is_none() || m.is_static))
         || (m.is_final && vis_of(m) == Visibility::Private)
         || m.set_visibility
             .is_some_and(|s| rank(s) < rank(vis_of(m)))
 }
 
+/// What a method meets that takes the place of a trait's abstract method declaring other types.
+const TRAIT_ABSTRACT: &str =
+    "a method in place of a trait's abstract method that declares other types or parameters";
+
+/// Whether two methods declare the same parameters, by reference or not, with the same types and
+/// defaults or none, and the same return type, as written.
+fn same_signature(a: &crate::parse::Method<'_>, b: &crate::parse::Method<'_>) -> bool {
+    let ty = |t: &Option<TypeDecl<'_>>| t.as_ref().map(|t| (t.spelled(), t.nullable));
+    a.params.len() == b.params.len()
+        && a.params.iter().zip(&b.params).all(|(p, q)| {
+            ty(&p.param.ty) == ty(&q.param.ty)
+                && p.param.by_ref.is_some() == q.param.by_ref.is_some()
+                && p.param.default.is_some() == q.param.default.is_some()
+        })
+        && ty(&a.returns) == ty(&b.returns)
+        && a.by_ref.is_some() == b.by_ref.is_some()
+}
+
 /// Whether two properties' declared types are the one type.
 fn same_type(a: Option<&PropType>, b: Option<&PropType>) -> bool {
     match (a, b) {
         (None, None) => true,
-        (Some(a), Some(b)) => a.of == b.of && a.nullable == b.nullable,
+        (Some(a), Some(b)) => a.set.same(&b.set),
         _ => false,
     }
 }
@@ -5982,43 +6179,58 @@ fn rejected_prop_type(t: &Type<'_>) -> bool {
     ) || (t.nullable && lower == b"mixed")
 }
 
-/// A property's type as whp runs it, declared in class `class` (by its name as declared): a type
-/// of one name, or its nullable form, `self` naming the class. What whp does not run is named.
-pub(crate) fn prop_type(t: &Type<'_>, class: &[u8]) -> Result<PropType, &'static str> {
-    let name = t.name.strip_prefix(b"\\").unwrap_or(t.name);
-    let lower = name.to_ascii_lowercase();
-    let (of, shown): (TypeOf, &[u8]) = match lower.as_slice() {
-        _ if rejected_prop_type(t) => return Err(REJECTED),
-        b"int" => (TypeOf::Int, b"int"),
-        b"float" => (TypeOf::Float, b"float"),
-        b"string" => (TypeOf::Str, b"string"),
-        b"bool" => (TypeOf::Bool, b"bool"),
-        b"array" => (TypeOf::Array, b"array"),
-        b"object" => (TypeOf::Object, b"object"),
-        b"mixed" => (TypeOf::Mixed, b"mixed"),
-        b"self" => (TypeOf::Class(class.to_ascii_lowercase().into()), class),
-        b"iterable" => return Err("a union type"),
-        b"parent" => return Err("a property typed parent"),
-        b"null" | b"false" | b"true" => return Err("a property typed null, false or true"),
-        _ => (TypeOf::Class(lower.clone().into()), name),
-    };
-    let mut s = Vec::with_capacity(shown.len() + 1);
-    if t.nullable {
-        s.push(b'?');
+/// What a property typed `self` or `parent` in a trait meets: PHP prints the type as written.
+const TRAIT_SELF: &str = "a trait's property typed self or parent";
+
+/// A property's type as whp runs it, declared in class `class` (by its name as declared) whose
+/// parent its declaration writes `parent`, or in a trait where `class` is none: `self` and
+/// `parent` naming those classes. What PHP rejects in it, or whp does not run, is named.
+pub(crate) fn prop_type(
+    t: &TypeDecl<'_>,
+    class: Option<&[u8]>,
+    parent: Option<&[u8]>,
+) -> Result<PropType, &'static str> {
+    let names_own = t
+        .names
+        .iter()
+        .any(|n| n.plain && (n.text.eq_ignore_ascii_case(b"self") || n.text.eq_ignore_ascii_case(b"parent")));
+    if class.is_none() && names_own {
+        return Err(TRAIT_SELF);
     }
-    s.extend_from_slice(shown);
+    let scope = crate::types::Scope {
+        class: class.or(Some(b"")),
+        parent,
+        prop: true,
+    };
+    let set = crate::types::declared(t, false, scope).map_err(|(what, _)| what)?;
     Ok(PropType {
-        of,
-        nullable: t.nullable,
-        shown: s.into(),
+        shown: set.shown().into(),
+        set,
     })
+}
+
+/// A constant's type, as [`prop_type`] reads a property's.
+fn const_type(t: &Type<'_>, class: &[u8], parent: Option<&[u8]>) -> Result<PropType, &'static str> {
+    let decl = TypeDecl {
+        names: vec![crate::parse::TypeName {
+            text: t.name,
+            plain: !t.name.contains(&b'\\'),
+            group: 0,
+        }],
+        nullable: t.nullable,
+        unrun: None,
+        line: t.line,
+    };
+    prop_type(&decl, Some(class), parent)
 }
 
 /// A typed property's literal default as PHP keeps it: an int for a float property becomes the
 /// float.
 fn typed_lit(l: Lit, ty: Option<&PropType>) -> Lit {
     match (l, ty) {
-        (Lit::Int(i), Some(t)) if t.of == TypeOf::Float => Lit::Float((i as f64).to_bits()),
+        (Lit::Int(i), Some(t)) if t.has(crate::types::FLOAT) && !t.has(crate::types::INT | crate::types::MIXED) => {
+            Lit::Float((i as f64).to_bits())
+        }
         (l, _) => l,
     }
 }
@@ -6026,18 +6238,16 @@ fn typed_lit(l: Lit, ty: Option<&PropType>) -> Lit {
 /// Whether a literal default fits a property's type as PHP checks it as it compiles the class:
 /// a value of the type, null for a nullable one, an int for a float one, anything for `mixed`.
 fn default_fits(t: &PropType, x: &Expr<'_>) -> Option<bool> {
+    use crate::types::{ARRAY, BOOL, FALSE, FLOAT, INT, MIXED, NULL, STRING, TRUE};
     let k = konst(x)?;
+    let has = |kinds: u16| t.has(kinds | MIXED);
     Some(match k {
-        Konst::Lit(Lit::Null) => t.nullable || t.of == TypeOf::Mixed,
-        Konst::Lit(l) => matches!(
-            (&t.of, l),
-            (TypeOf::Mixed, _)
-                | (TypeOf::Int, Lit::Int(_))
-                | (TypeOf::Float, Lit::Int(_) | Lit::Float(_))
-                | (TypeOf::Str, Lit::Str(_))
-                | (TypeOf::Bool, Lit::Bool(_))
-        ),
-        Konst::Array(_) => matches!(t.of, TypeOf::Array | TypeOf::Mixed),
+        Konst::Lit(Lit::Null) => has(NULL),
+        Konst::Lit(Lit::Int(_)) => has(INT | FLOAT),
+        Konst::Lit(Lit::Float(_)) => has(FLOAT),
+        Konst::Lit(Lit::Str(_)) => has(STRING),
+        Konst::Lit(Lit::Bool(b)) => has(BOOL | if b { TRUE } else { FALSE }),
+        Konst::Array(_) => has(ARRAY),
         _ => return None,
     })
 }
@@ -6139,8 +6349,9 @@ fn own_error(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                     if readonly && default.is_some() {
                         return rejected(p.line);
                     }
+                    let class = (kind != ClassKind::Trait).then_some(c.name);
                     if let (Some(t), Some(d)) = (p.ty.as_ref(), default.as_ref())
-                        && let Ok(t) = prop_type(t, c.name)
+                        && let Ok(t) = prop_type(t, class, c.extends.first().copied())
                         && default_fits(&t, d) == Some(false)
                     {
                         return rejected(p.line);
@@ -6163,7 +6374,7 @@ fn own_error(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                     }
                     if let Some(t) = &k.ty
                         && (rejected_prop_type(t)
-                            || prop_type(t, c.name)
+                            || const_type(t, c.name, c.extends.first().copied())
                                 .is_ok_and(|t| default_fits(&t, value) == Some(false)))
                     {
                         return rejected(k.line);
@@ -6220,8 +6431,10 @@ fn own_error(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                 if let Some(&(_, count, must_static, returns)) =
                     MAGIC_SHAPES.iter().find(|s| *s.0 == *key)
                 {
-                    let bad_return = m.returns.is_some_and(|t| {
-                        returns.is_some_and(|r| t.nullable || !t.name.eq_ignore_ascii_case(r))
+                    let bad_return = m.returns.as_ref().is_some_and(|t| {
+                        returns.is_some_and(|r| {
+                            t.single().is_none_or(|t| t.nullable || !t.name.eq_ignore_ascii_case(r))
+                        })
                     });
                     if count.is_some_and(|n| n != m.params.len())
                         || must_static.is_some_and(|s| s != md.is_static)
@@ -6239,7 +6452,7 @@ fn own_error(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                     return rejected(p.param.line);
                 }
                 for p in m.params.iter().filter(|p| p.modifiers.any()) {
-                    if prop_rejected(&p.modifiers, p.ty.as_ref(), c.modifiers.is_readonly) {
+                    if prop_rejected(&p.modifiers, p.param.ty.as_ref(), c.modifiers.is_readonly) {
                         return rejected(p.param.line);
                     }
                 }
@@ -6379,8 +6592,8 @@ fn unrun_stmt(s: &Stmt<'_>, ctx: Ctx) -> Option<(&'static str, u32)> {
         StmtKind::Echo(xs) | StmtKind::Global(xs) => exprs(xs),
         StmtKind::Unset(xs) => xs.iter().find_map(unrun_write),
         StmtKind::Expr(x) => unrun_expr(x),
-        StmtKind::Return(x) if ctx.ret_ref => x.as_ref().and_then(unrun_ref),
-        StmtKind::Return(x) => x.as_ref().and_then(unrun_expr),
+        StmtKind::Return(x, _) if ctx.ret_ref => x.as_ref().and_then(unrun_ref),
+        StmtKind::Return(x, _) => x.as_ref().and_then(unrun_expr),
         StmtKind::If { arms, otherwise } => arms
             .iter()
             .find_map(|(c, b)| unrun_expr(c).or_else(|| body(b)))
@@ -6469,8 +6682,8 @@ fn will_change(a: &Attribute<'_>) -> bool {
 /// through; none, under `#[\ReturnTypeWillChange]` or not; and `string` for `__toString`, which
 /// PHP gives it where it declares none.
 fn method_returns(m: &crate::parse::Method<'_>) -> Returns {
-    match m.returns {
-        Some(t) if !t.nullable => crate::interfaces::returns_of(t.name).unwrap_or_default(),
+    match m.returns.as_ref().map(|t| t.single()) {
+        Some(Some(t)) if !t.nullable => crate::interfaces::returns_of(t.name).unwrap_or_default(),
         Some(_) => Returns::Untyped,
         None if m.name.eq_ignore_ascii_case(b"__toString") => Returns::Str,
         None if m.attributes.iter().any(will_change) => Returns::WillChange,
@@ -6573,8 +6786,9 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                 if !p.attributes.is_empty() || !bare(&typed) {
                     return Some((CLASSES, c.line));
                 }
+                let class = (c.kind != ClassKind::Trait).then_some(c.name);
                 if let Some(t) = &p.ty
-                    && let Err(what) = prop_type(t, c.name)
+                    && let Err(what) = prop_type(t, class, c.extends.first().copied())
                 {
                     return Some((what, t.line));
                 }
@@ -6604,7 +6818,7 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                     return Some((CLASSES, c.line));
                 }
                 if let Some(t) = &k.ty
-                    && let Err(what) = prop_type(t, c.name)
+                    && let Err(what) = const_type(t, c.name, c.extends.first().copied())
                 {
                     return Some((what, t.line));
                 }
@@ -6626,19 +6840,8 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                     methods.push(key);
                     continue;
                 }
-                // A return type runs only where a method of PHP's interfaces of that name returns
-                // it, in a class that may implement that interface: `__toString`'s anywhere,
-                // the rest where the class names a parent or an interface.
-                let named = !c.extends.is_empty() || !c.implements.is_empty();
-                let returns = m.returns.is_some_and(|t| {
-                    t.nullable
-                        || (key != b"__tostring" && !named)
-                        || !crate::interfaces::returns_of(t.name)
-                            .is_some_and(|r| crate::interfaces::fits_own_return(&key, r))
-                });
                 if !m.attributes.iter().all(will_change)
                     || m.refused.is_some()
-                    || returns
                     || !method_bare(&m.modifiers)
                     || (MAGIC.contains(&key.as_slice())
                         && !in_prelude()
@@ -6663,7 +6866,7 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                 }
                 for p in &m.params {
                     if !p.modifiers.any() {
-                        if !p.attributes.is_empty() || p.ty.is_some() {
+                        if !p.attributes.is_empty() {
                             return Some((CLASSES, c.line));
                         }
                         continue;
@@ -6677,8 +6880,9 @@ fn unrun_decl(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                         is_readonly: p.modifiers.is_readonly,
                         ..Modifiers::default()
                     };
-                    if let Some(t) = &p.ty
-                        && let Err(what) = prop_type(t, c.name)
+                    let class = (c.kind != ClassKind::Trait).then_some(c.name);
+                    if let Some(t) = &p.param.ty
+                        && let Err(what) = prop_type(t, class, c.extends.first().copied())
                     {
                         return Some((what, t.line));
                     }
@@ -7175,7 +7379,7 @@ fn stmt_vars<'s>(s: &Stmt<'s>, out: &mut Naming<'_, 's>) {
         }
         StmtKind::Echo(xs) | StmtKind::Global(xs) | StmtKind::Unset(xs) => exprs(xs, out),
         StmtKind::Expr(x) => expr_vars(x, out),
-        StmtKind::Return(x) => x.iter().for_each(|x| expr_vars(x, out)),
+        StmtKind::Return(x, _) => x.iter().for_each(|x| expr_vars(x, out)),
         StmtKind::If { arms, otherwise } => {
             for (c, b) in arms {
                 expr_vars(c, out);

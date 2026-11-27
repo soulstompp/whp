@@ -1,0 +1,47 @@
+1: string(2) "ok"
+2: string(2) "ok"
+3: c(): Argument #1 ($f) must be of type callable, array given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+4: c(): Argument #1 ($f) must be of type callable, array given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+5: c(): Argument #1 ($f) must be of type callable, array given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+6: c(): Argument #1 ($f) must be of type callable, array given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+7: c(): Argument #1 ($f) must be of type callable, array given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+8: string(2) "ok"
+9: string(2) "ok"
+10: c(): Argument #1 ($f) must be of type callable, array given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+11: c(): Argument #1 ($f) must be of type callable, array given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+12: string(2) "ok"
+13: string(2) "ok"
+14: c(): Argument #1 ($f) must be of type callable, string given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+15: c(): Argument #1 ($f) must be of type callable, string given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+16: c(): Argument #1 ($f) must be of type callable, string given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+17: string(2) "ok"
+18: c(): Argument #1 ($f) must be of type callable, string given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+19: string(2) "ok"
+20: string(2) "ok"
+21: string(2) "ok"
+22: c(): Argument #1 ($f) must be of type callable, string given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+23: string(2) "ok"
+24: string(2) "ok"
+25: string(2) "ok"
+26: c(): Argument #1 ($f) must be of type callable, array given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+27: string(2) "ok"
+28: c(): Argument #1 ($f) must be of type callable, string given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+29: c(): Argument #1 ($f) must be of type callable, array given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+30: c(): Argument #1 ($f) must be of type callable, array given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+31: c(): Argument #1 ($f) must be of type callable, array given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+32: c(): Argument #1 ($f) must be of type callable, array given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+33: string(2) "ok"
+34: string(2) "ok"
+35: c(): Argument #1 ($f) must be of type callable, string given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+36: c(): Argument #1 ($f) must be of type callable, array given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+37: c(): Argument #1 ($f) must be of type callable, array given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+38: c(): Argument #1 ($f) must be of type callable, string given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+39: c(): Argument #1 ($f) must be of type callable, string given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+40: c(): Argument #1 ($f) must be of type callable, array given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+41: c(): Argument #1 ($f) must be of type callable, array given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+42: c(): Argument #1 ($f) must be of type callable, string given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+43: c(): Argument #1 ($f) must be of type callable, string given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+44: c(): Argument #1 ($f) must be of type callable, string given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+45: c(): Argument #1 ($f) must be of type callable, string given, called in @@WHP_CORPUS@@/types_callable.php on line 17
+n: string(2) "ok"
+r: cr(): Return value must be of type callable, array returned

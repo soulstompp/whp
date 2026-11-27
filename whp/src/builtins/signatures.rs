@@ -94,10 +94,7 @@ static TABLE: LazyLock<Table> = LazyLock::new(|| {
 /// A type as `signatures.txt` writes it, PHP's way: kinds and class names joined by `|`, `?T` for
 /// T or null.
 fn parse(text: &str) -> Declared {
-    let mut d = Declared {
-        kinds: 0,
-        classes: Vec::new(),
-    };
+    let mut d = Declared::default();
     let text = match text.strip_prefix('?') {
         Some(rest) => {
             d.kinds |= types::NULL;

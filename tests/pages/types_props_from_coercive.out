@@ -1,0 +1,13 @@
+1: int(5)
+2: Cannot assign string to property SC::$n of type int
+3: Cannot assign string to property SC::$n of type int
+4: Cannot assign string to reference held by property SC::$n of type int
+5: Cannot assign string to reference held by property CC::$n of type int
+6: Cannot assign string to reference held by property SC::$n of type int
+7: int(7)
+9: Cannot assign string to reference held by property SC::$n of type int
+10: int(1)
+Cannot increment a reference held by property CC::$n of type int past its maximal value
+11: Cannot assign string to reference held by property CC::$n of type int
+12: float(7)
+14: int(15)

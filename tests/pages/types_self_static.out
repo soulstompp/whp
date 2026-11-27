@@ -1,0 +1,18 @@
+1: string(1) "P"
+2: TypeError: Q::pp(): Argument #1 ($x) must be of type P, stdClass given, called in @@WHP_CORPUS@@/types_self_static.php on line 15
+3: TypeError: Q::ss(): Argument #1 ($x) must be of type Q, P given, called in @@WHP_CORPUS@@/types_self_static.php on line 16
+4: string(1) "R"
+5: TypeError: Q::st(): Return value must be of type Q, P returned
+6: TypeError: Q::stq(): Return value must be of type R, Q returned
+7: string(1) "Q"
+8: TypeError: Q::sn(): Argument #1 ($x) must be of type ?Q, int given, called in @@WHP_CORPUS@@/types_self_static.php on line 21
+9: int(5)
+10: TypeError: Q::su(): Argument #1 ($x) must be of type Q|int, array given, called in @@WHP_CORPUS@@/types_self_static.php on line 23
+11: TypeError: Cannot assign P to property Q::$prop of type Q
+12: string(1) "Q"
+13: TypeError: Cannot assign stdClass to property Q::$pp of type ?P
+14: string(1) "R"
+15: TypeError: P::mk(): Return value must be of type R, P returned
+16: string(1) "Q"
+17: TypeError: P::me(): Argument #1 ($x) must be of type P, stdClass given, called in @@WHP_CORPUS@@/types_self_static.php on line 30
+18: NULL

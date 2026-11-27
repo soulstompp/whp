@@ -6,9 +6,10 @@
 //! catch or the `finally` that takes it; and the `finally`s a return, a jump or a throw passes.
 
 use super::*;
-use crate::compile::{PRELUDE_CLASS, PropType, TypeOf};
+use crate::compile::{PRELUDE_CLASS, PropType};
 use crate::family;
 use crate::throwables::{self, Intrinsic};
+use crate::types;
 
 /// A built-in call a throwable is made inside: the class of a static method PHP gives it, where
 /// it is one, the function's name, and its arguments.
@@ -315,7 +316,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     pub(super) fn intrinsic(&mut self, step: Intrinsic, line: u32) -> Result<(), Refusal> {
         let (at, file) = self.caller_at(line);
         let refuse = |what: &str| Err(Refusal::at(what, at).in_file(file));
-        let (of, nullable, shown): (TypeOf, bool, &[u8]) = match step {
+        let (t, shown): (PropType, &[u8]) = match step {
             Intrinsic::TraceText | Intrinsic::Text | Intrinsic::Message => {
                 let scope = self.frames.last().expect("a frame").scope;
                 let Some(Value::Object(this)) = self.blocks.var(scope, b"this") else {
@@ -357,12 +358,18 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.stack.push(Value::Null);
                 return Ok(());
             }
-            Intrinsic::Str => (TypeOf::Str, false, b"string"),
-            Intrinsic::Int => (TypeOf::Int, false, b"int"),
-            Intrinsic::NullableStr => (TypeOf::Str, true, b"?string"),
-            Intrinsic::NullableInt => (TypeOf::Int, true, b"?int"),
-            Intrinsic::Previous => (TypeOf::Class(b"throwable".as_slice().into()), true, b"?Throwable"),
+            Intrinsic::Str => (PropType::of(types::STRING, b"string"), b"string"),
+            Intrinsic::Int => (PropType::of(types::INT, b"int"), b"int"),
+            Intrinsic::NullableStr => {
+                (PropType::of(types::STRING | types::NULL, b"?string"), b"?string")
+            }
+            Intrinsic::NullableInt => (PropType::of(types::INT | types::NULL, b"?int"), b"?int"),
+            Intrinsic::Previous => (
+                PropType::class(b"throwable", true, b"?Throwable"),
+                b"?Throwable",
+            ),
         };
+        let nullable = t.has(types::NULL);
         let Value::Int(n) = self.pop() else {
             unreachable!("a parameter's position")
         };
@@ -370,23 +377,18 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if matches!(v, Value::Null) && !nullable {
             return refuse("null given to a throwable's constructor, a deprecation PHP prints");
         }
-        let t = PropType {
-            of,
-            nullable,
-            shown: shown.into(),
-        };
         let d = self.blocks.depth();
+        // The arguments are taken in the mode of the code that called the constructor.
         let strict = self.frames.last().is_some_and(|f| f.strict_call);
-        match self.fit(&t, v, d, line) {
-            // A call from code in strict mode converts nothing.
-            Ok(new) if strict && std::mem::discriminant(&new) != std::mem::discriminant(&v) => {
-                refuse("a throwable's constructor given another type under strict types")
-            }
+        match self.fit(&t, v, d, strict, line) {
             Ok(v) => {
                 self.stack.push(v);
                 Ok(())
             }
-            Err(_) => self.not_taken(v, n as usize, shown, (at, file), line),
+            Err(r) if r.what == typed::NOT_ITS_TYPE => {
+                self.not_taken(v, n as usize, shown, (at, file), line)
+            }
+            Err(r) => Err(r.in_file(file)),
         }
     }
 

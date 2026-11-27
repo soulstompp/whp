@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use float as default value for property A::$x of type string|int in @@WHP_CORPUS@@/types_prop_default_union.php on line 2
+Stack trace:
+#0 {main}

@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: g(): Argument #1 ($x) must be of type integer, int given, called in @@WHP_CORPUS@@/types_type_integer_escaped.php on line 4 and defined in @@WHP_CORPUS@@/types_type_integer_escaped.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/types_type_integer_escaped.php(4): g(5)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_type_integer_escaped.php on line 2

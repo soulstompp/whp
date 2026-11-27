@@ -1,0 +1,113 @@
+1: bool(false)
+2: object(T)#2 (11) {
+  ["n"]=>
+  int(0)
+  ["u"]=>
+  uninitialized(int)
+  ["nu"]=>
+  NULL
+  ["f"]=>
+  float(0)
+  ["s"]=>
+  string(0) ""
+  ["b"]=>
+  bool(false)
+  ["is"]=>
+  int(0)
+  ["t"]=>
+  NULL
+  ["a"]=>
+  array(0) {
+  }
+  ["ua"]=>
+  uninitialized(array)
+  ["if"]=>
+  int(0)
+  ["it"]=>
+  array(0) {
+  }
+  ["m"]=>
+  uninitialized(mixed)
+  ["o"]=>
+  uninitialized(object)
+  ["me"]=>
+  uninitialized(T)
+  ["fi"]=>
+  int(0)
+}
+3: T Object
+(
+    [n] => 0
+    [nu] => 
+    [f] => 0
+    [s] => 
+    [b] => 
+    [is] => 0
+    [t] => 
+    [a] => Array
+        (
+        )
+
+    [if] => 0
+    [it] => Array
+        (
+        )
+
+    [fi] => 0
+)
+
+4: Error: Typed property T::$n must not be accessed before initialization
+5: Error: Typed property T::$u must not be accessed before initialization
+6: Error: Typed property T::$u must not be accessed before initialization
+7: array(1) {
+  [0]=>
+  int(1)
+}
+8: TypeError: Cannot auto-initialize an array inside property T::$u of type int
+9: TypeError: Cannot decrement property T::$n of type int past its minimal value
+10: float(9.223372036854776E+18)
+11: int(1)
+13: string(2) "10"
+14: TypeError: Cannot increment property T::$n of type int past its maximal value
+15: TypeError: Cannot assign float to property T::$n of type int
+17: int(1)
+18: TypeError: Cannot assign stdClass to property T::$t of type ?T
+19: bool(true)
+TypeError: Cannot assign stdClass to property T::$me of type T
+20: Error: Typed static property T::$su must not be accessed before initialization
+21: int(5)
+TypeError: Cannot assign string to property T::$sn of type int
+22: string(1) "5"
+23: TypeError: Cannot increment property T::$sn of type int past its maximal value
+25: int(0)
+26: TypeError: Cannot assign string to reference held by property T::$f of type float
+30: int(7)
+int(7)
+32: int(1)
+TypeError: Cannot increment a reference held by property T::$n of type int past its maximal value
+33: int(1)
+TypeError: Cannot assign string to reference held by property T::$n of type int
+34: int(1)
+int(2)
+TypeError: Cannot assign string to property T::$n of type int
+35: int(3)
+float(4)
+36: array(3) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+  [2]=>
+  int(3)
+}
+37: bool(false)
+38: int(5)
+39: bool(false)
+Error: Typed property T::$u must not be accessed before initialization
+40: TypeError: Cannot assign string to property T::$o of type object
+41: string(4) "dflt"
+Error: Typed property T::$m must not be accessed before initialization
+42: TypeError: Cannot assign null to property T::$n of type int
+43: TypeError: Cannot assign float to property T::$n of type int
+45: int(4)
+46: float(2)

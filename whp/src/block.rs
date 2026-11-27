@@ -796,6 +796,9 @@ pub struct Blocks {
     /// The typed properties that hold a reference, each with its cell: a write through the cell
     /// is one each property's type must take.
     typed_refs: Vec<(CellRef, ObjRef, u32)>,
+    /// Whether the code writing runs in strict mode, as the machine last set it: a write
+    /// through a reference a typed property holds converts in that mode.
+    pub strict: bool,
     /// What `__debugInfo` gave for each argument of the `var_dump` or `print_r` about to run, by
     /// position: none for an argument with no `__debugInfo`.
     debug: Vec<Option<ArrayRef>>,
@@ -839,6 +842,7 @@ impl Blocks {
             destructors_stopped: false,
             cleared: Vec::new(),
             typed_refs: Vec::new(),
+            strict: false,
             debug: Vec::new(),
         }
     }
@@ -2029,13 +2033,45 @@ impl Blocks {
     }
 
     /// `v` as the slot at `at` takes it: where it holds a cell a typed property holds too,
-    /// converted as that property's type converts it, a string made in the cell's home; as it is
-    /// otherwise. What a write there stores, and what the assignment gives.
+    /// converted as that property's type converts it in the writing code's mode, a string made in
+    /// the cell's home; as it is otherwise. What a write there stores, and what the assignment
+    /// gives.
     pub fn fit_for(&mut self, at: At, v: Value, line: u32) -> Result<Value, Refusal> {
         match self.slot(at) {
             Some(Slot::Ref(c)) if self.typed_cell(c) => self.fit_cell(c, v, line),
             _ => Ok(v),
         }
+    }
+
+    /// What PHP throws where `++` (`inc`) or `--` steps an int past its range through the
+    /// reference the slot at `at` holds, which one typed property holds whose type takes no
+    /// float; none otherwise.
+    pub fn step_misfit(&self, at: At, inc: bool, line: u32) -> Option<Refusal> {
+        let Some(Slot::Ref(c)) = self.slot(at) else {
+            return None;
+        };
+        let [(o, i, t)] = self.ref_types(c)[..] else {
+            return None;
+        };
+        if t.has(crate::types::FLOAT | crate::types::MIXED) {
+            return None;
+        }
+        let class = self.object(o).class;
+        let info = &class.info[i as usize];
+        let mut m = match inc {
+            true => b"Cannot increment a reference held by property ".to_vec(),
+            false => b"Cannot decrement a reference held by property ".to_vec(),
+        };
+        m.extend_from_slice(&info.owner_name);
+        m.extend_from_slice(b"::$");
+        m.extend_from_slice(&class.props[i as usize]);
+        m.extend_from_slice(b" of type ");
+        m.extend_from_slice(&t.shown);
+        m.extend_from_slice(match inc {
+            true => b" past its maximal value",
+            false => b" past its minimal value",
+        });
+        Some(Refusal::throws(b"TypeError", m, line))
     }
 
     /// Whether a typed property holds cell `c`.
@@ -2044,16 +2080,43 @@ impl Blocks {
     }
 
     /// `v` as every typed property that holds cell `c` takes it, a string made in the cell's
-    /// home: converted as a property of its type converts it.
+    /// home: converted as a property of its type converts it, in the mode of the code writing.
+    /// Where two of them take it converted otherwise, PHP throws.
     fn fit_cell(&mut self, c: CellRef, v: Value, line: u32) -> Result<Value, Refusal> {
         let types = self.ref_types(c);
         let home = self.cell(c).home as usize;
-        let mut fitted = v;
+        let strict = self.strict;
+        // A reference to a property typed with a class is refused before it is made.
+        let none = |_: &Blocks, _: &crate::types::Declared, _: Value| crate::types::Other::No;
+        let mut fitted: Option<Value> = None;
         for (o, i, t) in types {
-            fitted = crate::run::fit_value(self, t, fitted, home, line, &|_, _, _| false)
-                .map_err(|r| crate::run::ref_misfit(self, (o, i), fitted, r))?;
+            let got = crate::run::fit_value(self, t, v, (home, strict), line, &none)
+                .map_err(|r| crate::run::ref_misfit(self, (o, i), v, r))?;
+            match fitted {
+                None => fitted = Some(got),
+                Some(was) if self.same_scalar(was, got) => {}
+                Some(_) => {
+                    return Err(Refusal::at(
+                        "a write through a reference two typed properties convert otherwise, \
+                         an error PHP throws",
+                        line,
+                    ));
+                }
+            }
         }
-        Ok(fitted)
+        Ok(fitted.unwrap_or(v))
+    }
+
+    /// Whether two values are the one scalar: of one kind and one value, a string by its bytes.
+    fn same_scalar(&self, a: Value, b: Value) -> bool {
+        match (a, b) {
+            (Value::Null, Value::Null) => true,
+            (Value::Bool(x), Value::Bool(y)) => x == y,
+            (Value::Int(x), Value::Int(y)) => x == y,
+            (Value::Float(x), Value::Float(y)) => x.to_bits() == y.to_bits(),
+            (Value::Str(x), Value::Str(y)) => self.bytes(x) == self.bytes(y),
+            _ => false,
+        }
     }
 
     /// Whether slot `s` may go in declared property `i` of object `o` as the machine writes it,
@@ -2061,7 +2124,6 @@ impl Blocks {
     /// reference never goes in a readonly property, a readonly one is written once, and a typed
     /// one holds a value of its type, its reference's too.
     fn keeps_declaration(&self, o: ObjRef, i: usize, s: Slot, line: u32) -> Result<(), Refusal> {
-        use crate::compile::TypeOf;
         let obj = self.object(o);
         let info = &obj.class.info[i];
         if info.ty.is_none() && !info.readonly {
@@ -2083,16 +2145,16 @@ impl Blocks {
         let Some(t) = &info.ty else {
             return Ok(());
         };
-        let fits = match (v, &t.of) {
-            (Value::Null, _) => t.nullable || t.of == TypeOf::Mixed,
-            (_, TypeOf::Mixed) => true,
-            (Value::Int(_), TypeOf::Int) => true,
-            (Value::Float(_), TypeOf::Float) => true,
-            (Value::Str(_), TypeOf::Str) => true,
-            (Value::Bool(_), TypeOf::Bool) => true,
-            (Value::Array(_), TypeOf::Array) => true,
-            (Value::Object(_), TypeOf::Object | TypeOf::Class(_)) => true,
-            _ => false,
+        use crate::types::{ARRAY, BOOL, FALSE, FLOAT, INT, MIXED, NULL, OBJECT, STRING, TRUE};
+        let has = |k: u16| t.has(k | MIXED);
+        let fits = match v {
+            Value::Null => has(NULL),
+            Value::Int(_) => has(INT),
+            Value::Float(_) => has(FLOAT),
+            Value::Str(_) => has(STRING),
+            Value::Bool(x) => has(BOOL | if x { TRUE } else { FALSE }),
+            Value::Array(_) => has(ARRAY),
+            Value::Object(_) => has(OBJECT) || t.set.names_classes(),
         };
         match (fits, s) {
             (true, _) => Ok(()),

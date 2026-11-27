@@ -1,0 +1,7 @@
+1: Cannot assign string to property CC::$n of type int
+2: int(5)
+3: int(5)
+4: int(5)
+5: int(5)
+6: int(6)
+7: Cannot assign string to reference held by property CC::$n of type int

@@ -8,31 +8,55 @@
 
 use super::*;
 use crate::family;
-use crate::types::{self, Declared, Fit, Other};
+use crate::parse::Visibility;
+use crate::types::{self, Decided, Declared, Fit, Other};
 
-/// What an array a type takes as a callable meets, where it may name a method.
-const ARRAY_CALLABLE: &str = "an array passed where a callable is declared";
+/// What a method a callable names meets, where the method's reach decides: checked from a
+/// method, or one PHP reaches only through `__call` or `__callStatic`.
+const METHOD_CALLABLE: &str = "a callable naming a method that only a class's scope could reach";
 
-/// What a string naming a method meets, where a callable is declared.
-const METHOD_CALLABLE: &str = "a string naming a method passed where a callable is declared";
+/// What a callable naming its method as `Class::method` meets, which PHP deprecates.
+const NAMED_METHOD: &str = "a callable naming its method as Class::method (PHP deprecates)";
 
-/// What a `return` written across lines meets where its value does not fit: PHP names a line of
-/// it whp does not read.
-const RETURN_LINES: &str = "a typed return written across lines whose value its type does not take";
+/// What the type table asks of the machine, borrowed apart from its blocks: its classes and
+/// functions, and the running call's classes.
+pub(super) struct Asker<'a> {
+    classes: &'a HashMap<&'static [u8], (&'static Class, u32, &'static Page)>,
+    functions: &'a HashMap<&'static [u8], (&'static Page, &'static Function)>,
+    /// The class `static` names, and the class whose method runs.
+    called: Option<&'static Class>,
+    scope: Option<&'static Class>,
+}
+
+/// What the type table asks of the machine whose classes, functions and frames these are, in its
+/// innermost call.
+pub(super) fn asker<'a>(
+    classes: &'a HashMap<&'static [u8], (&'static Class, u32, &'static Page)>,
+    functions: &'a HashMap<&'static [u8], (&'static Page, &'static Function)>,
+    frames: &'a [Frame],
+) -> Asker<'a> {
+    let f = frames.last();
+    Asker {
+        classes,
+        functions,
+        called: f.and_then(|f| f.called),
+        scope: f.and_then(|f| f.class),
+    }
+}
 
 impl<S: Store + ?Sized> Machine<'_, S> {
     /// `v` as type `t` takes it, from code in strict mode where `strict`, a string it makes made
     /// in block `home`.
     pub(super) fn take(&mut self, t: &Declared, v: Value, strict: bool, home: usize) -> Fit {
-        let (classes, functions) = (&self.classes, &self.functions);
-        let other = |b: &Blocks, t: &Declared, v: Value| other(classes, functions, b, t, v);
+        let ask = asker(&self.classes, &self.functions, &self.frames);
+        let other = |b: &Blocks, t: &Declared, v: Value| ask.other(b, t, v);
         types::convert(&mut self.blocks, t, v, strict, home, &other)
     }
 
     /// What the type table asks of the machine for type `t`, of a value its kinds alone do not
     /// decide.
     pub(super) fn other(&self, b: &Blocks, t: &Declared, v: Value) -> Other {
-        other(&self.classes, &self.functions, b, t, v)
+        asker(&self.classes, &self.functions, &self.frames).other(b, t, v)
     }
 
     /// Converts the first `argc` arguments of the call of `func` just entered, bound in the
@@ -97,6 +121,37 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
     }
 
+    /// Before a call of a user function or method, its `argc` arguments on the stack, from code
+    /// outside strict mode: where a parameter takes the string of an object with `__toString`,
+    /// that `__toString` called as [`Machine::own_text`] calls it, the parameters in order, none
+    /// past one that does not take its argument. Gives back whether it was one.
+    pub(super) fn own_text_typed(&mut self, argc: usize, line: u32) -> Result<bool, Refusal> {
+        let func = match self.pending.last().map(|p| &p.callee) {
+            Some(Callee::Own(_, f) | Callee::Method(_, f) | Callee::Static { func: f, .. }) => *f,
+            _ => return Ok(false),
+        };
+        if self.strict_here() || func.types.iter().all(Option::is_none) {
+            return Ok(false);
+        }
+        let at = self.stack.len() - argc;
+        for n in 0..argc.min(func.types.len()) {
+            let Some(t) = &func.types[n] else {
+                continue;
+            };
+            if func.by_ref[n] {
+                return Ok(false);
+            }
+            let v = self.stack[at + n];
+            let other = |b: &Blocks, t: &Declared, v: Value| self.other(b, t, v);
+            match types::decide(&self.blocks, t, v, false, &other) {
+                Decided::Unrun(types::TO_STRING) => return self.own_text(argc - 1 - n, line),
+                Decided::Kept | Decided::Takes(_) | Decided::Text(_) => {}
+                Decided::Refused | Decided::Unrun(_) => return Ok(false),
+            }
+        }
+        Ok(false)
+    }
+
     /// `CheckParam`: the running call's parameter `n`, given its default, converted to its type
     /// in the mode of the call.
     pub(super) fn check_param(&mut self, n: usize) -> Result<(), Refusal> {
@@ -140,12 +195,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.stack.push(new);
                 Ok(())
             }
-            Fit::Refused if across => Err(Refusal::at(RETURN_LINES, line)),
+            // An object with `__toString` a return's type takes as its string, outside strict
+            // mode, gives its string in its place, the return checked again.
+            Fit::Unrun(types::TO_STRING) if self.own_text(0, line)? => Ok(()),
+            Fit::Refused if across => Err(Refusal::at(types::RETURN_LINES, line)),
             Fit::Refused => {
+                let called = f.called.map_or(&b"static"[..], |c| &c.name[..]);
                 let m = format!(
                     "{}(): Return value must be of type {}, {} returned",
                     func.shown(),
-                    String::from_utf8_lossy(&t.shown()),
+                    String::from_utf8_lossy(&t.shown_as(called)),
                     String::from_utf8_lossy(&types::given(&self.blocks, v)),
                 );
                 Err(Refusal::throws(TYPE_ERROR, m, line))
@@ -169,7 +228,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             (false, Some(t)) => format!(
                 "{}(): Return value must be of type {}, none returned",
                 func.shown(),
-                String::from_utf8_lossy(&t.shown())
+                String::from_utf8_lossy(&t.shown_as(f.called.map_or(&b"static"[..], |c| &c.name[..])))
             ),
             (false, None) => return Ok(()),
         };
@@ -177,63 +236,124 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 }
 
-/// What the type table asks of the machine whose classes and functions these are, for type `t`:
-/// whether an object is of a class `t` names or a callable, and whether a string or an array names
-/// a function `t` takes as a callable.
-fn other(
-    classes: &HashMap<&'static [u8], (&'static Class, u32, &'static Page)>,
-    functions: &HashMap<&'static [u8], (&'static Page, &'static Function)>,
-    b: &Blocks,
-    t: &Declared,
-    v: Value,
-) -> Other {
-    let find = |key: &[u8]| -> Option<&'static Class> {
-        match classes.get(key) {
+impl Asker<'_> {
+    /// The class lowercased `key` names: one declared so far, `stdClass`, or one of PHP's
+    /// throwables.
+    fn find(&self, key: &[u8]) -> Option<&'static Class> {
+        match self.classes.get(key) {
             Some(&(c, _, _)) => Some(c),
             None if key == b"stdclass" => Some(&STD_CLASS),
             None => crate::throwables::class(key),
         }
-    };
-    match v {
-        Value::Object(o) => {
-            let c = b.class_of(o);
-            if t.classes.iter().any(|(_, k)| family::is_a(&find, c, k)) {
-                return Other::Yes;
+    }
+
+    /// What the type table asks for type `t`: whether an object is of a class `t` names, of each
+    /// class of an intersection it names, of the class `static` names, or a callable; and whether
+    /// a string or an array names a function or a method `t` takes as a callable.
+    pub(super) fn other(&self, b: &Blocks, t: &Declared, v: Value) -> Other {
+        let find = |key: &[u8]| self.find(key);
+        match v {
+            Value::Object(o) => {
+                let c = b.class_of(o);
+                let of = |k: &[u8]| family::is_a(&find, c, k);
+                if t.classes.iter().any(|(_, k)| of(k))
+                    || t.groups.iter().any(|(_, g)| g.iter().all(|(_, k)| of(k)))
+                    || (t.has(types::STATIC) && self.called.is_some_and(|s| of(&s.key)))
+                {
+                    return Other::Yes;
+                }
+                if t.has(types::CALLABLE) && c.table.iter().any(|m| &*m.key == b"__invoke") {
+                    return Other::Yes;
+                }
+                Other::No
             }
-            if t.has(types::CALLABLE) && c.table.iter().any(|m| &*m.key == b"__invoke") {
-                return Other::Yes;
-            }
-            Other::No
-        }
-        Value::Str(s) => {
-            let name = b.bytes(s);
-            let name = name.strip_prefix(b"\\").unwrap_or(name);
-            if name.windows(2).any(|w| w == b"::") {
-                return Other::Unrun(METHOD_CALLABLE);
-            }
-            let key = name.to_ascii_lowercase();
-            match functions.contains_key(&key[..]) || builtins::php_has(&key) {
-                true => Other::Yes,
-                false => Other::No,
-            }
-        }
-        Value::Array(a) => {
-            let items = b.entries(a);
-            match items[..] {
-                [(Key::Int(0), Value::Str(c)), (Key::Int(1), Value::Str(_))] => {
-                    let class = b.bytes(c);
-                    let class = class.strip_prefix(b"\\").unwrap_or(class);
-                    match find(&class.to_ascii_lowercase()) {
-                        None => Other::No,
-                        Some(_) => Other::Unrun(ARRAY_CALLABLE),
+            Value::Str(s) => {
+                let name = b.bytes(s);
+                if let Some(at) = name.windows(2).position(|w| w == b"::") {
+                    let (class, method) = (&name[..at], &name[at + 2..]);
+                    if method.windows(2).any(|w| w == b"::") {
+                        return Other::No;
                     }
+                    return self.method_callable(class, None, method);
                 }
-                [(Key::Int(0), Value::Object(_)), (Key::Int(1), Value::Str(_))] => {
-                    Other::Unrun(ARRAY_CALLABLE)
+                let name = name.strip_prefix(b"\\").unwrap_or(name);
+                let key = name.to_ascii_lowercase();
+                match self.functions.contains_key(&key[..]) || builtins::php_has(&key) {
+                    true => Other::Yes,
+                    false => Other::No,
                 }
-                _ => Other::No,
             }
+            Value::Array(a) => {
+                let items = b.entries(a);
+                match items[..] {
+                    [(Key::Int(0), Value::Str(c)), (Key::Int(1), Value::Str(m))] => {
+                        self.method_callable(b.bytes(c), None, b.bytes(m))
+                    }
+                    [(Key::Int(0), Value::Object(o)), (Key::Int(1), Value::Str(m))] => {
+                        self.method_callable(&[], Some(b.class_of(o)), b.bytes(m))
+                    }
+                    _ => Other::No,
+                }
+            }
+            _ => Other::No,
         }
-        _ => Other::No,
+    }
+
+    /// Whether the method named `method` of the class named `class`, or of an object's class
+    /// `object`, is a callable from the scope of the function the type belongs to: a public one,
+    /// static where named through the class; one `__call` or `__callStatic` takes in its place;
+    /// none where the class is not known. What only a class's scope decides is refused by name.
+    fn method_callable(
+        &self,
+        class: &[u8],
+        object: Option<&'static Class>,
+        method: &[u8],
+    ) -> Other {
+        if method.windows(2).any(|w| w == b"::") {
+            return Other::Unrun(NAMED_METHOD);
+        }
+        let c = match object {
+            Some(c) => c,
+            None => {
+                let name = class.strip_prefix(b"\\").unwrap_or(class);
+                let key = name.to_ascii_lowercase();
+                if matches!(&key[..], b"self" | b"parent" | b"static") {
+                    return self.in_scope(Other::No);
+                }
+                match self.find(&key) {
+                    Some(c) => c,
+                    None => return Other::No,
+                }
+            }
+        };
+        let magic: &[u8] = match object {
+            Some(_) => b"__call",
+            None => b"__callstatic",
+        };
+        let has_magic = c.method(magic).is_some();
+        let found = match c.method(&method.to_ascii_lowercase()) {
+            Some(m) => m,
+            None if has_magic => return Other::Yes,
+            None => return Other::No,
+        };
+        if found.is_abstract {
+            return Other::Unrun(METHOD_CALLABLE);
+        }
+        match (found.vis, object.is_some() || found.is_static) {
+            (Visibility::Public, true) => Other::Yes,
+            (Visibility::Public, false) if !has_magic => self.in_scope(Other::No),
+            (Visibility::Public, false) => Other::Unrun(METHOD_CALLABLE),
+            _ if has_magic => Other::Unrun(METHOD_CALLABLE),
+            _ => self.in_scope(Other::No),
+        }
+    }
+
+    /// `answer`, what a callable is from a function outside any class, where the type belongs to
+    /// one; refused by name where it belongs to a method, whose class may reach further.
+    fn in_scope(&self, answer: Other) -> Other {
+        match self.scope {
+            None => answer,
+            Some(_) => Other::Unrun(METHOD_CALLABLE),
+        }
     }
 }
