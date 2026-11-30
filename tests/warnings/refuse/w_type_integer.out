@@ -1,0 +1,3 @@
+
+Warning: "integer" will be interpreted as a class name. Did you mean "int"? Write "\integer" to suppress this warning in @@WHP_CORPUS@@/w_type_integer.php on line 3
+a

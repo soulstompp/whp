@@ -2,7 +2,7 @@
 echo "before\n";
 abstract class A { abstract function m(); }
 final
-class // refused here
+class
 C
 extends A
 {

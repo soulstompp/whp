@@ -1,5 +1,5 @@
 <?php
-// A handler that takes fewer arguments than it is given, in a trace. // refused at line 3
+// A handler that takes fewer arguments than it is given, in a trace.
 function typed(string $n, int $s) { echo "typed\n"; return true; }
 set_error_handler('typed');
 echo "a\n";

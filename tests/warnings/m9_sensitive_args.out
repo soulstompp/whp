@@ -1,0 +1,42 @@
+bool(true)
+TypeError: hash_equals(): Argument #2 ($user_string) must be of type string, null given in @@WHP_CORPUS@@/m9_sensitive_args.php:5
+Stack trace:
+#0 @@WHP_CORPUS@@/m9_sensitive_args.php(5): hash_equals(Object(SensitiveParameterValue), Object(SensitiveParameterValue))
+#1 {main}
+ValueError: hash_hmac(): Argument #1 ($algo) must be a valid cryptographic hashing algorithm in @@WHP_CORPUS@@/m9_sensitive_args.php:11
+Stack trace:
+#0 @@WHP_CORPUS@@/m9_sensitive_args.php(11): hash_hmac('foo', 'bar', Object(SensitiveParameterValue))
+#1 {main}
+#0 @@WHP_CORPUS@@/m9_sensitive_args.php(15): password_hash(Object(SensitiveParameterValue))
+#1 @@WHP_CORPUS@@/m9_sensitive_args.php(17): {closure:@@WHP_CORPUS@@/m9_sensitive_args.php:15}()
+#2 {main}
+#0 @@WHP_CORPUS@@/m9_sensitive_args.php(15): password_hash(Object(SensitiveParameterValue), 'Invalid')
+#1 @@WHP_CORPUS@@/m9_sensitive_args.php(17): {closure:@@WHP_CORPUS@@/m9_sensitive_args.php:15}()
+#2 {main}
+array(2) {
+  [0]=>
+  object(SensitiveParameterValue)#3 (0) {
+  }
+  [1]=>
+  object(SensitiveParameterValue)#4 (0) {
+  }
+}
+Error: Cannot create dynamic property SensitiveParameterValue::$x
+bool(false)
+bool(true)
+array(0) {
+}
+array(0) {
+}
+\SensitiveParameterValue::__set_state(array(
+))
+SensitiveParameterValue Object
+(
+)
+
+SensitiveParameterValue [{},{}]
+object(SensitiveParameterValue)#5 (0) {
+}
+bool(true)
+object(stdClass)#2 (0) {
+}

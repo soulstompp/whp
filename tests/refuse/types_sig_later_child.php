@@ -1,4 +1,4 @@
 <?php
-class B extends A { function m(string $x) {} } // refused here
+class B extends A { function m(string $x) {} }
 class A { function m(int $x) {} }
 echo "ran\n";

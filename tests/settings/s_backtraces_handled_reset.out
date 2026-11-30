@@ -1,0 +1,22 @@
+
+Deprecated: Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in @@WHP_CORPUS@@/s_backtraces_handled_reset.php on line 3
+handled 256: taken 1
+goes on
+type,message,file,line Undefined variable $undefined
+
+Deprecated: Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in @@WHP_CORPUS@@/s_backtraces_handled_reset.php on line 3
+handled 256: taken 2
+goes on
+type,message,file,line Undefined variable $hidden
+
+Deprecated: Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in @@WHP_CORPUS@@/s_backtraces_handled_reset.php on line 3
+handled 256: taken 3
+goes on
+
+Warning: Undefined variable $shown in @@WHP_CORPUS@@/s_backtraces_handled_reset.php on line 14
+type,message,file,line Undefined variable $shown
+
+Fatal error: silenced but fatal in @@WHP_CORPUS@@/s_backtraces_handled_reset.php on line 17
+Stack trace:
+#0 @@WHP_CORPUS@@/s_backtraces_handled_reset.php(17): trigger_error('silenced but fa...', 256)
+#1 {main}

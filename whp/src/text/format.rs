@@ -23,18 +23,26 @@ const MOST_DIGITS: usize = 53;
 
 /// The format written with `args`, as PHP writes it. A missing argument is found where the
 /// conversion reaches for it, and the conversion is passed over; PHP throws for the furthest one
-/// once the format has been read to its end.
+/// once the format has been read to its end. A warning PHP raises on the way is given instead,
+/// the first.
 pub(crate) fn format(f: &[u8], args: &[Arg], given: Given) -> Result<Vec<u8>, Failed> {
-    format_in(f, args, given, MOST)
+    let mut raised = Vec::new();
+    let out = format_in(f, args, given, MOST, &mut raised);
+    match raised.first() {
+        Some(&warning) => Err(Failed::warning(warning, false)),
+        None => out,
+    }
 }
 
 /// The format written with `args`, as [`format`] writes it, a text longer than `room` bytes, the
-/// most the request's memory leaves a string, refused as it grows past it.
+/// most the request's memory leaves a string, refused as it grows past it. The warnings PHP
+/// raises as it writes an argument and runs on are put in `raised`, in order.
 pub(crate) fn format_in(
     f: &[u8],
     args: &[Arg],
     given: Given,
     room: usize,
+    raised: &mut Vec<&'static str>,
 ) -> Result<Vec<u8>, Failed> {
     let mut furthest: Option<usize> = None;
     let mut take = |at: usize| -> Option<Arg> {
@@ -151,7 +159,7 @@ pub(crate) fn format_in(
         if spec.width > room {
             return Err(too_wide(spec.width, room));
         }
-        convert(&mut out, conversion, &spec, arg)?;
+        convert(&mut out, conversion, &spec, arg, raised)?;
         too_long(out.len(), room)?;
     }
     if let Some(at) = furthest {
@@ -260,8 +268,15 @@ fn star(
     Ok(from)
 }
 
-/// One conversion of one argument, written to `out`.
-fn convert(out: &mut Vec<u8>, conversion: u8, spec: &Spec, arg: Arg) -> Result<(), Failed> {
+/// One conversion of one argument, written to `out`, what PHP warns of on the way put in
+/// `raised`.
+fn convert(
+    out: &mut Vec<u8>,
+    conversion: u8,
+    spec: &Spec,
+    arg: Arg,
+    raised: &mut Vec<&'static str>,
+) -> Result<(), Failed> {
     let floating = matches!(
         conversion,
         b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'h' | b'H'
@@ -270,7 +285,18 @@ fn convert(out: &mut Vec<u8>, conversion: u8, spec: &Spec, arg: Arg) -> Result<(
         b'%' => out.push(b'%'),
         b's' => {
             let mut text = Vec::new();
-            arg.text(&mut text)?;
+            // NAN and an array are written as their names, with PHP's warning.
+            match arg {
+                Arg::Float(x, _) if x.is_nan() => {
+                    text.extend_from_slice(b"NAN");
+                    raised.push("unexpected NAN value was coerced to string");
+                }
+                Arg::Array { .. } => {
+                    text.extend_from_slice(b"Array");
+                    raised.push("Array to string conversion");
+                }
+                arg => arg.text(&mut text)?,
+            }
             if let (true, Some(p)) = (spec.stated, spec.precision) {
                 text.truncate(p as usize);
             }

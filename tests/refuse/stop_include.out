@@ -1,0 +1,6 @@
+before
+
+Fatal error: Illegal class name in @@WHP_CORPUS@@/stop_include_target.inc on line 3
+Stack trace:
+#0 @@WHP_CORPUS@@/stop_include.php(7): g()
+#1 {main}

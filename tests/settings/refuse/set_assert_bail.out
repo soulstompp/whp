@@ -1,0 +1,7 @@
+before
+
+Deprecated: Constant ASSERT_BAIL is deprecated since 8.3, as assert_options() is deprecated in @@WHP_CORPUS@@/set_assert_bail.php on line 3
+
+Deprecated: Function assert_options() is deprecated since 8.3 in @@WHP_CORPUS@@/set_assert_bail.php on line 3
+int(0)
+after

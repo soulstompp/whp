@@ -1,0 +1,6 @@
+page
+string(1) "0"
+
+Deprecated: ini_set(): assert.warning INI setting is deprecated in @@WHP_CORPUS@@/s_assert_ini_er.php on line 7
+string(0) ""
+end

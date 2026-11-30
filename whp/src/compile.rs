@@ -5,9 +5,11 @@
 //! is kept by the store and only read by the requests that run it.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
 use crate::Refusal;
+use crate::said::{E_COMPILE_WARNING, E_DEPRECATED, Said, When};
 use crate::builtins;
 use crate::interfaces::OWN;
 use crate::opcache::{Dropped, Plain};
@@ -29,6 +31,9 @@ enum Step<'a, 's> {
 const REFERENCES: &str = "references";
 const LONG_PLACE: &str = "a place of more than 32 elements and properties";
 const REJECTED: &str = "a class PHP rejects as it is declared";
+/// What a class meets whose methods PHP cannot check against those they stand for, a class their
+/// types name found nowhere: PHP links it as its statement runs, and stops there.
+const UNAVAILABLE: &str = "a class PHP cannot check against its parent, a class its types name found nowhere";
 /// What a method with a variadic parameter meets where its signature is checked against another.
 const VARIADIC_VARIANCE: &str =
     "a method with a variadic parameter checked against the signature it stands for";
@@ -77,6 +82,10 @@ enum Iface {
 
 /// What a deprecation PHP prints as it declares a class is refused as.
 const DEPRECATED: &str = "a deprecation PHP prints";
+
+/// What a promoted parameter whose default is null where its type holds no null meets.
+const PROMOTED_NULL: &str =
+    "a promoted parameter whose type holds no null defaulting to null, a compile error PHP raises";
 
 /// Where linking a class to its parent stands.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -147,7 +156,6 @@ const MAGIC: &[&[u8]] = &[
     b"__unserialize",
     b"__set_state",
 ];
-pub(crate) const NON_VARIABLE_RETURNED: &str = "a non-variable returned by reference";
 
 /// What a match with no arm for its value meets where whp does not know the line PHP throws on.
 const UNMATCHED_UNPLACED: &str =
@@ -216,6 +224,19 @@ pub struct Page {
     pub(crate) host: Option<HostPage>,
     /// The most PHP's compiled code for the page takes of its memory.
     pub(crate) memory: u64,
+    /// What PHP says as it compiles the page, in its order: printed as a run of the page begins.
+    pub(crate) said: Vec<Said>,
+    /// Whether a request PHP's server ran the page through OPcache for has printed what PHP says
+    /// as it compiles the page: OPcache compiles it once, and the requests after find it
+    /// compiled.
+    pub(crate) said_once: AtomicBool,
+    /// The error PHP raises as it reads or compiles the page, where it raises one: how it prints
+    /// it, its message and its line (0 where PHP names no file). Nothing of the page runs; every
+    /// run says what PHP said before it, then the error.
+    pub(crate) fails: Option<(crate::Compiled, Box<[u8]>, u32)>,
+    /// Where the data after its `__halt_compiler();` begins, `__COMPILER_HALT_OFFSET__` in it,
+    /// where the page halts.
+    pub(crate) halt: Option<i64>,
 }
 
 /// A host's page of plugin classes, as a page compiled for it names it.
@@ -309,11 +330,17 @@ pub struct Kin {
     /// The first check PHP makes as it links the class that fails, and its line: made when the
     /// class's statement runs, for a class not declared with its page.
     pub rejected: Option<(&'static str, u32)>,
+    /// PHP's message for that check, where whp knows it: the fatal error its statement raises,
+    /// and how PHP prints it.
+    pub(crate) says: Option<(crate::Compiled, Box<[u8]>)>,
     /// Its place among the page's class statements, in the order the page writes them.
     pub order: u32,
     /// Whether it is a plugin's class whose objects answer the page's reads of their members
     /// themselves (`plugin::Class::ANSWERS`), set as its host is made.
     pub answers: bool,
+    /// What PHP says as it links the class when its statement runs: each method of its own whose
+    /// return type does not fit the one an interface of PHP's declares.
+    pub(crate) said: Vec<Said>,
 }
 
 /// A class by its lowercased name and as declared.
@@ -447,6 +474,19 @@ thread_local! {
     /// (`Some(Some(page))`).
     static HOST: std::cell::Cell<Option<Option<&'static Page>>> =
         const { std::cell::Cell::new(None) };
+    /// Where the data after the page's `__halt_compiler();` begins, the byte PHP names
+    /// `__COMPILER_HALT_OFFSET__` in the page, where it halts.
+    static HALT: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
+}
+
+/// The byte after the three tokens PHP reads past `__halt_compiler`, where the page has one.
+fn halt_offset(tokens: &[crate::lex::Token]) -> Option<i64> {
+    use crate::lex::{Kind, Kw};
+    let at = tokens.iter().position(|t| t.kind == Kind::Keyword(Kw::HaltCompiler))?;
+    let read = tokens[at + 1..]
+        .iter()
+        .filter(|t| !matches!(t.kind, Kind::Whitespace | Kind::Comment | Kind::DocComment));
+    read.take(3).nth(2).map(|t| t.end as i64)
 }
 
 fn in_prelude() -> bool {
@@ -639,9 +679,6 @@ pub(crate) const CONST_FELL_BACK: &str =
 
 /// What a constant is refused as where its value is or holds an object, or holds a reference.
 pub(crate) const CONST_OBJECT: &str = "an object or a reference as a constant's value";
-
-/// What a constant is refused as where PHP has one by its name already, and warns.
-pub(crate) const CONST_AGAIN: &str = "a constant declared again";
 
 /// Whether an expression is one PHP takes as a global constant's value: a constant
 /// expression, classes' constants and magic constants among it.
@@ -882,6 +919,10 @@ pub struct Code {
     pub lines: Vec<u32>,
     /// Its `try` statements, in the order they begin.
     pub tries: Vec<TryRegion>,
+    /// The instructions a jump out of a try statement makes once it has left the statement,
+    /// which the statement does not hold though they lie inside it: by instruction, with the
+    /// statement's region.
+    pub left: Vec<(u32, u32)>,
     /// A function's variables, by name, in the order a returning call lets them go: its
     /// parameters, then the others in the order PHP numbers them. A page's, in the order its code
     /// first names them, as the request's end walks them.
@@ -892,9 +933,6 @@ pub struct Code {
     pub folds: Vec<u32>,
     /// The variables only code OPcache removes names, which it leaves out of the body's own.
     pub unnamed: Vec<u32>,
-    /// Whether a function's code calls `func_get_args()`, which gives the arguments past those
-    /// it names.
-    pub gets_args: bool,
     /// The jumps back to the top of a `while` or `for` loop, by instruction, each with the line
     /// its body begins on, where PHP goes on as it takes the jump.
     pub loops: Vec<(u32, u32)>,
@@ -919,9 +957,12 @@ impl Code {
                     | Op::Load(_)
                     | Op::LoadQuiet(_)
                     | Op::Pop
+                    | Op::Put(_)
+                    | Op::CheckClass
                     | Op::Jump(_)
                     | Op::JumpIfFalse(_)
                     | Op::JumpIfTrue(_)
+                    | Op::AssertSkip(_)
                     | Op::Echo
                     | Op::Shebang(_)
                     | Op::CheckParam(_)
@@ -1047,6 +1088,11 @@ pub enum Op {
     Print,
     Pop,
     Dup,
+    /// Pops a value into the place of the one `n` below it, which it takes the place of.
+    Put(u32),
+    /// Finds the class the value on top names, leaving it: what PHP throws for one it does not
+    /// find, before it reads the method's name.
+    CheckClass,
     Bin(BinOp),
     /// `$var op= value`, the value on the stack: the variable is read after the value, as PHP
     /// reads it, and the result stored, and pushed when `keep`.
@@ -1133,6 +1179,14 @@ pub enum Op {
         n: u32,
         place: Path,
     },
+    /// The argument at position `n` that is a variable, read as [`Op::Arg`] reads it once every
+    /// argument of the call has run, into the place held for it under the `back` arguments above
+    /// it: a call PHP makes as an instruction of its own reads its variables itself.
+    LateArg {
+        n: u32,
+        place: Path,
+        back: u32,
+    },
     /// After the argument at position `n` that is neither a place nor a call: where the function
     /// found takes `n` by reference, what PHP throws for it where `thrown` (an expression that is
     /// no variable), and refused otherwise.
@@ -1166,14 +1220,20 @@ pub enum Op {
     /// `return place;` in a function that returns by reference, the place's keys on the stack:
     /// the place made for a write, and its cell returned.
     ReturnRef(Path),
-    /// `return call();` in a function that returns by reference: the cell the call returned,
-    /// refused where it returned none.
+    /// `return call();` in a function that returns by reference: the cell the call returned, or
+    /// where it returned none, its value as [`Op::ReturnTemp`] returns it.
     ReturnCall,
+    /// A value that is no variable returned from a function that returns by reference, on the
+    /// stack: returned in a reference of its own, with PHP's notice.
+    ReturnTemp,
     /// `place = &call()`, the place's keys under the call's value: the place bound to the cell
     /// the call returned, refused where it returned none.
     BindReturned(Path),
     /// Refuses the page when it is reached, as PHP stops or speaks only there.
     Refuse(&'static str),
+    /// An `assert()` begins: where `zend.assertions` does not run assertions, `true` is pushed
+    /// and the call skipped, its arguments with it, to the target.
+    AssertSkip(u32),
     /// `throw`: pops a throwable and throws it.
     Throw,
     /// One of whp's own steps the page of PHP's throwables calls: it pops its argument, if it
@@ -1260,6 +1320,13 @@ pub enum Op {
     BinUnsure(BinOp),
     /// Moves the value under the top `n` values of the stack up to its top.
     Raise(u32),
+    /// After a pipe's value, passed as the only argument of the call on its right: refused where
+    /// the function found takes it by reference.
+    PipeArg,
+    /// Pops a pipe's callable and the value under it, and finds what the callable calls as
+    /// [`Op::FindValue`] does, the value then pushed as its only argument: refused where the
+    /// function found takes it by reference.
+    PipeValue,
     /// Pops a key and pushes that element of the value under it, which stays: one place of a
     /// list read by value. A null value gives null.
     ListGet,
@@ -1275,6 +1342,14 @@ pub enum Op {
     ListGetRef,
     /// Pops a place's keys and binds the place to the element [`Op::ListCell`] made the source.
     ListBind(Path),
+    /// After the call a list bound by reference destructures: where it returned by reference,
+    /// its value popped and the cell it returned made the list's source; otherwise a jump to
+    /// the target, its value left on the stack.
+    ListOfCall(u32),
+    /// Pops a key and makes a reference of its own holding that element of the value under it,
+    /// which stays, the source of the place bound next, with PHP's notice: a place of a list
+    /// bound by reference to a value that is no variable.
+    ListTemp,
     /// Ends the innermost list's source; its value pushed where `keep`.
     ListEnd {
         keep: bool,
@@ -1472,16 +1547,27 @@ impl Path {
     }
 }
 
-/// The stack a page is parsed on: it holds the most deeply nested page PHP parses.
+/// The stack a page is parsed on: it holds the most deeply nested page PHP parses, in a build
+/// with debug assertions too, which takes more of it for each part a page nests.
+#[cfg(not(debug_assertions))]
 const PARSE_STACK: usize = 128 * 1024 * 1024;
+#[cfg(debug_assertions)]
+const PARSE_STACK: usize = 384 * 1024 * 1024;
 
 /// The stack the walks over a parsed page run on, before what its code's nesting adds: a chain
-/// along its first operands, however long, takes none of its own.
+/// along its first operands, however long, takes none of its own. A build with debug assertions
+/// takes more of both.
+#[cfg(not(debug_assertions))]
 const WALK_STACK: usize = 256 * 1024;
+#[cfg(debug_assertions)]
+const WALK_STACK: usize = 1024 * 1024;
 
 /// What each symbol held at once while the page was parsed ([`crate::parse::deepest`]) adds to
 /// [`WALK_STACK`].
+#[cfg(not(debug_assertions))]
 const WALK_PER_SYMBOL: usize = 4 * 1024;
+#[cfg(debug_assertions)]
+const WALK_PER_SYMBOL: usize = 8 * 1024;
 
 /// Compiles one page from its source. `path` is the page's resolved path. It is parsed on a
 /// thread of its own, whose stack holds the most deeply nested page PHP parses, and compiled on
@@ -1596,11 +1682,41 @@ fn parsed(
     {
         return Err(refuse(e.what.clone(), e.line));
     }
+    // A parse error PHP raises as it reads the page's tokens, unless whp stops reading before it.
+    let misread = crate::parse::misread(source, &tokens, &sig)
+        .filter(|(_, line)| unparsed.as_ref().is_none_or(|e| e.line >= *line));
+    let read = crate::said::take();
+    let stops = crate::said::take_stops();
     let stack = WALK_STACK + crate::parse::deepest() as usize * WALK_PER_SYMBOL;
+    let halt = halt_offset(&tokens);
     on_thread(path, stack, move || {
         PRELUDE.with(|p| p.set(prelude));
         HOST.with(|h| h.set(host));
-        compiled(path, stmts, unparsed)
+        HALT.with(|h| h.set(halt));
+        if let Some((message, line)) = misread {
+            return Ok(failing(path, crate::Compiled::Parse, message, line));
+        }
+        crate::said::clear();
+        let mut noted = read;
+        let mut page = match compiled(path, stmts, unparsed, stops) {
+            Ok(page) => page,
+            Err(r) if r.compiled_how().is_some() => {
+                let how = r.compiled_how().expect("an error PHP raises as it compiles");
+                let message = r.fatal.map(|f| f.message).unwrap_or_default();
+                noted.extend(crate::said::take());
+                let line = r.line;
+                let mut page = failing(path, how, message, line);
+                if how != crate::Compiled::Parse {
+                    page.said = crate::said::ordered(noted);
+                    page.said.retain(|s| s.line <= line);
+                }
+                return Ok(page);
+            }
+            Err(r) => return Err(r),
+        };
+        noted.extend(crate::said::take());
+        page.said = crate::said::ordered(noted);
+        Ok(page)
     })
     .map(|mut page| {
         page.main.count_temps();
@@ -1622,16 +1738,60 @@ fn parsed(
     })
 }
 
-/// Compiles a parsed page, and lets its tree go. Its names are made full names first, each where
-/// it stands.
+/// Compiles a parsed page, and lets its tree go, or gives the error that stops it as PHP reads or
+/// compiles it, `stops` those the reader met: one PHP raises as it reads the page before any it
+/// raises as it compiles it, and each kind the first by its line. A refusal met before it
+/// refuses the page.
 fn compiled(
+    path: &[u8],
+    stmts: Vec<Stmt<'_>>,
+    unparsed: Option<crate::parse::ParseError>,
+    stops: Vec<crate::said::Stop>,
+) -> Result<Page, Refusal> {
+    let written = crate::stops::written(&stmts);
+    let mut resolved = Vec::new();
+    // Where whp reads no further, PHP may meet a parse error, which comes before anything it
+    // compiles: only what it rejects as it reads the page before there stands.
+    let unparsed_at = unparsed.as_ref().map(|e| e.line);
+    let result = compiled_page(path, stmts, unparsed, &mut resolved);
+    let first = |v: Vec<crate::said::Stop>| v.into_iter().min_by_key(|s| s.line);
+    let (read, compile): (Vec<_>, Vec<_>) = stops
+        .into_iter()
+        .chain(written.reading)
+        .chain(written.compiling)
+        .chain(resolved)
+        .filter(|s| unparsed_at.is_none_or(|at| s.how != crate::Compiled::Traced && s.line < at))
+        .partition(|s| s.how != crate::Compiled::Traced);
+    let reading = !read.is_empty();
+    let Some(stop) = first(read).or_else(|| first(compile)) else {
+        return match written.refused.into_iter().min_by_key(|&(_, l)| l) {
+            Some((what, line)) => Err(Refusal::at(what, line).in_file(path)),
+            None => result,
+        };
+    };
+    if let Some(&(what, line)) = written.refused.iter().min_by_key(|&&(_, l)| l)
+        && line < stop.line
+    {
+        return Err(Refusal::at(what, line).in_file(path));
+    }
+    match result {
+        Err(r) if r.line < stop.line && (r.compiled_how().is_none() || !reading) => Err(r),
+        _ => Err(Refusal::compiled(stop.how, stop.text, stop.line).in_file(path)),
+    }
+}
+
+/// Compiles a parsed page as [`compiled`] does, the errors PHP raises in it once its names are
+/// full put in `stops`. Its names are made full names first, each where it stands.
+fn compiled_page(
     path: &[u8],
     mut stmts: Vec<Stmt<'_>>,
     unparsed: Option<crate::parse::ParseError>,
+    stops: &mut Vec<crate::said::Stop>,
 ) -> Result<Page, Refusal> {
     let resolved = crate::names::resolve(&mut stmts);
     let mut stmts: Vec<Stmt<'_>> = stmts;
     crate::names::write(&mut stmts, &resolved);
+    *stops = crate::stops::resolved(&stmts);
     let shebang = shebang_line(&mut stmts);
     let (strict, declare_error) = declares(&stmts);
     let served_unrun = shebang.and_then(|_| served_unrun(&stmts));
@@ -1747,7 +1907,44 @@ fn compiled(
         served_unrun,
         host: host_page().map(HostPage),
         memory: 0,
+        said: Vec::new(),
+        said_once: AtomicBool::new(false),
+        fails: None,
+        halt: HALT.with(|h| h.get()),
     })
+}
+
+/// The page PHP compiles no further than the error it raises as it reads or compiles it: no code
+/// of it runs.
+fn failing(path: &[u8], how: crate::Compiled, message: Vec<u8>, line: u32) -> Page {
+    let dir = match path.iter().rposition(|&b| b == b'/') {
+        Some(0) => b"/".to_vec(),
+        Some(p) => path[..p].to_vec(),
+        None => b".".to_vec(),
+    };
+    let mut main = Code::default();
+    main.lines.push(line);
+    main.ops.push(Op::Return);
+    Page {
+        path: path.into(),
+        dir: dir.into(),
+        main,
+        functions: Vec::new(),
+        classes: Vec::new(),
+        names: Vec::new(),
+        lits: Vec::new(),
+        modified: None,
+        whole: None,
+        superglobals: Vec::new(),
+        strict: false,
+        served_unrun: None,
+        host: host_page().map(HostPage),
+        memory: 0,
+        said: Vec::new(),
+        said_once: AtomicBool::new(false),
+        fails: Some((how, message.into(), line)),
+        halt: None,
+    }
 }
 
 /// What a page's `declare(strict_types=…)` and its other directives say, and what PHP rejects in
@@ -1867,6 +2064,8 @@ fn page_compiler<'d, 'w>(path: &[u8], stmts: &'d [Stmt<'w>]) -> PageCompiler<'d,
         statics: 0,
         plain: crate::opcache::plain_classes(stmts),
         ns: Vec::new(),
+        says: std::cell::RefCell::new(None),
+        late: false,
     }
 }
 
@@ -1919,6 +2118,42 @@ struct PageCompiler<'d, 'w> {
     /// The namespace of the code being compiled, as its block writes it: empty for the global
     /// namespace.
     ns: Vec<u8>,
+    /// PHP's message for the check that failed last as a class was linked, where whp knows it,
+    /// and how PHP prints it.
+    says: std::cell::RefCell<Option<(crate::Compiled, Vec<u8>)>>,
+    /// Whether the place being compiled leaves its outermost key a null to be put in its stead
+    /// once the value assigned is computed ([`late_key`]).
+    late: bool,
+}
+
+/// The variable naming the outermost key or property of `place`, written `= value`, where PHP
+/// reads it after the value: a property's name always, an element's key where the value is not
+/// a variable, which PHP reads after the key.
+fn late_key<'a>(place: &'a Expr<'_>, value: &Expr<'_>) -> Option<(&'a [u8], u32)> {
+    let read = |x: &'a Expr<'_>| match x {
+        Expr::Var(n, l) if *n != b"this" && *n != GLOBALS => Some((*n, *l)),
+        _ => None,
+    };
+    // Only a place rooted at a variable: its root computes nothing before its keys.
+    let mut root = place;
+    while let Expr::Dim(base, ..) | Expr::Prop { base, .. } = root {
+        root = base;
+    }
+    if !matches!(root, Expr::Var(..)) {
+        return None;
+    }
+    match place {
+        Expr::Prop {
+            base,
+            name: MemberName::Dynamic(x),
+            nullsafe: false,
+            ..
+        } if !is_globals(base) => read(x),
+        Expr::Dim(base, Some(k), _) if !is_globals(base) && !matches!(value, Expr::Var(..)) => {
+            read(k)
+        }
+        _ => None,
+    }
 }
 
 /// Where a class and its own members are declared, for the checks PHP makes as it links the
@@ -1931,6 +2166,8 @@ struct ClassLines {
     /// and whether a trait gave it.
     methods: Vec<u32>,
     from_trait: Vec<bool>,
+    /// Beside each of its methods, the trait that gave it, as declared.
+    trait_of: Vec<Option<Box<[u8]>>>,
     consts: Vec<u32>,
 }
 
@@ -2083,6 +2320,57 @@ fn fixed(x: &Expr, depth: u32) -> Fixed {
     }
 }
 
+/// What a `.` of a constant NAN with another constant meets: PHP works it out while compiling and
+/// prints its warning before the page.
+const NAN_FOLDED: &str =
+    "NAN joined to a constant string while compiling, a warning PHP prints before the page";
+
+/// Whether `a . b` is NAN joined to a constant, which PHP works out while compiling: one side
+/// NAN, the other a constant too. Where the other side is too long to read, it is taken as one.
+fn nan_folded(a: &Expr, b: &Expr) -> bool {
+    match (nan_constant(a), nan_constant(b)) {
+        (true, _) => folded(b),
+        (_, true) => folded(a),
+        _ => false,
+    }
+}
+
+/// Whether `x` is the constant NAN, signed or not.
+fn nan_constant(mut x: &Expr) -> bool {
+    loop {
+        match x {
+            Expr::Unary(UnOp::Neg | UnOp::Plus, a, _) => x = a,
+            Expr::ConstName { name, .. } => return *name == b"NAN",
+            Expr::Float(f) => return f.is_nan(),
+            _ => return false,
+        }
+    }
+}
+
+/// Whether `x` is a constant PHP works out while compiling: literals, NAN and INF, signed and
+/// joined by `.`. One past a few thousand parts is taken as one.
+fn folded(x: &Expr) -> bool {
+    let mut todo = vec![x];
+    let mut read = 0;
+    while let Some(x) = todo.pop() {
+        read += 1;
+        if read > 4096 {
+            return true;
+        }
+        match x {
+            Expr::Null | Expr::Bool(_) | Expr::Int(_) | Expr::Float(_) | Expr::Str(_) => {}
+            Expr::ConstName { name, .. } if matches!(*name, b"NAN" | b"INF") => {}
+            Expr::Unary(UnOp::Neg | UnOp::Plus, a, _) => todo.push(a),
+            Expr::Bin(BinOp::Concat, a, b, _) => {
+                todo.push(a);
+                todo.push(b);
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
 /// The order of a binary operator's operands in what PHP throws for one it does not take.
 enum Order {
     AsWritten,
@@ -2169,8 +2457,10 @@ impl Emitter {
             Op::JumpIfTruthyKeep(_) => Op::JumpIfTruthyKeep(target),
             Op::JumpIfNotNullKeep(_) => Op::JumpIfNotNullKeep(target),
             Op::JumpIfNull(_) => Op::JumpIfNull(target),
+            Op::AssertSkip(_) => Op::AssertSkip(target),
             Op::JumpIfBound(p, _) => Op::JumpIfBound(p, target),
             Op::JumpIfByRef { n, .. } => Op::JumpIfByRef { n, to: target },
+            Op::ListOfCall(_) => Op::ListOfCall(target),
             Op::IterNext { key, value, .. } => Op::IterNext {
                 key,
                 value,
@@ -2287,6 +2577,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
     /// abstract method are kept without a body. [`Self::link`] adds what it inherits. One
     /// `hoisted` is declared with its page, where nothing but its parent is to be found first.
     fn class(&mut self, c: &crate::parse::Class<'_>, hoisted: bool) -> Result<(), Refusal> {
+        underscore_says(c);
         let key: Box<[u8]> = c.name.to_ascii_lowercase().into();
         let index = self.classes.len() as u32;
         let is_interface = c.kind == ClassKind::Interface;
@@ -2329,6 +2620,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 _ => None,
             })
             .collect();
+        // PHP's message for the first check that fails, where whp knows it.
+        let mut says: Option<Vec<u8>> = None;
         let taken = match (c.kind, uses.is_empty()) {
             (ClassKind::Trait, _) | (_, true) => Taken::default(),
             _ => match compose(&self.asts, &uses, &own_methods, 0) {
@@ -2338,7 +2631,23 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     rejected = Some((what, c.keyword));
                     Taken::default()
                 }
+                Err(Composing::Unfit(abstract_one, concrete)) => {
+                    rejected = Some((REJECTED, concrete.1.line));
+                    let shown = |(t, m): (&[u8], &crate::parse::Method<'_>)| {
+                        let owner: &[u8] = if m.body.is_some() { c.name } else { t };
+                        written_signature(owner, m, c.name)
+                    };
+                    if let (Some(a), Some(b)) = (shown(concrete), shown(abstract_one)) {
+                        says = Some([&b"Declaration of "[..], &a, b" must be compatible with ", &b].concat());
+                    }
+                    Taken::default()
+                }
             },
+        };
+        // What the traits a trait uses give it, for the checks PHP makes of it as it declares it.
+        let inner = match (c.kind, uses.is_empty()) {
+            (ClassKind::Trait, false) => compose(&self.asts, &uses, &own_methods, 0).ok(),
+            _ => None,
         };
         for u in &uses {
             for t in &u.traits {
@@ -2362,6 +2671,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             props: Vec::new(),
             methods: Vec::new(),
             from_trait: Vec::new(),
+            trait_of: Vec::new(),
             consts: Vec::new(),
         };
         let mut props: Vec<Box<[u8]>> = Vec::new();
@@ -2394,7 +2704,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         };
         // A trait's own members are copied into each class that uses it, and kept there.
         let members: &[Member<'_>] = match c.kind {
-            ClassKind::Trait => &[],
+            ClassKind::Trait => {
+                trait_says(c);
+                &[]
+            }
             _ => &c.members,
         };
         // The class's own members, then those its traits give it, each in the class's place.
@@ -2408,6 +2721,55 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         {
             rejected = Some((REJECTED, c.keyword));
         }
+        let composed = |a: &[u8], b: &[u8], k: &[u8]| -> Vec<u8> {
+            [
+                a, b" and ", b, b" define the same constant (", k, b") in the composition of ", a,
+                b". However, the definition differs and is considered incompatible. Class was composed",
+            ]
+            .concat()
+        };
+        let literal = |e: &Expr<'_>| {
+            matches!(e, Expr::Int(_) | Expr::Float(_) | Expr::Str(_) | Expr::Bool(_) | Expr::Null)
+        };
+        // A trait's own constant and one a trait it uses gives it are declared alike.
+        if let Some(inner) = &inner
+            && rejected.is_none()
+        {
+            'own: for m in &c.members {
+                let Member::Const(k) = m else {
+                    continue;
+                };
+                for (name, value) in &k.items {
+                    for (from, t) in &inner.members {
+                        let Member::Const(tk) = t else {
+                            continue;
+                        };
+                        let Some((_, tv)) = tk.items.iter().find(|(n, _)| n == name) else {
+                            continue;
+                        };
+                        let modifiers = vis_of(&k.modifiers) == vis_of(&tk.modifiers)
+                            && k.modifiers.is_final == tk.modifiers.is_final;
+                        if modifiers && value == tv {
+                            continue;
+                        }
+                        rejected = Some((REJECTED, c.keyword));
+                        if !modifiers || (literal(value) && literal(tv)) {
+                            says = Some(composed(c.name, from, name));
+                        }
+                        break 'own;
+                    }
+                }
+            }
+        }
+        // The names of the constants the class declares itself.
+        let own_consts: Vec<&[u8]> = members
+            .iter()
+            .filter_map(|m| match m {
+                Member::Const(k) => Some(k.items.iter().map(|(n, _)| *n)),
+                _ => None,
+            })
+            .flatten()
+            .collect();
         for (from, m) in &taken.members {
             match m {
                 Member::Method(_) => {}
@@ -2441,6 +2803,31 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                         }
                         _ => None,
                     });
+                    // A static method stands only for a static one.
+                    if let Some(own) = own
+                        && theirs.body.is_none()
+                        && own.modifiers.is_static != theirs.modifiers.is_static
+                    {
+                        if rejected.is_none() {
+                            let (was, now) = match theirs.modifiers.is_static {
+                                true => ("static", "non static"),
+                                false => ("non static", "static"),
+                            };
+                            rejected = Some((REJECTED, own.line));
+                            says = Some(
+                                [
+                                    format!("Cannot make {was} method ").as_bytes(),
+                                    t.name,
+                                    b"::",
+                                    theirs.name,
+                                    format!("() {now} in class ").as_bytes(),
+                                    c.name,
+                                ]
+                                .concat(),
+                            );
+                        }
+                        continue;
+                    }
                     if let Some(own) = own
                         && theirs.body.is_none()
                         && !same_signature(own, theirs)
@@ -2483,6 +2870,21 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                             continue;
                         }
                         own_props.push(((*name).into(), from, is_static));
+                        // A readonly class takes no property from a trait that is not readonly.
+                        if class_readonly
+                            && let Some(t) = from
+                            && !p.modifiers.is_readonly
+                            && rejected.is_none()
+                        {
+                            rejected = Some((REJECTED, c.keyword));
+                            says = Some(
+                                [
+                                    &b"Readonly class "[..], c.name,
+                                    b" cannot use trait with a non-readonly property ", t, b"::$", name,
+                                ]
+                                .concat(),
+                            );
+                        }
                         let ty = p.ty.as_ref().and_then(|t| {
                             prop_type(t, from.is_none().then_some(c.name), parent_name.as_deref())
                                 .ok()
@@ -2540,6 +2942,16 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                                 }
                                 if rejected.is_none() {
                                     rejected = Some((REJECTED, c.keyword));
+                                    // Against the class's own constant PHP names the two.
+                                    let differs = theirs.vis != vis
+                                        || theirs.is_final != k.modifiers.is_final
+                                        || matches!((&theirs.value, &value), (CExpr::Lit(_), CExpr::Lit(_)));
+                                    if own_consts.contains(name)
+                                        && differs
+                                        && let Some(t) = from
+                                    {
+                                        says = Some(composed(c.name, t, name));
+                                    }
                                 }
                             }
                             continue;
@@ -2584,6 +2996,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     }
                     lines.methods.push(m.keyword);
                     lines.from_trait.push(false);
+                    lines.trait_of.push(None);
                     methods.push((f, m.modifiers.is_final, m.modifiers.is_abstract || m.body.is_none()));
                 }
                 Member::Case { name, value, line } => {
@@ -2634,7 +3047,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             }
             lines.methods.push(m.keyword);
             lines.from_trait.push(true);
-            methods.push((f, m.modifiers.is_final, m.modifiers.is_abstract || m.body.is_none()));
+            lines.trait_of.push(Some(t.from.into()));
+            methods.push((f, t.fin, m.modifiers.is_abstract || m.body.is_none()));
         }
         let at = |i: usize| MethodRef {
             class: index,
@@ -2715,8 +3129,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 traits,
                 needs,
                 rejected,
+                says: says.map(|m| (crate::Compiled::Traced, m.into_boxed_slice())),
                 order: self.order.get(&place).copied().unwrap_or(u32::MAX),
                 answers: false,
+                said: Vec::new(),
             },
             cases,
         });
@@ -2815,6 +3231,16 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         {
             e.at_line(line);
             return self.refuse(&e, what);
+        }
+        // A promoted parameter is a property too, which PHP gives no null its type does not hold.
+        for p in m.params.iter().filter(|p| p.modifiers.any()) {
+            if let (Some(t), Some(d)) = (&p.param.ty, &p.param.default)
+                && crate::types::declared(t, true, scope)
+                    .is_ok_and(|t| crate::types::implicitly_nullable(&t, d, p.param.default_names))
+            {
+                e.at_line(p.param.line);
+                return self.refuse(&e, PROMOTED_NULL);
+            }
         }
         e.ret = m
             .returns
@@ -2974,7 +3400,17 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             && self.classes[i].kin.needs.is_empty()
             && self.classes[i].kin.kind != ClassKind::Enum
             && !stringable;
+        self.says.replace(None);
         let checked = self.link_checks(i, parent, &ifaces, stringable, state);
+        // PHP's message for the check that failed, where whp knows it.
+        let says = match &checked {
+            Err(_) => self
+                .says
+                .take()
+                .map(|(how, m)| (how, m.into_boxed_slice()))
+                .or_else(|| self.classes[i].kin.says.clone()),
+            Ok(()) => None,
+        };
         let c = &mut self.classes[i];
         c.hoisted = hoisted;
         // PHP's own interfaces are there for every statement.
@@ -2988,16 +3424,264 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             p.on_page = Some(j as u32);
         }
         match checked {
+            // What PHP says as it links a class declared with its page it says as it compiles
+            // the page, which whp does not yet.
+            Ok(()) if hoisted && !c.kin.said.is_empty() => {
+                let line = c.kin.said[0].line;
+                return refuse_at(self, DEPRECATED, line);
+            }
             Ok(()) => {}
-            Err(what) if hoisted => return refuse_at(self, what.0, what.1),
+            // One PHP cannot check as it compiles the page it links as its statement runs.
+            Err(what) if what.0 == UNAVAILABLE => {
+                c.hoisted = false;
+                if c.kin.rejected.is_none() {
+                    c.kin.rejected = Some(what);
+                    c.kin.says = says;
+                }
+            }
+            // A class declared with its page that fails stops the page as PHP compiles it.
+            Err(what) if hoisted => {
+                return match says {
+                    Some((how, m)) => Err(Refusal::compiled(how, m.to_vec(), what.1)
+                        .in_file(&self.path)),
+                    None => refuse_at(self, what.0, what.1),
+                };
+            }
             Err(what) => {
                 if c.kin.rejected.is_none() {
                     c.kin.rejected = Some(what);
+                    c.kin.says = says;
                 }
             }
         }
         state[i] = Linking::Done;
         Ok(())
+    }
+
+    /// Notes PHP's message for the check that fails now as a class is linked.
+    fn say(&self, text: Vec<u8>) {
+        self.says.replace(Some((crate::Compiled::Traced, text)));
+    }
+
+    /// Notes PHP's message for a class that leaves abstract methods unimplemented, which PHP
+    /// raises at `E_ERROR`.
+    fn say_left(&self, text: Vec<u8>) {
+        self.says.replace(Some((crate::Compiled::Linked, text)));
+    }
+
+    /// A class PHP must find to check method `f` of class `i` against `g`, the one it stands
+    /// for, and finds nowhere, as written: named by a parameter's type and not by `g`'s, where
+    /// `g` declares one, or by the return type and not by `g`'s, where `g` declares one but
+    /// `mixed`; an intersection only where it names no class PHP finds and none `g`'s names. An
+    /// error where whp cannot tell: a class the page declares that PHP may not have declared yet.
+    #[allow(clippy::type_complexity)]
+    fn unavailable(&self, i: usize, f: &Function, g: &Function) -> Option<Result<Box<[u8]>, ()>> {
+        let order = self.classes[i].kin.order;
+        // Found, found nowhere, or declared on the page where PHP may not have it yet.
+        let found = |k: &[u8]| -> Option<bool> {
+            match self.on_page(k) {
+                Ok(Some(j)) if j == i || (j < self.classes.len() && self.classes[j].kin.order < order) => {
+                    Some(true)
+                }
+                Ok(Some(_)) | Err(()) => None,
+                Ok(None) => Some(
+                    outer_at(k).is_some()
+                        || k == b"stdclass"
+                        || crate::interfaces::own(k).is_some()
+                        || builtins::php_has_class(k),
+                ),
+            }
+        };
+        let missing = |mine: &Declared, theirs: &Declared| -> Option<Result<Box<[u8]>, ()>> {
+            let has = |k: &[u8]| {
+                theirs.classes.iter().chain(theirs.groups.iter().flat_map(|(_, g)| g.iter())).any(|(_, h)| **h == *k)
+            };
+            for (shown, k) in mine.classes.iter().filter(|(_, k)| !has(k)) {
+                match found(k) {
+                    Some(true) => {}
+                    Some(false) => return Some(Ok(shown.clone())),
+                    None => return Some(Err(())),
+                }
+            }
+            for (_, g) in &mine.groups {
+                let seen: Vec<Option<bool>> = g.iter().map(|(_, k)| found(k)).collect();
+                if seen.contains(&Some(true)) || g.iter().any(|(_, k)| has(k)) {
+                    continue;
+                }
+                return Some(match seen.contains(&None) {
+                    true => Err(()),
+                    false => Ok(g[0].0.clone()),
+                });
+            }
+            None
+        };
+        // A parameter's type is checked from the one it stands for, a return type from its own;
+        // two PHP finds apart whatever the classes are it does not look for.
+        for k in 0..f.params.len().min(g.params.len()) {
+            if let (Some(Some(mine)), Some(Some(theirs))) = (f.types.get(k), g.types.get(k))
+                && !apart(theirs, mine)
+                && let Some(x) = missing(theirs, mine).or_else(|| missing(mine, theirs))
+            {
+                return Some(x);
+            }
+        }
+        match (&f.ret, &g.ret) {
+            (Some(mine), Some(theirs)) if !theirs.has(crate::types::MIXED) && !apart(mine, theirs) => {
+                missing(mine, theirs).or_else(|| missing(theirs, mine))
+            }
+            _ => None,
+        }
+    }
+
+    /// Notes PHP's message where it cannot check method `mine`, named in `mine_owner`, against
+    /// `theirs`, named in `theirs_owner`, for the class `x` it finds nowhere.
+    fn could_not_check(&self, mine: MethodRef, mine_owner: &[u8], theirs: MethodRef, theirs_owner: &[u8], x: &[u8]) {
+        if let (Some(a), Some(b)) = (self.signature(mine, mine_owner), self.signature(theirs, theirs_owner)) {
+            self.say(
+                [&b"Could not check compatibility between "[..], &a, b" and ", &b, b", because class ", x, b" is not available"]
+                    .concat(),
+            );
+        }
+    }
+
+    /// The name of the class of the page whose method `at` names, as declared.
+    fn page_class_name(&self, at: MethodRef) -> Option<&[u8]> {
+        (at.class < HOST_CLASS)
+            .then(|| self.classes.get(at.class as usize).map(|c| &c.name[..]))
+            .flatten()
+    }
+
+    /// The line of the `function` keyword of the method of the page `at` names.
+    fn page_method_line(&self, at: MethodRef) -> Option<u32> {
+        self.class_lines.get(at.class as usize)?.methods.get(at.method as usize).copied()
+    }
+
+    /// The abstract constructor a constructor of the page stands for, where it stands for one:
+    /// the constructor of the class it first declared, where that one is abstract.
+    fn abstract_root(&self, theirs: &MethodEntry) -> Option<MethodEntry> {
+        if theirs.root == theirs.owner {
+            return None;
+        }
+        let j = self.on_page(&theirs.root).ok().flatten()?;
+        let root = self.classes[j].table.iter().find(|m| m.key == theirs.key && m.owner == theirs.root)?;
+        root.is_abstract.then(|| root.clone())
+    }
+
+    /// Notes PHP's message for a method that does not fit the one it stands for: method `mine`,
+    /// named in class `mine_owner`, must be compatible with `theirs`, named in `theirs_owner`.
+    /// Noted only where whp is sure PHP finds `mine` unfit ([`PageCompiler::sure_unfit`]) as
+    /// class `i` is linked.
+    fn declaration(&self, i: usize, mine: MethodRef, mine_owner: &[u8], theirs: MethodRef, theirs_owner: &[u8]) {
+        if !self.sure_unfit(i, self.method_of(mine), self.method_of(theirs)) {
+            return;
+        }
+        if let (Some(a), Some(b)) = (self.signature(mine, mine_owner), self.signature(theirs, theirs_owner)) {
+            self.say([&b"Declaration of "[..], &a, b" must be compatible with ", &b].concat());
+        }
+    }
+
+    /// Whether whp is sure PHP finds method `f`, which whp finds unfit for `g`, unfit as class
+    /// `i` is linked: by the parameters it takes, needs or takes by reference, by the reference
+    /// it returns, by a return type left out, or by two types apart whatever their classes are
+    /// ([`apart`]), a parameter's typed where theirs takes anything; or where every type of the
+    /// two names only PHP's own kinds but `callable`, and classes the page declares before class
+    /// `i`, or `i` itself, `static` only where `i` is not final.
+    fn sure_unfit(&self, i: usize, f: &Function, g: &Function) -> bool {
+        let shape = f.params.len() < g.params.len()
+            || f.required > g.required
+            || g.by_ref.iter().zip(&f.by_ref).any(|(a, b)| a != b)
+            || (g.returns_ref && !f.returns_ref)
+            || (g.ret.is_some() && f.ret.is_none());
+        let none = None;
+        let params_apart = (0..f.params.len().min(g.params.len())).any(|k| {
+            match (f.types.get(k).unwrap_or(&none), g.types.get(k).unwrap_or(&none)) {
+                (Some(mine), Some(theirs)) => apart(theirs, mine),
+                // A parameter typed where the one it stands for takes anything.
+                (Some(mine), None) => !mine.has(crate::types::MIXED),
+                (None, _) => false,
+            }
+        });
+        let ret_apart = matches!((&f.ret, &g.ret), (Some(mine), Some(theirs)) if apart(mine, theirs));
+        if shape || params_apart || ret_apart {
+            return true;
+        }
+        let order = self.classes[i].kin.order;
+        let before = |k: &[u8]| match self.on_page(k) {
+            Ok(Some(j)) => j == i || (j < self.classes.len() && self.classes[j].kin.order < order),
+            _ => false,
+        };
+        // `static` in a final class is the class itself, which whp does not weigh yet.
+        let fin = self.classes[i].is_final;
+        let plain = |d: &Declared| {
+            !(fin && d.has(crate::types::STATIC))
+                && !d.has(crate::types::CALLABLE)
+                && d.classes.iter().chain(d.groups.iter().flat_map(|(_, g)| g.iter())).all(|(_, k)| before(k))
+        };
+        f.types.iter().chain(&g.types).flatten().chain(&f.ret).chain(&g.ret).all(plain)
+    }
+
+    /// The signature of the method of the page `at` names, as PHP's messages print it, named in
+    /// class `owner`: its types as PHP shows them, each default as PHP shows it. None where whp
+    /// does not know how PHP shows one.
+    fn signature(&self, at: MethodRef, owner: &[u8]) -> Option<Vec<u8>> {
+        let ci = at.class as usize;
+        let c = self.classes.get(ci).filter(|_| at.class < HOST_CLASS)?;
+        let f = c.methods.get(at.method as usize)?;
+        // The method as written, for its defaults: in the trait that gave it, or in the class.
+        let from = self.class_lines.get(ci)?.trait_of.get(at.method as usize)?.clone();
+        let written: &[u8] = from.as_deref().unwrap_or(&c.name);
+        let ast = match self.asts.get(&written.to_ascii_lowercase()[..]).map(|v| &v[..]) {
+            Some([one]) => one.members.iter().find_map(|m| match m {
+                Member::Method(m) if m.name.eq_ignore_ascii_case(&f.name) => Some(m),
+                _ => None,
+            }),
+            _ => None,
+        };
+        let mut out = Vec::new();
+        if f.returns_ref {
+            out.extend_from_slice(b"& ");
+        }
+        out.extend_from_slice(owner);
+        out.extend_from_slice(b"::");
+        out.extend_from_slice(&f.name);
+        out.push(b'(');
+        for k in 0..f.params.len() {
+            if k > 0 {
+                out.extend_from_slice(b", ");
+            }
+            if let Some(Some(t)) = f.types.get(k) {
+                out.extend_from_slice(&t.shown());
+                out.push(b' ');
+            }
+            if f.by_ref.get(k).copied().unwrap_or(false) {
+                out.push(b'&');
+            }
+            if f.variadic && k + 1 == f.params.len() {
+                out.extend_from_slice(b"...");
+            }
+            let name = &self.names[f.params[k] as usize];
+            if !name.starts_with(b"$") {
+                out.push(b'$');
+            }
+            out.extend_from_slice(name);
+            // A default before a parameter the call must give PHP does not print.
+            let default = match ast {
+                _ if k < f.required => None,
+                Some(m) => m.params.get(k)?.param.default.as_ref().map(|d| (d, m.params[k].param.default_names)),
+                None if f.variadic && k + 1 == f.params.len() => None,
+                None => return None,
+            };
+            if let Some((d, names)) = default {
+                out.extend_from_slice(b" = ");
+                out.extend_from_slice(&default_shown(d, names)?);
+            }
+        }
+        out.push(b')');
+        if let Some(t) = &f.ret {
+            out.extend_from_slice(b": ");
+            out.extend_from_slice(&t.shown());
+        }
+        Some(out)
     }
 
     /// PHP's checks as class `i` is linked to its parent `parent` and the interfaces `ifaces`,
@@ -3187,6 +3871,19 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             // Methods, in the parent's order: final, then static, then visibility, then the
             // signature. A trait's abstract method the parent has is the parent's.
             for theirs in &p.table {
+                // A private constructor declared final is never declared again.
+                if theirs.vis == Visibility::Private
+                    && theirs.is_final
+                    && *theirs.key == *b"__construct"
+                    && let Some(mine) = table.iter().find(|m| m.key == theirs.key && m.owner == c.key)
+                {
+                    let at = exported(theirs, base).at;
+                    if let Some(owner) = self.page_class_name(at) {
+                        let g = self.method_of(at);
+                        self.say([&b"Cannot override final method "[..], owner, b"::", &g.name, b"()"].concat());
+                    }
+                    return rejected(method_line(self, mine.at));
+                }
                 // A method of PHP's interfaces the parent leaves abstract is checked against the
                 // interface below.
                 if theirs.vis == Visibility::Private || theirs.at.class == OWN_CLASS {
@@ -3201,13 +3898,32 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 let mine = &table[n];
                 let traits = self.class_lines[i].from_trait[mine.at.method as usize];
                 if mine.is_abstract && traits && !theirs.is_abstract {
+                    // The parent's method stands for the trait's abstract one, and must fit it.
+                    let at = exported(theirs, base).at;
+                    let (f, g) = (self.method_of(at), &c.methods[mine.at.method as usize]);
+                    let is_a = |a: &[u8], b: &[u8]| self.key_is_a(a, b, (&this_key, &this_up, up_known), state);
+                    if !f.variadic && !g.variadic && !fits(f, g, &this_key, &is_a) {
+                        let trait_name = self.class_lines[i].trait_of[mine.at.method as usize].clone();
+                        if let (Some(owner), Some(t)) = (self.page_class_name(at), trait_name) {
+                            self.declaration(i, at, owner, mine.at, &t);
+                        }
+                        return rejected(self.page_method_line(at).unwrap_or(class_line));
+                    }
                     table[n] = exported(theirs, base);
                     continue;
                 }
                 let line = method_line(self, mine.at);
                 let f = &c.methods[mine.at.method as usize];
+                // A constructor's signature is checked only against an abstract one, the
+                // abstract one it stands for where it stands for one.
+                let mut theirs = theirs;
+                let root = (*mine.key == *b"__construct" && !theirs.is_abstract)
+                    .then(|| self.abstract_root(theirs))
+                    .flatten();
+                if let Some(r) = &root {
+                    theirs = r;
+                }
                 let g = self.method_of(exported(theirs, base).at);
-                // A constructor's signature is checked only against an abstract one.
                 let signed = *mine.key != *b"__construct" || theirs.is_abstract;
                 let theirs_at = exported(theirs, base).at.class;
                 // A plugin's method is checked against the signature its plugin declares, a
@@ -3223,22 +3939,65 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     return Err((VARIADIC_VARIANCE, line));
                 }
                 let is_a = |a: &[u8], b: &[u8]| self.key_is_a(a, b, (&this_key, &this_up, up_known), state);
-                if theirs.is_final
-                    || theirs.is_static != mine.is_static
-                    || rank(mine.vis) > rank(theirs.vis)
-                    || (signed && !fits_params(f, g, &this_key, &is_a))
+                let theirs_ref = exported(theirs, base).at;
+                let owner = (theirs_at < HOST_CLASS).then(|| self.page_class_name(theirs_ref)).flatten();
+                if theirs.is_final {
+                    if let Some(owner) = owner {
+                        self.say([&b"Cannot override final method "[..], owner, b"::", &g.name, b"()"].concat());
+                    }
+                    return rejected(line);
+                }
+                if theirs.is_static != mine.is_static {
+                    if let Some(owner) = owner {
+                        let (was, now): (&[u8], &[u8]) = match theirs.is_static {
+                            true => (b"static", b" non static"),
+                            false => (b"non static", b" static"),
+                        };
+                        self.say(
+                            [&b"Cannot make "[..], was, b" method ", owner, b"::", &g.name, b"()", now, b" in class ", &c.name]
+                                .concat(),
+                        );
+                    }
+                    return rejected(line);
+                }
+                if rank(mine.vis) > rank(theirs.vis) {
+                    return rejected(line);
+                }
+                // A class PHP must find to check the two and finds nowhere stops the class as its
+                // statement runs.
+                if signed
+                    && let Some(x) = self.unavailable(i, f, g)
                 {
+                    let Ok(x) = x else {
+                        return rejected(line);
+                    };
+                    if let Some(owner) = owner {
+                        self.could_not_check(mine.at, &c.name, theirs_ref, owner, &x);
+                    }
+                    return Err((UNAVAILABLE, line));
+                }
+                if signed && !fits_params(f, g, &this_key, &is_a) {
+                    if let Some(owner) = owner {
+                        self.declaration(i, mine.at, &c.name, theirs_ref, owner);
+                    }
                     return rejected(line);
                 }
                 if signed && !fits_return(f, g, &this_key, &is_a) {
                     if !tentative {
+                        if let Some(owner) = owner {
+                            self.declaration(i, mine.at, &c.name, theirs_ref, owner);
+                        }
                         return rejected(line);
                     }
                     if f.returns != Returns::WillChange {
                         return Err((DEPRECATED, line));
                     }
                 }
-                table[n].root = theirs.root.clone();
+                // A constructor begins a line of its own unless it implements an abstract one,
+                // so a protected one is reached only from its own class's line.
+                if signed {
+                    table[n].root = theirs.root.clone();
+                }
             }
             for theirs in &p.table {
                 if !table.iter().any(|m| m.key == theirs.key) {
@@ -3252,6 +4011,19 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             for k in &self.classes[j].consts {
                 if let Some(mine) = c.consts.iter().find(|m| m.name == k.name) {
                     if k.is_final || mine.vis != Visibility::Public {
+                        return rejected(class_line);
+                    }
+                    // A constant redeclared with no type where the interface declares one.
+                    if let Some(t) = &k.ty
+                        && mine.ty.is_none()
+                    {
+                        self.say(
+                            [
+                                &b"Type of "[..], &c.name, b"::", &k.name, b" must be compatible with ",
+                                &self.classes[j].name, b"::", &k.name, b" of type ", &t.shown,
+                            ]
+                            .concat(),
+                        );
                         return rejected(class_line);
                     }
                     continue;
@@ -3273,7 +4045,9 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 match table.iter().position(|m| m.key == theirs.key) {
                     Some(n) => {
                         let mine = &table[n];
-                        if mine.is_abstract {
+                        // An abstract method it inherits was checked where it was declared; one
+                        // it declares itself, an interface's among them, is checked here.
+                        if mine.is_abstract && (mine.owner != c.key || mine.at.class != i as u32) {
                             continue;
                         }
                         let line = match mine.at.class >= HOST_CLASS {
@@ -3288,10 +4062,27 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                         let is_a = |a: &[u8], b: &[u8]| {
                             self.key_is_a(a, b, (&this_key, &this_up, up_known), state)
                         };
-                        if theirs.is_static != mine.is_static
-                            || mine.vis != Visibility::Public
-                            || !fits(f, g, &this_key, &is_a)
-                        {
+                        if theirs.is_static != mine.is_static || mine.vis != Visibility::Public {
+                            return rejected(line);
+                        }
+                        let named = if mine.at.class as usize == i {
+                            Some(&c.name[..])
+                        } else {
+                            self.page_class_name(mine.at)
+                        };
+                        if let Some(x) = self.unavailable(i, f, g) {
+                            let Ok(x) = x else {
+                                return rejected(line);
+                            };
+                            if let Some(owner) = named {
+                                self.could_not_check(mine.at, owner, theirs.at, &self.classes[j].name, &x);
+                            }
+                            return Err((UNAVAILABLE, line));
+                        }
+                        if !fits(f, g, &this_key, &is_a) {
+                            if let Some(owner) = named {
+                                self.declaration(i, mine.at, owner, theirs.at, &self.classes[j].name);
+                            }
                             return rejected(line);
                         }
                     }
@@ -3312,12 +4103,60 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         {
             return rejected(class_line);
         }
-        self.own_checks(i, &interfaces, &mut table)?;
-        // An abstract method left in a class not declared abstract, or in an enum.
-        if matches!(c.kin.kind, ClassKind::Class | ClassKind::Enum)
-            && !c.kin.is_abstract
-            && table.iter().any(|m| m.is_abstract)
-        {
+        let said = self.own_checks(i, &interfaces, &mut table)?;
+        // An abstract method left in a class not declared abstract, or in an enum; and a trait's
+        // private abstract method left in a class declared abstract, which no class below it
+        // can declare.
+        let left: Vec<&MethodEntry> = match c.kin.kind {
+            ClassKind::Class | ClassKind::Enum if !c.kin.is_abstract => {
+                table.iter().filter(|m| m.is_abstract).collect()
+            }
+            ClassKind::Class => table
+                .iter()
+                .filter(|m| {
+                    m.is_abstract
+                        && m.vis == Visibility::Private
+                        && m.at.class == i as u32
+                        && self.class_lines[i].from_trait[m.at.method as usize]
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        if !left.is_empty() {
+            // Each by the class it is named in: one a trait gave is the class's own.
+            let named: Option<Vec<Vec<u8>>> = left
+                .iter()
+                .take(3)
+                .map(|m| {
+                    let owner: &[u8] = match m.at.class {
+                        k if k == i as u32 => &c.name,
+                        _ => self.page_class_name(m.at)?,
+                    };
+                    let f = self.method_of(m.at);
+                    Some([owner, b"::", &f.name].concat())
+                })
+                .collect();
+            if let Some(named) = named {
+                let n = left.len();
+                let s: &[u8] = if n == 1 { b"" } else { b"s" };
+                let more: &[u8] = if n > 3 { b", ..." } else { b"" };
+                let list = [&b" ("[..], &named.join(&b", "[..]), more, b")"].concat();
+                let count = n.to_string();
+                // A class not declared abstract contains them; an enum, or an abstract class
+                // left a trait's private one, must implement them.
+                let text = match (c.kin.kind, c.kin.is_abstract) {
+                    (ClassKind::Class, false) => [
+                        &b"Class "[..], &c.name, b" contains ", count.as_bytes(), b" abstract method", s,
+                        b" and must therefore be declared abstract or implement the remaining method", s, &list,
+                    ]
+                    .concat(),
+                    (kind, _) => {
+                        let kind: &[u8] = if kind == ClassKind::Enum { b"Enum " } else { b"Class " };
+                        [kind, &c.name, b" must implement ", count.as_bytes(), b" abstract method", s, &list].concat()
+                    }
+                };
+                self.say_left(text);
+            }
             return rejected(class_line);
         }
         let (ctor, dtor) = match parent {
@@ -3333,6 +4172,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         (c.props, c.info, c.defaults, c.table) = (props, info, defaults, table);
         (c.ctor, c.dtor, c.dynamic) = (ctor, dtor, dynamic);
         c.kin.interfaces = interfaces;
+        c.kin.said = said;
         Ok(())
     }
 
@@ -3341,13 +4181,15 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
     /// `IteratorAggregate`, and not both; each method of theirs it has is public, not static and
     /// fits, and declares theirs return type or `#[\ReturnTypeWillChange]`; each it does not have
     /// is left in its `table`, abstract. A method of its own that declares a return type and is
-    /// none of theirs whp does not run yet.
+    /// none of theirs whp does not run yet. What PHP deprecates on the way it gives back, in
+    /// order.
     fn own_checks(
         &self,
         i: usize,
         interfaces: &[Named],
         table: &mut Vec<MethodEntry>,
-    ) -> Result<(), (&'static str, u32)> {
+    ) -> Result<Vec<Said>, (&'static str, u32)> {
+        let mut said = Vec::new();
         let c = &self.classes[i];
         let class_line = self.class_lines[i].class;
         let has = |k: &[u8]| interfaces.iter().any(|(have, _)| **have == *k);
@@ -3358,6 +4200,22 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             {
                 return Err((REJECTED, class_line));
             }
+        }
+        // An enum that is `Traversable` is an `Iterator` or an `IteratorAggregate`; PHP names no
+        // file where it says so.
+        if c.kin.kind == ClassKind::Enum
+            && has(b"traversable")
+            && !has(b"iterator")
+            && !has(b"iteratoraggregate")
+        {
+            self.say(
+                [
+                    &b"Enum "[..], &c.name,
+                    b" must implement interface Traversable as part of either Iterator or IteratorAggregate",
+                ]
+                .concat(),
+            );
+            return Err((REJECTED, 0));
         }
         let line_of =
             |at: MethodRef| self.class_lines[at.class as usize].methods[at.method as usize];
@@ -3390,7 +4248,44 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                         let declared = f.ret.is_some()
                             && !crate::interfaces::fits_own_return(theirs.key, f.returns);
                         if f.returns == Returns::Untyped || declared {
-                            return Err((DEPRECATED, line));
+                            // A type whp does not read it cannot weigh against theirs.
+                            let own = match &f.ret {
+                                None => Vec::new(),
+                                Some(_) if f.returns == Returns::Untyped => {
+                                    return Err((DEPRECATED, line));
+                                }
+                                Some(t) => [&b": "[..], &t.shown()].concat(),
+                            };
+                            // A parent on the page that takes the interface was checked as it was
+                            // linked.
+                            let owner = &self.classes[mine.at.class as usize];
+                            if mine.at.class as usize != i
+                                && owner.kin.interfaces.iter().any(|(k, _)| **k == **key)
+                            {
+                                continue;
+                            }
+                            let text = [
+                                &b"Return type of "[..],
+                                &owner.name,
+                                b"::",
+                                &f.name,
+                                b"()",
+                                &own,
+                                b" should either be compatible with ",
+                                OWN[o].name,
+                                b"::",
+                                theirs.name,
+                                b"(): ",
+                                crate::interfaces::returns_shown(theirs.returns),
+                                b", or the #[\\ReturnTypeWillChange] attribute should be used to \
+                                  temporarily suppress the notice",
+                            ]
+                            .concat();
+                            said.push(Said {
+                                level: E_DEPRECATED,
+                                text: text.into(),
+                                line,
+                            });
                         }
                     }
                     None => table.push(MethodEntry {
@@ -3416,7 +4311,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             })
         };
         if c.kin.kind == ClassKind::Trait {
-            return Ok(());
+            return Ok(said);
         }
         for f in &c.methods {
             let typed = !matches!(f.returns, Returns::Untyped | Returns::WillChange);
@@ -3424,7 +4319,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 return Err((CLASSES, class_line));
             }
         }
-        Ok(())
+        Ok(said)
     }
 
     /// The class at place `j`: one of the page's, or, from [`HOST_CLASS`] on, a plugin's class or
@@ -3618,6 +4513,9 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             Expr::Magic(m, _) => CExpr::Lit(Lit::Str(self.magic(e, *m).into())),
             Expr::ConstName { name, form, line } => {
                 at.at_line(*line);
+                if let Some(offset) = self.halt_read(name, *form) {
+                    return Ok(CExpr::Lit(Lit::Int(offset)));
+                }
                 match self.constant_ref(name, *form) {
                     Ok(c) => CExpr::Global(c, *line),
                     Err(what) => return self.refuse(&at, what),
@@ -3629,6 +4527,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             }
             Expr::Unary(UnOp::Silence, ..) => return self.refuse(&at, REJECTED),
             Expr::Unary(op, a, _) => CExpr::Unary(*op, sub(self, a)?),
+            Expr::Bin(BinOp::Concat, a, b, line) if nan_folded(a, b) => {
+                at.at_line(*line);
+                return self.refuse(&at, NAN_FOLDED);
+            }
             Expr::Bin(op, a, b, _) => CExpr::Bin(*op, sub(self, a)?, sub(self, b)?),
             Expr::Coalesce(a, b) => CExpr::Coalesce(sub(self, a)?, sub(self, b)?),
             Expr::Dim(a, Some(b), _) => CExpr::Dim(sub(self, a)?, sub(self, b)?),
@@ -3731,6 +4633,15 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             return self.refuse(&e, "a typed return by reference");
         }
         let key: Box<[u8]> = name.to_ascii_lowercase().into();
+        // No namespace may declare an `assert()`, whose calls PHP compiles as its own.
+        if f.name.eq_ignore_ascii_case(b"assert") {
+            e.at_line(f.line);
+            return self.refuse(
+                &e,
+                "the fatal error PHP raises there: Defining a custom assert() function is not \
+                 allowed, as the function has special semantics",
+            );
+        }
         // One declared when its statement runs is refused there, if it runs.
         if hoisted && builtins::php_has(&key) {
             return self.refuse(&e, builtins::declares_php_s(&key, f.name));
@@ -3776,8 +4687,19 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         })
     }
 
+    /// `__COMPILER_HALT_OFFSET__`'s value where `name`, written as `form`, reads it in a page that
+    /// halts: unqualified or from the root, in any namespace.
+    fn halt_read(&self, name: &[u8], form: Form) -> Option<i64> {
+        let offset = HALT.with(|h| h.get())?;
+        (name == b"__COMPILER_HALT_OFFSET__" && matches!(form, Form::Fully | Form::Unqualified))
+            .then_some(offset)
+    }
+
     /// The instruction that pushes the constant `name` names, written as `form`.
     fn constant_op(&mut self, name: &[u8], form: Form) -> Result<Op, String> {
+        if let Some(offset) = self.halt_read(name, form) {
+            return Ok(Op::Lit(self.lit(Lit::Int(offset))));
+        }
         let c = self.constant_ref(name, form)?;
         let key = self.name(&c.key);
         let spelled = self.name(&c.spelled);
@@ -3834,6 +4756,34 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         }
     }
 
+    /// The default of parameter `p`, the `n`th, the variable `idx`: computed where its argument
+    /// was not given.
+    fn param_default(
+        &mut self,
+        e: &mut Emitter,
+        p: &Param<'_>,
+        n: usize,
+        idx: u32,
+    ) -> Result<(), Refusal> {
+        let Some(d) = &p.default else {
+            return Ok(());
+        };
+        let jump = e.emit(Op::JumpIfBound(idx, 0));
+        self.expr(e, d)?;
+        e.emit(Op::Store(idx));
+        e.emit(Op::Pop);
+        // A default naming a constant is converted to its type as the call takes it.
+        if p.ty.is_some() {
+            let at = e.line;
+            e.at_line(p.line);
+            e.emit(Op::CheckParam(n as u32));
+            e.at_line(at);
+        }
+        let here = e.here();
+        e.patch(jump, here);
+        Ok(())
+    }
+
     /// The body of a function or a method named `name`: its parameters bound, each default
     /// computed where its argument was not given, the parameters `promoted` written to the
     /// object's properties of their names, then its statements.
@@ -3865,7 +4815,23 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         }
         let mut params = Vec::new();
         let mut required = 0;
-        let mut seen_default = false;
+        let scope = crate::types::Scope {
+            class: e.class_name.as_deref(),
+            parent: e.parent_name.as_deref(),
+            prop: false,
+        };
+        let mut types = param_types(given, scope);
+        // PHP says what it deprecates in the signature as it compiles it, once: a trait's method
+        // where the trait is compiled, not in each class that takes it. A closure is shown by
+        // its own name, which names where it is.
+        if e.trait_name.is_none() || e.closure {
+            let shown = match &e.class_name {
+                Some(c) if !e.closure => [&c[..], b"::", name].concat(),
+                _ => name.to_vec(),
+            };
+            signature_says(&shown, given, &types);
+        }
+        let last_required = last_required(given);
         for (n, p) in given.iter().enumerate() {
             if SUPERGLOBALS.contains(&p.name) {
                 return self.refuse(e, "a superglobal as a parameter, which PHP rejects");
@@ -3892,28 +4858,17 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     e.at_line(object_cast_in(d).unwrap_or(e.line));
                     return self.refuse(e, OBJECTS);
                 }
-                Some(d) => {
-                    seen_default = true;
-                    let jump = e.emit(Op::JumpIfBound(idx, 0));
-                    self.expr(e, d)?;
-                    e.emit(Op::Store(idx));
-                    e.emit(Op::Pop);
-                    // A default naming a constant is converted to its type as the call takes it.
-                    if p.ty.is_some() {
-                        let at = e.line;
-                        e.at_line(p.line);
-                        e.emit(Op::CheckParam(n as u32));
-                        e.at_line(at);
+                Some(_) if implicitly_nullable(p, types[n].as_ref()) => {
+                    // PHP takes null where its type holds none.
+                    if let Some(t) = &mut types[n] {
+                        t.kinds |= crate::types::NULL;
                     }
-                    let here = e.here();
-                    e.patch(jump, here);
+                    self.param_default(e, p, n, idx)?;
                 }
-                None if seen_default => {
-                    return self.refuse(
-                        e,
-                        "an optional parameter before a required one (PHP deprecates)",
-                    );
-                }
+                // PHP takes one before a required parameter as required: its default is never
+                // taken.
+                Some(_) if last_required.is_some_and(|r| r > n) => {}
+                Some(_) => self.param_default(e, p, n, idx)?,
                 None => required = n + 1,
             }
         }
@@ -3940,8 +4895,10 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         } else if e.returns_ref {
             // Running off the end of a function that returns by reference returns null, which
             // PHP notices at its closing brace.
+            let null = self.lit(Lit::Null);
+            e.emit(Op::Lit(null));
             e.at_line(end);
-            e.emit(Op::Refuse(NON_VARIABLE_RETURNED));
+            e.emit(Op::ReturnTemp);
         } else {
             let null = self.lit(Lit::Null);
             e.emit(Op::Lit(null));
@@ -3974,12 +4931,6 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         let mut code = std::mem::take(&mut e.code);
         code.vars = named.into_iter().map(|n| self.name(n)).collect();
         code.unnamed = marks.unnamed.into_iter().map(|n| self.name(n)).collect();
-        let gets = |n: u32| &*self.names[n as usize] == b"func_get_args";
-        code.gets_args = code.ops.iter().any(|op| match *op {
-            Op::Find { key, .. } => gets(key),
-            Op::FindOrGlobal { global, .. } => gets(global),
-            _ => false,
-        });
         Ok(Function {
             name: name.into(),
             key: name.to_ascii_lowercase().into(),
@@ -3996,17 +4947,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             variadic: given.last().is_some_and(|p| p.variadic),
             returns_ref: e.returns_ref,
             returns: e.returns,
-            types: given
-                .iter()
-                .map(|p| {
-                    let scope = crate::types::Scope {
-                        class: e.class_name.as_deref(),
-                        parent: e.parent_name.as_deref(),
-                        prop: false,
-                    };
-                    p.ty.as_ref().and_then(|t| crate::types::declared(t, true, scope).ok())
-                })
-                .collect(),
+            types,
             ret: e.ret.clone(),
             code,
             signed: None,
@@ -4298,8 +5239,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     e.patch(c, next);
                 }
             }
-            StmtKind::Break(levels) => self.jump_out(e, *levels, true)?,
-            StmtKind::Continue(levels) => self.jump_out(e, *levels, false)?,
+            StmtKind::Break(levels) => self.jump_out(e, *levels, true, 0)?,
+            StmtKind::Continue(levels, at) => self.jump_out(e, *levels, false, *at)?,
             StmtKind::Return(..) if e.returns_ref && !e.tries.is_empty() => {
                 return self.refuse(e, "a return by reference from inside a try statement");
             }
@@ -4309,8 +5250,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     e.at_line(s.line);
                     e.emit(Op::ReturnRef(place));
                 }
-                Some(Expr::Call { name, form, args, line }) => {
-                    self.call(e, name, *form, args, *line, true)?;
+                Some(Expr::Call { name, form, args, line, ends }) => {
+                    self.call(e, name, *form, args, (*line, *ends), true)?;
                     e.at_line(s.line);
                     e.emit(Op::ReturnCall);
                 }
@@ -4320,13 +5261,23 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     e.emit(Op::ReturnCall);
                 }
                 // PHP returns the value, and notices.
+                Some(x) if no_variable(x) => {
+                    self.expr(e, x)?;
+                    e.at_line(s.line);
+                    e.emit(Op::ReturnTemp);
+                }
                 Some(x) => {
                     self.expr(e, x)?;
                     e.at_line(s.line);
-                    e.emit(Op::Refuse(NON_VARIABLE_RETURNED));
+                    e.emit(Op::Refuse(
+                        "a property or a method's result returned by reference",
+                    ));
                 }
                 None => {
-                    e.emit(Op::Refuse(NON_VARIABLE_RETURNED));
+                    let null = self.lit(Lit::Null);
+                    e.emit(Op::Lit(null));
+                    e.at_line(s.line);
+                    e.emit(Op::ReturnTemp);
                 }
             },
             StmtKind::Return(x, at) => {
@@ -4603,35 +5554,33 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
     /// Leaves the loops from the `floor`th on and the try statements inside them, innermost
     /// first: a foreach's walk popped, a switch's subject popped, each `finally` passed run, and
     /// a `finally` left while it runs given up. Where `value`, a return's value lies on top of the
-    /// stack, and only the loops inside the outermost try statement whose `finally` it passes are
-    /// left: the return lets go of the rest.
+    /// stack, under it each switch's subject is popped, and every loop is left before the return
+    /// lets go of the call's variables.
     fn leave_tries(&mut self, e: &mut Emitter, floor: usize, value: bool) {
-        let acts = |t: &TryCtx| t.part == TryPart::Finally || t.finally;
         let tries: Vec<TryCtx> = e.tries.iter().copied().filter(|t| t.loops >= floor).collect();
-        let loop_floor = match value {
-            true => match tries.iter().find(|t| acts(t)) {
-                Some(t) => t.loops,
-                None => return,
-            },
-            false => floor,
-        };
+        let loop_floor = floor;
         let (mut ti, mut l) = (tries.len(), e.loops.len());
+        let mut left: Vec<u32> = Vec::new();
         loop {
             if ti > 0 && tries[ti - 1].loops >= l {
                 ti -= 1;
                 let t = tries[ti];
                 if t.part == TryPart::Finally {
-                    e.emit(Op::FastDiscard(t.region));
+                    let at = e.emit(Op::FastDiscard(t.region));
+                    e.code.left.extend(left.iter().map(|&r| (at as u32, r)));
                 } else if t.finally {
                     let at = e.emit(Op::FastCall {
                         to: 0,
                         region: t.region,
                         value,
                     });
+                    e.code.left.extend(left.iter().map(|&r| (at as u32, r)));
                     e.fast_calls.push((t.region, at));
                 }
+                left.push(t.region);
             } else if l > loop_floor {
                 l -= 1;
+                let from = e.here();
                 match e.loops[l].kind {
                     LoopKind::Foreach => {
                         e.emit(Op::PopIter);
@@ -4645,21 +5594,46 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     }
                     LoopKind::Plain => {}
                 }
+                for at in from..e.here() {
+                    e.code.left.extend(left.iter().map(|&r| (at, r)));
+                }
             } else {
                 break;
             }
         }
     }
 
-    /// `break n` or `continue n`: the loops and try statements left are left, then the jump.
-    fn jump_out(&mut self, e: &mut Emitter, levels: u32, is_break: bool) -> Result<(), Refusal> {
+    /// `break n` or `continue n`, its keyword at `at` (a place in the page's source): the loops
+    /// and try statements left are left, then the jump.
+    fn jump_out(
+        &mut self,
+        e: &mut Emitter,
+        levels: u32,
+        is_break: bool,
+        at: usize,
+    ) -> Result<(), Refusal> {
         let n = levels as usize;
         if n > e.loops.len() {
             return self.refuse(e, "break or continue outside as many loops");
         }
         let target = e.loops.len() - n;
+        let mut is_break = is_break;
         if !is_break && e.loops[target].kind == LoopKind::Switch {
-            return self.refuse(e, "continue targeting a switch, which PHP warns about");
+            // PHP warns that it breaks out of the switch, and names a level outside it.
+            let level = |word: &str, n: usize| match n {
+                1 => format!("\"{word}\""),
+                n => format!("\"{word} {n}\""),
+            };
+            let mut text = format!(
+                "{} targeting switch is equivalent to {}",
+                level("continue", n),
+                level("break", n)
+            );
+            if target > 0 {
+                text = format!("{text}. Did you mean to use {}?", level("continue", n + 1));
+            }
+            crate::said::note(When::Compiling, at, E_COMPILE_WARNING, text.into_bytes(), e.line);
+            is_break = true;
         }
         if e.tries.iter().any(|t| t.loops > target && t.part == TryPart::Finally) {
             return self.refuse(e, "a break or continue out of a finally block, which PHP rejects");
@@ -4789,8 +5763,15 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
         append_ok: bool,
     ) -> Result<u32, Refusal> {
         let mut props = 0u32;
+        let late = std::mem::take(&mut self.late);
         for (n, k) in keys.iter().rev().enumerate() {
+            // The outermost key put in later, and a null in its stead until then.
+            let later = late && n + 1 == keys.len();
             match k {
+                Step::Key(Some(_)) if later => {
+                    let l = self.lit(Lit::Null);
+                    e.emit(Op::Lit(l));
+                }
                 Step::Key(Some(k)) => self.expr(e, k)?,
                 Step::Key(None) if n + 1 == keys.len() && append_ok => {}
                 Step::Key(None) => return self.refuse(e, "[] outside an assignment"),
@@ -4799,7 +5780,12 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                         return self.refuse(e, LONG_PLACE);
                     }
                     props |= 1 << n;
-                    self.member(e, name)?;
+                    if later {
+                        let l = self.lit(Lit::Null);
+                        e.emit(Op::Lit(l));
+                    } else {
+                        self.member(e, name)?;
+                    }
                 }
             }
         }
@@ -4950,12 +5936,39 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 e.emit(Op::ListEnd { keep: true });
                 Ok(())
             }
-            // PHP gives a notice and destructures the value.
-            Expr::Call { .. } => {
+            // A call that returns by reference is the list's source; any other's value PHP
+            // destructures, each place bound by reference given a reference of its own with a
+            // notice.
+            Expr::Call { .. } | Expr::CallValue { .. }
+                if pattern.places.iter().flatten().all(|p| matches!(p.target, Target::Place(_))) =>
+            {
+                match value {
+                    Expr::Call { name, form, args, line: at, ends } => {
+                        self.call(e, name, *form, args, (*at, *ends), true)?;
+                    }
+                    Expr::CallValue { callee, args, line: at } => {
+                        self.call_value(e, callee, args, *at, true)?;
+                    }
+                    _ => unreachable!("a call"),
+                }
+                e.at_line(line);
+                let by_value = e.emit(Op::ListOfCall(0));
+                self.unpack_ref(e, pattern)?;
+                e.at_line(line);
+                e.emit(Op::ListEnd { keep: true });
+                let done = e.emit(Op::Jump(0));
+                let here = e.here();
+                e.patch(by_value, here);
+                self.unpack_temp(e, pattern)?;
+                let here = e.here();
+                e.patch(done, here);
+                Ok(())
+            }
+            Expr::Call { .. } | Expr::CallValue { .. } => {
                 self.expr(e, value)?;
                 e.at_line(line);
                 e.emit(Op::Refuse(
-                    "a list bound by reference to a call's value, which PHP gives a notice for",
+                    "a list holding a list bound by reference to a call's value, which PHP gives notices for",
                 ));
                 Ok(())
             }
@@ -4965,6 +5978,34 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 "a list bound by reference to a value that is not a place, which PHP refuses",
             ),
         }
+    }
+
+    /// The places of a list with no list inside it read from the value on the stack, which stays
+    /// there: each bound by reference to a reference of its own holding its element, or read by
+    /// value.
+    fn unpack_temp(&mut self, e: &mut Emitter, pattern: &Pattern<'_>) -> Result<(), Refusal> {
+        let mut index = 0;
+        for place in &pattern.places {
+            let Some(place) = place else {
+                index += 1;
+                continue;
+            };
+            let Target::Place(x) = &place.target else {
+                unreachable!("a list with no list inside it")
+            };
+            self.list_key(e, place.key.as_ref(), &mut index)?;
+            e.at_line(pattern.line);
+            if place.by_ref.is_some() {
+                e.emit(Op::ListTemp);
+                let to = self.path(e, x, true)?;
+                e.at_line(pattern.line);
+                e.emit(Op::ListBind(to));
+            } else {
+                e.emit(Op::ListGet);
+                self.put(e, x, pattern.line)?;
+            }
+        }
+        Ok(())
     }
 
     /// The places of a list read by value from the value on the stack, which stays there.
@@ -5087,14 +6128,15 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
     /// A call: its function found, then its arguments. Where `want_ref`, the cell the call
     /// returns by reference is kept for the next instruction. The function is named by its full
     /// name, `name` written in the current namespace as `form`; an unqualified name in a
-    /// namespace names the namespace's function, or else the global one.
+    /// namespace names the namespace's function, or else the global one. `ends` is the line the
+    /// last argument ends on where it is a value as written.
     fn call(
         &mut self,
         e: &mut Emitter,
         name: &[u8],
         form: Form,
         args: &[Expr<'_>],
-        line: u32,
+        (line, ends): (u32, u32),
         want_ref: bool,
     ) -> Result<(), Refusal> {
         if in_prelude()
@@ -5120,6 +6162,54 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             e.emit(Op::Exit(!args.is_empty()));
             return Ok(());
         }
+        // `assert()`, unqualified anywhere or fully qualified, is PHP's own: skipped with its
+        // arguments where `zend.assertions` runs no assertion, and refused where it runs one
+        // whose description whp does not write back as PHP does.
+        if matches!(form, Form::Fully | Form::Unqualified)
+            && name.eq_ignore_ascii_case(b"assert")
+            && !in_prelude()
+            && !matches!(args, [Expr::Fcc(_)])
+        {
+            e.at_line(line);
+            if let [Expr::Spread(..)] = args {
+                return self.refuse(
+                    e,
+                    "assert() given its assertion unpacked, after which PHP cannot compile its \
+                     description",
+                );
+            }
+            let skip = e.emit(Op::AssertSkip(0));
+            let refused = match args.last() {
+                Some(Expr::Refused { what, .. }) => Some(*what),
+                Some(Expr::Named { value, .. }) => match &**value {
+                    Expr::Refused { what, .. } => Some(*what),
+                    _ => None,
+                },
+                _ => None,
+            };
+            match refused {
+                Some(what) => {
+                    e.emit(Op::Refuse(what));
+                }
+                None => self.call_named(e, name, form, args, (line, ends), want_ref)?,
+            }
+            let end = e.here();
+            e.patch(skip, end);
+            return Ok(());
+        }
+        self.call_named(e, name, form, args, (line, ends), want_ref)
+    }
+
+    /// A call of a function by its name, once the calls whp compiles otherwise are set aside.
+    fn call_named(
+        &mut self,
+        e: &mut Emitter,
+        name: &[u8],
+        form: Form,
+        args: &[Expr<'_>],
+        (line, ends): (u32, u32),
+        want_ref: bool,
+    ) -> Result<(), Refusal> {
         // `call_user_func()` and `call_user_func_array()` call their callable as a call of a
         // value is made, its arguments passed by value.
         let plain = |x: &Expr<'_>| !matches!(x, Expr::Spread(..) | Expr::Named { .. } | Expr::Fcc(_));
@@ -5179,8 +6269,43 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
             e.emit(Op::MakeFcc);
             return Ok(());
         }
-        self.args(e, args)?;
-        e.at_line(line);
+        match own_instruction(name, form, global, args) {
+            None => {
+                self.args(e, args)?;
+                e.at_line(line);
+            }
+            // A call PHP makes as an instruction of its own reads each variable passed to it as
+            // the instruction runs, after the other arguments: on the line its last argument
+            // leaves for one that answers alone, on the call's own for one that runs as a call.
+            Some(alone) => {
+                let mut late = Vec::new();
+                for (at, a) in args.iter().enumerate() {
+                    match a {
+                        Expr::Var(v, l)
+                            if !is_this(a) && *v != GLOBALS && !SUPERGLOBALS.contains(v) =>
+                        {
+                            e.at_line(*l);
+                            let null = self.lit(Lit::Null);
+                            e.emit(Op::Lit(null));
+                            late.push((at, a));
+                        }
+                        a => self.arg(e, at as u32, a)?,
+                    }
+                }
+                e.at_line(ends);
+                let at_line = if alone { e.line } else { line };
+                for (at, a) in late {
+                    let place = self.place(e, a)?;
+                    e.at_line(at_line);
+                    e.emit(Op::LateArg {
+                        n: at as u32,
+                        place,
+                        back: (args.len() - at) as u32,
+                    });
+                }
+                e.at_line(at_line);
+            }
+        }
         let at = e.emit(Op::Call {
             name: n,
             argc: args.len() as u32,
@@ -5360,6 +6485,14 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
     /// The argument `a` at position `at`, [`NAMED`] for the named argument being passed.
     fn arg(&mut self, e: &mut Emitter, at: u32, a: &Expr<'_>) -> Result<(), Refusal> {
         match a {
+            // A pipe's value, passed to the call on its right.
+            Expr::Piped { raise, line } => {
+                e.at_line(*line);
+                if *raise > 0 {
+                    e.emit(Op::Raise(*raise));
+                }
+                e.emit(Op::PipeArg);
+            }
             // `$GLOBALS` whole is a copy, which PHP passes by value and throws for by
             // reference.
             a if is_globals(a) => {
@@ -5373,12 +6506,19 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 e.at_line(*l);
                 e.emit(Op::Arg { n: at, place });
             }
-            Expr::Call { name, form, args, line } => {
-                self.call(e, name, *form, args, *line, true)?;
+            Expr::Call { name, form, args, line, ends } => {
+                self.call(e, name, *form, args, (*line, *ends), true)?;
                 e.emit(Op::ArgCall(at));
             }
             Expr::CallValue { callee, args, line } => {
                 self.call_value(e, callee, args, *line, true)?;
+                e.emit(Op::ArgCall(at));
+            }
+            // A method's call keeps the cell it returns by reference for the argument after it.
+            Expr::MethodCall { args, .. } | Expr::StaticCall { args, .. }
+                if !a.nullsafe_chain() && !matches!(args.as_slice(), [Expr::Fcc(_)]) =>
+            {
+                self.expr(e, a)?;
                 e.emit(Op::ArgCall(at));
             }
             // A property, or an element of one, is read where the function takes it by
@@ -5702,6 +6842,9 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 Then::Bin(op, a, b, line) => {
                     self.expr(e, b)?;
                     e.at_line(line);
+                    if op == BinOp::Concat && nan_folded(a, b) {
+                        return self.refuse(e, NAN_FOLDED);
+                    }
                     match operand_order(op, a, b) {
                         Order::AsWritten => {}
                         Order::Swapped => {
@@ -5766,6 +6909,31 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
     /// than the page's code.
     fn expr_node(&mut self, e: &mut Emitter, x: &Expr<'_>) -> Result<(), Refusal> {
         match x {
+            // The value first, then the callable, then the call: a first-class callable on the
+            // right is called directly, given the value, making no closure.
+            Expr::Pipe {
+                value,
+                call,
+                direct,
+                line,
+            } => {
+                self.expr(e, value)?;
+                self.expr(e, call)?;
+                if !direct {
+                    e.at_line(*line);
+                    e.emit(Op::PipeValue);
+                    e.emit(Op::CallValue {
+                        argc: 1,
+                        want_ref: false,
+                    });
+                }
+            }
+            Expr::Piped { raise, line } => {
+                e.at_line(*line);
+                if *raise > 0 {
+                    e.emit(Op::Raise(*raise));
+                }
+            }
             Expr::ObjectCast(a, line) => {
                 self.expr(e, a)?;
                 e.at_line(*line);
@@ -5816,6 +6984,13 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 let spec = self.class_spec(e, class)?;
                 if let ClassRef::Dynamic(c) = class {
                     self.expr(e, c)?;
+                    // PHP finds the class before it reads a variable naming the method.
+                    if let MemberName::Dynamic(n) = name
+                        && matches!(**n, Expr::Var(..))
+                    {
+                        e.at_line(*line);
+                        e.emit(Op::CheckClass);
+                    }
                 }
                 let (name, spelled) = match name {
                     MemberName::Named(n) => {
@@ -6042,7 +7217,8 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 form,
                 args,
                 line,
-            } => self.call(e, name, *form, args, *line, false)?,
+                ends,
+            } => self.call(e, name, *form, args, (*line, *ends), false)?,
             Expr::Unary(UnOp::Silence, a, line) => {
                 e.at_line(*line);
                 e.emit(Op::Silence);
@@ -6080,8 +7256,20 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                         e.emit(Op::Store(n));
                     }
                     _ => {
-                        let place = self.path(e, place, true)?;
+                        let late = late_key(place, value);
+                        self.late = late.is_some();
+                        let path = self.path(e, place, true);
+                        self.late = false;
+                        let place = path?;
                         self.expr(e, value)?;
+                        if let Some((name, l)) = late {
+                            let was = e.line;
+                            e.at_line(l);
+                            let n = self.var(e, name)?;
+                            e.emit(Op::Load(n));
+                            e.emit(Op::Put(1));
+                            e.at_line(was);
+                        }
                         e.emit(Op::StoreDim(place));
                     }
                 }
@@ -6096,10 +7284,11 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                     form,
                     args,
                     line: at,
+                    ends,
                 } = &**source
                 {
                     let place = self.place(e, place)?;
-                    self.call(e, name, *form, args, *at, true)?;
+                    self.call(e, name, *form, args, (*at, *ends), true)?;
                     e.at_line(*line);
                     e.emit(Op::BindReturned(place));
                     return Ok(());
@@ -6494,6 +7683,31 @@ fn is_this(x: &Expr<'_>) -> bool {
     matches!(x, Expr::Var(b"this", _))
 }
 
+/// Whether PHP makes the call of `name`, written as `form` (`global` where it names the global
+/// function as written), with `args`, an instruction that reads its variables itself, as
+/// [`crate::builtins::own_instruction`] says. One that answers alone is made only where the name
+/// is known as the page compiles, one that runs as a call also by an unqualified name in a
+/// namespace; neither for a spread, a named argument, or `in_array` given an array of values
+/// as written.
+fn own_instruction(name: &[u8], form: Form, global: bool, args: &[Expr<'_>]) -> Option<bool> {
+    if in_prelude()
+        || args
+            .iter()
+            .any(|a| matches!(a, Expr::Spread(..) | Expr::Named { .. } | Expr::Fcc(_)))
+    {
+        return None;
+    }
+    let key = name.to_ascii_lowercase();
+    if key == b"in_array" && args.get(1).is_some_and(crate::parse::written) {
+        return None;
+    }
+    match crate::builtins::own_instruction(&key, args.len())? {
+        true if global => Some(true),
+        false if global || form == Form::Unqualified => Some(false),
+        _ => None,
+    }
+}
+
 /// Whether a place through a property starts where the body `e` compiles can name it as a
 /// place: at a variable, `$this` in a method that is not static, `$$name`, a static property, or
 /// `$GLOBALS[k]`.
@@ -6719,8 +7933,10 @@ fn fits_return(
     use crate::types::within;
     let untyped = |r: Returns| matches!(r, Returns::Untyped | Returns::WillChange);
     match &g.ret {
-        // A return type declared narrows or stays; one left out is `mixed`, which only
-        // `#[\ReturnTypeWillChange]` lets a type narrow without.
+        // A return type declared narrows or stays, and is never left out, even where it is
+        // `mixed`; one left out is `mixed`, which only `#[\ReturnTypeWillChange]` lets a type
+        // narrow without.
+        Some(_) if f.ret.is_none() && untyped(f.returns) => false,
         Some(theirs) => within(f.ret.as_ref(), Some(theirs), this, is_a) == Some(true),
         None => {
             untyped(g.returns)
@@ -6770,14 +7986,96 @@ struct Took<'d, 'w> {
     method: &'d crate::parse::Method<'w>,
     name: Box<[u8]>,
     vis: Visibility,
+    /// Whether the class takes it final: declared so, or taken `as final`.
+    fin: bool,
 }
 
 /// Why a class's traits give it nothing.
-enum Composing {
+enum Composing<'d, 'w> {
     /// A trait the page does not declare: PHP looks for it when the statement runs.
     Missing,
     /// One PHP rejects or throws for as it links the class.
     Rejected(&'static str),
+    /// A trait's method that does not fit the abstract one of another trait it stands for: the
+    /// abstract one, then the one with a body, each with the trait that declares it.
+    #[allow(clippy::type_complexity)]
+    Unfit(
+        (&'w [u8], &'d crate::parse::Method<'w>),
+        (&'w [u8], &'d crate::parse::Method<'w>),
+    ),
+}
+
+/// Whether method `m`, with a body, may stand for abstract method `a`, as written: yes where the
+/// two declare the same; no where `m` takes fewer parameters than `a`, needs more than `a`
+/// gives, or differs in being static; none where whp cannot tell.
+fn stands_for(m: &crate::parse::Method<'_>, a: &crate::parse::Method<'_>) -> Option<bool> {
+    if m.modifiers.is_static != a.modifiers.is_static {
+        return Some(false);
+    }
+    if same_signature(m, a) {
+        return Some(true);
+    }
+    let required = m.params.iter().filter(|p| p.param.default.is_none() && !p.param.variadic).count();
+    if m.params.len() < a.params.len() || required > a.params.len() {
+        return Some(false);
+    }
+    None
+}
+
+/// The signature of method `m` as written in a class or a trait, named in class `owner`, as
+/// PHP's messages print it, its types read in class `class`: none where whp does not know how
+/// PHP prints a part of it.
+fn written_signature(owner: &[u8], m: &crate::parse::Method<'_>, class: &[u8]) -> Option<Vec<u8>> {
+    let scope = crate::types::Scope {
+        class: Some(class),
+        parent: None,
+        prop: false,
+    };
+    let mut out = Vec::new();
+    if m.by_ref.is_some() {
+        out.extend_from_slice(b"& ");
+    }
+    out.extend_from_slice(owner);
+    out.extend_from_slice(b"::");
+    out.extend_from_slice(m.name);
+    out.push(b'(');
+    // A default before a parameter the call must give PHP does not print.
+    let required = m
+        .params
+        .iter()
+        .rposition(|p| p.param.default.is_none() && !p.param.variadic)
+        .map_or(0, |n| n + 1);
+    for (k, p) in m.params.iter().enumerate() {
+        let p = &p.param;
+        let p_default = p.default.as_ref().filter(|_| k >= required);
+        if k > 0 {
+            out.extend_from_slice(b", ");
+        }
+        if let Some(t) = &p.ty {
+            out.extend_from_slice(&crate::types::declared(t, true, scope).ok()?.shown());
+            out.push(b' ');
+        }
+        if p.by_ref.is_some() {
+            out.push(b'&');
+        }
+        if p.variadic {
+            out.extend_from_slice(b"...");
+        }
+        if !p.name.starts_with(b"$") {
+            out.push(b'$');
+        }
+        out.extend_from_slice(p.name);
+        if let Some(d) = p_default {
+            out.extend_from_slice(b" = ");
+            out.extend_from_slice(&default_shown(d, p.default_names)?);
+        }
+    }
+    out.push(b')');
+    if let Some(t) = &m.returns {
+        out.extend_from_slice(b": ");
+        out.extend_from_slice(&crate::types::declared(t, false, scope).ok()?.shown());
+    }
+    Some(out)
 }
 
 /// What a class is refused as when it uses a class or an interface as a trait.
@@ -6792,7 +8090,7 @@ fn compose<'d, 'w>(
     uses: &[&crate::parse::TraitUse<'_>],
     own: &[&[u8]],
     depth: u32,
-) -> Result<Taken<'d, 'w>, Composing> {
+) -> Result<Taken<'d, 'w>, Composing<'d, 'w>> {
     use crate::parse::TraitRule;
     if depth > CONST_DEPTH {
         return Err(Composing::Rejected(
@@ -6825,6 +8123,7 @@ fn compose<'d, 'w>(
                         method: x,
                         name: x.name.into(),
                         vis: x.modifiers.visibility.unwrap_or(Visibility::Public),
+                        fin: x.modifiers.is_final,
                     });
                 }
                 Member::Property(_) | Member::Const(_) => given.members.push((t.name, m)),
@@ -6899,12 +8198,14 @@ fn compose<'d, 'w>(
     for (p, (t, given)) in per.iter().enumerate() {
         for x in &given.methods {
             let mut vis = x.vis;
+            let mut fin = x.fin;
             for r in &rules {
                 let TraitRule::Alias {
                     trait_name,
                     method,
                     visibility,
                     alias,
+                    modifier,
                 } = r
                 else {
                     continue;
@@ -6914,18 +8215,24 @@ fn compose<'d, 'w>(
                 {
                     continue;
                 }
+                // `as final` makes the method the class takes final.
+                let made_final = matches!(modifier, Some((crate::lex::Kw::Final, _)));
                 match alias {
                     Some(a) => out.methods.push(Took {
                         name: (*a).into(),
                         vis: visibility.unwrap_or(x.vis),
+                        fin: x.fin || made_final,
                         ..x.clone()
                     }),
-                    None => vis = visibility.unwrap_or(vis),
+                    None => {
+                        vis = visibility.unwrap_or(vis);
+                        fin |= made_final;
+                    }
                 }
             }
             let lower = x.name.to_ascii_lowercase();
             if !excluded.iter().any(|(q, m)| *q == p && *m == lower) {
-                out.methods.push(Took { vis, ..x.clone() });
+                out.methods.push(Took { vis, fin, ..x.clone() });
             }
         }
         out.members.extend(given.members.iter().copied());
@@ -6939,11 +8246,30 @@ fn compose<'d, 'w>(
         }
         match kept.iter().position(|k| k.name.eq_ignore_ascii_case(&x.name)) {
             None => kept.push(x),
-            Some(n) => match (kept[n].method.body.is_some(), x.method.body.is_some()) {
-                (true, true) => return Err(rejected()),
-                (false, true) => kept[n] = x,
-                _ => {}
-            },
+            Some(n) => {
+                // The one with a body must fit the abstract one it stands for.
+                let pair = match (kept[n].method.body.is_some(), x.method.body.is_some()) {
+                    (true, true) => return Err(rejected()),
+                    (false, true) => Some((&x, &kept[n])),
+                    (true, false) => Some((&kept[n], &x)),
+                    (false, false) => None,
+                };
+                if let Some((concrete, abstract_one)) = pair {
+                    match stands_for(concrete.method, abstract_one.method) {
+                        Some(true) => {}
+                        Some(false) => {
+                            return Err(Composing::Unfit(
+                                (abstract_one.from, abstract_one.method),
+                                (concrete.from, concrete.method),
+                            ));
+                        }
+                        None => return Err(Composing::Rejected(TRAIT_ABSTRACT)),
+                    }
+                }
+                if !kept[n].method.body.is_some() && x.method.body.is_some() {
+                    kept[n] = x;
+                }
+            }
         }
     }
     out.methods = kept;
@@ -6984,6 +8310,75 @@ fn prop_rejected(m: &Modifiers, ty: Option<&TypeDecl<'_>>, class_readonly: bool)
 /// What a method meets that takes the place of a trait's abstract method declaring other types.
 const TRAIT_ABSTRACT: &str =
     "a method in place of a trait's abstract method that declares other types or parameters";
+
+/// Whether a value of type `sub` may not stand where `sup` is declared whatever classes they
+/// name: `sup` is not `mixed`, and `sub` takes one of PHP's own kinds `sup` takes no part of, or
+/// names a class where `sup` takes none, nor `object` nor `callable`.
+fn apart(sub: &Declared, sup: &Declared) -> bool {
+    use crate::types::{ARRAY, BOOL, FALSE, FLOAT, INT, MIXED, NULL, OBJECT, STATIC, STRING, TRUE};
+    if sup.has(MIXED) {
+        return false;
+    }
+    let covers = |k: u16| match k {
+        TRUE | FALSE => sup.has(k | BOOL),
+        INT => sup.has(INT | FLOAT),
+        _ => sup.has(k),
+    };
+    let kinds = [INT, FLOAT, STRING, BOOL, TRUE, FALSE, NULL, ARRAY];
+    let classes = |d: &Declared| !d.classes.is_empty() || !d.groups.is_empty() || d.has(STATIC);
+    kinds.iter().any(|&k| sub.has(k) && !covers(k))
+        || (classes(sub) && !classes(sup) && !sup.has(OBJECT | crate::types::CALLABLE))
+}
+
+/// A parameter's default `d` as PHP's messages print it in a signature, `names` where it names a
+/// constant: none where whp does not know how PHP prints it.
+fn default_shown(d: &Expr<'_>, names: bool) -> Option<Vec<u8>> {
+    let number = |d: &Expr<'_>| -> Option<Vec<u8>> {
+        match d {
+            Expr::Int(n) => Some(n.to_string().into_bytes()),
+            Expr::Float(x) => {
+                let mut out = Vec::new();
+                crate::print::echo(*x, &mut out);
+                Some(out)
+            }
+            _ => None,
+        }
+    };
+    if names {
+        return match d {
+            Expr::ConstName { name, .. } => Some(name.strip_prefix(b"\\").unwrap_or(name).to_vec()),
+            Expr::ClassConst {
+                class,
+                name: MemberName::Named(n),
+                ..
+            } => {
+                let class: &[u8] = match class {
+                    ClassRef::SelfClass => b"self",
+                    ClassRef::Parent => b"parent",
+                    ClassRef::Static => b"static",
+                    _ => return None,
+                };
+                Some([class, b"::", n].concat())
+            }
+            _ => None,
+        };
+    }
+    match d {
+        Expr::Null => Some(b"null".to_vec()),
+        Expr::Bool(b) => Some(if *b { b"true".to_vec() } else { b"false".to_vec() }),
+        Expr::Int(_) | Expr::Float(_) => number(d),
+        Expr::Unary(UnOp::Neg, a, _) => number(a).map(|n| [&b"-"[..], &n].concat()),
+        Expr::Line(n) => Some(n.to_string().into_bytes()),
+        Expr::Str(s) if !s.iter().any(|&b| b == b'\'' || b == b'\\') => {
+            let cut = s.len() > 10;
+            let shown = &s[..s.len().min(10)];
+            Some([&b"'"[..], shown, if cut { b"..." } else { b"" }, b"'"].concat())
+        }
+        Expr::Array(items, _, _) if items.is_empty() => Some(b"[]".to_vec()),
+        Expr::Array(..) => Some(b"[...]".to_vec()),
+        _ => None,
+    }
+}
 
 /// Whether two methods declare the same parameters, by reference or not, with the same types and
 /// defaults or none, and the same return type, as written.
@@ -7159,11 +8554,9 @@ fn short_name(full: &[u8]) -> &[u8] {
     &full[at..]
 }
 
-/// What PHP says first as it compiles class `c` by itself, needing no other class, and its
-/// line: a fatal error, a warning or a deprecation.
+/// What PHP rejects first as it compiles class `c` by itself, needing no other class, and its
+/// line. The warnings it prints on the way are noted.
 fn own_error(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
-    const WARNING: &str = "a warning PHP prints";
-    const DEPRECATION: &str = "a deprecation PHP prints";
     let rejected = |line: u32| Some((REJECTED, line));
     let kind = c.kind;
     if RESERVED.contains(&short_name(c.name).to_ascii_lowercase().as_slice()) {
@@ -7309,28 +8702,141 @@ fn own_error(c: &crate::parse::Class<'_>) -> Option<(&'static str, u32)> {
                         return rejected(p.param.line);
                     }
                 }
+                let at = crate::said::place(m.name);
+                let warns = |text: Vec<u8>| {
+                    crate::said::note(When::Compiling, at, E_COMPILE_WARNING, text, line);
+                };
                 if md.is_final && vis == Visibility::Private && key != b"__construct" {
-                    return Some((WARNING, line));
+                    warns(
+                        b"Private methods cannot be final as they are never overridden by other \
+                          classes"
+                            .to_vec(),
+                    );
                 }
                 if vis != Visibility::Public
                     && key != b"__clone"
                     && MAGIC_SHAPES.iter().any(|s| *s.0 == *key)
                 {
-                    return Some((WARNING, line));
-                }
-                let mut optional = false;
-                for p in &m.params {
-                    if p.param.default.is_some() {
-                        optional = true;
-                    } else if optional && !p.param.variadic {
-                        return Some((DEPRECATION, line));
-                    }
+                    warns(
+                        [
+                            &b"The magic method "[..],
+                            c.name,
+                            b"::",
+                            m.name,
+                            b"() must have public visibility",
+                        ]
+                        .concat(),
+                    );
                 }
                 methods.push(key);
             }
         }
     }
     None
+}
+
+/// The type each parameter declares, in `scope`, where it declares one whp reads.
+fn param_types(given: &[&Param<'_>], scope: crate::types::Scope<'_>) -> Vec<Option<Declared>> {
+    given
+        .iter()
+        .map(|p| p.ty.as_ref().and_then(|t| crate::types::declared(t, true, scope).ok()))
+        .collect()
+}
+
+/// The last parameter a call must pass: the last with no default that is not variadic.
+fn last_required(given: &[&Param<'_>]) -> Option<usize> {
+    given.iter().rposition(|p| p.default.is_none() && !p.variadic)
+}
+
+/// Whether PHP marks parameter `p`, of type `t`, nullable as it compiles it: its default is null
+/// and its type holds no null.
+fn implicitly_nullable(p: &Param<'_>, t: Option<&Declared>) -> bool {
+    match (t, &p.default) {
+        (Some(t), Some(d)) => crate::types::implicitly_nullable(t, d, p.default_names),
+        _ => false,
+    }
+}
+
+/// Notes what PHP deprecates in the signature of the function or method it shows as `shown`,
+/// each parameter's in order, its declared types `types`: a parameter it marks nullable, and an
+/// optional one before the last required one, which it takes as required.
+fn signature_says(shown: &[u8], given: &[&Param<'_>], types: &[Option<Declared>]) {
+    let last = last_required(given);
+    for (n, p) in given.iter().enumerate() {
+        if p.variadic || p.default.is_none() {
+            continue;
+        }
+        let text = if implicitly_nullable(p, types[n].as_ref()) {
+            [
+                shown,
+                b"(): Implicitly marking parameter $",
+                p.name,
+                b" as nullable is deprecated, the explicit nullable type must be used instead",
+            ]
+            .concat()
+        } else if let Some(r) = last.filter(|&r| r > n) {
+            [
+                shown,
+                b"(): Optional parameter $",
+                p.name,
+                b" declared before required parameter $",
+                given[r].name,
+                b" is implicitly treated as a required parameter",
+            ]
+            .concat()
+        } else {
+            continue;
+        };
+        crate::said::note(When::Compiling, crate::said::place(p.name), E_DEPRECATED, text, p.line);
+    }
+}
+
+/// Notes PHP's deprecation of `_` as the name of class, interface, trait or enum `c`, in any
+/// namespace, at its keyword's line.
+fn underscore_says(c: &crate::parse::Class<'_>) {
+    if c.name.rsplit(|&b| b == b'\\').next() != Some(b"_") {
+        return;
+    }
+    let kind: &[u8] = match c.kind {
+        ClassKind::Class => b"a class",
+        ClassKind::Interface => b"an interface",
+        ClassKind::Trait => b"a trait",
+        ClassKind::Enum => b"an enum",
+    };
+    let text = [b"Using \"_\" as ", kind, b" name is deprecated since 8.4"].concat();
+    crate::said::note(When::Compiling, crate::said::place(c.name), E_DEPRECATED, text, c.keyword);
+}
+
+/// Notes what PHP deprecates in the signatures of trait `c`'s methods as it compiles the trait,
+/// whether or not a class takes them.
+fn trait_says(c: &crate::parse::Class<'_>) {
+    let scope = crate::types::Scope {
+        class: Some(c.name),
+        parent: None,
+        prop: false,
+    };
+    for m in &c.members {
+        if let Member::Method(m) = m {
+            let given: Vec<&Param<'_>> = m.params.iter().map(|p| &p.param).collect();
+            let shown = [c.name, b"::", m.name].concat();
+            signature_says(&shown, &given, &param_types(&given, scope));
+            // And of the closures in its body, each named by where it is.
+            let within = [&shown[..], b"()"].concat();
+            let mut left: Vec<(Vec<u8>, &crate::parse::Closure<'_>)> = m
+                .body
+                .iter()
+                .flat_map(|b| crate::tree::closures(b))
+                .map(|k| (within.clone(), k))
+                .collect();
+            while let Some((within, k)) = left.pop() {
+                let name = [&b"{closure:"[..], &within, b":", k.line.to_string().as_bytes(), b"}"]
+                    .concat();
+                let given: Vec<&Param<'_>> = k.params.iter().collect();
+                signature_says(&name, &given, &param_types(&given, scope));
+                left.extend(crate::tree::closures(&k.body).into_iter().map(|j| (name.clone(), j)));
+            }
+        }
+    }
 }
 
 /// What PHP says first as it compiles the page's classes by themselves, wherever they stand, in
@@ -7438,7 +8944,7 @@ fn unrun_stmt(s: &Stmt<'_>, ctx: Ctx) -> Option<(&'static str, u32)> {
     match &s.kind {
         StmtKind::Html(_)
         | StmtKind::Break(_)
-        | StmtKind::Continue(_)
+        | StmtKind::Continue(..)
         | StmtKind::Namespace { .. }
         | StmtKind::NamespaceEnd
         | StmtKind::Use(_) => None,
@@ -8043,6 +9549,11 @@ fn unrun(first: Look<'_, '_>) -> Option<(&'static str, u32)> {
                 left.extend(key.as_deref().map(Look::Expr));
             }
             Expr::YieldFrom(a, _) => left.push(Look::Expr(a)),
+            Expr::Pipe { value, call, .. } => {
+                left.push(Look::Expr(call));
+                left.push(Look::Expr(value));
+            }
+            Expr::Piped { .. } => {}
         }
     }
     None
@@ -8249,7 +9760,7 @@ fn stmt_vars<'s>(s: &Stmt<'s>, out: &mut Naming<'_, 's>) {
     match &s.kind {
         StmtKind::Html(_)
         | StmtKind::Break(_)
-        | StmtKind::Continue(_)
+        | StmtKind::Continue(..)
         | StmtKind::Namespace { .. }
         | StmtKind::NamespaceEnd
         | StmtKind::Use(_) => {}
@@ -8552,6 +10063,12 @@ fn vars<'a, 's>(first: Names<'a, 's>, out: &mut Naming<'_, 's>) {
                 left.extend(key.as_deref().map(Names::Expr));
             }
             Expr::YieldFrom(a, _) => left.push(Names::Expr(a)),
+            // The value before the callable.
+            Expr::Pipe { value, call, .. } => {
+                left.push(Names::Expr(call));
+                left.push(Names::Expr(value));
+            }
+            Expr::Piped { .. } => {}
         }
     }
 }

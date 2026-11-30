@@ -1,0 +1,5 @@
+
+Fatal error: Allowed memory size of 134217728 bytes exhausted (tried to allocate 2097152 bytes) in @@WHP_CORPUS@@/builtin_preg_match_all_set_order_past_memory.php on line 3
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_preg_match_all_set_order_past_memory.php(3): preg_match_all('/(a)(b)/', 'abababababababa...', Array, 2)
+#1 {main}

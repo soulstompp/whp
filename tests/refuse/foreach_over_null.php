@@ -1,4 +1,4 @@
 <?php
-foreach (null as $v) { // refused here
+foreach (null as $v) {
     echo $v;
 }

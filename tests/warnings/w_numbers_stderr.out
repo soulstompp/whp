@@ -1,0 +1,91 @@
+leading +: 6
+leading float: float(2.5)
+leading -: -3
+leading *: 6
+leading |: 13
+leading %: 3
+leading array_sum: 4
+leading +=: int(5)
+fraction |: 1
+fraction ~: -2
+fraction %: 1
+fraction <<: 2
+fraction-string %: 1
+fraction-string &: 1
+big-string |: 9223372036854775807
+exp-string |: -9223372036854775808
+nan |: 0
+inf |: 0
+big >>: 3883139815726120960
+neg |: 8446744073709551616
+(int) big: 7766279631452241920
+(int) nan: 0
+(int) inf: 0
+(int) -1e19: 8446744073709551616
+intval: 7766279631452241920
+settype: 7766279631452241920
+(bool) nan: bool(true)
+if nan: yes
+! nan: bool(false)
+&& nan: bool(true)
+boolval: bool(true)
+echo nan: NAN
+interpolated nan: NAN
+joined nan: NAN
+(string) nan: NAN
+strval nan: NAN
+strlen nan: 3
+sprintf nan: NAN
+print_r nan: NAN
+var_dump nan: float(NAN)
+compared nan: bool(true)
+bool(false)
+chr: A
+str_repeat: ab
+str_repeat string: abab
+key fraction: int(2)
+key big: array(1) {
+  [7766279631452241920]=>
+  string(1) "x"
+}
+key nan: array(1) {
+  [0]=>
+  string(1) "x"
+}
+key inf: array(1) {
+  [0]=>
+  string(1) "y"
+}
+isset fraction: bool(false)
+array_key_exists fraction: bool(true)
+pow: float(INF)
+float(INF)
+param int: 1
+param int string: 1
+param string: NAN
+param bool: bool(true)
+return int: 2
+property int: 3
+compound |=: 1
+compound element: 0
+++ text: b
+++ carry: Ba
+post ++: zz aaa
+++ mixed: b0a
+++ stops: a_a
+++ empty: string(1) "1"
+-- text: a
+-- empty: int(-1)
+-- null: NULL
+++ true: bool(true)
+-- false: bool(false)
+++ element: c
+-- missing: array(1) {
+  ["k"]=>
+  NULL
+}
+-- unset: NULL
+-- named: NULL
+++ property: b
+++ static: zaa
+exit next

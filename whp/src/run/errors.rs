@@ -16,12 +16,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::*;
 
 /// The levels of what a page raises, as PHP numbers them.
-pub(crate) const E_WARNING: i64 = 2;
+pub(crate) use crate::block::E_WARNING;
 pub(crate) const E_USER_ERROR: i64 = 256;
 pub(crate) const E_USER_WARNING: i64 = 512;
 pub(crate) const E_USER_NOTICE: i64 = 1024;
 pub(crate) const E_DEPRECATED: i64 = 8192;
 pub(crate) const E_USER_DEPRECATED: i64 = 16384;
+pub(crate) const E_NOTICE: i64 = 8;
 
 /// The levels `@` leaves reported: `E_ERROR`, `E_PARSE`, `E_CORE_ERROR`, `E_COMPILE_ERROR`,
 /// `E_USER_ERROR` and `E_RECOVERABLE_ERROR`.
@@ -33,6 +34,10 @@ const UNHANDLED: i64 = 1 | 4 | 16 | 32 | 64 | 128;
 
 /// The permissions PHP gives a log file it makes, its `error_log_mode`.
 const LOG_MODE: u32 = 0o644;
+
+/// What a page meets whose compiling calls the error handler before the error that stops it.
+const COMPILED_HANDLED: &str =
+    "a page whose compiling calls the error handler before PHP's compile error stops it";
 
 /// A message raised: its level, its text, and the file and line it names. The last one recorded is
 /// what `error_get_last()` gives.
@@ -128,6 +133,9 @@ pub(super) struct Errors {
     pub(super) appended: Option<Result<(), Option<i32>>>,
     /// Whether the request ended while its log waited on the host.
     done: bool,
+    /// Whether the message raised last is an `E_USER_ERROR` raised under
+    /// `fatal_error_backtraces`, whose trace PHP keeps for `error_get_last()`.
+    traced: bool,
 }
 
 /// What a page asks of what it raised, or raises.
@@ -147,6 +155,12 @@ pub(crate) enum Ask {
     GetHandler,
     /// `error_log($message, $message_type, $destination, $additional_headers)`.
     Log,
+    /// `assert($assertion, $description)`.
+    Assert,
+    /// `assert_options($option, $value)`.
+    AssertOptions,
+    /// `get_exception_handler()`.
+    ExceptionHandler,
 }
 
 /// What a call of one of these functions gives: its value, or a wait the host does first.
@@ -165,8 +179,41 @@ pub(crate) fn ask(key: &[u8]) -> Option<Ask> {
         b"restore_error_handler" => Ask::RestoreHandler,
         b"get_error_handler" => Ask::GetHandler,
         b"error_log" => Ask::Log,
+        b"assert" => Ask::Assert,
+        b"assert_options" => Ask::AssertOptions,
+        b"get_exception_handler" => Ask::ExceptionHandler,
         _ => return None,
     })
+}
+
+/// The setting each of `assert_options()`'s options reads and writes, by the option's value.
+fn assert_option(option: i64) -> Option<&'static [u8]> {
+    Some(match option {
+        1 => b"assert.active",
+        2 => b"assert.callback",
+        3 => b"assert.bail",
+        4 => b"assert.warning",
+        5 => b"assert.exception",
+        _ => return None,
+    })
+}
+
+/// A value as PHP's TypeError names it given: `true` and `false` by themselves, an object by its
+/// class.
+fn given_name(b: &Blocks, v: Value) -> String {
+    match v {
+        Value::Bool(true) => "true".into(),
+        Value::Bool(false) => "false".into(),
+        Value::Object(o) => String::from_utf8_lossy(&b.class_of(o).name).into_owned(),
+        v => type_name(v).into(),
+    }
+}
+
+/// What a failed assertion is described by: nothing, text, or a throwable thrown as itself.
+enum Description {
+    None,
+    Text(Vec<u8>),
+    Throwable(ObjRef),
 }
 
 /// The word PHP prints a message of `level` under.
@@ -304,7 +351,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// Whether the error handler takes a message of `level` now.
-    fn handles(&self, level: i64) -> bool {
+    pub(super) fn handles(&self, level: i64) -> bool {
         self.errors.current.is_some() && self.errors.mask & level != 0 && level & UNHANDLED == 0
     }
 
@@ -312,16 +359,110 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// error handler is called with it before the next instruction where it takes its level;
     /// otherwise it is reported.
     pub(super) fn raise_error(&mut self, level: i64, text: &[u8], line: u32) -> Result<(), Refusal> {
-        let (file, line): (&[u8], u32) = match self.frames.last() {
+        self.raise_noted()?;
+        self.raise_one(level, text, line)
+    }
+
+    /// Raises what the conversions met, in the order they met it, as [`Self::raise_error`] does.
+    pub(super) fn raise_noted(&mut self) -> Result<(), Refusal> {
+        for n in self.blocks.take_noted() {
+            self.raise_one(n.level, &n.text, n.line)?;
+        }
+        Ok(())
+    }
+
+    /// Raises one message, as [`Self::raise_error`] says.
+    fn raise_one(&mut self, level: i64, text: &[u8], line: u32) -> Result<(), Refusal> {
+        // A comparison callback whp checks the answers of says nothing.
+        if self.checking_above(self.frames.len() + 1) {
+            return Err(Refusal::at(callbacks::CHECKED_SPEAKS, line));
+        }
+        let (file, line): (&'static [u8], u32) = match self.frames.last() {
             Some(f) => (&f.page.path, line),
             None => (b"Unknown", 0),
         };
+        self.raise_in(level, text, file, line)
+    }
+
+    /// A run of `page` begins: what PHP said as it compiled the page is raised, in its order, in
+    /// the page's own file. PHP's server, running the page through OPcache, compiled it once, and
+    /// only the request that compiled it says it; without OPcache every run says it.
+    ///
+    /// A page PHP compiles no further than an error it raises as it compiles it compiles again on
+    /// every run, OPcache keeping nothing of it: every run says what it said before the error,
+    /// then fails with the error, its trace the calls in progress where PHP prints one. `line` is
+    /// the line of the code running that began the run.
+    pub(super) fn compiled_says(&mut self, page: &'static Page, line: u32) -> Result<(), Refusal> {
+        let once = || page.said_once.swap(true, std::sync::atomic::Ordering::Relaxed);
+        if page.fails.is_none() && (page.said.is_empty() || (self.cached(page) && once())) {
+            return Ok(());
+        }
+        let before = self.errors.due.len();
+        for s in &page.said {
+            self.raise_in(s.level, &s.text, &page.path, s.line)?;
+        }
+        let Some((how, message, at)) = &page.fails else {
+            return Ok(());
+        };
+        let mut r = Refusal::compiled(*how, message.to_vec(), *at).in_file(&page.path);
+        if self.errors.due.len() > before {
+            return Err(Refusal::at(COMPILED_HANDLED, *at).in_file(&page.path));
+        }
+        let trace = match how {
+            crate::Compiled::Traced | crate::Compiled::Linked if !self.frames.is_empty() => {
+                let t = self.fatal_traced(Refusal::fatal(Vec::new(), line), None, line);
+                match t.fatal.and_then(|f| f.at) {
+                    Some((_, _, trace)) => trace,
+                    None => return Err(r.unthrown()),
+                }
+            }
+            crate::Compiled::Traced | crate::Compiled::Linked => b"#0 {main}".to_vec(),
+            _ => Vec::new(),
+        };
+        let file: &[u8] = if *at == 0 { b"Unknown" } else { &page.path };
+        if let Some(f) = r.fatal.as_mut() {
+            f.at = Some((file.to_vec(), *at, trace));
+        }
+        Err(r)
+    }
+
+    /// A run of `page`, an included page whose frame is pushed next on `line`, begins, as
+    /// [`Machine::compiled_says`] says: the error handler is called with what PHP said as it
+    /// compiled the page before the page's first instruction, as PHP calls it while it compiles.
+    pub(super) fn included_says(&mut self, page: &'static Page, line: u32) -> Result<(), Refusal> {
+        let before = self.errors.due.len();
+        self.compiled_says(page, line)?;
+        let depth = self.frames.len() + 1;
+        for due in self.errors.due.iter_mut().skip(before) {
+            (due.1, due.2) = (depth, None);
+        }
+        Ok(())
+    }
+
+    /// Class `c` of `page` is linked as its statement runs: what PHP says as it links it is
+    /// raised by every request, PHP's server's through OPcache among them.
+    pub(super) fn linked_says(
+        &mut self,
+        page: &'static Page,
+        c: &'static Class,
+    ) -> Result<(), Refusal> {
+        for s in &c.kin.said {
+            self.raise_in(s.level, &s.text, &page.path, s.line)?;
+        }
+        Ok(())
+    }
+
+    /// The request raises a message as [`Machine::raise_error`] does, naming `file`.
+    fn raise_in(&mut self, level: i64, text: &[u8], file: &[u8], line: u32) -> Result<(), Refusal> {
         let msg = Last {
             level,
             text: text.to_vec(),
             file: file.to_vec(),
             line,
         };
+        // Every message PHP raises, taken, silenced or not reported, sets what it keeps of the
+        // last one's trace.
+        self.errors.traced = level == E_USER_ERROR && self.setting_on(b"fatal_error_backtraces");
         if self.handles(level) {
             // A variable read whose value is assigned next PHP reads and assigns in one step, so
             // the handler is called once the assignment is made, and a throw out of it follows
@@ -346,15 +487,48 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.report(msg)
     }
 
+    /// Raises the warnings PHP gives as its process starts, before the request: in no file, for
+    /// no handler, and gone from `error_get_last()` as the request begins. One not displayed is
+    /// logged, whatever `log_errors` says; with `display_startup_errors` off none is displayed.
+    pub(super) fn process_says(&mut self) -> Result<(), Refusal> {
+        for text in self.process_settings().startup_warnings() {
+            let unlogged = !self.setting_on(b"log_errors");
+            let shown = self.setting_on(b"display_startup_errors");
+            let hidden = !shown || (unlogged && self.display_errors() == Display::Off);
+            if hidden && self.level() & E_WARNING != 0 {
+                let logged =
+                    [&b"PHP Warning:  "[..], text, b" in Unknown on line 0"].concat();
+                self.log(logged, 0)?;
+            }
+            if !shown {
+                continue;
+            }
+            self.report(Last {
+                level: E_WARNING,
+                text: text.clone(),
+                file: b"Unknown".to_vec(),
+                line: 0,
+            })?;
+            self.last_error = None;
+            self.blocks.memory_last_error(None);
+        }
+        Ok(())
+    }
+
     /// Raises the warning `text` of PHP's request startup, before the page's first line: in no
-    /// file, and for no handler.
+    /// file, and for no handler; shown only where `display_startup_errors` is on as well.
     pub(super) fn raise_startup(&mut self, text: &[u8]) -> Result<(), Refusal> {
-        self.report(Last {
-            level: E_WARNING,
-            text: [&b"PHP Request Startup: "[..], text].concat(),
-            file: b"Unknown".to_vec(),
-            line: 0,
-        })
+        self.errors.traced = false;
+        let shown = self.setting_on(b"display_startup_errors");
+        self.report_shown(
+            Last {
+                level: E_WARNING,
+                text: [&b"PHP Request Startup: "[..], text].concat(),
+                file: b"Unknown".to_vec(),
+                line: 0,
+            },
+            shown,
+        )
     }
 
     /// A message under `kind` (`Warning`, `Fatal error`), raised in `file` on `line`, in the form
@@ -388,11 +562,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             return Some(Shown::Stderr(traced(out)));
         }
         Some(Shown::Page(if self.html_errors {
-            [
-                b"<br />\n<b>", kind, b"</b>:  ", text, b" in <b>", file, b"</b> on line <b>", n,
-                b"</b><br />\n",
-            ]
-            .concat()
+            traced(
+                [
+                    b"<br />\n<b>", kind, b"</b>:  ", text, b" in <b>", file, b"</b> on line <b>",
+                    n, b"</b><br />\n",
+                ]
+                .concat(),
+            )
         } else {
             traced([b"\n", kind, b": ", text, b" in ", file, b" on line ", n, b"\n"].concat())
         }))
@@ -430,10 +606,28 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.raise_error(E_WARNING, &text, line)
     }
 
+    /// Raises PHP's warning for the property at `at` not set, read.
+    pub(super) fn undefined_property(&mut self, at: At, line: u32) -> Result<(), Refusal> {
+        let (o, name) = match at {
+            At::Prop(o, n) => (o, self.blocks.bytes(n)),
+            At::Declared(o, i) => (o, &self.blocks.class_of(o).props[i as usize][..]),
+            At::Var(..) | At::Named(..) | At::Elem(..) => unreachable!("a property's place"),
+        };
+        let class = &self.blocks.class_of(o).name;
+        let mut m = b"Undefined property: ".to_vec();
+        m.extend_from_slice(&members::shown_member(class, b"::$", name));
+        self.raise_error(E_WARNING, &m, line)
+    }
+
     /// A message no handler took: recorded for `error_get_last()`, and, where `error_reporting`
     /// reports its level and `ignore_repeated_errors` does not find it the last one again,
     /// logged as `log_errors` says and shown as `display_errors` and `html_errors` say.
     fn report(&mut self, msg: Last) -> Result<(), Refusal> {
+        self.report_shown(msg, true)
+    }
+
+    /// [`Self::report`], the message shown only where `shown` lets it be.
+    fn report_shown(&mut self, msg: Last, shown: bool) -> Result<(), Refusal> {
         let repeated = self.setting_on(b"ignore_repeated_errors")
             && self.last_error.as_ref().is_some_and(|l| {
                 l.text == msg.text
@@ -446,11 +640,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let (text, file) = (text.clone(), file.clone());
         self.blocks.memory_last_error(Some(text.len()));
         self.last_error = Some(msg);
+        // A fatal error, which the call that raised it places and traces.
         if level == E_USER_ERROR {
-            return Err(Refusal::at(
-                "E_USER_ERROR no error handler took, a fatal error PHP prints with its trace",
-                line,
-            ));
+            let mut r = Refusal::fatal(text, line);
+            if let Some(f) = r.fatal.as_mut() {
+                f.user = true;
+            }
+            return Err(r);
         }
         if repeated || self.level() & level == 0 {
             return Ok(());
@@ -462,7 +658,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             let logged = [b"PHP ", kind, b":  ", &text, b" in ", &file, b" on line ", n].concat();
             self.log(logged, line)?;
         }
-        self.displayed(kind, &text, &file, line, None);
+        if shown {
+            self.displayed(kind, &text, &file, line, None);
+        }
         Ok(())
     }
 
@@ -548,13 +746,15 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// Writes what the messages raised have written, in order: into the page, after what it
-    /// wrote before, and to stderr. At a line to append to a file, the request waits on the host
-    /// to append it, and what follows it is written after.
+    /// wrote before, and to stderr, what the conversions met raised first. At a line to append
+    /// to a file, the request waits on the host to append it, and what follows it is written
+    /// after.
     pub(super) fn put_raised(
         &mut self,
         sink: &mut dyn Write,
         line: u32,
     ) -> Result<Option<Wait>, Refusal> {
+        self.raise_noted()?;
         while let Some(out) = self.errors.outs.pop_front() {
             match out {
                 Out::Page(bytes) => {
@@ -707,6 +907,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             .is_some_and(|&(_, depth, at)| depth > n || (depth == n && after(at)))
             && !self.drives.last().is_some_and(|d| d.base == n)
     }
+
+    /// Whether the error handler is running.
+    pub(super) fn handler_running(&self) -> bool {
+        !self.errors.running.is_empty()
+    }
+
     /// The messages that wait on the error handler, given up: an `exit` left the instruction
     /// that raised them.
     pub(super) fn handler_dropped(&mut self) {
@@ -760,6 +966,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.handler_back(h);
         let declined = matches!(r, Value::Bool(false));
         self.blocks.release_temp(r);
+        if declined && msg.level == E_USER_ERROR {
+            return Err(Refusal::at(
+                "E_USER_ERROR a handler declined, a fatal error PHP prints with the trace of the \
+                 trigger_error() call the handler has returned from",
+                msg.line,
+            ));
+        }
         if declined {
             self.report(msg)?;
         }
@@ -918,8 +1131,238 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
     }
 
-    /// The answer to `ask`, called as `f` with `args`.
+    /// The answer to `ask`, called as `f` with `args`: none where it threw a throwable it was
+    /// given.
     pub(super) fn errors_answer(
+        &mut self,
+        ask: Ask,
+        f: &'static [u8],
+        args: &[Value],
+        line: u32,
+    ) -> Result<Option<Answered>, Refusal> {
+        match ask {
+            Ask::Assert => Ok(self.assert_answer(f, args, line)?.map(Answered::Value)),
+            Ask::AssertOptions => Ok(Some(Answered::Value(self.assert_options(f, args, line)?))),
+            Ask::ExceptionHandler => {
+                arity(f, args.len(), (0, 0), line)?;
+                let h = self.exception_handler;
+                self.blocks.share(h);
+                Ok(Some(Answered::Value(h)))
+            }
+            ask => self.errors_value(ask, f, args, line).map(Some),
+        }
+    }
+
+    /// Whether `zend.assertions` runs assertions now: above 0; at 0 they are skipped, and below
+    /// 0 they are compiled out, which no page can change.
+    pub(super) fn assertions_run(&self) -> bool {
+        self.setting_int(b"zend.assertions") > 0
+    }
+
+    /// `assert($assertion, $description)`, its description given it as PHP compiles it where the
+    /// page gave none: `true` where `assert.active` is off or the assertion holds; where it
+    /// fails, its description thrown as an `AssertionError`, or as itself where it is a
+    /// throwable, or, with `assert.exception` off, PHP's warning raised and `false`.
+    fn assert_answer(
+        &mut self,
+        f: &'static [u8],
+        args: &[Value],
+        line: u32,
+    ) -> Result<Option<Value>, Refusal> {
+        // A call PHP's compiler did not see as `assert()`, of a value, checks the settings first.
+        if !self.assertions_run() || !self.setting_on(b"assert.active") {
+            return Ok(Some(Value::Bool(true)));
+        }
+        arity(f, args.len(), (1, 2), line)?;
+        let strict = self.frames.last().is_some_and(|fr| fr.page.strict);
+        let given = |what: &str| {
+            Refusal::throws(
+                TYPE_ERROR,
+                format!(
+                    "assert(): Argument #2 ($description) must be of type Throwable|string|null, \
+                     {what} given"
+                ),
+                line,
+            )
+        };
+        let description = match args.get(1).copied() {
+            None | Some(Value::Null) => Description::None,
+            Some(Value::Str(s)) => Description::Text(self.blocks.bytes(s).to_vec()),
+            Some(Value::Object(o)) if crate::throwables::is_throwable(self.blocks.class_of(o)) => {
+                Description::Throwable(o)
+            }
+            Some(Value::Object(o)) if crate::value::stringable(&self.blocks, o) => {
+                return Err(Refusal::at(crate::value::UNCALLED_TO_STRING, line));
+            }
+            Some(v @ (Value::Object(_) | Value::Array(_))) => {
+                return Err(given(&given_name(&self.blocks, v)));
+            }
+            Some(v) if strict => return Err(given(&given_name(&self.blocks, v))),
+            Some(v) => match text_piece(&self.blocks, v, line)? {
+                Piece::Text(t) => Description::Text(t.bytes().to_vec()),
+                Piece::Str(s) => Description::Text(self.blocks.bytes(s).to_vec()),
+            },
+        };
+        if truthy(&self.blocks, args[0], line)? {
+            return Ok(Some(Value::Bool(true)));
+        }
+        if !self.setting(b"assert.callback").unwrap_or_default().is_empty() {
+            return Err(Refusal::at(
+                "a failed assertion with assert.callback set, a callback PHP calls",
+                line,
+            ));
+        }
+        let text = match description {
+            Description::Throwable(o) => {
+                self.blocks.share(Value::Object(o));
+                self.raise(o);
+                return Ok(None);
+            }
+            Description::Text(t) => Some(t),
+            Description::None => None,
+        };
+        if self.setting_on(b"assert.exception") {
+            let mut r = Refusal::throws(b"AssertionError", text.unwrap_or_default(), line);
+            if let Some(t) = r.thrown.as_mut() {
+                t.code = 1;
+            }
+            return Err(r);
+        }
+        if self.setting_on(b"assert.warning") {
+            let said = match text {
+                Some(t) => [&b"assert(): "[..], &t, b" failed"].concat(),
+                None => b"assert(): Assertion failed".to_vec(),
+            };
+            self.raise_error(E_WARNING, &said, line)?;
+        }
+        Ok(Some(Value::Bool(false)))
+    }
+
+    /// `assert_options($option, $value)`, which PHP deprecates: the setting the option names, as
+    /// an int, or the callback's name or null; set for the request where a value is given.
+    fn assert_options(
+        &mut self,
+        f: &'static [u8],
+        args: &[Value],
+        line: u32,
+    ) -> Result<Value, Refusal> {
+        self.raise_error(E_DEPRECATED, b"Function assert_options() is deprecated since 8.3", line)?;
+        arity(f, args.len(), (1, 2), line)?;
+        let strict = self.frames.last().is_some_and(|fr| fr.page.strict);
+        let given = |b: &Blocks, v: Value| {
+            Refusal::throws(
+                TYPE_ERROR,
+                format!(
+                    "assert_options(): Argument #1 ($option) must be of type int, {} given",
+                    given_name(b, v)
+                ),
+                line,
+            )
+        };
+        let option = match args[0] {
+            Value::Int(n) => n,
+            v if strict => return Err(given(&self.blocks, v)),
+            Value::Bool(b) => i64::from(b),
+            Value::Float(x) if x.fract() == 0.0 && x.abs() < 9.0e15 => x as i64,
+            Value::Str(s) => match numeric(self.blocks.bytes(s)) {
+                Numeric::Int(n) => n,
+                Numeric::No => return Err(given(&self.blocks, args[0])),
+                _ => {
+                    return Err(Refusal::at(
+                        "assert_options() given an option other than a whole number",
+                        line,
+                    ));
+                }
+            },
+            v @ (Value::Array(_) | Value::Object(_)) => return Err(given(&self.blocks, v)),
+            _ => {
+                return Err(Refusal::at("assert_options() given an option other than an int", line));
+            }
+        };
+        let Some(name) = assert_option(option) else {
+            return Err(Refusal::throws(
+                b"ValueError",
+                "assert_options(): Argument #1 ($option) must be an ASSERT_* constant",
+                line,
+            ));
+        };
+        let old = self.setting(name).unwrap_or_default().to_vec();
+        let answer = match name {
+            b"assert.callback" if old.is_empty() => Value::Null,
+            b"assert.callback" => self.string(&old),
+            _ => Value::Int(i64::from(crate::ini::on(&old))),
+        };
+        let Some(&v) = args.get(1) else {
+            return Ok(answer);
+        };
+        let value = match v {
+            Value::Array(_) => {
+                self.raise_error(E_WARNING, b"Array to string conversion", line)?;
+                b"Array".to_vec()
+            }
+            v => match text_piece(&self.blocks, v, line)? {
+                Piece::Text(t) => t.bytes().to_vec(),
+                Piece::Str(s) => self.blocks.bytes(s).to_vec(),
+            },
+        };
+        let shown = String::from_utf8_lossy(name);
+        if crate::ini::assert_deprecated(&shown, &value)
+            && matches!(name, b"assert.bail" | b"assert.callback")
+        {
+            return Err(Refusal::at(
+                format!(
+                    "assert_options() setting {shown} to {:?}, which whp does not honour yet",
+                    String::from_utf8_lossy(&value)
+                ),
+                line,
+            ));
+        }
+        self.set_for_request(name, value);
+        Ok(answer)
+    }
+
+    /// Raises, before the page's first byte, the deprecations PHP raises at startup for the
+    /// settings the process was given, in the forms the errors' settings show them in: shown
+    /// only where `display_startup_errors` is on as well, and logged where they are not shown or
+    /// where `log_errors` says.
+    pub(super) fn startup_raised(&mut self, sink: &mut dyn Write) -> Result<(), Refusal> {
+        let process = self.process_settings();
+        for name in process.deprecated() {
+            if self.level() & E_DEPRECATED == 0 {
+                continue;
+            }
+            let text = format!("PHP Startup: {name} INI setting is deprecated");
+            let shown = self.display_errors() != Display::Off
+                && self.setting_on(b"display_startup_errors");
+            if !shown || self.setting_on(b"log_errors") {
+                if !self.setting(b"error_log").unwrap_or_default().is_empty() {
+                    return Err(Refusal::at(
+                        format!("the deprecation PHP logs at startup to error_log: {text}"),
+                        0,
+                    ));
+                }
+                let logged = [&b"PHP Deprecated:  "[..], text.as_bytes(), b" in Unknown on line 0"];
+                self.log(logged.concat(), 0)?;
+            }
+            if shown && self.html_errors {
+                return Err(Refusal::at(
+                    format!("the deprecation PHP prints at startup under html_errors: {text}"),
+                    0,
+                ));
+            }
+            if shown {
+                self.displayed(b"Deprecated", text.as_bytes(), b"Unknown", 0, None);
+            }
+        }
+        match self.put_raised(sink, 0)? {
+            None => Ok(()),
+            Some(_) => Err(Refusal::at("a line logged to a file at startup", 0)),
+        }
+    }
+
+    /// The answer to `ask`, one of the functions that read or raise messages, called as `f` with
+    /// `args`.
+    fn errors_value(
         &mut self,
         ask: Ask,
         f: &'static [u8],
@@ -927,11 +1370,23 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         line: u32,
     ) -> Result<Answered, Refusal> {
         let value = match ask {
+            Ask::Assert | Ask::AssertOptions | Ask::ExceptionHandler => {
+                unreachable!("answered by errors_answer")
+            }
             Ask::GetLast => {
                 arity(f, args.len(), (0, 0), line)?;
                 let Some(last) = self.last_error.clone() else {
                     return Ok(Answered::Value(Value::Null));
                 };
+                // PHP's trace holds the calls' arguments past their calls, which whp's blocks
+                // hold only inside an object, and an object made for it moves the next one's id.
+                if self.errors.traced {
+                    return Err(Refusal::at(
+                        "error_get_last() after an E_USER_ERROR raised under \
+                         fatal_error_backtraces, whose trace PHP keeps with it",
+                        line,
+                    ));
+                }
                 let d = self.blocks.current_block();
                 let a = self.blocks.new_array(d);
                 let text = Value::Str(self.blocks.adopt(d, last.text));
@@ -962,20 +1417,23 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 };
                 match level {
                     E_USER_WARNING | E_USER_NOTICE | E_USER_DEPRECATED => {}
-                    E_USER_ERROR if self.handles(E_USER_ERROR) => {
+                    E_USER_ERROR => {
                         let text = "Passing E_USER_ERROR to trigger_error() is deprecated since \
                                     8.4, throw an exception or call exit with a string message \
                                     instead";
                         self.raise_error(E_DEPRECATED, text.as_bytes(), line)?;
-                    }
-                    E_USER_ERROR => {
-                        return Err(Refusal::at(
-                            format!(
-                                "{}() at E_USER_ERROR, a fatal error PHP prints with its trace",
-                                String::from_utf8_lossy(f)
-                            ),
-                            line,
-                        ));
+                        // PHP calls the handler with what it took before the fatal error ends
+                        // the request; whp calls it after the call.
+                        if !self.handles(E_USER_ERROR) && !self.errors.due.is_empty() {
+                            return Err(Refusal::at(
+                                format!(
+                                    "{}() at E_USER_ERROR, fatal, after a message the error \
+                                     handler takes",
+                                    String::from_utf8_lossy(f)
+                                ),
+                                line,
+                            ));
+                        }
                     }
                     _ => {
                         return Err(Refusal::throws(

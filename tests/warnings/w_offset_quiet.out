@@ -1,0 +1,22 @@
+
+Warning: Illegal string offset "1x" in @@WHP_CORPUS@@/w_offset_quiet.php on line 3
+string(1) "b"
+string(1) "d"
+
+Warning: Illegal string offset "9x" in @@WHP_CORPUS@@/w_offset_quiet.php on line 5
+string(1) "d"
+string(1) "b"
+string(1) "c"
+string(1) "b"
+string(1) "d"
+bool(false)
+bool(true)
+bool(false)
+
+Warning: Illegal string offset -4 in @@WHP_CORPUS@@/w_offset_quiet.php on line 11
+string(3) "abc"
+string(6) "abc  x"
+
+Warning: Illegal string offset "1x" in @@WHP_CORPUS@@/w_offset_quiet.php on line 13
+string(3) "abc"
+end

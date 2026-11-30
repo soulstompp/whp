@@ -1,0 +1,29 @@
+h 8192 strcmp(): Passing null to parameter #1 ($string1) of type string is deprecated 7
+h 8192 strcmp(): Passing null to parameter #2 ($string2) of type string is deprecated 7
+int(0)
+h 8192 array_slice(): Passing null to parameter #2 ($offset) of type int is deprecated 8
+h 8192 array_slice(): Passing null to parameter #4 ($preserve_keys) of type bool is deprecated 8
+array(3) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+  [2]=>
+  int(3)
+}
+h 8192 str_contains(): Passing null to parameter #1 ($haystack) of type string is deprecated 9
+h 8192 str_contains(): Passing null to parameter #2 ($needle) of type string is deprecated 9
+bool(true)
+h 8192 strlen(): Passing null to parameter #1 ($string) of type string is deprecated 11
+h 8192 str_pad(): Passing null to parameter #1 ($string) of type string is deprecated 11
+string(0) ""
+h2 strcmp(): Passing null to parameter #1 ($string1) of type string is deprecated
+h2 strcmp(): Passing null to parameter #2 ($string2) of type string is deprecated
+caught second
+r
+h 8192 strcmp(): Passing null to parameter #2 ($string2) of type string is deprecated 18
+int(0)
+s1
+s2 strcmp(): Passing null to parameter #2 ($string2) of type string is deprecated
+int(0)
+end

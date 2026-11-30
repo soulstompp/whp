@@ -1,0 +1,6 @@
+a
+[L][R]
+Fatal error: Uncaught Error: Call to undefined function nope() in @@WHP_CORPUS@@/pipe_rhs_throws_order.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/pipe_rhs_throws_order.php on line 1

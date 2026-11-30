@@ -1,0 +1,5 @@
+
+Fatal error: Allowed memory size of 134217728 bytes exhausted (tried to allocate 2097152 bytes) in @@WHP_CORPUS@@/builtin_str_split_past_memory.php on line 3
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_str_split_past_memory.php(3): str_split('aaaaaaaaaaaaaaa...')
+#1 {main}

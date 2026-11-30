@@ -1,0 +1,76 @@
+
+Warning: Undefined property: stdClass::$c in @@WHP_CORPUS@@/w_obj_undef_write.php on line 5
+string(1) "x"
+
+Warning: Undefined property: stdClass::$n in @@WHP_CORPUS@@/w_obj_undef_write.php on line 7
+int(1)
+
+Warning: Undefined property: stdClass::$p in @@WHP_CORPUS@@/w_obj_undef_write.php on line 9
+int(2)
+array(1) {
+  [0]=>
+  int(1)
+}
+array(1) {
+  ["k"]=>
+  int(2)
+}
+
+Warning: Undefined property: stdClass::$q in @@WHP_CORPUS@@/w_obj_undef_write.php on line 14
+int(1)
+int(5)
+
+Warning: Undefined property: stdClass::$x in @@WHP_CORPUS@@/w_obj_undef_write.php on line 18
+
+Warning: Undefined array key "k" in @@WHP_CORPUS@@/w_obj_undef_write.php on line 18
+array(1) {
+  ["k"]=>
+  string(1) "s"
+}
+
+Warning: Undefined property: stdClass::$y in @@WHP_CORPUS@@/w_obj_undef_write.php on line 20
+
+Warning: Undefined array key "k" in @@WHP_CORPUS@@/w_obj_undef_write.php on line 20
+array(1) {
+  ["k"]=>
+  int(1)
+}
+
+Warning: Undefined property: stdClass::$z in @@WHP_CORPUS@@/w_obj_undef_write.php on line 22
+array(1) {
+  [0]=>
+  string(1) "q"
+}
+
+Deprecated: Creation of dynamic property A::$e is deprecated in @@WHP_CORPUS@@/w_obj_undef_write.php on line 25
+
+Warning: Undefined property: A::$e in @@WHP_CORPUS@@/w_obj_undef_write.php on line 25
+
+Warning: Undefined array key "k" in @@WHP_CORPUS@@/w_obj_undef_write.php on line 25
+
+Warning: Undefined property: A::$d in @@WHP_CORPUS@@/w_obj_undef_write.php on line 27
+
+Deprecated: Creation of dynamic property A::$f is deprecated in @@WHP_CORPUS@@/w_obj_undef_write.php on line 28
+
+Warning: Undefined property: A::$f in @@WHP_CORPUS@@/w_obj_undef_write.php on line 28
+
+Deprecated: Creation of dynamic property A::$g is deprecated in @@WHP_CORPUS@@/w_obj_undef_write.php on line 29
+
+Warning: Undefined property: A::$g in @@WHP_CORPUS@@/w_obj_undef_write.php on line 29
+object(A)#2 (4) {
+  ["d"]=>
+  string(1) "t"
+  ["e"]=>
+  array(1) {
+    ["k"]=>
+    string(1) "s"
+  }
+  ["f"]=>
+  array(1) {
+    [0]=>
+    string(1) "q"
+  }
+  ["g"]=>
+  int(1)
+}
+end

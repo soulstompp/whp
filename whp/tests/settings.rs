@@ -106,13 +106,56 @@ fn a_setting_whp_does_not_honour_is_refused_away_from_php_s_default() {
     let r = process(Way::Run, &["zend.enable_gc=0"]).unwrap_err();
     assert_eq!(r.what, "the setting zend.enable_gc = \"0\", which whp does not honour yet");
     assert_eq!((r.file.as_str(), r.line), ("-d", 0));
-    assert!(process(Way::Run, &["zend.enable_gc=On", "max_input_time=-1"]).is_ok());
-    assert!(process(Way::Serve, &["max_input_time=60"]).is_err());
+    assert!(process(Way::Run, &["zend.enable_gc=On", "max_multipart_body_parts=-1"]).is_ok());
+    assert!(process(Way::Serve, &["max_multipart_body_parts=60"]).is_err());
     let page: &'static Page = Box::leak(Box::new(
         compile_page(b"/w/t.php", b"<?php\necho 'a';\nini_set('zend.enable_gc', '0');\n").unwrap(),
     ));
     let r = request(page, process(Way::Run, &[]).unwrap()).unwrap_err();
     assert_eq!((r.file.as_str(), r.line), ("/w/t.php", 3));
+}
+
+/// A served request's input in hand before its page, `ago`, under `max_input_time` `limit`.
+fn input_read(ago: u64, limit: &str) -> Result<String, Refusal> {
+    let page: &'static Page =
+        Box::leak(Box::new(compile_page(b"/w/t.php", b"<?php echo 'page';").unwrap()));
+    let settings = process(Way::Serve, &[&format!("max_input_time={limit}")]).unwrap();
+    let read = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(ago));
+    let mut r = Request::new(&Nothing, page);
+    r.http(whp::HttpRequest {
+        input_read: read,
+        ..Default::default()
+    });
+    r.settings(settings);
+    let mut out = Vec::new();
+    match r.resume(&mut out)? {
+        Step::Done(_) => Ok(String::from_utf8(out).unwrap()),
+        Step::Wait(_) => panic!("a wait the page does not make"),
+    }
+}
+
+#[test]
+fn running_out_of_memory_past_a_held_output_buffer_is_refused_under_the_server() {
+    let page: &'static Page = Box::leak(Box::new(
+        compile_page(b"/w/t.php", b"<?php\necho 'a';\necho str_repeat('x', PHP_INT_MAX);\n").unwrap(),
+    ));
+    let r = request(page, process(Way::Serve, &["output_buffering=4096"]).unwrap()).unwrap_err();
+    assert_eq!(
+        r.what,
+        "a fatal error for memory while PHP's server holds the page in its output buffer, which it throws away"
+    );
+    assert_eq!(r.line, 3);
+    let printed = request(page, process(Way::Serve, &[]).unwrap()).unwrap();
+    assert!(printed.starts_with("a<br />\n<b>Fatal error</b>:  Allowed memory size"), "{printed}");
+}
+
+#[test]
+fn a_served_request_s_input_past_max_input_time_is_refused() {
+    assert_eq!(input_read(0, "60").unwrap(), "page");
+    assert_eq!(input_read(2, "-1").unwrap(), "page");
+    assert_eq!(input_read(2, "0").unwrap(), "page");
+    let r = input_read(2, "1").unwrap_err();
+    assert_eq!(r.what, "a request whose input took longer than max_input_time to read");
 }
 
 #[test]

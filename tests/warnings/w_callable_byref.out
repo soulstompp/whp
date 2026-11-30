@@ -1,0 +1,22 @@
+
+Warning: inc(): Argument #1 ($x) must be passed by reference, value given in @@WHP_CORPUS@@/w_callable_byref.php on line 5
+int(2)
+1
+
+Warning: C::m(): Argument #1 ($a) must be passed by reference, value given in @@WHP_CORPUS@@/w_callable_byref.php on line 7
+
+Warning: C::m(): Argument #3 ($c) must be passed by reference, value given in @@WHP_CORPUS@@/w_callable_byref.php on line 7
+string(3) "123"
+
+Warning: C::m(): Argument #1 ($a) must be passed by reference, value given in @@WHP_CORPUS@@/w_callable_byref.php on line 8
+
+Warning: C::m(): Argument #3 ($c) must be passed by reference, value given in @@WHP_CORPUS@@/w_callable_byref.php on line 8
+string(3) "abc"
+
+Warning: C::n(): Argument #1 ($q) must be passed by reference, value given in @@WHP_CORPUS@@/w_callable_byref.php on line 9
+int(7)
+int(2)
+
+Warning: {closure:@@WHP_CORPUS@@/w_callable_byref.php:11}(): Argument #1 ($z) must be passed by reference, value given in @@WHP_CORPUS@@/w_callable_byref.php on line 12
+int(8)
+end

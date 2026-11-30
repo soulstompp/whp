@@ -1,0 +1,51 @@
+
+Warning: Undefined property: App\A::$nope in @@WHP_CORPUS@@/w_obj_undef.php on line 7
+NULL
+
+Warning: Undefined property: App\A::$x in @@WHP_CORPUS@@/w_obj_undef.php on line 9
+NULL
+
+Warning: Undefined property: App\A::$nope in @@WHP_CORPUS@@/w_obj_undef.php on line 4
+NULL
+
+Warning: Undefined property: App\B::$p in @@WHP_CORPUS@@/w_obj_undef.php on line 5
+NULL
+
+Warning: Undefined property: stdClass::$nope in @@WHP_CORPUS@@/w_obj_undef.php on line 13
+NULL
+
+Warning: Undefined property: stdClass::$nope in @@WHP_CORPUS@@/w_obj_undef.php on line 14
+|
+
+Warning: Undefined property: stdClass::$nope in @@WHP_CORPUS@@/w_obj_undef.php on line 15
+ij
+
+Warning: Undefined property: stdClass::$nope in @@WHP_CORPUS@@/w_obj_undef.php on line 16
+int(1)
+
+Warning: Undefined property: stdClass::$a b in @@WHP_CORPUS@@/w_obj_undef.php on line 17
+NULL
+
+Warning: Undefined property: stdClass::$1 in @@WHP_CORPUS@@/w_obj_undef.php on line 18
+NULL
+
+Warning: Undefined property: stdClass::$a in @@WHP_CORPUS@@/w_obj_undef.php on line 19
+NULL
+
+Warning: Undefined property: stdClass::$nope in @@WHP_CORPUS@@/w_obj_undef.php on line 20
+
+Warning: Attempt to read property "deeper" on null in @@WHP_CORPUS@@/w_obj_undef.php on line 20
+NULL
+bool(false)
+string(4) "dflt"
+NULL
+
+Warning: Undefined property: stdClass::$kk in @@WHP_CORPUS@@/w_obj_undef.php on line 23
+NULL
+
+Warning: Undefined property: App\A::$zz in @@WHP_CORPUS@@/w_obj_undef.php on line 24
+NULL
+int(2)
+string(30) "Undefined property: App\A::$zz"
+int(24)
+end

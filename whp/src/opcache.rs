@@ -214,7 +214,7 @@ fn jumps(s: &Stmt<'_>) -> bool {
         &s.kind,
         StmtKind::Return(..)
             | StmtKind::Break(_)
-            | StmtKind::Continue(_)
+            | StmtKind::Continue(..)
             | StmtKind::Expr(Expr::Throw(..))
     )
 }

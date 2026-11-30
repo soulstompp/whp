@@ -14,6 +14,23 @@ use super::read::Config;
 use super::table::{Access, Answer, Setting, quantity, settings};
 use crate::Refusal;
 
+/// The directives PHP no longer has that stop it at startup where they are given on, read off
+/// the oracle.
+const REMOVED: [&str; 12] = [
+    "allow_call_time_pass_reference",
+    "asp_tags",
+    "define_syslog_variables",
+    "highlight.bg",
+    "magic_quotes_gpc",
+    "magic_quotes_runtime",
+    "magic_quotes_sybase",
+    "register_globals",
+    "register_long_arrays",
+    "safe_mode",
+    "safe_mode_gid",
+    "zend.ze1_compatibility_mode",
+];
+
 /// The settings a process runs its requests with.
 #[derive(Debug)]
 pub struct Process {
@@ -22,8 +39,12 @@ pub struct Process {
     loaded: Option<Vec<u8>>,
     scanned: Vec<Vec<u8>>,
     config: Config,
-    /// The functions `disable_functions` names, lowercased: gone for the process.
+    /// The functions `disable_functions` names, as written: gone for the process.
     disabled: HashSet<Vec<u8>>,
+    /// The settings given a value PHP deprecates at startup, in the order PHP raises them.
+    deprecated: Vec<&'static str>,
+    /// The warnings PHP raises as the process starts, each its text.
+    startup: Vec<Vec<u8>>,
 }
 
 impl Process {
@@ -38,6 +59,26 @@ impl Process {
             }
             values.push(value);
         }
+        // A directive PHP no longer has, given on, stops PHP before it starts.
+        for name in REMOVED {
+            if let Some(super::read::Cfg::Value(v)) = startup.config.get(name.as_bytes())
+                && !matches!(&v[..], b"" | b"0")
+            {
+                let why = format!(
+                    "the setting {name} = {:?}, a directive PHP no longer has, which stops PHP at \
+                     startup",
+                    String::from_utf8_lossy(v)
+                );
+                return Err(given_at(Refusal::at(why, 0), &startup.config, name.as_bytes()));
+            }
+        }
+        // PHP's server raises them once, as it starts, where no page sees them.
+        if way == Way::Serve
+            && let Some(name) = startup.deprecated.first()
+        {
+            let why = format!("the setting {name}, which PHP's server deprecates as it starts");
+            return Err(given_at(Refusal::at(why, 0), &startup.config, name.as_bytes()));
+        }
         let mut process = Process {
             way,
             values,
@@ -45,14 +86,28 @@ impl Process {
             scanned: startup.scanned,
             config: startup.config,
             disabled: HashSet::new(),
+            deprecated: startup.deprecated,
+            startup: Vec::new(),
         };
-        process.disabled = process
-            .get(b"disable_functions")
-            .unwrap_or_default()
-            .split(|&b| matches!(b, b',' | b' ' | b'\t' | b'\n' | b'\r'))
-            .filter(|n| !n.is_empty())
-            .map(<[u8]>::to_ascii_lowercase)
-            .collect();
+        // The names a comma or a space parts, each as written: one in another case than a
+        // function's own disables nothing. `exit` and `die` cannot be disabled, and PHP warns of
+        // each at startup, naming the list from that name on.
+        let list = process.get(b"disable_functions").unwrap_or_default().to_vec();
+        let mut at = 0;
+        for name in list.split(|&b| matches!(b, b',' | b' ')) {
+            if matches!(name, b"exit" | b"die") {
+                let warned = [&b"Cannot disable function "[..], &list[at..], b"()"].concat();
+                process.startup.push(warned);
+            } else if !name.is_empty() {
+                process.disabled.insert(name.to_vec());
+            }
+            at += name.len() + 1;
+        }
+        if way == Way::Serve && !process.startup.is_empty() {
+            let why = "disable_functions naming exit or die, which PHP's server warns of on its \
+                       console at startup";
+            return Err(given_at(Refusal::at(why, 0), &process.config, b"disable_functions"));
+        }
         if let Some((name, why)) = process.memory_warns() {
             return Err(given_at(Refusal::at(why, 0), &process.config, name.as_bytes()));
         }
@@ -92,9 +147,20 @@ impl Process {
         }
     }
 
+    /// The settings given a value PHP deprecates at startup, in the order PHP raises them.
+    pub fn deprecated(&self) -> &[&'static str] {
+        &self.deprecated
+    }
+
     /// Whether `disable_functions` names the function of the lowercased name `key`.
     pub fn disabled(&self, key: &[u8]) -> bool {
         self.disabled.contains(key)
+    }
+
+    /// The warnings PHP raises as the process starts, in their order: in no file, before the
+    /// first request.
+    pub fn startup_warnings(&self) -> &[Vec<u8>] {
+        &self.startup
     }
 
     /// The settings of a process given no file and no flag, as PHP starts with no php.ini.
@@ -212,7 +278,11 @@ pub(crate) fn set_answer(
     match s.name() {
         "opcache.enable" | "opcache.jit" => return SetAnswer::Warns,
         "opcache.jit_debug" if quantity(value) != Some(0) => return SetAnswer::Warns,
-        "zend.assertions" if below_zero(Some(value)) || below_zero(current) => {
+        "zend.assertions"
+            if (below_zero(Some(value)) || below_zero(current))
+                && super::kinds::leading_int(value)
+                    != super::kinds::leading_int(current.unwrap_or_default()) =>
+        {
             return SetAnswer::Warns;
         }
         "zend.script_encoding" if value.is_empty() => return SetAnswer::False,

@@ -1,0 +1,10 @@
+check N::priv: ok
+scheck N::priv: Q::scheck(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_magic_inherited.php on line 11
+check N::spriv: ok
+scheck N::spriv: Q::scheck(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_magic_inherited.php on line 11
+check this priv: ok
+scheck this priv: ok
+check Q::nope: ok
+scheck Q::nope: Q::scheck(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_magic_inherited.php on line 11
+check [N, nope]: ok
+scheck [N, nope]: Q::scheck(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_magic_inherited.php on line 11

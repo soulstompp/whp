@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: array_map(): Argument #1 ($callback) must be a valid callback or null, function "nope" not found or invalid function name in @@WHP_CORPUS@@/cb_map_bad_callback.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/cb_map_bad_callback.php(1): array_map('nope', Array)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/cb_map_bad_callback.php on line 1

@@ -4,17 +4,18 @@
 //! What PHP would hold for what a request makes, counted never below PHP's own count, against
 //! `memory_limit`. Each string, array, object and reference is counted at the size PHP's allocator
 //! gives it, rounded up; each call at the most its frame takes; each page at the most its compiled
-//! code takes. What the request makes is added as it is made; what it lets go of is taken off
-//! only when the count is taken again from what the request still holds, which it is once what
-//! was made since may have used half the room left.
+//! code takes. What the request makes is added as it is made. An array, an object or a call's
+//! block is taken off as it goes, a block with the strings made in it; a string the request lets
+//! go of in a block that stays is taken off only when the count is taken again from what the
+//! request still holds, which it is once what was made since may have used half the room left.
 
 use std::any::{Any, TypeId};
 
 use hashbrown::HashSet;
 
-use super::{Array, Blocks};
+use super::{Array, Blocks, Home};
 use crate::Refusal;
-use crate::value::{Key, Slot, Span, Str, Value};
+use crate::value::{ArrayRef, Key, ObjRef, Slot, Span, Str, Value};
 
 /// The sizes PHP's allocator gives a small piece, smallest first.
 const BINS: [u64; 30] = [
@@ -92,6 +93,83 @@ const FRAME_OWN: u64 = 8;
 
 /// `memory_limit` by default, which `whp serve` keeps as its own guard where the setting is -1.
 pub const GUARD: u64 = 128 * 1024 * 1024;
+
+/// What PHP holds for a piece cut from a string beside its bytes, at the least: its count of
+/// what `explode` and `str_split` make.
+const PIECE_HEAD: u64 = 25;
+
+/// The largest piece PHP makes inside one of its chunks; a larger one is a block of its own.
+const LARGEST_IN_CHUNK: u64 = CHUNK - PAGE;
+
+/// How PHP makes the room of an array of pieces: grown as the pieces are appended, or made at
+/// once for the pieces it will hold.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Made {
+    Appended,
+    AtItsSize(u64),
+}
+
+/// What PHP asks for at once for the room of a list of `places`.
+fn list_room(places: u64) -> u64 {
+    let n = places.saturating_mul(LIST_SLOT).saturating_add(LIST_HEAD);
+    match BINS.iter().find(|&&b| b >= n) {
+        Some(&b) => b,
+        None => n.div_ceil(PAGE).saturating_mul(PAGE),
+    }
+}
+
+/// Whether PHP makes a piece of `n` bytes as a block of its own, outside its chunks.
+fn own_block(n: u64) -> bool {
+    n > LARGEST_IN_CHUNK
+}
+
+/// What PHP holds while an array of pieces is made, as whp counts it and at the least.
+#[derive(Default)]
+struct Held {
+    /// The most whp's count of what PHP holds in its chunks has reached so far: PHP keeps a
+    /// chunk it has taken while the array is made.
+    peak: u64,
+    /// The pieces made so far: whp's count, the least PHP holds for them, the largest.
+    pieces: u64,
+    least_pieces: u64,
+    largest: u64,
+    /// The string cut, which PHP holds in its chunks or as a block of its own.
+    subject_in_chunks: u64,
+    subject_own: u64,
+}
+
+impl Held {
+    /// A piece of `len` bytes made: nothing for an empty one, nor for one of one byte where
+    /// `shared`, as PHP shares those.
+    fn piece(&mut self, len: u64, shared: bool) {
+        if len == 0 || (len == 1 && shared) {
+            return;
+        }
+        let most = string(len as usize);
+        self.pieces = self.pieces.saturating_add(most);
+        self.least_pieces = self.least_pieces.saturating_add(alloc(len.saturating_add(PIECE_HEAD)));
+        self.largest = self.largest.max(most);
+    }
+
+    /// The most PHP holds with `in_chunks` bytes in its chunks by whp's count and `own` in
+    /// blocks of their own: the whole chunks it has taken, one more for the blocks of their own
+    /// whp's count holds among the rest, and the blocks.
+    fn most(&self, in_chunks: u64, own: u64) -> u64 {
+        let chunks = self.peak.max(in_chunks).div_ceil(LARGEST_IN_CHUNK).max(1) + 1;
+        chunks.saturating_mul(CHUNK).saturating_add(own)
+    }
+
+    /// The least PHP holds with the pieces made so far, the string cut and `own` in blocks of
+    /// their own: a chunk at least, and as many as the pieces fill.
+    fn least(&self, own: u64) -> u64 {
+        let bytes = self.least_pieces.saturating_add(self.subject_in_chunks);
+        let chunks = bytes.div_ceil(CHUNK).max(1);
+        chunks
+            .saturating_mul(CHUNK)
+            .saturating_add(own)
+            .saturating_add(self.subject_own)
+    }
+}
 
 /// What PHP's allocator gives for a piece of `n` bytes.
 pub(crate) fn alloc(n: u64) -> u64 {
@@ -242,6 +320,7 @@ impl Over {
                 let mut r = Refusal::fatal(message, line);
                 if let Some(f) = r.fatal.as_mut() {
                     f.calls = false;
+                    f.discards = true;
                 }
                 r
             }
@@ -342,6 +421,14 @@ impl Memory {
     fn add(&mut self, n: u64) {
         self.since = self.since.saturating_add(n);
         self.peaked();
+    }
+
+    /// Takes off `n` bytes PHP has let go of: from what was made since the count was last taken
+    /// first, then from what it found held.
+    fn free(&mut self, n: u64) {
+        let recent = n.min(self.since);
+        self.since -= recent;
+        self.counted = self.counted.saturating_sub(n - recent);
     }
 
     /// The count now, the most it has reached where it is more.
@@ -453,14 +540,91 @@ impl Blocks {
         self.mem.past()
     }
 
-    /// A string of `len` bytes made.
-    pub(super) fn made_string(&mut self, len: usize) {
-        self.mem.add(string(len));
+    /// `n` bytes PHP holds made for a string or an array of block `d`, which PHP lets go of with
+    /// the block where nothing has let go of them first.
+    pub(super) fn made_in(&mut self, d: Home, n: u64) {
+        self.mem.add(n);
+        let b = &mut self.table[d];
+        b.counted = b.counted.saturating_add(n);
     }
 
-    /// A string `.=` grew in place from `old` bytes to `new`.
-    pub(super) fn grew_string(&mut self, old: usize, new: usize, s: Str) {
-        self.mem.add(string(new).saturating_sub(string(old)));
+    /// `n` bytes PHP held for a string or an array of block `d` let go of, taken off the count.
+    fn gone_from(&mut self, d: Home, n: u64) {
+        let b = &mut self.table[d];
+        let n = n.min(b.counted);
+        b.counted -= n;
+        self.mem.free(n);
+    }
+
+    /// Block `d` goes: what the count holds for its strings and arrays is taken off, but for
+    /// each array of it still held, which only a cycle the block goes with holds and PHP keeps
+    /// until its cycle collection runs, with the strings of the block it holds.
+    pub(super) fn block_counted_goes(&mut self, d: Home) {
+        let mut kept: u64 = 0;
+        let mut seen: HashSet<Span> = HashSet::new();
+        for a in self.table[d].arrays.iter().filter(|a| a.refs > 0) {
+            kept = kept.saturating_add(array(a));
+            for (k, s) in a.entries.iter().flatten() {
+                let k = match *k {
+                    Key::Str(Str::Made(k)) => Some(k),
+                    _ => None,
+                };
+                let v = match slot_value(*s) {
+                    Some(Value::Str(Str::Made(v))) => Some(v),
+                    _ => None,
+                };
+                for sp in [k, v].into_iter().flatten() {
+                    if sp.block == d.0 && seen.insert(sp) {
+                        kept = kept.saturating_add(string(sp.len as usize));
+                    }
+                }
+            }
+        }
+        let n = self.table[d].counted.saturating_sub(kept);
+        self.gone_from(d, n);
+    }
+
+    /// Array `r`, its last holder gone: what PHP holds for it is taken off the count.
+    pub(super) fn array_gone(&mut self, r: ArrayRef) {
+        let n = array(&self.table[r.block as usize].arrays[r.slot as usize]);
+        self.gone_from(Home(r.block), n);
+    }
+
+    /// Object `o`, its place about to be freed: what PHP holds for it and its state, as a count
+    /// taken now would find them, taken off the count. What its properties held goes as they go.
+    pub(super) fn object_gone(&mut self, o: ObjRef) {
+        let i = o.index;
+        let own = object(self.objects[i as usize].class.info.len(), None);
+        let own = match self.closures.get(&i) {
+            Some(c) => own.max(closure((c.captures + c.statics) as usize)),
+            None => own,
+        };
+        let own = match self.generators.get(&i) {
+            Some(g) => own.max(generator((g.state != super::State::Finished).then_some(g.frame))),
+            None => own,
+        };
+        let state = match self.states.get(&i) {
+            Some(s) => state(&**s, self.plugins),
+            None => self.lent.get(&i).copied().unwrap_or(0),
+        };
+        self.mem.free(own.saturating_add(state));
+    }
+
+    /// The table of the properties made on object `o`, which is going, taken off the count as
+    /// it was counted when made.
+    pub(super) fn properties_gone(&mut self, o: ObjRef) {
+        let declared = self.objects[o.index as usize].class.info.len();
+        self.mem.free(ARRAY_HEAD + alloc(places(declared + 1).saturating_mul(TABLE_SLOT)));
+    }
+
+    /// A string of `len` bytes made in block `d`.
+    pub(super) fn made_string(&mut self, d: Home, len: usize) {
+        self.made_in(d, string(len));
+    }
+
+    /// A string `.=` grew in place in block `d` from `old` bytes to `new`.
+    pub(super) fn grew_string(&mut self, d: Home, old: usize, new: usize, s: Str) {
+        self.made_in(d, string(new).saturating_sub(string(old)));
         if let Str::Made(span) = s {
             self.mem.grown = Some(span);
         }
@@ -479,16 +643,16 @@ impl Blocks {
         if self.mem.grown == Some(s) {
             self.mem.grown = None;
         } else {
-            self.mem.add(string(s.len as usize));
+            self.made_in(Home(s.block), string(s.len as usize));
         }
     }
 
-    /// An array whose size in PHP may have changed from `before` bytes: what PHP holds for it
-    /// now, where that is more.
-    pub(super) fn array_grew(&mut self, before: u64, a: &Array) {
+    /// An array of block `d` whose size in PHP may have changed from `before` bytes: what PHP
+    /// holds for it now, where that is more.
+    pub(super) fn array_grew(&mut self, d: Home, before: u64, a: &Array) {
         let after = array(a);
         if after > before {
-            self.mem.add(after);
+            self.made_in(d, after);
         }
     }
 
@@ -532,6 +696,13 @@ impl Blocks {
         frame
     }
 
+    /// A generator of one of the `Whp\` functions made, as an object of `props` slots, its frame
+    /// of `frame` bytes held by the generator.
+    pub(super) fn made_native(&mut self, props: usize, frame: u64) {
+        self.mem
+            .add(generator(Some(frame)).saturating_sub(object(props, None)));
+    }
+
     /// What PHP holds for state `s` of an object, beside the object.
     pub(super) fn state_size(&self, s: &(dyn Any + Send)) -> u64 {
         state(s, self.plugins)
@@ -549,31 +720,38 @@ impl Blocks {
 
     /// The count taken again from what the request holds: every string a variable, an element,
     /// a key, a property, a cell or one of `also` holds, once each, every live array, object
-    /// and cell, and the calls in progress.
+    /// and cell, and the calls in progress. Each block's strings and arrays are its own part of
+    /// it, which goes with the block.
     pub fn memory_recount(&mut self, also: &[Value]) {
         let mut seen: HashSet<Span> = HashSet::new();
         let mut held: u64 = 0;
-        let mut strings = |v: Value, held: &mut u64| {
+        let mut per: Vec<u64> = vec![0; self.table.len()];
+        let mut strings = |v: Value, held: &mut u64, per: &mut [u64]| {
             if let Value::Str(Str::Made(s)) = v
                 && seen.insert(s)
             {
-                *held = held.saturating_add(string(s.len as usize));
+                let n = string(s.len as usize);
+                *held = held.saturating_add(n);
+                if let Some(p) = per.get_mut(s.block as usize) {
+                    *p = p.saturating_add(n);
+                }
             }
         };
-        for blk in self.table.iter().filter(|b| !b.freed) {
+        for (d, blk) in self.table.iter().enumerate().filter(|(_, b)| !b.freed) {
             for &s in blk.vars.values() {
                 if let Some(v) = slot_value(s) {
-                    strings(v, &mut held);
+                    strings(v, &mut held, &mut per);
                 }
             }
             for a in blk.arrays.iter().filter(|a| a.refs > 0) {
                 held = held.saturating_add(array(a));
+                per[d] = per[d].saturating_add(array(a));
                 for (k, s) in a.entries.iter().flatten() {
                     if let Key::Str(k) = *k {
-                        strings(Value::Str(k), &mut held);
+                        strings(Value::Str(k), &mut held, &mut per);
                     }
                     if let Some(v) = slot_value(*s) {
-                        strings(v, &mut held);
+                        strings(v, &mut held, &mut per);
                     }
                 }
             }
@@ -603,7 +781,7 @@ impl Blocks {
             held = held.saturating_add(own).saturating_add(state);
             for s in o.props.iter().flatten() {
                 if let Some(v) = slot_value(*s) {
-                    strings(v, &mut held);
+                    strings(v, &mut held, &mut per);
                 }
             }
         }
@@ -613,10 +791,13 @@ impl Blocks {
                 continue;
             }
             held = held.saturating_add(REFERENCE);
-            strings(c.value, &mut held);
+            strings(c.value, &mut held, &mut per);
         }
         for &v in also {
-            strings(v, &mut held);
+            strings(v, &mut held, &mut per);
+        }
+        for (blk, n) in self.table.iter_mut().zip(per) {
+            blk.counted = n;
         }
         self.mem.taken(held);
     }
@@ -697,6 +878,234 @@ impl Blocks {
         let used = usize::try_from(n).unwrap_or(usize::MAX);
         let bytes = ARRAY_HEAD + alloc(places(used).saturating_mul(LIST_SLOT).saturating_add(LIST_HEAD));
         self.memory_fits(bytes, &format!("an array of {n} elements"), line)
+    }
+
+    /// Whether an array of `n` strings cut from a string fits, with `strings` the bytes PHP holds
+    /// for them ([`Blocks::piece_bytes`]): refused by name where it does not, before any is made.
+    /// Where `grown` is given, PHP grows the array as it appends, holding its room before the last
+    /// growth beside the new one for a moment, with what it made for each element so far, at
+    /// least the bytes `grown` says.
+    pub fn pieces_fit(&self, n: u64, strings: u64, grown: Option<u64>, line: u32) -> Result<(), Refusal> {
+        let used = usize::try_from(n).unwrap_or(usize::MAX);
+        let room = places(used);
+        let list = |p: u64| ARRAY_HEAD + alloc(p.saturating_mul(LIST_SLOT).saturating_add(LIST_HEAD));
+        let before = match grown {
+            Some(each) if room > FIRST_PLACES => {
+                list(room / 2).saturating_add((room / 2).saturating_mul(each))
+            }
+            _ => 0,
+        };
+        self.memory_fits(
+            list(room).saturating_add(before.max(strings)),
+            &format!("an array of {n} strings"),
+            line,
+        )
+    }
+
+    /// As [`Blocks::pieces_fit`], where it would refuse the count taken again first, from what the
+    /// request holds and `also`, so that what was let go since the count was last taken is not
+    /// counted.
+    pub fn pieces_fit_now(
+        &mut self,
+        n: u64,
+        strings: u64,
+        grown: Option<u64>,
+        also: &[Value],
+        line: u32,
+    ) -> Result<(), Refusal> {
+        if self.pieces_fit(n, strings, grown, line).is_ok() {
+            return Ok(());
+        }
+        self.memory_recount(also);
+        self.pieces_fit(n, strings, grown, line)
+    }
+
+    /// As [`Blocks::array_fits`], where it would refuse the count taken again first, from what the
+    /// request holds and `also`.
+    pub fn array_fits_now(&mut self, n: u64, also: &[Value], line: u32) -> Result<(), Refusal> {
+        if self.array_fits(n, line).is_ok() {
+            return Ok(());
+        }
+        self.memory_recount(also);
+        self.array_fits(n, line)
+    }
+
+    /// What PHP holds at least for an array of `n` elements: a list's room.
+    pub fn list_bytes(n: usize) -> u64 {
+        ARRAY_HEAD + alloc(places(n).saturating_mul(LIST_SLOT).saturating_add(LIST_HEAD))
+    }
+
+    /// What PHP holds for a piece of `len` bytes cut from a string: nothing for an empty one, nor
+    /// for one of one byte where `shared`, as PHP shares those.
+    pub fn piece_bytes(len: usize, shared: bool) -> u64 {
+        match len {
+            0 => 0,
+            1 if shared => 0,
+            n => string(n),
+        }
+    }
+
+    /// The most elements an array may have in the room `memory_limit` leaves with nothing else
+    /// held, as [`Blocks::array_fits`] counts it: none where there is no room for the smallest.
+    pub fn array_most(&self) -> usize {
+        let Some(left) = self.mem.room() else {
+            return usize::MAX;
+        };
+        let fits = |n: u64| {
+            ARRAY_HEAD + alloc(n.saturating_mul(LIST_SLOT).saturating_add(LIST_HEAD)) <= left
+        };
+        let mut n = FIRST_PLACES;
+        if !fits(n) {
+            return 0;
+        }
+        while n < u64::MAX / 4 && fits(n * 2) {
+            n *= 2;
+        }
+        usize::try_from(n).unwrap_or(usize::MAX)
+    }
+
+    /// What whp says refusing an array of `n` elements past the room `memory_limit` leaves.
+    pub fn array_past_text(&self, n: usize) -> String {
+        format!("an array of {n} elements, {}", self.mem.past_text())
+    }
+
+    /// Whether array `r`, grown from `before` bytes as PHP holds it, still fits the room
+    /// `memory_limit` leaves with nothing else held: refused by name where it does not, as PHP
+    /// stops where it cannot make the array its room.
+    pub(super) fn array_grown_fits(
+        &self,
+        r: super::ArrayRef,
+        before: u64,
+        line: u32,
+    ) -> Result<(), Refusal> {
+        let after = Self::array_size(self.array(r));
+        match self.mem.room() {
+            Some(room) if after > before && after > room => Err(Refusal::at(
+                format!("an array of {} elements, {}", self.len(r), self.mem.past_text()),
+                line,
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether PHP makes the array of pieces `name` cuts from a string, whose lengths `lens`
+    /// gives in order, under `memory_limit`, before any is made: `Ok` where it surely does;
+    /// PHP's fatal error where it surely stops at the array's room or at one of its chunks, as
+    /// PHP raises it; a refusal by name where whp cannot tell which. `subject` is the length of
+    /// the string cut where PHP surely holds it while it cuts; `shared` says a piece of one byte
+    /// is PHP's own; `made` how PHP makes the array's room.
+    pub(crate) fn pieces_made_fit(
+        &self,
+        name: &str,
+        lens: impl IntoIterator<Item = usize>,
+        (subject, shared, made): (Option<usize>, bool, Made),
+    ) -> Result<(), Over> {
+        let Some(limit) = self.mem.limit() else {
+            return Ok(());
+        };
+        let total = self.mem.total();
+        let mut lens = lens.into_iter().peekable();
+        let mut held = Held {
+            peak: total,
+            ..Held::default()
+        };
+        if let Some(s) = subject {
+            let s = s as u64;
+            match s.saturating_add(PIECE_HEAD) > LARGEST_IN_CHUNK {
+                true => held.subject_own = s,
+                false => held.subject_in_chunks = s,
+            }
+        }
+        let fatal = |asked: u64| {
+            Over::Fatal(
+                format!("Allowed memory size of {limit} bytes exhausted (tried to allocate {asked} bytes)")
+                    .into_bytes(),
+            )
+        };
+        let refused = |n: u64| {
+            Over::Refused(format!(
+                "{name}() making an array of {n} pieces or more under memory_limit = {limit} \
+                 bytes, where whether PHP's memory runs out first hangs on where its allocator \
+                 finds room"
+            ))
+        };
+        let mut cap = match made {
+            Made::Appended => FIRST_PLACES,
+            Made::AtItsSize(n) => {
+                let p = places(usize::try_from(n).unwrap_or(usize::MAX));
+                let room = list_room(p);
+                let most = match own_block(room) {
+                    true => held.most(total, room),
+                    false => held.most(total.saturating_add(room), 0),
+                };
+                if most > limit {
+                    return Err(match own_block(room) && held.least(0).saturating_add(room) > limit {
+                        true => fatal(room),
+                        false => refused(n),
+                    });
+                }
+                p
+            }
+        };
+        let mut count = 0u64;
+        loop {
+            let room = list_room(cap);
+            let own = if own_block(room) { room } else { 0 };
+            // The pieces that fill the room it has.
+            while count < cap {
+                let Some(len) = lens.next() else {
+                    break;
+                };
+                held.piece(len as u64, shared);
+                count += 1;
+            }
+            let now = total
+                .saturating_add(held.pieces)
+                .saturating_add(room - own);
+            if held.most(now, own) > limit {
+                return Err(match held.least(own) > limit && held.largest <= LARGEST_IN_CHUNK {
+                    true => fatal(CHUNK),
+                    false => refused(count),
+                });
+            }
+            held.peak = held.peak.max(now);
+            if lens.peek().is_none() {
+                return Ok(());
+            }
+            // The room grown, the room before it held beside it until what it held is moved.
+            let grown = list_room(cap.saturating_mul(2));
+            let transient = match own_block(grown) {
+                true => held.most(now, own.saturating_add(grown)),
+                false => held.most(now.saturating_add(grown), own),
+            };
+            if transient > limit {
+                let delta = grown.saturating_sub(room);
+                let sure = own_block(room) && own_block(grown);
+                return Err(match sure && held.least(room).saturating_add(delta) > limit {
+                    true => fatal(delta),
+                    false => refused(count + 1),
+                });
+            }
+            held.peak = held.peak.max(now.saturating_add(if own_block(grown) { 0 } else { grown }));
+            cap = cap.saturating_mul(2);
+        }
+    }
+
+    /// As [`Blocks::pieces_made_fit`], the count taken again first from what the request holds
+    /// and `also` where it would not say `Ok`, so that what was let go since the count was last
+    /// taken is not counted.
+    pub(crate) fn pieces_made_fit_now<I: IntoIterator<Item = usize>>(
+        &mut self,
+        name: &str,
+        lens: impl Fn() -> I,
+        how: (Option<usize>, bool, Made),
+        also: &[Value],
+    ) -> Result<(), Over> {
+        if self.pieces_made_fit(name, lens(), how).is_ok() {
+            return Ok(());
+        }
+        self.memory_recount(also);
+        self.pieces_made_fit(name, lens(), how)
     }
 
     /// A call begins, its frame taking `bytes` in PHP; and ends.

@@ -1,0 +1,8 @@
+checked
+
+Fatal error: Uncaught AssertionError: assert($n % 2 === 0 && $n > 0) in @@WHP_CORPUS@@/a_uncaught.php:5
+Stack trace:
+#0 @@WHP_CORPUS@@/a_uncaught.php(5): assert(false, 'assert($n % 2 =...')
+#1 @@WHP_CORPUS@@/a_uncaught.php(9): check(3)
+#2 {main}
+  thrown in @@WHP_CORPUS@@/a_uncaught.php on line 5

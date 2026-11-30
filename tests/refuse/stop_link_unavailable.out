@@ -1,0 +1,5 @@
+before
+
+Fatal error: Could not check compatibility between C::m(): Missing and P::m(): Traversable|array, because class Missing is not available in @@WHP_CORPUS@@/stop_link_unavailable.php on line 7
+Stack trace:
+#0 {main}

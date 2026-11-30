@@ -255,14 +255,23 @@ fn every_page_on(store: &impl Store) {
 }
 
 #[test]
-fn nan_written_as_text_is_refused_and_never_printed() {
+fn nan_written_as_text_is_warned_of_before_it_is_printed() {
     let store = Files::default();
     let page: &'static Page = Box::leak(Box::new(
         compile_page(b"/t.php", b"<?php echo 'a'; echo NAN;").unwrap(),
     ));
     let mut got = Vec::new();
-    let err = whp::run(&store, page, &mut got).unwrap_err();
-    assert_eq!(got, b"a");
+    whp::run(&store, page, &mut got).unwrap();
+    assert_eq!(
+        got,
+        b"a\nWarning: unexpected NAN value was coerced to string in /t.php on line 1\nNAN"
+    );
+}
+
+#[test]
+fn nan_joined_to_a_constant_string_is_refused_while_compiling() {
+    let err = compile_page(b"/t.php", b"<?php echo 'a';\necho 'x' . NAN;").unwrap_err();
+    assert_eq!(err.line, 2);
     assert!(err.what.contains("NAN"), "{err}");
 }
 
@@ -843,6 +852,7 @@ fn an_http_request_fills_the_superglobals_as_phps_server_does() {
             .collect(),
         env: vec![(b"X".to_vec(), b"1".to_vec())],
         time: std::time::Duration::from_secs(1_700_000_000),
+        input_read: None,
         form: whp::Form::default(),
     };
     let served = |src: &str, http: whp::HttpRequest| {

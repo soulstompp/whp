@@ -1,0 +1,209 @@
+echo: <br />
+<b>Warning</b>:  Array to string conversion in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>5</b><br />
+Array
+<br />
+<b>Warning</b>:  Array to string conversion in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>6</b><br />
+Array
+<br />
+<b>Warning</b>:  Array to string conversion in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>7</b><br />
+joined: Array
+<br />
+<b>Warning</b>:  Array to string conversion in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>8</b><br />
+interpolated: Array
+<br />
+<b>Warning</b>:  Array to string conversion in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>9</b><br />
+compound: xArray
+(string): <br />
+<b>Warning</b>:  Array to string conversion in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>10</b><br />
+Array
+strval: <br />
+<b>Warning</b>:  Array to string conversion in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>11</b><br />
+Array
+implode: <br />
+<b>Warning</b>:  Array to string conversion in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>12</b><br />
+Array,2
+sprintf: <br />
+<b>Warning</b>:  Array to string conversion in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>13</b><br />
+Array-3
+<br />
+<b>Warning</b>:  Array to string conversion in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>14</b><br />
+settype: Array
+name read: <br />
+<b>Warning</b>:  Array to string conversion in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>15</b><br />
+named
+<br />
+<b>Warning</b>:  Array to string conversion in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>16</b><br />
+name written: written
+offset null: <br />
+<b>Warning</b>:  Trying to access array offset on null in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>17</b><br />
+NULL
+offset int: <br />
+<b>Warning</b>:  Trying to access array offset on int in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>18</b><br />
+NULL
+offset true: <br />
+<b>Warning</b>:  Trying to access array offset on true in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>19</b><br />
+NULL
+offset false: <br />
+<b>Warning</b>:  Trying to access array offset on false in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>20</b><br />
+NULL
+offset float nested: <br />
+<b>Warning</b>:  Trying to access array offset on float in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>21</b><br />
+<br />
+<b>Warning</b>:  Trying to access array offset on null in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>21</b><br />
+NULL
+offset quiet: string(1) "d"
+bool(false)
+bool(true)
+nested: <br />
+<b>Warning</b>:  Undefined array key "x" in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>23</b><br />
+<br />
+<b>Warning</b>:  Trying to access array offset on null in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>23</b><br />
+NULL
+unset variable's offset: <br />
+<b>Warning</b>:  Undefined variable $undef in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>24</b><br />
+<br />
+<b>Warning</b>:  Trying to access array offset on null in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>24</b><br />
+NULL
+foreach null:
+<br />
+<b>Warning</b>:  foreach() argument must be of type array|object, null given in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>25</b><br />
+foreach int:
+<br />
+<b>Warning</b>:  foreach() argument must be of type array|object, int given in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>26</b><br />
+foreach string:
+<br />
+<b>Warning</b>:  foreach() argument must be of type array|object, string given in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>27</b><br />
+foreach float by reference:
+<br />
+<b>Warning</b>:  foreach() argument must be of type array|object, float given in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>28</b><br />
+foreach false by reference:
+<br />
+<b>Warning</b>:  foreach() argument must be of type array|object, false given in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>29</b><br />
+foreach unset by reference:
+<br />
+<b>Warning</b>:  Undefined variable $nope in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>30</b><br />
+<br />
+<b>Warning</b>:  foreach() argument must be of type array|object, null given in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>30</b><br />
+bool(false)
+<br />
+<b>Warning</b>:  foreach() argument must be of type array|object, int given in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>32</b><br />
+<br />
+<b>Warning</b>:  foreach() argument must be of type array|object, null given in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>32</b><br />
+array(2) {
+  ["k"]=>
+  int(5)
+  ["m"]=>
+  NULL
+}
+foreach temporary by reference:
+<br />
+<b>Warning</b>:  foreach() argument must be of type array|object, int given in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>33</b><br />
+<br />
+<b>Warning</b>:  foreach() argument must be of type array|object, int given in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>35</b><br />
+replaced: int(7)
+list in foreach:
+<br />
+<b>Warning</b>:  Cannot use int as array in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>36</b><br />
+NULL
+NULL
+<br />
+<b>Warning</b>:  Cannot use string as array in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>36</b><br />
+NULL
+<br />
+<b>Warning</b>:  Cannot use int as array in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>37</b><br />
+<br />
+<b>Warning</b>:  Cannot use int as array in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>37</b><br />
+NULL
+NULL
+<br />
+<b>Warning</b>:  Cannot use bool as array in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>38</b><br />
+NULL
+<br />
+<b>Warning</b>:  Cannot use string as array in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>39</b><br />
+NULL
+<br />
+<b>Warning</b>:  Cannot use int as array in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>40</b><br />
+int(1)
+NULL
+<br />
+<b>Warning</b>:  Cannot use float as array in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>41</b><br />
+NULL
+<br />
+<b>Deprecated</b>:  Automatic conversion of false to array is deprecated in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>42</b><br />
+array(1) {
+  [0]=>
+  int(1)
+}
+<br />
+<b>Deprecated</b>:  Automatic conversion of false to array is deprecated in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>43</b><br />
+array(1) {
+  ["k"]=>
+  array(1) {
+    ["j"]=>
+    int(1)
+  }
+}
+<br />
+<b>Deprecated</b>:  Automatic conversion of false to array is deprecated in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>44</b><br />
+<br />
+<b>Warning</b>:  Undefined array key "k" in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>44</b><br />
+array(1) {
+  ["k"]=>
+  string(1) "x"
+}
+<br />
+<b>Deprecated</b>:  Automatic conversion of false to array is deprecated in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>45</b><br />
+array(1) {
+  [0]=>
+  &NULL
+}
+<br />
+<b>Deprecated</b>:  Automatic conversion of false to array is deprecated in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>46</b><br />
+bool(false)
+<br />
+<b>Deprecated</b>:  Automatic conversion of false to array is deprecated in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>47</b><br />
+array(1) {
+  ["a"]=>
+  bool(false)
+}
+<br />
+<b>Deprecated</b>:  Using null as an array offset is deprecated, use an empty string instead in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>48</b><br />
+array(1) {
+  [""]=>
+  int(1)
+}
+<br />
+<b>Deprecated</b>:  Using null as an array offset is deprecated, use an empty string instead in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>49</b><br />
+<br />
+<b>Deprecated</b>:  Using null as an array offset is deprecated, use an empty string instead in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>49</b><br />
+<br />
+<b>Deprecated</b>:  Using null as an array offset is deprecated, use an empty string instead in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>49</b><br />
+bool(true)
+int(1)
+int(1)
+<br />
+<b>Deprecated</b>:  Using null as an array offset is deprecated, use an empty string instead in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>50</b><br />
+array(1) {
+  [""]=>
+  int(2)
+}
+<br />
+<b>Deprecated</b>:  Using null as an array offset is deprecated, use an empty string instead in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>51</b><br />
+int(3)
+array(0) {
+}
+array_fill_keys: <br />
+<b>Warning</b>:  Array to string conversion in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>53</b><br />
+array(2) {
+  ["Array"]=>
+  int(0)
+  ["a"]=>
+  int(0)
+}
+array_combine: <br />
+<b>Warning</b>:  Array to string conversion in <b>@@WHP_CORPUS@@/inc/arrays.php</b> on line <b>54</b><br />
+array(1) {
+  ["Array"]=>
+  int(5)
+}
+end

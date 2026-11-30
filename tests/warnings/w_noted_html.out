@@ -1,0 +1,38 @@
+a<br />
+<b>Warning</b>:  unexpected NAN value was coerced to string in <b>@@WHP_CORPUS@@/w_noted_html.php</b> on line <b>5</b><br />
+NANb<br />
+<b>Warning</b>:  Array to string conversion in <b>@@WHP_CORPUS@@/w_noted_html.php</b> on line <b>5</b><br />
+Arrayc
+<br />
+<b>Warning</b>:  Array to string conversion in <b>@@WHP_CORPUS@@/w_noted_html.php</b> on line <b>6</b><br />
+pArray
+<br />
+<b>Warning</b>:  unexpected NAN value was coerced to string in <b>@@WHP_CORPUS@@/w_noted_html.php</b> on line <b>7</b><br />
+<br />
+<b>Warning</b>:  Array to string conversion in <b>@@WHP_CORPUS@@/w_noted_html.php</b> on line <b>7</b><br />
+NAN Array
+xNAN
+int(2)
+string(42) "unexpected NAN value was coerced to string"
+int(8)
+int(8192)
+string(57) "Implicit conversion from float 1.5 to int loses precision"
+string(36) "Trying to access array offset on int"
+masked: 1 b
+string(74) "Increment on non-numeric string is deprecated, use str_increment() instead"
+<br />
+<b>Deprecated</b>:  Implicit conversion from float 1.5 to int loses precision in <b>@@WHP_CORPUS@@/w_noted_html.php</b> on line <b>20</b><br />
+<br />
+<b>Warning</b>:  The float NAN is not representable as an int, cast occurred in <b>@@WHP_CORPUS@@/w_noted_html.php</b> on line <b>20</b><br />
+<br />
+<b>Deprecated</b>:  Implicit conversion from float NAN to int loses precision in <b>@@WHP_CORPUS@@/w_noted_html.php</b> on line <b>20</b><br />
+array(2) {
+  [1]=>
+  int(1)
+  [0]=>
+  int(2)
+}
+<br />
+<b>Warning</b>:  Trying to access array offset on null in <b>@@WHP_CORPUS@@/w_noted_html.php</b> on line <b>22</b><br />
+xn
+end

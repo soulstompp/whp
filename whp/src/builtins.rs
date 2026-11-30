@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use crate::Refusal;
-use crate::block::{At, Blocks, Move};
+use crate::block::{At, Blocks, Made, Move};
 use crate::compile::Class;
 use crate::json::{self, Tree};
 use crate::parse::ClassKind;
@@ -19,7 +19,7 @@ use crate::number::Mode;
 use crate::value::{
     ArrayRef, CellRef, Key, Num, Numeric, ObjRef, Piece, Slot, Str, Text, Value, compare,
     holds_itself, identical, loose_equal, numeric, past_int, text_piece, stringable, to_float,
-    to_int, to_key, truthy, type_name, whole,
+    to_int, to_key, truthy, type_name,
 };
 
 mod arrays;
@@ -35,15 +35,18 @@ use json_values::{json_decode, json_validate};
 
 pub use hashing::HashState;
 
-pub use constants::{PhpValue, php_constant, php_defines, php_folds, php_lacks, php_refuses};
-pub use preg::{callback_refused, takes_callback};
+pub use constants::{
+    PhpValue, php_constant, php_defines, php_deprecation, php_folds, php_lacks, php_refuses,
+};
+pub use preg::callback_matches;
 
 /// The classes of what PHP throws for the built-ins' arguments, by name.
 const TYPE_ERROR: &[u8] = b"TypeError";
 const VALUE_ERROR: &[u8] = b"ValueError";
 
 pub use signatures::{
-    Bound, Left, bind, framed, left, misfit, named, param_name, params, required,
+    Bound, Left, NULL_SCALAR, bind, framed, left, misfit, named, own_instruction, param_name,
+    params, required,
 };
 
 /// The functions PHP has, by lowercased name, as PHP 8.5.11 lists them (`functions.txt`).
@@ -534,14 +537,7 @@ pub fn find_by_ref(name: &[u8]) -> Option<ByRef> {
 pub fn by_reference(name: &[u8]) -> bool {
     matches!(
         name,
-        b"usort"
-            | b"uasort"
-            | b"uksort"
-            | b"natsort"
-            | b"natcasesort"
-            | b"array_multisort"
-            | b"array_splice"
-            | b"array_walk"
+        b"natsort" | b"natcasesort" | b"array_multisort" | b"array_splice"
     )
 }
 
@@ -587,14 +583,16 @@ fn text(b: &Blocks, p: Piece) -> Cow<'_, [u8]> {
     }
 }
 
+/// An int parameter, as a page outside strict types passes one: a float or a numeric string with
+/// a fraction truncated, with PHP's deprecation.
 fn int_arg(b: &Blocks, v: Value, line: u32) -> Result<i64, Refusal> {
     match v {
         Value::Int(i) => Ok(i),
         Value::Bool(x) => Ok(x as i64),
-        Value::Float(x) => whole(x, line),
+        Value::Float(x) => crate::value::int_param(b, x, None, line),
         Value::Str(s) => match numeric(b.bytes(s)) {
             Numeric::Int(i) => Ok(i),
-            Numeric::Float(x) => whole(x, line),
+            Numeric::Float(x) => crate::value::int_param(b, x, Some(b.bytes(s)), line),
             _ => Err(Refusal::at("a string passed where an int is wanted", line)),
         },
         Value::Null => Err(Refusal::at("null passed where an int is wanted", line)),
@@ -1231,7 +1229,11 @@ fn shown_props(
 ) -> Result<Option<ArrayRef>, Refusal> {
     match debug {
         Some(d) => Ok(Some(d)),
-        None if b.debugs(o) => Err(Refusal::at(DEBUG_INSIDE, line)),
+        // An object of the base's shows what its `__debugInfo` gave, made before the printer ran.
+        None if b.debugs(o) => match b.closure_shown(o) {
+            Some(d) => Ok(Some(d)),
+            None => Err(Refusal::at(DEBUG_INSIDE, line)),
+        },
         // A closure shows what it is, made for the printer before it ran.
         None if b.closure(o).is_some() || b.generator(o).is_some() => match b.closure_shown(o) {
             Some(d) => Ok(Some(d)),
@@ -1293,8 +1295,11 @@ pub(crate) fn dump(
                         continue;
                     }
                 };
+                // An object met again is written `*RECURSION*`, a reference's mark not before it.
+                let again = matches!(b.deref(s), Value::Object(o) if inside.objects.contains(&o));
                 if let Slot::Ref(c) = s
                     && b.holders(c) > 1
+                    && !again
                 {
                     out.push(b'&');
                 }
@@ -1518,6 +1523,9 @@ fn export_one(
             out.extend_from_slice(b"::");
             out.extend_from_slice(case_name(b, o));
         }
+        Value::Object(_) if crate::run::is_whp_value(b, v) => {
+            return Err(Refusal::at(crate::run::WHP_PRINTED, line));
+        }
         Value::Object(o) => {
             if inside.objects.contains(&o) {
                 return Err(Refusal::at(
@@ -1652,6 +1660,11 @@ fn print_r_one(
                     .collect(),
             };
             (Of::Object(o), entries)
+        }
+        // `print_r` writes NAN without a word.
+        Value::Float(x) if x.is_nan() => {
+            out.extend_from_slice(b"NAN");
+            return Ok(false);
         }
         v => {
             out.extend_from_slice(&text(b, text_piece(b, v, line)?));
@@ -1983,13 +1996,8 @@ fn round(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<V
         Some(Value::Int(n)) => Mode::of(*n)
             .ok_or_else(|| Refusal::at("round() with a mode whp does not round by", line))?,
         Some(&Value::Object(o)) if is_enum(b, o) && *b.class_of(o).key == *b"roundingmode" => {
-            match case_name(b, o) {
-                b"HalfAwayFromZero" => Mode::Up,
-                b"HalfTowardsZero" => Mode::Down,
-                b"HalfEven" => Mode::Even,
-                b"HalfOdd" => Mode::Odd,
-                _ => return Err(Refusal::at("round() with a mode whp does not round by", line)),
-            }
+            Mode::named(case_name(b, o))
+                .ok_or_else(|| Refusal::at("round() with a mode whp does not round by", line))?
         }
         Some(_) => {
             return Err(Refusal::at(
@@ -2115,8 +2123,9 @@ fn number_format(
 }
 
 /// What `sprintf` and `printf` write: the format with each conversion replaced by its argument,
-/// as `text`'s formatter writes it. What PHP throws is thrown; where PHP warns or gives a notice,
-/// the call is refused by name at that conversion.
+/// as `text`'s formatter writes it. What PHP throws is thrown; NAN and an array written as a
+/// string are written with PHP's warning; anywhere else PHP warns or gives a notice, the call is
+/// refused by name at that conversion.
 fn formatted(b: &Blocks, args: &[Value], name: &str, line: u32) -> Result<Vec<u8>, Refusal> {
     let Some(&format) = args.first() else {
         return Err(Refusal::at(format!("{name}() with 0 arguments"), line));
@@ -2135,8 +2144,13 @@ fn formatted(b: &Blocks, args: &[Value], name: &str, line: u32) -> Result<Vec<u8
         })
         .collect();
     let room = b.string_room();
-    text::format::format_in(&fmt, &values, text::format::Given::Listed { before: 1 }, room)
-        .map_err(|f| text_failed(f, name, line))
+    let mut raised = Vec::new();
+    let given = text::format::Given::Listed { before: 1 };
+    let out = text::format::format_in(&fmt, &values, given, room, &mut raised);
+    for r in raised {
+        b.note(crate::block::E_WARNING, r, line);
+    }
+    out.map_err(|f| text_failed(f, name, line))
 }
 
 /// What a `text` function gives instead of its answer, as the call on `line` gives it.
@@ -2420,6 +2434,7 @@ fn sorted(
                 return Err(Refusal::at(OWN_ALGORITHM, line));
             }
             let mut failed = None;
+            let noted = b.noted_len();
             order.sort_by(|&i, &j| match compare(b, things[i], things[j], line) {
                 Ok(Some(o)) => turn(o),
                 Ok(None) => {
@@ -2433,6 +2448,11 @@ fn sorted(
             });
             if let Some(e) = failed {
                 return Err(e);
+            }
+            // What a comparison raised hangs on which pairs PHP's own algorithm compares.
+            if b.noted_len() != noted {
+                b.unnote(noted);
+                return Err(Refusal::at(OWN_ALGORITHM, line));
             }
         }
     }
@@ -2799,48 +2819,72 @@ fn explode(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result
             line,
         ));
     }
-    let mut cuts = Vec::new();
-    let mut at = 0;
-    while at + sep.len() <= s.len() {
-        if s[at..].starts_with(&sep) {
-            cuts.push(at);
-            at += sep.len();
-        } else {
+    // The separators are counted first, so that the array is known to fit before any piece is
+    // made.
+    let next_cut = |from: usize| {
+        let mut at = from;
+        while at + sep.len() <= s.len() {
+            if s[at..].starts_with(&sep) {
+                return Some(at);
+            }
             at += 1;
         }
-    }
-    let mut pieces = Vec::with_capacity(cuts.len() + 1);
-    let mut from = 0;
-    for &c in &cuts {
-        pieces.push(&s[from..c]);
-        from = c + sep.len();
-    }
-    pieces.push(&s[from..]);
-    let keep = if limit > 0 {
-        if pieces.len() as u64 > limit as u64 {
-            let rest = match limit as usize {
-                1 => 0,
-                l => cuts[l - 2] + sep.len(),
-            };
-            pieces.truncate(limit as usize - 1);
-            pieces.push(&s[rest..]);
-        }
-        pieces.len()
-    } else if limit == 0 {
-        if pieces.len() > 1 {
-            pieces = vec![&s[..]];
-        }
-        1
-    } else if cuts.is_empty() {
-        0
-    } else {
-        pieces
-            .len()
-            .saturating_sub(usize::try_from(limit.unsigned_abs()).unwrap_or(usize::MAX))
+        None
     };
+    let mut cuts = 0usize;
+    let mut at = 0;
+    while let Some(c) = next_cut(at) {
+        cuts += 1;
+        at = c + sep.len();
+    }
+    let pieces = cuts + 1;
+    // Where the limit is below the pieces, the last piece kept is the rest of the string.
+    let (keep, rest) = if limit > 0 {
+        let l = usize::try_from(limit).unwrap_or(usize::MAX);
+        (pieces.min(l), pieces > l)
+    } else if limit == 0 {
+        (1, true)
+    } else if cuts == 0 {
+        (0, false)
+    } else {
+        let drop = usize::try_from(limit.unsigned_abs()).unwrap_or(usize::MAX);
+        (pieces.saturating_sub(drop), false)
+    };
+    // The `n`th piece kept, which starts at `from`, and where the next one starts.
+    let piece = |n: usize, from: usize| -> (&[u8], usize) {
+        match next_cut(from) {
+            Some(c) if !(rest && n + 1 == keep) => (&s[from..c], c + sep.len()),
+            _ => (&s[from..], s.len()),
+        }
+    };
+    // The kept pieces' lengths, in order.
+    let lens = || {
+        let mut from = 0;
+        (0..keep).map(move |n| {
+            let (p, next) = piece(n, from);
+            from = next;
+            p.len()
+        })
+    };
+    if limit > 0 {
+        let subject = matches!(args[1], Value::Str(Str::Made(_))).then_some(s.len());
+        b.pieces_made_fit_now("explode", lens, (subject, true, Made::Appended), args)
+            .map_err(|o| o.refusal(line))?;
+    }
+    let strings = lens()
+        .map(|len| Blocks::piece_bytes(len, true))
+        .fold(0u64, u64::saturating_add);
+    b.pieces_fit_now(keep as u64, strings, Some(0), args, line)?;
     let list = b.new_array(b.current_block());
-    for p in &pieces[..keep] {
-        let v = made(b, p.to_vec());
+    let mut from = 0;
+    for n in 0..keep {
+        let (p, next) = piece(n, from);
+        from = next;
+        // PHP shares a string of one byte, holding nothing more for it.
+        let v = match p {
+            &[c] => Value::Str(crate::value::byte(c)),
+            p => made(b, p.to_vec()),
+        };
         b.push(list, v, line)?;
     }
     Ok(Value::Array(list))
@@ -2910,8 +2954,9 @@ fn is_array(_: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Resul
 }
 
 /// `array_sum($a)`: the values added as `+` adds them, from int 0: bools and null as 0 or 1,
-/// numeric strings as their numbers, an int sum past the int range as a float. A string that is
-/// no number or an array, which PHP warns about, is refused.
+/// numeric strings as their numbers, a string that only starts with one as that number with
+/// PHP's warning, an int sum past the int range as a float. A string that is no number or an
+/// array, which PHP warns about, is refused.
 fn array_sum(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
     arity(args, 1, 1, "array_sum", line)?;
     let a = array_arg(args[0], "array_sum", line)?;
@@ -2925,7 +2970,9 @@ fn array_sum(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Resu
             Value::Str(s) => match numeric(b.bytes(s)) {
                 Numeric::Int(i) => Num::Int(i),
                 Numeric::Float(x) => Num::Float(x),
-                _ => {
+                // Its leading number, with PHP's warning.
+                Numeric::Leading => crate::value::to_number(b, v, line)?,
+                Numeric::No => {
                     return Err(Refusal::at(
                         "array_sum() of a string that is not a number, which PHP warns about",
                         line,
@@ -3157,7 +3204,11 @@ pub fn json_next(
     given: &std::collections::HashMap<usize, Value>,
     line: u32,
 ) -> Option<JsonNext> {
-    let (flags, depth) = json_encode_args(b, args, line).ok()?;
+    // Only asked here: the call itself raises what its arguments meet.
+    let noted = b.noted_len();
+    let read = json_encode_args(b, args, line);
+    b.unnote(noted);
+    let (flags, depth) = read.ok()?;
     let mut trail = Vec::new();
     let next = match json_values::encoding(b, args[0], flags, depth, given, Some(&mut trail), line)
         .ok()?

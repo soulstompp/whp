@@ -242,9 +242,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// line it was made at.
     pub(super) fn uncaught_text(&self, o: ObjRef, text: &[u8], form: Form) -> Vec<u8> {
         let b = &self.blocks;
+        // An empty file, as a constructor may set it, PHP's error names as `Unknown`.
         let file = match self.own_prop(o, throwables::FILE) {
-            Value::Str(f) => b.bytes(f).to_vec(),
-            _ => Vec::new(),
+            Value::Str(f) if !b.bytes(f).is_empty() => b.bytes(f).to_vec(),
+            _ => b"Unknown".to_vec(),
         };
         let line = match self.own_prop(o, throwables::LINE) {
             Value::Int(l) => l.to_string(),

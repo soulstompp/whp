@@ -1,0 +1,4 @@
+Error: Call to undefined method B::A::who()
+
+Deprecated: Callables of the form ["B", "parent::who"] are deprecated in @@WHP_CORPUS@@/m9_callable_c_m_asked.php on line 13
+bool(true)

@@ -1,0 +1,11 @@
+before
+
+Deprecated: Return type of F::count() should either be compatible with Countable::count(): int, or the #[\ReturnTypeWillChange] attribute should be used to temporarily suppress the notice in @@WHP_CORPUS@@/c_linked.php on line 5
+
+Deprecated: Return type of G::jsonSerialize() should either be compatible with JsonSerializable::jsonSerialize(): mixed, or the #[\ReturnTypeWillChange] attribute should be used to temporarily suppress the notice in @@WHP_CORPUS@@/c_linked.php on line 6
+
+Deprecated: Return type of G::count() should either be compatible with Countable::count(): int, or the #[\ReturnTypeWillChange] attribute should be used to temporarily suppress the notice in @@WHP_CORPUS@@/c_linked.php on line 6
+
+Deprecated: Return type of B::count(): string should either be compatible with Countable::count(): int, or the #[\ReturnTypeWillChange] attribute should be used to temporarily suppress the notice in @@WHP_CORPUS@@/c_linked.php on line 8
+0112
+after

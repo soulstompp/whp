@@ -1,0 +1,79 @@
+$o, pp:
+ map: array_map(): Argument #1 ($callback) must be a valid callback or null, cannot access private method C::pp()
+ filter: array_filter(): Argument #2 ($callback) must be a valid callback or null, cannot access private method C::pp()
+ usort: usort(): Argument #2 ($callback) must be a valid callback, cannot access private method C::pp()
+ walk: array_walk(): Argument #2 ($callback) must be a valid callback, cannot access private method C::pp()
+  takes: takes(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/w_callback_hidden_kin.php on line 25
+$o, pr:
+ map: array_map(): Argument #1 ($callback) must be a valid callback or null, cannot access protected method C::pr()
+ filter: array_filter(): Argument #2 ($callback) must be a valid callback or null, cannot access protected method C::pr()
+ usort: usort(): Argument #2 ($callback) must be a valid callback, cannot access protected method C::pr()
+ walk: array_walk(): Argument #2 ($callback) must be a valid callback, cannot access protected method C::pr()
+  takes: takes(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/w_callback_hidden_kin.php on line 25
+C, i:
+ map: array_map(): Argument #1 ($callback) must be a valid callback or null, non-static method C::i() cannot be called statically
+ filter: array_filter(): Argument #2 ($callback) must be a valid callback or null, non-static method C::i() cannot be called statically
+ usort: usort(): Argument #2 ($callback) must be a valid callback, non-static method C::i() cannot be called statically
+ walk: array_walk(): Argument #2 ($callback) must be a valid callback, non-static method C::i() cannot be called statically
+  takes: takes(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/w_callback_hidden_kin.php on line 25
+C, pp:
+ map: array_map(): Argument #1 ($callback) must be a valid callback or null, non-static method C::pp() cannot be called statically
+ filter: array_filter(): Argument #2 ($callback) must be a valid callback or null, non-static method C::pp() cannot be called statically
+ usort: usort(): Argument #2 ($callback) must be a valid callback, non-static method C::pp() cannot be called statically
+ walk: array_walk(): Argument #2 ($callback) must be a valid callback, non-static method C::pp() cannot be called statically
+  takes: takes(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/w_callback_hidden_kin.php on line 25
+C, ps:
+ map: array_map(): Argument #1 ($callback) must be a valid callback or null, cannot access private method C::ps()
+ filter: array_filter(): Argument #2 ($callback) must be a valid callback or null, cannot access private method C::ps()
+ usort: usort(): Argument #2 ($callback) must be a valid callback, cannot access private method C::ps()
+ walk: array_walk(): Argument #2 ($callback) must be a valid callback, cannot access private method C::ps()
+  takes: takes(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/w_callback_hidden_kin.php on line 25
+C::i:
+ map: array_map(): Argument #1 ($callback) must be a valid callback or null, non-static method C::i() cannot be called statically
+ filter: array_filter(): Argument #2 ($callback) must be a valid callback or null, non-static method C::i() cannot be called statically
+ usort: usort(): Argument #2 ($callback) must be a valid callback, non-static method C::i() cannot be called statically
+ walk: array_walk(): Argument #2 ($callback) must be a valid callback, non-static method C::i() cannot be called statically
+  takes: takes(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/w_callback_hidden_kin.php on line 25
+C::pp:
+ map: array_map(): Argument #1 ($callback) must be a valid callback or null, non-static method C::pp() cannot be called statically
+ filter: array_filter(): Argument #2 ($callback) must be a valid callback or null, non-static method C::pp() cannot be called statically
+ usort: usort(): Argument #2 ($callback) must be a valid callback, non-static method C::pp() cannot be called statically
+ walk: array_walk(): Argument #2 ($callback) must be a valid callback, non-static method C::pp() cannot be called statically
+  takes: takes(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/w_callback_hidden_kin.php on line 25
+P::ps:
+ map: array_map(): Argument #1 ($callback) must be a valid callback or null, cannot access private method P::ps()
+ filter: array_filter(): Argument #2 ($callback) must be a valid callback or null, cannot access private method P::ps()
+ usort: usort(): Argument #2 ($callback) must be a valid callback, cannot access private method P::ps()
+ walk: array_walk(): Argument #2 ($callback) must be a valid callback, cannot access private method P::ps()
+  takes: takes(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/w_callback_hidden_kin.php on line 25
+A::ab:
+ map: array_map(): Argument #1 ($callback) must be a valid callback or null, cannot call abstract method A::ab()
+ filter: array_filter(): Argument #2 ($callback) must be a valid callback or null, cannot call abstract method A::ab()
+ usort: usort(): Argument #2 ($callback) must be a valid callback, cannot call abstract method A::ab()
+ walk: array_walk(): Argument #2 ($callback) must be a valid callback, cannot call abstract method A::ab()
+  takes: takes(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/w_callback_hidden_kin.php on line 25
+A, ab:
+ map: array_map(): Argument #1 ($callback) must be a valid callback or null, cannot call abstract method A::ab()
+ filter: array_filter(): Argument #2 ($callback) must be a valid callback or null, cannot call abstract method A::ab()
+ usort: usort(): Argument #2 ($callback) must be a valid callback, cannot call abstract method A::ab()
+ walk: array_walk(): Argument #2 ($callback) must be a valid callback, cannot call abstract method A::ab()
+  takes: takes(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/w_callback_hidden_kin.php on line 25
+C::nope:
+ map: array_map(): Argument #1 ($callback) must be a valid callback or null, class C does not have a method "nope"
+ filter: array_filter(): Argument #2 ($callback) must be a valid callback or null, class C does not have a method "nope"
+ usort: usort(): Argument #2 ($callback) must be a valid callback, class C does not have a method "nope"
+ walk: array_walk(): Argument #2 ($callback) must be a valid callback, class C does not have a method "nope"
+  takes: takes(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/w_callback_hidden_kin.php on line 25
+C::s:
+array(1) {
+  [0]=>
+  string(1) "s"
+}
+array(1) {
+  [0]=>
+  int(1)
+}
+ sorted
+ walked
+ took
+end

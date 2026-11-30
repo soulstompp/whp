@@ -1,1 +1,1 @@
-<?php namespace A; interface I { function m(); } class C implements I {} // refused here
+<?php namespace A; interface I { function m(); } class C implements I {}

@@ -1,0 +1,25 @@
+
+Warning: The magic method N\C::__get() must have public visibility in @@WHP_CORPUS@@/c_magic.php on line 6
+
+Warning: The magic method N\C::__call() must have public visibility in @@WHP_CORPUS@@/c_magic.php on line 7
+
+Warning: The magic method N\C::__callStatic() must have public visibility in @@WHP_CORPUS@@/c_magic.php on line 8
+
+Warning: The magic method N\C::__isset() must have public visibility in @@WHP_CORPUS@@/c_magic.php on line 9
+
+Warning: The magic method N\C::__set() must have public visibility in @@WHP_CORPUS@@/c_magic.php on line 10
+
+Warning: The magic method N\C::__unset() must have public visibility in @@WHP_CORPUS@@/c_magic.php on line 11
+
+Warning: Private methods cannot be final as they are never overridden by other classes in @@WHP_CORPUS@@/c_magic.php on line 15
+
+Warning: The magic method N\T::__Get() must have public visibility in @@WHP_CORPUS@@/c_magic.php on line 17
+
+Warning: Private methods cannot be final as they are never overridden by other classes in @@WHP_CORPUS@@/c_magic.php on line 17
+got x
+call m
+static s
+set
+set z
+unset w
+trait q

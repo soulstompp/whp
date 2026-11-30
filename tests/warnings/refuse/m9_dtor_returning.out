@@ -1,0 +1,2 @@
+made
+Error: Call to private T::__destruct() from global scope

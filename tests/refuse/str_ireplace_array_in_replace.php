@@ -1,4 +1,4 @@
 <?php
 echo "start\n";
-var_dump(str_ireplace(["a"], [[1]], "abc")); // refused here
+var_dump(str_ireplace(["a"], [[1]], "abc"));
 echo "end\n";

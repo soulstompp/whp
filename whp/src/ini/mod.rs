@@ -26,7 +26,7 @@ pub use process::Process;
 pub use read::{Cfg, Config, Key};
 pub use table::{Access, Reading, Setting, quantity, setting, settings};
 
-pub(crate) use kinds::{E_ALL, E_ERROR, leading_int, on, refused};
+pub(crate) use kinds::{E_ALL, E_ERROR, assert_deprecated, leading_int, on, refused};
 pub(crate) use process::{SetAnswer, of_extension, others_extension, others_setting, set_answer};
 pub(crate) use table::index_of;
 

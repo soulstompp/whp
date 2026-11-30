@@ -875,6 +875,7 @@ pub struct Throw {
     pub(crate) props: Vec<(&'static str, Data)>,
     pub(crate) beside: bool,
     pub(crate) holding: Option<Box<Object>>,
+    pub(crate) previous: Option<Box<Throw>>,
 }
 
 impl Throw {
@@ -888,6 +889,16 @@ impl Throw {
             props: Vec::new(),
             beside: false,
             holding: None,
+            previous: None,
+        }
+    }
+
+    /// The throwable with `previous` as its previous one, made before it, as PHP's own code
+    /// throws one throwable over another: for whp's base only.
+    pub(crate) fn after(self, previous: Throw) -> Self {
+        Throw {
+            previous: Some(Box::new(previous)),
+            ..self
         }
     }
 
@@ -1157,6 +1168,8 @@ pub(crate) trait Reach {
     fn base_return(&mut self, o: crate::value::ObjRef, state: Box<dyn Any + Send>);
     /// Whether argument `n` of the base's call running is an array an element was removed from.
     fn base_removed(&mut self, n: usize) -> bool;
+    /// The places PHP holds argument `n`'s elements in, live or empty, where whp holds the same.
+    fn base_places(&mut self, n: usize) -> Option<Vec<bool>>;
     /// What the base's call running drew from a page's engine, once the draw is done, taken.
     fn base_drawn(&mut self) -> Option<Result<crate::random::Drawn, crate::random::Failure>>;
     /// The `generate()` of engine `o`, a page's object, to be called once the base's call
@@ -1450,6 +1463,12 @@ impl Call<'_> {
         &mut self,
     ) -> Result<Option<Result<crate::random::Drawn, crate::random::Failure>>, Stop> {
         Ok(self.reach()?.base_drawn())
+    }
+
+    /// The base's alone: the places PHP holds the elements of argument `n`, an array, in, each
+    /// live or empty, in order; none where whp does not hold the same places.
+    pub(crate) fn places(&mut self, n: usize) -> Result<Option<Vec<bool>>, Stop> {
+        Ok(self.reach()?.base_places(n))
     }
 
     /// The base's alone: the `generate()` of the page's engine `g` called once this call has
@@ -3527,6 +3546,29 @@ impl Host {
         c.decl.0.call(state, method as usize, args, &mut call)
     }
 
+    /// What the `__debugInfo` of an object of the base's class `class`, holding `state`, gives:
+    /// run with no arguments and reaching nothing of the request, as the base's own reach
+    /// nothing there. None for a class of a page's plugin, or one with no `__debugInfo`.
+    pub(crate) fn base_debug(&self, class: &Compiled, state: &mut (dyn Any + Send)) -> Option<Data> {
+        if !is_base(class) {
+            return None;
+        }
+        let i = self.class_at(class)?;
+        let Some(Target::Method { class, method }) = self.method(i, b"__debuginfo", false) else {
+            return None;
+        };
+        let args = Args {
+            values: Vec::new(),
+            given: 0,
+            fixed: 0,
+        };
+        let mut out = Vec::new();
+        match self.run_method((class, method), state, &args, &mut out, None) {
+            Ok(Answer::Data(d)) => Some(d),
+            _ => None,
+        }
+    }
+
     /// Runs static method `method` of class `class` with `args`, writing to `out`.
     pub(crate) fn run_static(
         &self,
@@ -3771,7 +3813,7 @@ pub(crate) fn bind(
                 line,
             ));
         }
-        let taken = match types::decide(b, &t, v, strict, other) {
+        let taken = match types::decide(b, &t, v, strict, other, line) {
             Decided::Kept => v,
             Decided::Takes(new) => new,
             Decided::Text(text) => {

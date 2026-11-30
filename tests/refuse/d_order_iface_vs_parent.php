@@ -10,6 +10,6 @@ class A
 }
 class B extends A implements I
 {
-    function m() {} // refused here
+    function m() {}
 }
 echo "after\n";

@@ -1,0 +1,27 @@
+B::__destruct
+in B
+P::__destruct
+in Q
+in f
+Error: Call to private D::__destruct() from global scope (line 15, 0 frames)
+Error: Call to protected P::__destruct() from global scope (line 16, 0 frames)
+Error: Call to protected P::__destruct() from global scope (line 17, 0 frames)
+2
+int(1)
+int(2)
+int(3)
+Error: Call to protected P::__destruct() from global scope (line 24, 0 frames)
+Error: Call to protected L::__destruct() from global scope (line 26, 0 frames)
+NULL
+Error: Call to protected L::__destruct() from global scope (line 27, 0 frames)
+Error: Call to protected L::__destruct() from global scope (line 27, 0 frames)
+NULL
+Error: Call to protected L::__destruct() from global scope (line 28, 0 frames)
+AC::__destruct
+k done
+Exception: M (line 33, 1 frames)
+Error: Call to protected L::__destruct() from global scope (line 34, 0 frames)
+Error: Call to protected P::__destruct() from global scope (line 36, 1 frames)
+#0 @@WHP_CORPUS@@/dtor_out_of_reach.php(37): h()
+#1 {main}
+done

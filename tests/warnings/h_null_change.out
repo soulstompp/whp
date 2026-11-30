@@ -1,0 +1,19 @@
+h strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+int(0)
+string(3) "abc"
+h sort(): Passing null to parameter #2 ($flags) of type int is deprecated
+bool(true)
+array(2) {
+  [0]=>
+  int(8)
+  [1]=>
+  int(9)
+}
+g
+g
+
+Fatal error: Uncaught ValueError: str_pad(): Argument #3 ($pad_string) must not be empty in @@WHP_CORPUS@@/h_null_change.php:15
+Stack trace:
+#0 @@WHP_CORPUS@@/h_null_change.php(15): str_pad('', 4, '')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/h_null_change.php on line 15

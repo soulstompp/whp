@@ -1,4 +1,4 @@
 <?php
-class B implements Countable { function count(): string { return ""; } } // refused here
+class B implements Countable { function count(): string { return ""; } }
 
 echo "ran\n";

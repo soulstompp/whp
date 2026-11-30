@@ -1,0 +1,6 @@
+int(1)
+
+Deprecated: strlen(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/m9_callable_closure.php on line 19
+int(0)
+string(7) "invoked"
+string(44) "strrev() expects exactly 1 argument, 0 given"

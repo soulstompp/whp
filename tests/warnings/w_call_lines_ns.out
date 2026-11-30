@@ -1,0 +1,24 @@
+
+Deprecated: strlen(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/w_call_lines_ns.php on line 15
+0
+
+Deprecated: strlen(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/w_call_lines_ns.php on line 19
+0
+TypeError line 21: count@21 {closure:@@WHP_CORPUS@@/w_call_lines_ns.php:21}@9 N\t@21
+TypeError line 25: {closure:@@WHP_CORPUS@@/w_call_lines_ns.php:24}@9 N\t@24
+TypeError line 27: get_class@27 {closure:@@WHP_CORPUS@@/w_call_lines_ns.php:27}@9 N\t@27
+TypeError line 31: {closure:@@WHP_CORPUS@@/w_call_lines_ns.php:30}@9 N\t@30
+
+Warning: Undefined variable $u1 in @@WHP_CORPUS@@/w_call_lines_ns.php on line 33
+
+Deprecated: str_contains(): Passing null to parameter #1 ($haystack) of type string is deprecated in @@WHP_CORPUS@@/w_call_lines_ns.php on line 33
+bool(false)
+
+Warning: Undefined variable $u2 in @@WHP_CORPUS@@/w_call_lines_ns.php on line 37
+
+Deprecated: str_contains(): Passing null to parameter #1 ($haystack) of type string is deprecated in @@WHP_CORPUS@@/w_call_lines_ns.php on line 37
+bool(false)
+
+Warning: Undefined variable $u3 in @@WHP_CORPUS@@/w_call_lines_ns.php on line 41
+TypeError line 41: {closure:@@WHP_CORPUS@@/w_call_lines_ns.php:41}@9 N\t@41
+end

@@ -69,6 +69,55 @@ impl Drive {
     pub(super) fn handled(&self) -> bool {
         matches!(self.then, Then::Handled)
     }
+
+    /// Whether the call it waits on is one a spread makes of an iterator.
+    pub(super) fn spreading(&self) -> bool {
+        matches!(self.then, Then::Collect(Collecting::Pairs, _))
+    }
+
+    /// Whether the call it waits on is one a built-in that calls a callable back makes.
+    pub(super) fn backing(&self) -> bool {
+        matches!(self.then, Then::Back)
+    }
+
+    /// Whether the call it waits on is an exception handler's, taking a throwable no frame
+    /// caught.
+    pub(super) fn excepted(&self) -> bool {
+        matches!(self.then, Then::Excepted)
+    }
+
+    /// The generator of a `Whp\` function whose step the call it waits on is part of, where it
+    /// is one.
+    pub(super) fn native(&self) -> Option<ObjRef> {
+        match self.then {
+            Then::Native(o) => Some(o),
+            _ => None,
+        }
+    }
+
+    /// Whether the call it waits on is a shutdown function's.
+    pub(super) fn shutting(&self) -> bool {
+        matches!(self.then, Then::Shutdown)
+    }
+
+    /// The built-in whose call of an iterator's method or of a callable it waits on, as a trace
+    /// shows it after that call: its name, and where its arguments lie on the stack with how many
+    /// there are, and the value of the one after the first where it shows one the stack does not
+    /// hold. None where the call it waits on shows no such built-in.
+    pub(super) fn shown_call(&self) -> Option<(&'static [u8], usize, usize, Option<Value>)> {
+        match self.then {
+            Then::Collect(Collecting::Array { given, at, keys }, _) => Some((
+                b"iterator_to_array",
+                at as usize,
+                1,
+                given.then_some(Value::Bool(keys)),
+            )),
+            Then::Collect(Collecting::Count { at }, _) => {
+                Some((b"iterator_count", at as usize, 1, None))
+            }
+            _ => None,
+        }
+    }
 }
 
 /// Where a `foreach` over an `Iterator` puts what each step finds: its variables, by name, or
@@ -96,10 +145,12 @@ impl Walking {
 /// What `iterator_to_array()` or `iterator_count()` makes: an array, with the iterator's keys
 /// where `keys`, or a count. A spread of an iterator keeps the list of the values it passes,
 /// where each goes found as the walk gives it.
+/// Where `iterator_to_array()` or `iterator_count()` was given its argument, at `at` on the
+/// stack, and whether `iterator_to_array()` was given whether to keep the keys.
 #[derive(Clone, Copy)]
 pub(super) enum Collecting {
-    Array { keys: bool },
-    Count,
+    Array { keys: bool, given: bool, at: u32 },
+    Count { at: u32 },
     Pairs,
 }
 
@@ -124,6 +175,9 @@ enum Then {
     Compound { op: BinOp, keep: bool, hook: bool },
     /// `__get`'s answer for a `++` or `--`, the object and the property's name under it.
     Step { pre: bool, inc: bool },
+    /// `__get`'s answer for the typed property at place `at` of `class`, which `unset` reached:
+    /// the property's type takes it, or PHP throws.
+    Got { class: &'static Class, at: u32 },
     /// A `__clone` has returned, the copy on the stack, under the properties `clone()` sets where
     /// `with`.
     Cloned { with: bool },
@@ -168,6 +222,16 @@ enum Then {
     Generated,
     /// The error handler's answer for the message it was called with.
     Handled,
+    /// A call of a callable one of PHP's built-ins made has returned, its value on top: the
+    /// innermost built-in calling back takes it and goes on.
+    Back,
+    /// A function `register_shutdown_function()` registered has returned.
+    Shutdown,
+    /// The exception handler has returned from the throwable no frame caught.
+    Excepted,
+    /// A call a `Whp\` function's generator made has returned, or its step is due: its step
+    /// goes on.
+    Native(ObjRef),
 }
 
 /// Where `iterator_to_array()` and `iterator_count()` stand: `getIterator`, `rewind` or `next`,
@@ -223,6 +287,19 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// Leaves what follows `__get` for a compound assignment, or `offsetGet` where not `hook`.
     pub(super) fn after_compound(&mut self, op: BinOp, keep: bool, hook: bool, line: u32) {
         self.after(Then::Compound { op, keep, hook }, line);
+    }
+
+    /// Whether a call the machine made for `clone()` given properties runs: the copy's
+    /// `__clone`, or a `__set` it calls. PHP's trace shows `clone()` under it.
+    pub(super) fn inside_clone_with(&self) -> bool {
+        self.drives
+            .iter()
+            .any(|d| matches!(d.then, Then::CloneWith { .. } | Then::Cloned { with: true }))
+    }
+
+    /// Leaves what follows `__get` for the typed property at place `at` of `class`.
+    pub(super) fn after_got(&mut self, class: &'static Class, at: u32, line: u32) {
+        self.after(Then::Got { class, at }, line);
     }
 
     /// Leaves what follows `__get` for a `++` or `--`.
@@ -285,6 +362,41 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// Leaves what follows the error handler's call.
     pub(super) fn after_handled(&mut self, line: u32) {
         self.after(Then::Handled, line);
+    }
+
+    /// Leaves what follows a call a built-in calling back makes: the built-in goes on.
+    pub(super) fn after_back(&mut self, line: u32) {
+        self.after(Then::Back, line);
+    }
+
+    /// Leaves what follows a shutdown function's call.
+    pub(super) fn after_shutdown(&mut self, line: u32) {
+        self.after(Then::Shutdown, line);
+    }
+
+    /// Leaves what follows the exception handler's call.
+    pub(super) fn after_excepted(&mut self, line: u32) {
+        self.after(Then::Excepted, line);
+    }
+
+    /// What a built-in a call the machine made printed goes out, after what it raised.
+    fn put_printed(&mut self, sink: &mut dyn Write, line: u32) -> Result<(), Refusal> {
+        if self.printed.is_empty() {
+            return Ok(());
+        }
+        self.put_raised(sink, line)?;
+        self.out_bytes += self.printed.len() as u64;
+        sink.write_all(&self.printed)
+            .map_err(|e| Refusal::at(format!("writing the page out: {e}"), line))?;
+        self.wrote();
+        self.printed.clear();
+        Ok(())
+    }
+
+    /// Leaves the next turn of the step of generator `o`, a `Whp\` function's, for once the
+    /// call made next has returned, or for the machine's next turn where none is made.
+    pub(super) fn after_native(&mut self, o: ObjRef, line: u32) {
+        self.after(Then::Native(o), line);
     }
 
     /// Calls the method lowercased `key` names on the object under its `argc` arguments on the
@@ -399,7 +511,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if !self.array_access || (rest.is_empty() && !append) {
             return Ok(None);
         }
-        if !append && props >> (rest.len() - 1) & 1 == 1 {
+        if !append && prop_bit(props, rest.len() - 1) == 1 {
             return Ok(None);
         }
         let upto = if append { rest.len() } else { rest.len() - 1 };
@@ -407,10 +519,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             return Ok(None);
         };
         for (n, &k) in rest[..upto].iter().enumerate() {
-            if props >> n & 1 == 0 && self.own_object(v, b"arrayaccess").is_some() {
+            if prop_bit(props, n) == 0 && self.own_object(v, b"arrayaccess").is_some() {
                 return Err(Refusal::at(THROUGH, line));
             }
-            v = match (props >> n & 1, v) {
+            v = match (prop_bit(props, n), v) {
                 (1, Value::Object(_)) => self.property(v, k, Read::Quiet, line)?,
                 (0, Value::Array(_)) => self.element(v, k, Read::Quiet, line)?,
                 _ => return Ok(None),
@@ -547,7 +659,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// The object PHP makes for a walk over an `Iterator`, once it has the iterator: nothing
     /// reaches it, and it takes an id as any object made does.
-    fn keeper(&mut self) -> ObjRef {
+    pub(super) fn keeper(&mut self) -> ObjRef {
         let d = self.blocks.current_block();
         self.blocks.new_object(&STD_CLASS, Vec::new(), d)
     }
@@ -704,9 +816,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let (made, collecting) = match what {
             true => (
                 Value::Array(self.blocks.new_array(self.blocks.current_block())),
-                Collecting::Array { keys },
+                Collecting::Array {
+                    keys,
+                    given: args.len() > 1,
+                    at: at as u32,
+                },
             ),
-            false => (Value::Int(0), Collecting::Count),
+            false => (Value::Int(0), Collecting::Count { at: at as u32 }),
         };
         // The argument is held under what is made until the walk ends, as PHP holds it.
         self.stack.push(it);
@@ -852,6 +968,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.coalesce_got(v, end, keys);
             }
             Then::Step { pre, inc } => self.hook_stepped(pre, inc, line)?,
+            Then::Got { class, at } => {
+                let v = self.pop();
+                let v = self.got_typed(class, at, v, line)?;
+                self.stack.push(v);
+            }
             Then::Cloned { with } => self.cloned(with, line)?,
             Then::CloneWith { pos } => self.clone_with(pos, line)?,
             Then::Debug => {
@@ -893,6 +1014,25 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Then::Handled => {
                 let r = self.pop();
                 self.handled(r)?;
+            }
+            Then::Back => {
+                let flow = self.back_step(line);
+                self.put_printed(sink, line)?;
+                return flow;
+            }
+            Then::Native(o) => {
+                let flow = self.native_step(o, line);
+                self.put_printed(sink, line)?;
+                return flow;
+            }
+            Then::Shutdown => {
+                let r = self.pop();
+                self.blocks.release_temp(r);
+            }
+            Then::Excepted => {
+                let r = self.pop();
+                self.blocks.release_temp(r);
+                self.exception_handler_returned();
             }
             Then::Count => {
                 let r = self.pop();
@@ -1042,7 +1182,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     return Ok(());
                 }
                 match c {
-                    Collecting::Count => {
+                    Collecting::Count { .. } => {
                         let at = self.stack.len() - 2;
                         let Value::Int(n) = self.stack[at] else {
                             unreachable!("a count")
@@ -1056,7 +1196,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 }
             }
             Stage::Current => {
-                if let Collecting::Array { keys: true } | Collecting::Pairs = c {
+                if let Collecting::Array { keys: true, .. } | Collecting::Pairs = c {
                     let it = self.stack[self.stack.len() - 2];
                     self.dup(it);
                     self.after(Then::Collect(c, Stage::Key), line);
@@ -1153,6 +1293,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             return Ok(false);
         };
         let mut found = None;
+        // Only asked here: the call itself raises what its comparisons meet.
+        let noted = self.blocks.noted_len();
         for (k, v) in self.blocks.entries(a) {
             if let Value::Object(o) = v
                 && crate::value::stringable(&self.blocks, o)
@@ -1166,6 +1308,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 break;
             }
         }
+        self.blocks.unnote(noted);
         let Some((k, v)) = found else {
             return Ok(false);
         };
@@ -1259,10 +1402,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 if argc < 2 {
                     return Ok(false);
                 }
+                // Only asked here: the call itself raises what its argument meets.
+                let noted = self.blocks.noted_len();
                 let strict = match self.stack.get(at + 2) {
                     Some(&v) => truthy(&self.blocks, v, line).unwrap_or(true),
                     None => false,
                 };
+                self.blocks.unnote(noted);
                 let needle = self.stack[at];
                 if strict || !matches!(needle, Value::Str(_)) {
                     return Ok(false);

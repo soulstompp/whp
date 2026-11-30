@@ -1,4 +1,4 @@
 <?php
 echo "a\n";
-[&$a] = [1, 2]; // refused here
+[&$a] = [1, 2];
 echo "b\n";

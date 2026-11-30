@@ -57,13 +57,164 @@ pub(super) struct Murmur {
     buf: [u8; 16],
     held: usize,
     total: u64,
+    /// The carry words PHP's own code keeps beside the hash, which its `HashContext` serializes:
+    /// for `murmur3a` one word of 32 bits, for `murmur3c` four, for `murmur3f` two of 64. Each
+    /// takes the bytes held from its top; a block taken leaves its mixed words here (for
+    /// `murmur3a`, only one taken through the carry); the lowest byte of the last word holds the
+    /// count of bytes held.
+    carry: [u64; 4],
 }
 
 fn a_k(k: u32) -> u32 {
     k.wrapping_mul(A_C1).rotate_left(15).wrapping_mul(A_C2)
 }
 
+/// `murmur3c`'s four words of a block, mixed.
+fn c_k(k: [u32; 4]) -> [u32; 4] {
+    [
+        k[0].wrapping_mul(C_C1).rotate_left(15).wrapping_mul(C_C2),
+        k[1].wrapping_mul(C_C2).rotate_left(16).wrapping_mul(C_C3),
+        k[2].wrapping_mul(C_C3).rotate_left(17).wrapping_mul(C_C4),
+        k[3].wrapping_mul(C_C4).rotate_left(18).wrapping_mul(C_C1),
+    ]
+}
+
+/// `murmur3f`'s two words of a block, mixed.
+fn f_k(k: [u64; 2]) -> [u64; 2] {
+    [
+        k[0].wrapping_mul(F_C1).rotate_left(31).wrapping_mul(F_C2),
+        k[1].wrapping_mul(F_C2).rotate_left(33).wrapping_mul(F_C1),
+    ]
+}
+
+/// The fields of a murmur state as PHP serializes them: the hash's words, the carry's, and the
+/// length.
+pub(super) type MurmurKept = ([u64; 4], [u64; 4], u32);
+
 impl Murmur {
+    /// The state as PHP's `HashContext` serializes it.
+    pub(super) fn kept(&self) -> MurmurKept {
+        (self.h, self.carry, self.total as u32)
+    }
+
+    /// The count of bytes a carry holds, as its lowest byte gives it, where whp reads it as PHP
+    /// does: none past what a carry can hold.
+    fn count(kind: Kind, carry: &[u64; 4]) -> Option<usize> {
+        match kind {
+            Kind::X86_32 => Some((carry[0] & 3) as usize),
+            Kind::X86_128 => (carry[3] & 0xff <= 15).then_some((carry[3] & 0xff) as usize),
+            Kind::X64_128 => (carry[1] & 0xff <= 15).then_some((carry[1] & 0xff) as usize),
+        }
+    }
+
+    /// A state read back from what [`Murmur::kept`] gives of the same kind, or none where the
+    /// carry's count is not one whp reads.
+    pub(super) fn restored(&self, k: MurmurKept) -> Option<Murmur> {
+        let (h, carry, len) = k;
+        let held = Murmur::count(self.kind, &carry)?;
+        let mut buf = [0u8; 16];
+        let (width, words) = match self.kind {
+            Kind::X86_32 => (4, 1),
+            Kind::X86_128 => (4, 4),
+            Kind::X64_128 => (8, 2),
+        };
+        for (i, word) in carry.iter().take(words).enumerate() {
+            let m = held.saturating_sub(width * i).min(width);
+            let bytes = word.to_le_bytes();
+            buf[width * i..width * i + m].copy_from_slice(&bytes[width - m..width]);
+        }
+        Some(Murmur {
+            kind: self.kind,
+            h,
+            buf,
+            held,
+            total: u64::from(len),
+            carry,
+        })
+    }
+
+    /// Takes `data` into the carry words as PHP's own code does.
+    fn carry_in(&mut self, data: &[u8]) {
+        let Some(mut n) = Murmur::count(self.kind, &self.carry) else {
+            return;
+        };
+        let c = &mut self.carry;
+        match self.kind {
+            Kind::X86_32 => {
+                let mut w = c[0] as u32;
+                let mut rest = data;
+                let byte = |w: &mut u32, n: &mut usize, b: u8| {
+                    *w = (*w >> 8) | (u32::from(b) << 24);
+                    *n += 1;
+                    if *n == 4 {
+                        *w = a_k(*w);
+                        *n = 0;
+                    }
+                };
+                if n > 0 {
+                    let i = (4 - n).min(rest.len());
+                    for &b in &rest[..i] {
+                        byte(&mut w, &mut n, b);
+                    }
+                    rest = &rest[i..];
+                }
+                if n == 0 {
+                    rest = &rest[rest.len() / 4 * 4..];
+                }
+                for &b in rest {
+                    byte(&mut w, &mut n, b);
+                }
+                c[0] = u64::from((w & !0xff) | n as u32);
+            }
+            Kind::X86_128 => {
+                let mut w = [c[0] as u32, c[1] as u32, c[2] as u32, c[3] as u32];
+                let mut rest = data;
+                while n > 0 && !rest.is_empty() {
+                    w[n / 4] = (w[n / 4] >> 8) | (u32::from(rest[0]) << 24);
+                    rest = &rest[1..];
+                    n += 1;
+                    if n == 16 {
+                        w = c_k(w);
+                        n = 0;
+                    }
+                }
+                let (blocks, tail) = rest.as_chunks::<16>();
+                if let Some(b) = blocks.last() {
+                    w = c_k([le32(&b[0..4]), le32(&b[4..8]), le32(&b[8..12]), le32(&b[12..16])]);
+                }
+                for &b in tail {
+                    w[n / 4] = (w[n / 4] >> 8) | (u32::from(b) << 24);
+                    n += 1;
+                }
+                w[3] = (w[3] & !0xff) | n as u32;
+                *c = w.map(u64::from);
+            }
+            Kind::X64_128 => {
+                let mut w = [c[0], c[1]];
+                let mut rest = data;
+                while n > 0 && !rest.is_empty() {
+                    w[n / 8] = (w[n / 8] >> 8) | (u64::from(rest[0]) << 56);
+                    rest = &rest[1..];
+                    n += 1;
+                    if n == 16 {
+                        w = f_k(w);
+                        n = 0;
+                    }
+                }
+                let (blocks, tail) = rest.as_chunks::<16>();
+                if let Some(b) = blocks.last() {
+                    w = f_k([le64(&b[0..8]), le64(&b[8..16])]);
+                }
+                for &b in tail {
+                    w[n / 8] = (w[n / 8] >> 8) | (u64::from(b) << 56);
+                    n += 1;
+                }
+                w[1] = (w[1] & !0xff) | n as u64;
+                c[0] = w[0];
+                c[1] = w[1];
+            }
+        }
+    }
     pub(super) fn x86_32(seed: u32) -> Murmur {
         Murmur::start(Kind::X86_32, u64::from(seed))
     }
@@ -81,6 +232,7 @@ impl Murmur {
             buf: [0; 16],
             held: 0,
             total: 0,
+            carry: [0; 4],
         }
     }
 
@@ -154,6 +306,7 @@ impl Murmur {
     }
 
     pub(super) fn update(&mut self, mut data: &[u8]) {
+        self.carry_in(data);
         let n = self.block_len();
         self.total += data.len() as u64;
         if self.held > 0 {

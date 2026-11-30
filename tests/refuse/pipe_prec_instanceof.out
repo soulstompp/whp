@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Value of type bool is not callable in @@WHP_CORPUS@@/pipe_prec_instanceof.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/pipe_prec_instanceof.php on line 1

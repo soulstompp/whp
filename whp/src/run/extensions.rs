@@ -111,7 +111,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if self.process_settings().disabled(key) {
             return false;
         }
-        if self.plugin_function(key).is_some() {
+        if self.plugin_function(key).is_some() || super::lazy::key(key).is_some() {
             return true;
         }
         if ext::lacking_function(key).is_some() {

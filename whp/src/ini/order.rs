@@ -78,6 +78,8 @@ pub struct Startup {
     pub settings: Vec<(&'static Setting, Option<Vec<u8>>)>,
     /// The lines PHP writes to stderr while it reads its files.
     pub stderr: Vec<String>,
+    /// The settings given a value PHP deprecates, in the order PHP raises their deprecations.
+    pub deprecated: Vec<&'static str>,
 }
 
 impl Startup {
@@ -294,6 +296,9 @@ pub fn start(host: &Host<'_>, files: &dyn Files) -> Result<Startup, Refusal> {
             Some(Cfg::Value(v)) if s.answer(v).is_none() && means_default(s, host.way, Some(v)) => {
                 Some(v.clone())
             }
+            // An `assert.*` setting given a value meaning other than its default PHP keeps, and
+            // deprecates.
+            Some(Cfg::Value(v)) if super::kinds::assert_deprecated(s.name(), v) => Some(v.clone()),
             Some(Cfg::Value(v)) => s.take(v).map_err(|r| given_at(r, &config, name))?,
             Some(Cfg::Array(_)) => {
                 let r = Refusal::at(
@@ -309,6 +314,13 @@ pub fn start(host: &Host<'_>, files: &dyn Files) -> Result<Startup, Refusal> {
         };
         values.push((s, value));
     }
+    let deprecated = super::kinds::ASSERT_SETTINGS
+        .into_iter()
+        .filter(|name| match config.get(name.as_bytes()) {
+            Some(Cfg::Value(v)) => super::kinds::assert_deprecated(name, v),
+            _ => false,
+        })
+        .collect();
 
     Ok(Startup {
         loaded,
@@ -316,6 +328,7 @@ pub fn start(host: &Host<'_>, files: &dyn Files) -> Result<Startup, Refusal> {
         config,
         settings: values,
         stderr,
+        deprecated,
     })
 }
 

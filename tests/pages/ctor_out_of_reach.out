@@ -1,0 +1,32 @@
+Error: Call to private PrivateUser::__construct() from global scope (line 21)
+Error: Call to private PrivateUser::__construct() from global scope (line 22)
+Error: Call to protected Prot::__construct() from global scope (line 23)
+Prot::__construct
+Prot::__destruct
+Prot::__construct
+Prot::__destruct
+Error: Call to private PrivateUser::__construct() from scope O (line 27)
+Call to private PrivateUser::__construct() from global scope
+int(3)
+int(2)
+Error: Call to protected C4::__construct() from scope B4 (line 40)
+A4::__construct
+F4::__construct
+C4::__construct
+Error: Call to protected C4::__construct() from scope J (line 53)
+DP::__construct
+Error: Cannot call private TP::__construct() (line 59)
+Error: Cannot call private TP::__construct() (line 60)
+Error: Call to private method TP::f() from scope DP (line 61)
+Error: Non-static method TP::__construct() cannot be called statically (line 62)
+Error: Cannot call private TP::__construct() (line 69)
+Error: Non-static method PP::__construct() cannot be called statically (line 72)
+Error: Non-static method PP::__construct() cannot be called statically (line 72)
+Error: Non-static method PP::__construct() cannot be called statically (line 75)
+PP::__construct
+TP::__construct
+PP::__construct
+Error: Call to private method TP::__construct() from global scope (line 79)
+Error: Call to protected method PP::__construct() from global scope (line 80)
+Error: Call to protected method PP::__CONSTRUCT() from global scope (line 81)
+done

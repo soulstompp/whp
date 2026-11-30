@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use positional argument after argument unpacking in @@WHP_CORPUS@@/a_unpacked.php on line 4
+Stack trace:
+#0 {main}

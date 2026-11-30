@@ -1,0 +1,4 @@
+
+Fatal error: Cannot apply #[\AllowDynamicProperties] to interface I in @@WHP_CORPUS@@/stop_attr_dynamic_iface.php on line 4
+Stack trace:
+#0 {main}

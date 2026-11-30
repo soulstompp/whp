@@ -1,3 +1,3 @@
 <?php
-$a = ['k' => '']; $a['k']--; var_dump($a); // refused here
+$a = ['k' => '']; $a['k']--; var_dump($a);
 echo "after\n";

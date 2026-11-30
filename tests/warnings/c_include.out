@@ -1,0 +1,15 @@
+
+Deprecated: Non-canonical cast (integer) is deprecated, use the (int) cast instead in @@WHP_CORPUS@@/c_include.php on line 16
+a
+
+Warning: Octal escape sequence overflow \777 is greater than \377 in @@WHP_CORPUS@@/inc/compile_w.php on line 3
+inc start
+
+Warning: Octal escape sequence overflow \777 is greater than \377 in @@WHP_CORPUS@@/inc/compile_w.php on line 3
+inc start
+inc start
+128 Octal escape sequence overflow \777 is greater than \377 3
+@@WHP_CORPUS@@/inc/compile_w.php
+inc start
+128 Octal escape sequence overflow \777 is greater than \377
+end

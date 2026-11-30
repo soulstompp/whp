@@ -4,7 +4,8 @@
 //! `clone`: a shallow copy of an object, its own id taken as `new` takes one, its properties
 //! sharing what the original's hold; then its class's `__clone` run on the copy, and PHP 8.5's
 //! `clone($o, [...])` setting the properties it names after that, as the code calling `clone()`
-//! sets them. While a copy is being made, each of its `readonly` properties may be set once more.
+//! sets them. While a copy is being made, each of its `readonly` properties may be set once more
+//! by `__clone`, and once more by the properties `clone()` sets.
 
 use super::magic::Hook;
 use super::*;
@@ -12,6 +13,12 @@ use crate::family::{self, Method};
 
 /// What `clone($o, $props)` meets where a key of `$props` is an int.
 const INT_NAMED: &str = "clone() given a property named by an int key";
+
+/// What a throwable meets made inside a call `clone()` given properties makes, of the copy's
+/// `__clone` or of a `__set`, whose trace PHP shows with that call internal under a frame of
+/// `clone()`, which whp does not give.
+pub(super) const CLONE_WITH_TRACE: &str =
+    "a throwable made inside clone() given properties, whose trace whp does not give";
 
 /// What PHP throws where `clone()` is given, as argument `n` named `param`, `v`, not of type
 /// `ty`.
@@ -112,10 +119,18 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if let Some(s) = state {
             self.blocks.set_state(copy, s);
         }
-        self.blocks.release_temp(v);
-        self.stack.push(Value::Object(copy));
-        if let Some(p) = props {
-            self.stack.push(p);
+        // Given properties, `clone()` is a call, which holds its arguments while it runs: the
+        // original stays under the copy until the copy is done.
+        match props {
+            Some(p) => {
+                self.stack.push(v);
+                self.stack.push(Value::Object(copy));
+                self.stack.push(p);
+            }
+            None => {
+                self.blocks.release_temp(v);
+                self.stack.push(Value::Object(copy));
+            }
         }
         self.cloning.push((copy, Vec::new()));
         if hook {
@@ -127,10 +142,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// The copy's `__clone` has run, or it has none: the properties `clone()` sets are set, where
-    /// `with`, and the copy is done.
+    /// `with`, and the copy is done. Each `readonly` property may be set once more by them, as
+    /// it might once by `__clone`.
     pub(super) fn cloned(&mut self, with: bool, line: u32) -> Result<(), Refusal> {
         match with {
-            true => self.clone_with(0, line),
+            true => {
+                if let Some((_, done)) = self.cloning.last_mut() {
+                    done.clear();
+                }
+                self.clone_with(0, line)
+            }
             false => {
                 self.cloning.pop();
                 Ok(())
@@ -140,7 +161,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// Sets the properties of the array on top of the stack, from place `pos`, on the copy under
     /// it, each as the code calling `clone()` sets it: through `__set` where PHP calls it, which
-    /// the rest wait on.
+    /// the rest wait on. The original lies under the copy, and goes once the copy is done; what
+    /// PHP throws setting a property it throws inside `clone()`, which a trace shows.
     pub(super) fn clone_with(&mut self, mut pos: usize, line: u32) -> Result<(), Refusal> {
         loop {
             let n = self.stack.len();
@@ -151,6 +173,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             if pos >= len {
                 let p = self.pop();
                 self.blocks.release_temp(p);
+                let original = self.stack.remove(n - 3);
+                self.blocks.release_temp(original);
                 self.cloning.pop();
                 return Ok(());
             }
@@ -168,13 +192,32 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.after_clone(true, Some(pos), line);
                 return self.call_hook(Hook::Set, 2, false, line);
             }
-            let at = self
-                .prop_place(o, name, false, line)?
-                .expect("a property reached");
-            self.blocks.share(v);
-            let v = self.fit_at(at, v, line)?;
-            self.blocks.write(at, v, line)?;
+            match self.clone_set(o, name, v, line) {
+                Ok(()) => {}
+                Err(r) if r.thrown.is_some() => {
+                    let given = [self.stack[n - 3], self.stack[n - 1]];
+                    return self.throw_named(r, Some((None, b"clone", &given)), line);
+                }
+                Err(r) => return Err(r),
+            }
         }
+    }
+
+    /// Property `name` of copy `o` set to `v` as the code calling `clone()` sets it.
+    fn clone_set(&mut self, o: ObjRef, name: Str, v: Value, line: u32) -> Result<(), Refusal> {
+        let at = self
+            .prop_place(o, name, false, line)?
+            .expect("a property reached");
+        self.blocks.share(v);
+        let v = match self.fit_at(at, v, line) {
+            Ok(v) => v,
+            Err(r) => {
+                // A value the property does not take is let go of again.
+                self.blocks.release_temp(v);
+                return Err(r);
+            }
+        };
+        self.blocks.write(at, v, line)
     }
 
     /// Where the property at `at` is a `readonly` one of a copy being made, set already and not

@@ -1,0 +1,21 @@
+
+Deprecated: str_contains(): Passing null to parameter #1 ($haystack) of type string is deprecated in @@WHP_CORPUS@@/h_null_text.php on line 5
+[ts]bool(false)
+[ts]
+Deprecated: str_contains(): Passing null to parameter #2 ($needle) of type string is deprecated in @@WHP_CORPUS@@/h_null_text.php on line 6
+bool(true)
+h str_contains(): Passing null to parameter #1 ($haystack) of type string is deprecated
+[ts]bool(false)
+[ts]h str_contains(): Passing null to parameter #2 ($needle) of type string is deprecated
+bool(true)
+h round(): Passing null to parameter #1 ($num) of type int|float is deprecated
+float(0)
+h str_pad(): Passing null to parameter #1 ($string) of type string is deprecated
+[ts]string(3) "aaa"
+[ts]h str_pad(): Passing null to parameter #3 ($pad_string) of type string is deprecated
+
+Fatal error: Uncaught ValueError: str_pad(): Argument #3 ($pad_string) must not be empty in @@WHP_CORPUS@@/h_null_text.php:13
+Stack trace:
+#0 @@WHP_CORPUS@@/h_null_text.php(13): str_pad('a', 3, '')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/h_null_text.php on line 13

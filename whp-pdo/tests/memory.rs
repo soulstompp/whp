@@ -4,7 +4,9 @@
 //! whp's count of PHP's memory is never below PHP's own on a page holding PDO's statements: each
 //! page of `tests/settings/refuse/` named `mem_pdo_*` prints a label and `memory_get_usage()` on
 //! each line, and run with PDO compiled in and `memory_get_usage()` answering whp's count, every
-//! line gives a number no smaller than the one PHP gave on that line, as `<page>.out` holds it.
+//! line gives a number no smaller than the one PHP gave on that line, as `<page>.out` holds it;
+//! and a line labelled `kept by each …`, what each of a thousand repeated steps left in the
+//! count, gives no more than PHP's.
 
 #![cfg(feature = "count")]
 
@@ -89,9 +91,18 @@ fn counted(page: &Path, host: &'static Host) -> String {
 }
 
 /// A line's label and the number after it.
-fn reading(line: &str) -> (&str, u64) {
+fn reading(line: &str) -> (&str, i64) {
     let (label, n) = line.rsplit_once(' ').expect("a label and a number");
     (label, n.parse().expect("a number"))
+}
+
+/// Whether whp's number on a line stands against PHP's: what each of a page's repeated steps
+/// keeps (a line labelled `kept by each …`) never more than PHP's, the count never below.
+fn stands(label: &str, ours: i64, theirs: i64) -> bool {
+    match label.starts_with("kept by each ") {
+        true => ours <= theirs,
+        false => ours >= theirs,
+    }
 }
 
 #[test]
@@ -114,7 +125,7 @@ fn the_count_is_never_below_phps_with_statements_held() {
         }
         for (o, t) in ours.iter().zip(&theirs) {
             let ((ol, on), (tl, tn)) = (reading(o), reading(t));
-            if ol != tl || on < tn {
+            if ol != tl || !stands(ol, on, tn) {
                 wrong.push(format!("{name}: {o:?}, where PHP gave {t:?}"));
             }
         }

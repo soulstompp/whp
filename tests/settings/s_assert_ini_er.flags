@@ -1,0 +1,1 @@
+["-c" "ini/assert.ini" "-d" "error_reporting=E_ALL & ~E_DEPRECATED"]

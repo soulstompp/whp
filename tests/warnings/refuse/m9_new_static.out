@@ -1,0 +1,7 @@
+m
+
+Fatal error: Uncaught Error: Undefined constant "FOO" in @@WHP_CORPUS@@/m9_new_static.php:4
+Stack trace:
+#0 @@WHP_CORPUS@@/m9_new_static.php(11): [constant expression]()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/m9_new_static.php on line 4

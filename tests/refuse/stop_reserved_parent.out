@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use "PARENT" as class name, as it is reserved in @@WHP_CORPUS@@/stop_reserved_parent.php on line 3
+Stack trace:
+#0 {main}

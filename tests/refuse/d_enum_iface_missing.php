@@ -4,7 +4,7 @@ interface I
 {
     function m();
 }
-enum E implements I // refused here
+enum E implements I
 {
     case A;
 }

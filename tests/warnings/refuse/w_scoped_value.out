@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught Error: Class "parent" not found in @@WHP_CORPUS@@/w_scoped_value.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/w_scoped_value.php(4): N2::m()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/w_scoped_value.php on line 3

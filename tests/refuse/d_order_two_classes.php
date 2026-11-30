@@ -5,7 +5,7 @@ class C implements I
 {
 }
 abstract class A { abstract function m(); }
-class D extends A // refused here
+class D extends A
 {
 }
 echo "after\n";

@@ -1,0 +1,3 @@
+a
+strlen(): Argument #1 ($string) must be of type string, array given
+[[2],[1]]

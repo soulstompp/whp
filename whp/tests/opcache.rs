@@ -213,3 +213,46 @@ fn the_constants_a_server_has_are_its_own() {
     assert!(got.contains("Undefined constant"), "{got}");
     assert_eq!(end.map_err(|r| r.what), Ok(255));
 }
+
+/// What PHP says as it compiles a page is printed by the request that compiles it, before the
+/// page's first byte: through OPcache the first request of a page only, and every request of a
+/// page whose file is fresh, as every run of `whp run`.
+#[test]
+fn what_php_says_compiling_a_page_is_printed_by_the_request_that_compiles_it() {
+    let src = "<?php\necho \"first\\n\";\n$s = \"\\777\";\n";
+    let text = "Octal escape sequence overflow \\777 is greater than \\377";
+    let html = format!(
+        "<br />\n<b>Warning</b>:  {text} in <b>/w/t.php</b> on line <b>3</b><br />\nfirst\n"
+    );
+    let cli = format!("\nWarning: {text} in /w/t.php on line 3\nfirst\n");
+    let cached = page(src);
+    assert_eq!(request(cached, true).0, html, "the request that compiles it");
+    assert_eq!(request(cached, true).0, "first\n", "a later request");
+    let young = fresh(src);
+    assert_eq!(request(young, true).0, html);
+    assert_eq!(request(young, true).0, html, "a later request of a fresh page");
+    let run = page(src);
+    assert_eq!(request(run, false).0, cli);
+    assert_eq!(request(run, false).0, cli, "a later run");
+}
+
+/// What PHP says as it links a class whose statement runs is printed there by every request:
+/// `whp run`'s, and `whp serve`'s through OPcache, the first and every later one.
+#[test]
+fn what_php_says_linking_a_class_is_printed_by_every_request() {
+    let src = "<?php\necho \"a\\n\";\nclass B implements Countable { function count() { return 1; } }\n";
+    let said = "Return type of B::count() should either be compatible with Countable::count(): int, \
+                or the #[\\ReturnTypeWillChange] attribute should be used to temporarily suppress \
+                the notice";
+    assert_eq!(
+        request(page(src), false).0,
+        format!("a\n\nDeprecated: {said} in /w/t.php on line 3\n")
+    );
+    let html = format!(
+        "a\n<br />\n<b>Deprecated</b>:  {said} in <b>/w/t.php</b> on line <b>3</b><br />\n"
+    );
+    let cached = page(src);
+    assert_eq!(request(cached, true).0, html, "the request that compiles it");
+    assert_eq!(request(cached, true).0, html, "a later request");
+    assert_eq!(request(fresh(src), true).0, html);
+}

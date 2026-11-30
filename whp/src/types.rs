@@ -8,7 +8,10 @@
 use crate::block::{Blocks, Home};
 use crate::compile::{Konst, Lit, konst};
 use crate::parse::{Expr, Param, Stmt, StmtKind, TypeDecl};
-use crate::value::{INT_RANGE, Numeric, Piece, Text, Value, numeric, stringable, text_piece, truthy};
+use crate::value::{
+    INT_RANGE, Numeric, Piece, Text, Value, implicit_int, implicit_int_of_text, numeric,
+    stringable, text_piece, truthy,
+};
 
 pub const INT: u16 = 1;
 pub const FLOAT: u16 = 1 << 1;
@@ -173,7 +176,6 @@ const DEFAULT_TYPE: &str =
     "a default its parameter's type does not take, a compile error PHP raises";
 const DEFAULT_WORKED: &str = "a typed parameter's default worked out from literals";
 const IMPLICIT_NULLABLE: &str = "a parameter implicitly nullable (PHP deprecates)";
-const OPTIONAL_FIRST: &str = "an optional parameter before a required one (PHP deprecates)";
 /// What a variadic parameter with a default meets.
 pub const VARIADIC_DEFAULT: &str =
     "a variadic parameter with a default, a compile error PHP raises";
@@ -462,11 +464,11 @@ pub fn within(
     Some(true)
 }
 
-/// What PHP rejects as it compiles a function's signature, or deprecates there, or whp does not
-/// run in it, and the line: each declared type, each default against its parameter's type, an
-/// optional parameter before a required one, and each `return` of the body against the return
-/// type, PHP reporting what it rejects in that type at the function's `line`. The first by its
-/// line.
+/// What PHP rejects as it compiles a function's signature, or whp does not run in it, and the
+/// line: each declared type, each default against its parameter's type, and each `return` of the
+/// body against the return type, PHP reporting what it rejects in that type at the function's
+/// `line`. The first by its line. What PHP deprecates in a signature is the compiler's to note
+/// ([`implicitly_nullable`]).
 pub fn signature_error(
     params: &[&Param<'_>],
     returns: Option<&TypeDecl<'_>>,
@@ -482,34 +484,36 @@ pub fn signature_error(
         if p.variadic && n + 1 < params.len() {
             found.push((VARIADIC_NOT_LAST, p.line));
         }
-        let mut implicit = false;
         if let Some(t) = &p.ty {
             match declared(t, true, scope) {
                 Err(e) => found.push(e),
                 Ok(set) => {
                     if let Some(d) = &p.default
                         && let Some(what) = default_error(&set, d, p.default_names)
+                        && what != IMPLICIT_NULLABLE
                     {
-                        implicit = what == IMPLICIT_NULLABLE;
                         found.push((what, p.line));
                     }
                 }
-            }
-            if !implicit
-                && p.default.is_some()
-                && params[n + 1..].iter().any(|q| q.default.is_none() && !q.variadic)
-            {
-                found.push((OPTIONAL_FIRST, p.line));
             }
         }
     }
     if let Some(r) = returns {
         match declared(r, false, scope) {
             Err((what, _)) => found.push((what, line)),
-            Ok(set) => returns_error(&set, body, &mut found),
+            // A generator's `return` ends it, whatever type its function declares.
+            Ok(set) if !crate::tree::yields(body) => returns_error(&set, body, &mut found),
+            Ok(_) => {}
         }
     }
     found.into_iter().min_by_key(|&(_, line)| line)
+}
+
+/// Whether a parameter of type `t` whose default is `d` (naming a constant where `names`) is
+/// one PHP marks nullable as it compiles it, deprecating it: its default is null and its type
+/// holds no null.
+pub fn implicitly_nullable(t: &Declared, d: &Expr<'_>, names: bool) -> bool {
+    default_error(t, d, names) == Some(IMPLICIT_NULLABLE)
 }
 
 /// What PHP says of default `d` for a parameter of type `t` as it compiles it: a literal must be
@@ -615,26 +619,20 @@ pub enum Other {
     Unrun(&'static str),
 }
 
-/// What a float with a fraction meets, converted to an int.
-pub const FRACTION: &str = "a float with a fraction passed to an int (PHP deprecates)";
-
-/// What NAN meets, converted to a string or a bool.
-pub const NAN_TEXT: &str = "NAN converted to text or bool (PHP warns)";
-
 /// What an object with `__toString` meets where a string is declared.
 pub const TO_STRING: &str = "an object with __toString where a string is declared";
 
 /// `v` as type `t` takes it, from code in strict mode where `strict`, a string it makes made in
-/// block `home`, as [`decide`] decides it.
+/// block `home`, as [`decide`] decides it on `line`.
 pub fn convert(
     b: &mut Blocks,
     t: &Declared,
     v: Value,
-    strict: bool,
-    home: Home,
+    (strict, home): (bool, Home),
     other: &dyn Fn(&Blocks, &Declared, Value) -> Other,
+    line: u32,
 ) -> Fit {
-    match decide(b, t, v, strict, other) {
+    match decide(b, t, v, strict, other, line) {
         Decided::Kept => Fit::Kept,
         Decided::Takes(new) => Fit::Takes(new),
         Decided::Text(text) => Fit::Takes(Value::Str(b.adopt(home, text.bytes().to_vec()))),
@@ -658,7 +656,7 @@ pub enum Decided {
 /// is kept. Strict mode takes nothing else but an int where the type has float and not int.
 /// Otherwise a scalar is converted to the first of int, float, string and bool the type has that
 /// takes it, except that a numeric string goes to int or float as it reads where the type has
-/// both; what PHP deprecates or warns about on the way is refused by name. `other` decides
+/// both; what PHP deprecates or warns about on the way is noted on `line`. `other` decides
 /// objects, and strings and arrays as callables.
 pub fn decide(
     b: &Blocks,
@@ -666,6 +664,7 @@ pub fn decide(
     v: Value,
     strict: bool,
     other: &dyn Fn(&Blocks, &Declared, Value) -> Other,
+    line: u32,
 ) -> Decided {
     use Decided as Fit;
     if t.has(MIXED) {
@@ -718,21 +717,23 @@ pub fn decide(
         }
     }
     if t.has(INT) {
-        let as_int = |x: f64| -> Option<Fit> {
+        // A float in the int range is taken truncated, with PHP's deprecation where it had a
+        // fraction.
+        let as_int = |x: f64, text: Option<&[u8]>| -> Option<Fit> {
             if !x.is_finite() || !INT_RANGE.contains(&x) {
                 return None;
             }
-            Some(match x.fract() == 0.0 {
-                true => Fit::Takes(Value::Int(x as i64)),
-                false => Fit::Unrun(FRACTION),
-            })
+            Some(Fit::Takes(Value::Int(match text {
+                Some(s) => implicit_int_of_text(b, s, x, line),
+                None => implicit_int(b, x, line),
+            })))
         };
         let to_int = match v {
             Value::Bool(x) => Some(Fit::Takes(Value::Int(x as i64))),
-            Value::Float(x) => as_int(x),
-            Value::Str(_) => match read {
+            Value::Float(x) => as_int(x, None),
+            Value::Str(s) => match read {
                 Numeric::Int(i) => Some(Fit::Takes(Value::Int(i))),
-                Numeric::Float(x) => as_int(x),
+                Numeric::Float(x) => as_int(x, Some(b.bytes(s))),
                 _ => None,
             },
             _ => None,
@@ -757,20 +758,14 @@ pub fn decide(
         }
     }
     if t.has(STRING) && !matches!(v, Value::Str(_)) {
-        if matches!(v, Value::Float(x) if x.is_nan()) {
-            return Fit::Unrun(NAN_TEXT);
-        }
-        return match text_piece(b, v, 0) {
+        return match text_piece(b, v, line) {
             Ok(Piece::Str(s)) => Fit::Takes(Value::Str(s)),
             Ok(Piece::Text(text)) => Fit::Text(text),
             Err(_) => Fit::Unrun(TO_STRING),
         };
     }
     if t.has(BOOL) && !matches!(v, Value::Bool(_)) {
-        if matches!(v, Value::Float(x) if x.is_nan()) {
-            return Fit::Unrun(NAN_TEXT);
-        }
-        return match truthy(b, v, 0) {
+        return match truthy(b, v, line) {
             Ok(x) => Fit::Takes(Value::Bool(x)),
             Err(_) => Fit::Refused,
         };

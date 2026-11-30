@@ -1,0 +1,11 @@
+a
+
+Deprecated: range(): Passing null to parameter #1 ($start) of type string|int|float is deprecated in @@WHP_CORPUS@@/w_null_union.php on line 3
+array(3) {
+  [0]=>
+  int(0)
+  [1]=>
+  int(1)
+  [2]=>
+  int(2)
+}

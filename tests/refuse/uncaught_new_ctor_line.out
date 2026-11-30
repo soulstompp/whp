@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught Exception in @@WHP_CORPUS@@/uncaught_new_ctor_line.php:6
+Stack trace:
+#0 @@WHP_CORPUS@@/uncaught_new_ctor_line.php(11): A->__construct()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/uncaught_new_ctor_line.php on line 6

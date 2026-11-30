@@ -1,0 +1,18 @@
+zend.assertions=-1
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+
+Warning: zend.assertions may be completely enabled or disabled only in php.ini in @@WHP_CORPUS@@/s_assert_za_m1.php on line 18
+bool(false)
+bool(true)
+
+Warning: zend.assertions may be completely enabled or disabled only in php.ini in @@WHP_CORPUS@@/s_assert_za_m1.php on line 20
+bool(false)
+string(2) "-1"
+
+Warning: zend.assertions may be completely enabled or disabled only in php.ini in @@WHP_CORPUS@@/s_assert_za_m1.php on line 22
+bool(false)
+string(2) "-1"
+end

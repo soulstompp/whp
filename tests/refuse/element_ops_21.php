@@ -1,2 +1,2 @@
 <?php
-$a = ['k' => null]; $a['k']--; // refused here
+$a = ['k' => null]; $a['k']--;

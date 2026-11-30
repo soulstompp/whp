@@ -1,0 +1,41 @@
+h strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+int(0)
+h strtoupper(): Passing null to parameter #1 ($string) of type string is deprecated
+string(0) ""
+h str_repeat(): Passing null to parameter #2 ($times) of type int is deprecated
+string(0) ""
+h strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+int(0)
+h strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+h trim(): Passing null to parameter #1 ($string) of type string is deprecated
+int(0)
+string(0) ""
+h ucfirst(): Passing null to parameter #1 ($string) of type string is deprecated
+string(0) ""
+h str_pad(): Passing null to parameter #1 ($string) of type string is deprecated
+h strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+string(3) "   "
+int(0)
+K lcfirst(): Passing null to parameter #1 ($string) of type string is deprecated
+string(0) ""
+st rtrim(): Passing null to parameter #1 ($string) of type string is deprecated
+string(0) ""
+arrow ltrim(): Passing null to parameter #1 ($string) of type string is deprecated
+string(0) ""
+8192string(0) ""
+
+inner
+
+Deprecated: strlen(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/h_null_callables.php on line 27
+int(0)
+string(0) ""
+#0 [internal function]: ht(8192, 'strtoupper(): P...', '@@WHP_CORPUS:15@@...', 32)
+#1 @@WHP_CORPUS@@/h_null_callables.php(32): strtoupper(NULL)
+#2 {main}
+#0 [internal function]: ht(8192, 'strlen(): Passi...', '@@WHP_CORPUS:15@@...', 33)
+#1 @@WHP_CORPUS@@/h_null_callables.php(33): strlen(NULL)
+#2 {main}
+#0 @@WHP_CORPUS@@/h_null_callables.php(12): ht(8192, 'strlen(): Passi...', '@@WHP_CORPUS:15@@...', 12)
+#1 @@WHP_CORPUS@@/h_null_callables.php(34): C->m()
+#2 {main}
+end

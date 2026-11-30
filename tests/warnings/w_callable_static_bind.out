@@ -1,0 +1,11 @@
+
+Warning: Cannot bind an instance to a static closure, this will be an error in PHP 9 in @@WHP_CORPUS@@/w_callable_static_bind.php on line 3
+NULL
+
+Warning: Cannot bind an instance to a static closure, this will be an error in PHP 9 in @@WHP_CORPUS@@/w_callable_static_bind.php on line 4
+NULL
+
+Warning: Cannot bind an instance to a static closure, this will be an error in PHP 9 in @@WHP_CORPUS@@/w_callable_static_bind.php on line 5
+NULL
+int(1)
+end

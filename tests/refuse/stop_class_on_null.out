@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use "::class" on null in @@WHP_CORPUS@@/stop_class_on_null.php on line 4
+Stack trace:
+#0 {main}

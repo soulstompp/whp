@@ -1,0 +1,72 @@
+object(stdClass)#1 (1) {
+  ["self"]=>
+  *RECURSION*
+}
+object(stdClass)#2 (1) {
+  ["r"]=>
+  *RECURSION*
+}
+object(stdClass)#3 (1) {
+  ["a"]=>
+  array(1) {
+    [0]=>
+    *RECURSION*
+  }
+}
+object(stdClass)#4 (1) {
+  ["t"]=>
+  &object(stdClass)#5 (1) {
+    ["s"]=>
+    *RECURSION*
+  }
+}
+object(stdClass)#6 (1) {
+  ["v"]=>
+  &object(stdClass)#7 (1) {
+    ["back"]=>
+    *RECURSION*
+  }
+}
+object(stdClass)#8 (1) {
+  ["x0"]=>
+  &object(stdClass)#9 (3) {
+    ["y0"]=>
+    string(1) "b"
+    ["y1"]=>
+    *RECURSION*
+    ["y2"]=>
+    *RECURSION*
+  }
+}
+object(stdClass)#10 (1) {
+  ["a"]=>
+  array(1) {
+    [0]=>
+    *RECURSION*
+  }
+}
+object(stdClass)#11 (1) {
+  ["a"]=>
+  array(1) {
+    [0]=>
+    *RECURSION*
+  }
+}
+array(1) {
+  [0]=>
+  &object(stdClass)#11 (1) {
+    ["a"]=>
+    array(1) {
+      [0]=>
+      *RECURSION*
+    }
+  }
+}
+array(2) {
+  [0]=>
+  &object(stdClass)#12 (0) {
+  }
+  [1]=>
+  &object(stdClass)#12 (0) {
+  }
+}

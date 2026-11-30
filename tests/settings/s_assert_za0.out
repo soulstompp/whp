@@ -1,0 +1,18 @@
+zend.assertions=0
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+string(1) "0"
+f(0)
+AssertionError: assert(f(0))
+AssertionError: 
+string(1) "1"
+bool(true)
+
+Warning: zend.assertions may be completely enabled or disabled only in php.ini in @@WHP_CORPUS@@/s_assert_za0.php on line 25
+bool(false)
+string(1) "0"
+end

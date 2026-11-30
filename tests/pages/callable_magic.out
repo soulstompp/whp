@@ -1,0 +1,42 @@
+take m priv: ok
+M check m priv: ok
+N check m priv: ok
+take m nope: ok
+M check m nope: ok
+N check m nope: ok
+take M::nope: ok
+M check M::nope: ok
+N check M::nope: ok
+take M::spriv: ok
+M check M::spriv: ok
+N check M::spriv: ok
+take M::priv: ok
+M check M::priv: ok
+N check M::priv: ok
+take M::pub: take(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_magic.php on line 19
+M check M::pub: ok
+N check M::pub: N::check(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_magic.php on line 23
+take n priv: ok
+M check n priv: ok
+N check n priv: ok
+take n nope: ok
+M check n nope: ok
+N check n nope: ok
+take N::nope: take(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_magic.php on line 19
+M check N::nope: M::check(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_magic.php on line 21
+N check N::nope: ok
+take N::priv: take(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_magic.php on line 19
+M check N::priv: M::check(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_magic.php on line 21
+N check N::priv: ok
+take S::nope: ok
+M check S::nope: ok
+N check S::nope: ok
+take S::spriv: ok
+M check S::spriv: ok
+N check S::spriv: ok
+take S::i: take(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_magic.php on line 19
+M check S::i: M::check(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_magic.php on line 21
+N check S::i: N::check(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_magic.php on line 23
+take [S, nope]: ok
+M check [S, nope]: ok
+N check [S, nope]: ok

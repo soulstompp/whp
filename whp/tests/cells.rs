@@ -78,7 +78,7 @@ fn walks_by_reference(page: &Path) -> bool {
 #[test]
 fn every_request_leaves_no_cell_no_object_and_no_block_bytes() {
     let _counted = COUNTED.lock().unwrap_or_else(|e| e.into_inner());
-    let mut pages: Vec<PathBuf> = ["../tests/pages", "../tests/refuse"]
+    let mut pages: Vec<PathBuf> = ["../tests/pages", "../tests/refuse", "../tests/whp", "../tests/whp/refuse"]
         .iter()
         .flat_map(|d| {
             let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(d);
@@ -144,7 +144,7 @@ fn held_after(page: &Path) -> Option<usize> {
 #[test]
 fn every_request_s_own_count_of_its_block_bytes_ends_at_0() {
     let _counted = COUNTED.lock().unwrap_or_else(|e| e.into_inner());
-    let mut pages: Vec<PathBuf> = ["../tests/pages", "../tests/refuse"]
+    let mut pages: Vec<PathBuf> = ["../tests/pages", "../tests/refuse", "../tests/whp", "../tests/whp/refuse"]
         .iter()
         .flat_map(|d| {
             let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(d);

@@ -1,0 +1,21 @@
+TypeError: assert(): Argument #2 ($description) must be of type Throwable|string|null, int given
+TypeError: assert(): Argument #2 ($description) must be of type Throwable|string|null, float given
+TypeError: assert(): Argument #2 ($description) must be of type Throwable|string|null, true given
+TypeError: assert(): Argument #2 ($description) must be of type Throwable|string|null, false given
+AssertionError: 
+AssertionError: s
+TypeError: assert(): Argument #2 ($description) must be of type Throwable|string|null, int given
+
+Deprecated: Function assert_options() is deprecated since 8.3 in @@WHP_CORPUS@@/a_strict.php on line 19
+TypeError: assert_options(): Argument #1 ($option) must be of type int, true given
+
+Deprecated: Function assert_options() is deprecated since 8.3 in @@WHP_CORPUS@@/a_strict.php on line 20
+TypeError: assert_options(): Argument #1 ($option) must be of type int, string given
+
+Deprecated: Function assert_options() is deprecated since 8.3 in @@WHP_CORPUS@@/a_strict.php on line 21
+TypeError: assert_options(): Argument #1 ($option) must be of type int, float given
+
+Deprecated: Function assert_options() is deprecated since 8.3 in @@WHP_CORPUS@@/a_strict.php on line 22
+int(1)
+string(1) "0"
+end

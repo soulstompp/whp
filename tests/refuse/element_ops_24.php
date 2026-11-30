@@ -1,2 +1,2 @@
 <?php
-$a = []; $a[]--; // refused here
+$a = []; $a[]--;

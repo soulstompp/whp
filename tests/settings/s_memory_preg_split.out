@@ -1,0 +1,6 @@
+1000000
+
+Fatal error: Allowed memory size of 33554432 bytes exhausted (tried to allocate 16777216 bytes) in @@WHP_CORPUS@@/s_memory_preg_split.php on line 8
+Stack trace:
+#0 @@WHP_CORPUS@@/s_memory_preg_split.php(8): preg_split('/,/', ',,,,,,,,,,,,,,,...')
+#1 {main}

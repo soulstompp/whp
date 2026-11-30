@@ -1,4 +1,4 @@
 <?php
 $s = "a";
-$s++; // refused here
+$s++;
 echo $s, "\n";

@@ -1,0 +1,5 @@
+before
+
+Fatal error: Declaration of C::m($x) must be compatible with B::m($x, $y) in @@WHP_CORPUS@@/stop_link_trait_pair.php on line 4
+Stack trace:
+#0 {main}

@@ -1,0 +1,2 @@
+a
+TypeError: call_user_func(): Argument #1 ($callback) must be a valid callback, (null)

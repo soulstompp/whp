@@ -2,7 +2,7 @@
 echo "before\n";
 trait T
 {
-    function m($a, $b) {} // refused here
+    function m($a, $b) {}
 }
 class P
 {

@@ -1,0 +1,13 @@
+19 -
+23 -
+4 27
+31 -
+7 35
+4 37
+4 40
+
+Fatal error: Uncaught Exception in @@WHP_CORPUS@@/m9_call_lines.php:4
+Stack trace:
+#0 @@WHP_CORPUS@@/m9_call_lines.php(44): A->b()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/m9_call_lines.php on line 4

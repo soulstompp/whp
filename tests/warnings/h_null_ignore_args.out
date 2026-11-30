@@ -1,0 +1,12 @@
+#0 [internal function]: ht()
+#1 @@WHP_CORPUS@@/h_null_ignore_args.php(6): str_contains()
+#2 {main}
+#0 @@WHP_CORPUS@@/h_null_ignore_args.php(7): ht()
+#1 {main}
+
+Fatal error: Uncaught Exception: t in @@WHP_CORPUS@@/h_null_ignore_args.php:4
+Stack trace:
+#0 [internal function]: ht()
+#1 @@WHP_CORPUS@@/h_null_ignore_args.php(8): str_contains()
+#2 {main}
+  thrown in @@WHP_CORPUS@@/h_null_ignore_args.php on line 4

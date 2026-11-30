@@ -1,0 +1,1 @@
+["-n" "-d" "disable_functions=STRLEN strrev,Exit"]

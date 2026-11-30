@@ -1,0 +1,16 @@
+a::destruct 1
+ made 2 3
+end
+c 4 made 5
+c 1 made 4
+b::destruct 2
+a::destruct 3
+ made 6 7
+b::destruct 6
+a::destruct 7
+ made 8 9
+b::destruct 8
+a::destruct 9
+ made 10 11
+b::destruct 10
+a::stop 11

@@ -3,7 +3,8 @@
 
 //! Rounding and formatting numbers, as `round`, `number_format`, `sprintf` and `printf` do.
 
-/// How `round` settles a value exactly halfway: `PHP_ROUND_HALF_UP` (1) and the others.
+/// How `round` settles a value: exactly halfway, as `PHP_ROUND_HALF_UP` (1) and the other three
+/// do, or always one way, as `RoundingMode`'s four directed cases do (5 to 8 as integers).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// Half away from zero.
@@ -12,6 +13,14 @@ pub enum Mode {
     Down,
     Even,
     Odd,
+    /// `RoundingMode::PositiveInfinity`.
+    Ceiling,
+    /// `RoundingMode::NegativeInfinity`.
+    Floor,
+    /// `RoundingMode::TowardsZero`.
+    TowardZero,
+    /// `RoundingMode::AwayFromZero`.
+    AwayFromZero,
 }
 
 impl Mode {
@@ -21,6 +30,25 @@ impl Mode {
             2 => Mode::Down,
             3 => Mode::Even,
             4 => Mode::Odd,
+            5 => Mode::Ceiling,
+            6 => Mode::Floor,
+            7 => Mode::TowardZero,
+            8 => Mode::AwayFromZero,
+            _ => return None,
+        })
+    }
+
+    /// The mode a `RoundingMode` case names.
+    pub fn named(case: &[u8]) -> Option<Mode> {
+        Some(match case {
+            b"HalfAwayFromZero" => Mode::Up,
+            b"HalfTowardsZero" => Mode::Down,
+            b"HalfEven" => Mode::Even,
+            b"HalfOdd" => Mode::Odd,
+            b"PositiveInfinity" => Mode::Ceiling,
+            b"NegativeInfinity" => Mode::Floor,
+            b"TowardsZero" => Mode::TowardZero,
+            b"AwayFromZero" => Mode::AwayFromZero,
             _ => return None,
         })
     }
@@ -50,11 +78,21 @@ pub fn round(x: f64, places: i64, mode: Mode) -> Option<f64> {
     let back = |n: f64| if places >= 0 { n / scale } else { n * scale };
     let half = back(k + 0.5);
     let odd = k % 2.0 == 1.0;
+    // The directed modes, by whether they take `x`'s size down or up.
+    let toward = match mode {
+        Mode::TowardZero => Some(true),
+        Mode::AwayFromZero => Some(false),
+        Mode::Floor => Some(x > 0.0),
+        Mode::Ceiling => Some(x < 0.0),
+        _ => None,
+    };
     let up = match mode {
         Mode::Up => ax >= half,
         Mode::Down => ax > half,
         Mode::Even => ax > half || (ax == half && odd),
         Mode::Odd => ax > half || (ax == half && !odd),
+        _ if toward == Some(true) => ax >= back(k + 1.0),
+        _ => ax > back(k),
     };
     let r = back(if up { k + 1.0 } else { k });
     Some(r.copysign(x))

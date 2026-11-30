@@ -1,0 +1,76 @@
+Error: Attempt to assign property "x" on null
+Error: Attempt to modify property "a" on null
+Error: Typed property T::$p must not be accessed before initialization
+Error: Typed property T::$p must not be accessed before initialization
+Error: Attempt to assign property "x" on null
+Error: Attempt to modify property "a" on null
+Error: Typed property T::$q must not be accessed before initialization
+Error: Typed property T::$q must not be accessed before initialization
+Error: Cannot indirectly modify readonly property T::$r
+Error: Cannot indirectly modify readonly property T::$r
+Error: Typed property T::$r must not be accessed before initialization
+Error: Typed property T::$r must not be accessed before initialization
+Error: Cannot indirectly modify private(set) property T::$s from global scope
+Error: Cannot indirectly modify private(set) property T::$s from global scope
+Error: Typed property T::$s must not be accessed before initialization
+Error: Typed property T::$s must not be accessed before initialization
+Error: Attempt to assign property "x" on null
+Error: Attempt to modify property "a" on null
+Error: Attempt to increment/decrement property "x" on null
+Error: Attempt to assign property "i" on null
+Error: Attempt to assign property "x" on null
+Error: Cannot indirectly modify readonly property T::$r
+Error: Attempt to assign property "x" on null
+Error: Cannot indirectly modify readonly property T::$r
+unset in
+1
+2
+3
+4
+5
+object(T)#2 (1) {
+  ["p"]=>
+  uninitialized(Inner)
+  ["q"]=>
+  uninitialized(?Inner)
+  ["r"]=>
+  uninitialized(Inner)
+  ["s"]=>
+  uninitialized(Inner)
+  ["u"]=>
+  NULL
+  ["arr"]=>
+  uninitialized(array)
+}
+6
+object(T)#2 (1) {
+  ["p"]=>
+  uninitialized(Inner)
+  ["q"]=>
+  uninitialized(?Inner)
+  ["r"]=>
+  uninitialized(Inner)
+  ["s"]=>
+  uninitialized(Inner)
+  ["u"]=>
+  NULL
+  ["arr"]=>
+  uninitialized(array)
+}
+TypeError: Unsupported operand types: stdClass + int
+Error: Cannot modify readonly property Ro::$prop
+Error: Cannot modify readonly property Ro::$prop
+Error: Cannot modify readonly property Ro::$n
+Error: Cannot modify readonly property Ro::$n
+object(Ro)#1 (2) {
+  ["prop"]=>
+  object(stdClass)#5 (1) {
+    ["foo"]=>
+    int(3)
+  }
+  ["n"]=>
+  int(1)
+}
+Error: Cannot modify private(set) property Asym::$o from global scope
+Error: Cannot modify private(set) property Asym::$n from global scope
+Error: Cannot modify private(set) property Asym::$n from global scope

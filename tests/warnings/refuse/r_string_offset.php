@@ -1,4 +1,4 @@
 <?php
-// A string offset past the end warns, a later step's.
+// A string offset past the end warns.
 $s = "ab";
-echo $s[5]; // refused here
+echo $s[5];

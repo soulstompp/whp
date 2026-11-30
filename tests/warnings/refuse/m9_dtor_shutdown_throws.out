@@ -1,0 +1,9 @@
+end
+gone 1
+gone 2
+
+Fatal error: Uncaught Exception: from 2 in @@WHP_CORPUS@@/m9_dtor_shutdown_throws.php:10
+Stack trace:
+#0 [internal function]: C->__destruct()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/m9_dtor_shutdown_throws.php on line 10

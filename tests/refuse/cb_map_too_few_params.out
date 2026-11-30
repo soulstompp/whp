@@ -1,0 +1,8 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: Too few arguments to function {closure:@@WHP_CORPUS@@/cb_map_too_few_params.php:1}(), 1 passed and exactly 2 expected in @@WHP_CORPUS@@/cb_map_too_few_params.php:1
+Stack trace:
+#0 [internal function]: {closure:@@WHP_CORPUS@@/cb_map_too_few_params.php:1}(1)
+#1 @@WHP_CORPUS@@/cb_map_too_few_params.php(1): array_map(Object(Closure), Array)
+#2 {main}
+  thrown in @@WHP_CORPUS@@/cb_map_too_few_params.php on line 1

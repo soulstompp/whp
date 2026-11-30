@@ -216,21 +216,45 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let Some((file, at, trace)) = r.fatal.as_ref().and_then(|f| f.at.clone()) else {
             return Err(r.unthrown());
         };
+        if r.fatal.as_ref().is_some_and(|f| f.discards) && self.buffer_may_hold() {
+            return Err(Refusal::at(
+                "a fatal error for memory while PHP's server holds the page in its output buffer, which it throws away",
+                r.line,
+            ));
+        }
         let message = r.fatal.as_ref().map(|f| f.message.clone()).unwrap_or_default();
+        let user = r.fatal.as_ref().is_some_and(|f| f.user);
         if self.display_errors() == Display::Off {
             self.server_error = !self.headers_sent();
         }
-        if self.reported(ini::E_ERROR) {
+        // One PHP raises as it compiles a page prints its kind, and one the page raised is
+        // reported at `E_USER_ERROR`.
+        let compiled = r.compiled_how();
+        let (kind, level): (&[u8], i64) = match compiled {
+            Some(how) => (how.kind(), how.level()),
+            None if user => (b"Fatal error", super::errors::E_USER_ERROR),
+            None => (b"Fatal error", ini::E_ERROR),
+        };
+        // The trace goes under the message only under `fatal_error_backtraces`, where the error
+        // has one; the HTML form shows it under a fatal error the page raised or one PHP raised
+        // as it compiled the page above `E_ERROR`, and under none at `E_ERROR`.
+        let traced = !trace.is_empty() && self.setting_on(b"fatal_error_backtraces");
+        if self.reported(level) {
             if self.setting_on(b"log_errors") {
                 let n = at.to_string();
-                let logged = [
-                    &b"PHP Fatal error:  "[..], &message, b" in ", &file, b" on line ",
-                    n.as_bytes(), b"\nStack trace:\n", &trace,
+                let mut logged = [
+                    &b"PHP "[..], kind, b":  ", &message, b" in ", &file, b" on line ",
+                    n.as_bytes(),
                 ]
                 .concat();
+                if traced {
+                    logged.extend_from_slice(b"\nStack trace:\n");
+                    logged.extend_from_slice(&trace);
+                }
                 self.log(logged, r.line)?;
             }
-            self.displayed(b"Fatal error", &message, &file, at, Some(&trace));
+            let shown = (traced && (level != ini::E_ERROR || !self.html_errors)).then_some(&trace[..]);
+            self.displayed(kind, &message, &file, at, shown);
         }
         self.status = FATAL_STATUS;
         self.ended = true;

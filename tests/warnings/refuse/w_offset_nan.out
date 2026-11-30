@@ -1,0 +1,4 @@
+
+Warning: String offset cast occurred in @@WHP_CORPUS@@/w_offset_nan.php on line 3
+string(1) "a"
+end

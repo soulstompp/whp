@@ -13,6 +13,7 @@
 #![allow(dead_code)]
 
 mod haval;
+mod kept;
 mod murmur;
 mod small;
 mod tiger4;
@@ -21,7 +22,10 @@ mod xxh;
 #[cfg(test)]
 mod census;
 
+pub(crate) use kept::{Field, Given, Unread, magic};
+
 use sha2::Digest;
+use sha2::digest::common::hazmat::SerializableState;
 
 /// One algorithm of `hash_algos()`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,9 +260,11 @@ trait Crate: Send + Sync {
     fn update(&mut self, data: &[u8]);
     fn finish(self: Box<Self>) -> Vec<u8>;
     fn boxed(&self) -> Box<dyn Crate>;
+    /// Its state as the crate serializes it: the core's, then the buffer's length and bytes.
+    fn saved(&self) -> Vec<u8>;
 }
 
-impl<T: Digest + Clone + Send + Sync + 'static> Crate for T {
+impl<T: Digest + Clone + Send + Sync + SerializableState + 'static> Crate for T {
     fn update(&mut self, data: &[u8]) {
         Digest::update(self, data);
     }
@@ -268,6 +274,19 @@ impl<T: Digest + Clone + Send + Sync + 'static> Crate for T {
     fn boxed(&self) -> Box<dyn Crate> {
         Box::new(self.clone())
     }
+    fn saved(&self) -> Vec<u8> {
+        SerializableState::serialize(self).to_vec()
+    }
+}
+
+/// A RustCrypto hash of type `T` read back from the bytes [`Crate::saved`] gives, if they are its.
+fn loaded<T: Digest + Clone + Send + Sync + SerializableState + 'static>(
+    bytes: &[u8],
+) -> Option<State> {
+    let state = sha2::digest::common::hazmat::SerializedState::<T>::try_from(bytes).ok()?;
+    T::deserialize(&state)
+        .ok()
+        .map(|t| State::Crate(Box::new(t)))
 }
 
 impl Clone for Box<dyn Crate> {
@@ -293,9 +312,14 @@ enum State {
 pub(crate) struct Hasher {
     algo: Algo,
     state: State,
+    /// What PHP's own buffer holds beside it, which its `HashContext` serializes.
+    kept: kept::Kept,
+    /// Whether it was read back with a count of blocks near the most its crate counts, which
+    /// each piece of input is then held below.
+    high: bool,
 }
 
-fn boxed<T: Digest + Clone + Send + Sync + 'static>() -> State {
+fn boxed<T: Digest + Clone + Send + Sync + SerializableState + 'static>() -> State {
     State::Crate(Box::new(T::new()))
 }
 
@@ -387,7 +411,9 @@ impl Hasher {
                 State::Haval(Box::new(haval::Haval::new(passes, algo.digest_len())))
             }
         };
-        Ok((Hasher { algo, state }, warning))
+        let kept = kept::Kept::new(algo);
+        let high = false;
+        Ok((Hasher { algo, state, kept, high }, warning))
     }
 
     /// The algorithm it runs.
@@ -397,6 +423,7 @@ impl Hasher {
 
     /// Takes the next piece of the input.
     pub(crate) fn update(&mut self, data: &[u8]) {
+        self.kept.absorb(data);
         match &mut self.state {
             State::Crate(h) => h.update(data),
             State::Tiger4(h) => h.update(data),
@@ -406,6 +433,9 @@ impl Hasher {
             State::Xxh32(h) => h.update(data),
             State::Xxh64(h) => h.update(data),
             State::Xxh3(h) => h.update(data),
+        }
+        if self.high {
+            self.hold_blocks();
         }
     }
 

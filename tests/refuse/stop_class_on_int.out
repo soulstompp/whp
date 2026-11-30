@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use "::class" on int in @@WHP_CORPUS@@/stop_class_on_int.php on line 3
+Stack trace:
+#0 {main}

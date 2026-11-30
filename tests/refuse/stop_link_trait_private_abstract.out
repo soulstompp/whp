@@ -1,0 +1,5 @@
+before
+
+Fatal error: Class C must implement 2 abstract methods (C::m, C::n) in @@WHP_CORPUS@@/stop_link_trait_private_abstract.php on line 7
+Stack trace:
+#0 {main}

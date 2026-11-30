@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught TypeError: register_shutdown_function(): Argument #1 ($callback) must be a valid callback, function "nope" not found or invalid function name in @@WHP_CORPUS@@/cb_shutdown_invalid.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/cb_shutdown_invalid.php(2): register_shutdown_function('nope')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/cb_shutdown_invalid.php on line 2

@@ -5,7 +5,7 @@ abstract class A
     abstract function m();
     abstract function n();
 }
-class C extends A // refused here
+class C extends A
 {
 }
 echo "after\n";

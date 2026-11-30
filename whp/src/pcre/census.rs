@@ -217,7 +217,7 @@ fn run_match(re: &Regex, c: &Case) -> Given<Answer> {
             None => Given::Refused(format!("{stop:?}")),
         };
     }
-    match preg::match_all(re, &c.subject, c.offset) {
+    match preg::match_all(re, &c.subject, c.offset, usize::MAX, &|n| n.to_string()) {
         Ok(all) => Given::Answer(Answer::Matches(
             all.iter()
                 .map(|m| (php_keys(re, &m.groups), m.mark.clone()))
@@ -250,7 +250,7 @@ fn run_replace(re: &Regex, c: &Case) -> Given<String> {
 
 /// `preg_split` over the engine, as the census line writes it.
 fn run_split(re: &Regex, c: &Case, limit: i64, cut: Cut) -> Given<String> {
-    match preg::split(re, &c.subject, limit, cut) {
+    match preg::split(re, &c.subject, limit, cut, usize::MAX) {
         Ok(pieces) => Given::Answer(
             pieces
                 .iter()
@@ -357,8 +357,23 @@ impl Tally {
     }
 }
 
+/// The stack the census runs on: its most deeply nested pattern, parsed in a build with debug
+/// assertions, takes more than a test's own thread holds.
+const CENSUS_STACK: usize = 8 * 1024 * 1024;
+
 #[test]
 fn census() {
+    let run = std::thread::Builder::new()
+        .name("pcre-census".into())
+        .stack_size(CENSUS_STACK)
+        .spawn(every_case)
+        .expect("a thread for the census");
+    if let Err(panic) = run.join() {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+fn every_case() {
     let cases = read();
     assert!(!cases.is_empty());
     let mut tallies: [(&str, Tally); 5] = [

@@ -1,0 +1,33 @@
+
+Notice: Attempting to set reference to non referenceable value in @@WHP_CORPUS@@/w_ref_list.php on line 8
+int(1)
+int(0)
+
+Notice: Attempting to set reference to non referenceable value in @@WHP_CORPUS@@/w_ref_list.php on line 10
+
+Notice: Attempting to set reference to non referenceable value in @@WHP_CORPUS@@/w_ref_list.php on line 10
+
+Warning: Undefined array key 1 in @@WHP_CORPUS@@/w_ref_list.php on line 10
+int(1)
+NULL
+
+Notice: Attempting to set reference to non referenceable value in @@WHP_CORPUS@@/w_ref_list.php on line 12
+int(3)
+int(4)
+
+Notice: Attempting to set reference to non referenceable value in @@WHP_CORPUS@@/w_ref_list.php on line 14
+int(1)
+
+Notice: Attempting to set reference to non referenceable value in @@WHP_CORPUS@@/w_ref_list.php on line 16
+array(1) {
+  [0]=>
+  int(1)
+}
+array(1) {
+  [0]=>
+  &int(9)
+}
+
+Notice: Attempting to set reference to non referenceable value in @@WHP_CORPUS@@/w_ref_list.php on line 22
+int(1)
+end

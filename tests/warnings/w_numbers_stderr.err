@@ -1,0 +1,82 @@
+Warning: A non-numeric value encountered in @@WHP_CORPUS@@/inc/numbers.php on line 4
+Warning: A non-numeric value encountered in @@WHP_CORPUS@@/inc/numbers.php on line 5
+Warning: A non-numeric value encountered in @@WHP_CORPUS@@/inc/numbers.php on line 6
+Warning: A non-numeric value encountered in @@WHP_CORPUS@@/inc/numbers.php on line 7
+Warning: A non-numeric value encountered in @@WHP_CORPUS@@/inc/numbers.php on line 8
+Warning: A non-numeric value encountered in @@WHP_CORPUS@@/inc/numbers.php on line 9
+Warning: A non-numeric value encountered in @@WHP_CORPUS@@/inc/numbers.php on line 10
+Warning: A non-numeric value encountered in @@WHP_CORPUS@@/inc/numbers.php on line 11
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 12
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 13
+Deprecated: Implicit conversion from float 2.9 to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 14
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 15
+Deprecated: Implicit conversion from float-string "1.5" to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 16
+Warning: A non-numeric value encountered in @@WHP_CORPUS@@/inc/numbers.php on line 17
+Deprecated: Implicit conversion from float-string "1.5abc" to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 17
+Deprecated: Implicit conversion from float-string "9999999999999999999" to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 18
+Deprecated: Implicit conversion from float-string "-1e100" to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 19
+Warning: The float NAN is not representable as an int, cast occurred in @@WHP_CORPUS@@/inc/numbers.php on line 20
+Deprecated: Implicit conversion from float NAN to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 20
+Warning: The float INF is not representable as an int, cast occurred in @@WHP_CORPUS@@/inc/numbers.php on line 21
+Warning: The float 1.0E+20 is not representable as an int, cast occurred in @@WHP_CORPUS@@/inc/numbers.php on line 22
+Warning: The float -1.0E+19 is not representable as an int, cast occurred in @@WHP_CORPUS@@/inc/numbers.php on line 23
+Warning: The float 1.0E+20 is not representable as an int, cast occurred in @@WHP_CORPUS@@/inc/numbers.php on line 24
+Warning: The float NAN is not representable as an int, cast occurred in @@WHP_CORPUS@@/inc/numbers.php on line 25
+Warning: The float INF is not representable as an int, cast occurred in @@WHP_CORPUS@@/inc/numbers.php on line 26
+Warning: The float -1.0E+19 is not representable as an int, cast occurred in @@WHP_CORPUS@@/inc/numbers.php on line 27
+Warning: The float 1.0E+20 is not representable as an int, cast occurred in @@WHP_CORPUS@@/inc/numbers.php on line 28
+Warning: The float 1.0E+20 is not representable as an int, cast occurred in @@WHP_CORPUS@@/inc/numbers.php on line 29
+Warning: unexpected NAN value was coerced to bool in @@WHP_CORPUS@@/inc/numbers.php on line 30
+Warning: unexpected NAN value was coerced to bool in @@WHP_CORPUS@@/inc/numbers.php on line 31
+Warning: unexpected NAN value was coerced to bool in @@WHP_CORPUS@@/inc/numbers.php on line 32
+Warning: unexpected NAN value was coerced to bool in @@WHP_CORPUS@@/inc/numbers.php on line 33
+Warning: unexpected NAN value was coerced to bool in @@WHP_CORPUS@@/inc/numbers.php on line 34
+Warning: unexpected NAN value was coerced to string in @@WHP_CORPUS@@/inc/numbers.php on line 35
+Warning: unexpected NAN value was coerced to string in @@WHP_CORPUS@@/inc/numbers.php on line 36
+Warning: unexpected NAN value was coerced to string in @@WHP_CORPUS@@/inc/numbers.php on line 37
+Warning: unexpected NAN value was coerced to string in @@WHP_CORPUS@@/inc/numbers.php on line 38
+Warning: unexpected NAN value was coerced to string in @@WHP_CORPUS@@/inc/numbers.php on line 39
+Warning: unexpected NAN value was coerced to string in @@WHP_CORPUS@@/inc/numbers.php on line 40
+Warning: unexpected NAN value was coerced to string in @@WHP_CORPUS@@/inc/numbers.php on line 41
+Deprecated: Implicit conversion from float 65.5 to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 45
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 46
+Deprecated: Implicit conversion from float-string "2.5" to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 47
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 48
+Warning: The float 1.0E+20 is not representable as an int, cast occurred in @@WHP_CORPUS@@/inc/numbers.php on line 49
+Warning: The float NAN is not representable as an int, cast occurred in @@WHP_CORPUS@@/inc/numbers.php on line 50
+Deprecated: Implicit conversion from float NAN to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 50
+Warning: The float INF is not representable as an int, cast occurred in @@WHP_CORPUS@@/inc/numbers.php on line 51
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 52
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 53
+Deprecated: Power of base 0 and negative exponent is deprecated in @@WHP_CORPUS@@/inc/numbers.php on line 54
+Deprecated: Power of base 0 and negative exponent is deprecated in @@WHP_CORPUS@@/inc/numbers.php on line 54
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 55
+Deprecated: Implicit conversion from float-string "1.5" to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 55
+Warning: unexpected NAN value was coerced to string in @@WHP_CORPUS@@/inc/numbers.php on line 56
+Warning: unexpected NAN value was coerced to bool in @@WHP_CORPUS@@/inc/numbers.php on line 57
+Deprecated: Implicit conversion from float 2.5 to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 58
+Deprecated: Implicit conversion from float 3.5 to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 65
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 66
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/inc/numbers.php on line 67
+Deprecated: Increment on non-numeric string is deprecated, use str_increment() instead in @@WHP_CORPUS@@/inc/numbers.php on line 68
+Deprecated: Increment on non-numeric string is deprecated, use str_increment() instead in @@WHP_CORPUS@@/inc/numbers.php on line 69
+Deprecated: Increment on non-numeric string is deprecated, use str_increment() instead in @@WHP_CORPUS@@/inc/numbers.php on line 70
+Deprecated: Increment on non-numeric string is deprecated, use str_increment() instead in @@WHP_CORPUS@@/inc/numbers.php on line 71
+Deprecated: Increment on non-numeric string is deprecated, use str_increment() instead in @@WHP_CORPUS@@/inc/numbers.php on line 72
+Deprecated: Increment on non-numeric string is deprecated, use str_increment() instead in @@WHP_CORPUS@@/inc/numbers.php on line 73
+Deprecated: Decrement on non-numeric string has no effect and is deprecated in @@WHP_CORPUS@@/inc/numbers.php on line 74
+Deprecated: Decrement on empty string is deprecated as non-numeric in @@WHP_CORPUS@@/inc/numbers.php on line 75
+Warning: Decrement on type null has no effect, this will change in the next major version of PHP in @@WHP_CORPUS@@/inc/numbers.php on line 76
+Warning: Increment on type bool has no effect, this will change in the next major version of PHP in @@WHP_CORPUS@@/inc/numbers.php on line 77
+Warning: Decrement on type bool has no effect, this will change in the next major version of PHP in @@WHP_CORPUS@@/inc/numbers.php on line 78
+Deprecated: Increment on non-numeric string is deprecated, use str_increment() instead in @@WHP_CORPUS@@/inc/numbers.php on line 79
+Warning: Undefined array key "k" in @@WHP_CORPUS@@/inc/numbers.php on line 80
+Warning: Decrement on type null has no effect, this will change in the next major version of PHP in @@WHP_CORPUS@@/inc/numbers.php on line 80
+Warning: Undefined variable $u in @@WHP_CORPUS@@/inc/numbers.php on line 81
+Warning: Decrement on type null has no effect, this will change in the next major version of PHP in @@WHP_CORPUS@@/inc/numbers.php on line 81
+Warning: Undefined variable $dd in @@WHP_CORPUS@@/inc/numbers.php on line 82
+Warning: Decrement on type null has no effect, this will change in the next major version of PHP in @@WHP_CORPUS@@/inc/numbers.php on line 82
+Deprecated: Increment on non-numeric string is deprecated, use str_increment() instead in @@WHP_CORPUS@@/inc/numbers.php on line 83
+Deprecated: Increment on non-numeric string is deprecated, use str_increment() instead in @@WHP_CORPUS@@/inc/numbers.php on line 84
+Deprecated: Increment on non-numeric string is deprecated, use str_increment() instead in @@WHP_CORPUS@@/inc/numbers.php on line 84
+Deprecated: Implicit conversion from float 2.5 to int loses precision in @@WHP_CORPUS@@/w_numbers_stderr.php on line 4

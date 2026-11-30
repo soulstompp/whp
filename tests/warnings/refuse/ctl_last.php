@@ -17,7 +17,7 @@ ini_set('display_errors', '0');
 $x = $u4;
 $e_l = error_get_last(); if ($e_l) { echo $e_l['file'], "\n"; unset($e_l['file']); } var_dump($e_l);
 ini_set('display_errors', '1');
-$s = "abc"; $s++; // refused here
+$s = "abc"; $s++;
 var_dump(error_get_last()['type']);
 trigger_error("mine", E_USER_WARNING);
 $e_l = error_get_last(); if ($e_l) { echo $e_l['file'], "\n"; unset($e_l['file']); } var_dump($e_l);

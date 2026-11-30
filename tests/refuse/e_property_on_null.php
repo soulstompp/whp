@@ -1,6 +1,6 @@
 <?php
 $n = null;
-var_dump($n->a); // refused here
+var_dump($n->a);
 $s = "str";
 var_dump($s->a);
 $i = 5;

@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: take(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/types_callable_abstract_magic.php on line 9 and defined in @@WHP_CORPUS@@/types_callable_abstract_magic.php:7
+Stack trace:
+#0 @@WHP_CORPUS@@/types_callable_abstract_magic.php(9): take('A::am')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_callable_abstract_magic.php on line 7

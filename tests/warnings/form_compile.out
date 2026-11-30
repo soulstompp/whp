@@ -1,0 +1,7 @@
+
+Warning: Octal escape sequence overflow \777 is greater than \377 in @@WHP_CORPUS@@/form_compile.php on line 3
+
+Warning: Octal escape sequence overflow \400 is greater than \377 in @@WHP_CORPUS@@/form_compile.php on line 5
+first
+second
+end

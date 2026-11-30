@@ -1,0 +1,15 @@
+g ok
+h ok
+g ok
+h ok
+g(): Return value must be of type callable, string returned
+h(): Return value must be of type ?callable, string returned
+g ok
+h ok
+g(): Return value must be of type callable, array returned
+h(): Return value must be of type ?callable, array returned
+g(): Return value must be of type callable, null returned
+h ok
+g(): Return value must be of type callable, int returned
+h(): Return value must be of type ?callable, int returned
+back ok

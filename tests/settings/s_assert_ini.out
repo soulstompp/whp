@@ -1,0 +1,19 @@
+
+Deprecated: PHP Startup: assert.active INI setting is deprecated in Unknown on line 0
+
+Deprecated: PHP Startup: assert.warning INI setting is deprecated in Unknown on line 0
+
+Deprecated: PHP Startup: assert.exception INI setting is deprecated in Unknown on line 0
+page
+zend.assertions='-1'
+assert.active='abc'
+assert.exception='0'
+assert.warning=''
+assert.bail='0'
+assert.callback=''
+NULL
+bool(true)
+
+Warning: zend.assertions may be completely enabled or disabled only in php.ini in @@WHP_CORPUS@@/s_assert_ini.php on line 11
+bool(false)
+end

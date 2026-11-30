@@ -80,7 +80,7 @@ fn spans(re: &Regex, cps: &[u32], utf: bool, from: usize, lengths: bool) -> Give
     if let Err(Stop::Refused(why)) = re.check(&s, start) {
         return Given::Refused(why);
     }
-    match match_all(re, &s, start) {
+    match match_all(re, &s, start, usize::MAX, &|n| n.to_string()) {
         Ok(all) if all.is_empty() => Given::Answer("-".into()),
         Ok(all) => {
             let spans = all.iter().map(|m| m.groups[0].unwrap());

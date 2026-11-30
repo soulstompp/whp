@@ -1,0 +1,5 @@
+array(1) {
+  [0]=>
+  int(5)
+}
+{closure:@@WHP_CORPUS@@/cb_strict.php:3}(): Argument #1 ($x) must be of type int, string given

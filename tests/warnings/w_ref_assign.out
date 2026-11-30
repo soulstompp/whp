@@ -1,0 +1,28 @@
+a
+
+Notice: Only variables should be assigned by reference in @@WHP_CORPUS@@/w_ref_assign.php on line 9
+int(1)
+int(2)
+
+Notice: Only variables should be assigned by reference in @@WHP_CORPUS@@/w_ref_assign.php on line 14
+int(1)
+
+Notice: Only variables should be assigned by reference in @@WHP_CORPUS@@/w_ref_assign.php on line 17
+array(1) {
+  [0]=>
+  int(1)
+}
+
+Notice: Only variables should be assigned by reference in @@WHP_CORPUS@@/w_ref_assign.php on line 19
+string(1) "A"
+
+Notice: Only variables should be assigned by reference in @@WHP_CORPUS@@/w_ref_assign.php on line 21
+int(1)
+int(1)
+
+Notice: Only variables should be assigned by reference in @@WHP_CORPUS@@/w_ref_assign.php on line 22
+int(1)
+
+Notice: Only variables should be assigned by reference in @@WHP_CORPUS@@/w_ref_assign.php on line 24
+int(1)
+b

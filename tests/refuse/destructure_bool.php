@@ -1,5 +1,5 @@
 <?php
 echo "a\n";
-[$a] = true; // refused here
+[$a] = true;
 var_dump($a);
 echo "b\n";

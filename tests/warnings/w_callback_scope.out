@@ -1,0 +1,172 @@
+C::i: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, non-static method C::i() cannot be called statically
+P::i: bool(true)
+P::i on C
+C::pi: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, non-static method C::pi() cannot be called statically
+parent::i: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, cannot access "parent" when current class scope has no parent
+self::i: 
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 11
+bool(true)
+
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 12
+P::i on C
+static::i: 
+Deprecated: Use of "static" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 11
+bool(true)
+
+Deprecated: Use of "static" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 12
+C::i on C
+P::pp: bool(true)
+P::pp on C
+C::pp: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, non-static method C::pp() cannot be called statically
+self::pp: 
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 11
+bool(true)
+
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 12
+P::pp on C
+self::nope: 
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 11
+bool(false)
+
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 12
+call_user_func(): Argument #1 ($callback) must be a valid callback, class P does not have a method "nope"
+C::s: bool(true)
+C::s
+P, i: bool(true)
+P::i on C
+C, i: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, non-static method C::i() cannot be called statically
+self, i: 
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 11
+bool(true)
+
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 12
+P::i on C
+parent, i: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, cannot access "parent" when current class scope has no parent
+this i: bool(true)
+this pp: bool(true)
+this nope: bool(false)
+-- on P
+C::i: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, non-static method C::i() cannot be called statically
+P::i: bool(true)
+P::i on P
+C::pi: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, non-static method C::pi() cannot be called statically
+parent::i: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, cannot access "parent" when current class scope has no parent
+self::i: 
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 11
+bool(true)
+
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 12
+P::i on P
+static::i: 
+Deprecated: Use of "static" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 11
+bool(true)
+
+Deprecated: Use of "static" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 12
+P::i on P
+P::pp: bool(true)
+P::pp on P
+C::pp: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, non-static method C::pp() cannot be called statically
+self::pp: 
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 11
+bool(true)
+
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 12
+P::pp on P
+self::nope: 
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 11
+bool(false)
+
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 12
+call_user_func(): Argument #1 ($callback) must be a valid callback, class P does not have a method "nope"
+C::s: bool(true)
+C::s
+P, i: bool(true)
+P::i on P
+C, i: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, non-static method C::i() cannot be called statically
+self, i: 
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 11
+bool(true)
+
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 12
+P::i on P
+parent, i: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, cannot access "parent" when current class scope has no parent
+this i: bool(true)
+this pp: bool(true)
+this nope: bool(false)
+-- static
+static P::i: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, non-static method P::i() cannot be called statically
+static self::i: 
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 22
+bool(false)
+
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 23
+call_user_func(): Argument #1 ($callback) must be a valid callback, non-static method P::i() cannot be called statically
+static static::i: 
+Deprecated: Use of "static" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 22
+bool(false)
+
+Deprecated: Use of "static" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 23
+call_user_func(): Argument #1 ($callback) must be a valid callback, non-static method C::i() cannot be called statically
+static self::s: 
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 22
+bool(true)
+
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 23
+P::s
+static static::nope: 
+Deprecated: Use of "static" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 22
+bool(false)
+
+Deprecated: Use of "static" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 23
+call_user_func(): Argument #1 ($callback) must be a valid callback, class C does not have a method "nope"
+-- C
+C P::i: bool(true)
+P::i on C
+C parent::i: 
+Deprecated: Use of "parent" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 37
+bool(true)
+
+Deprecated: Use of "parent" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 38
+P::i on C
+C P::pp: bool(false)
+call_user_func_array(): Argument #1 ($callback) must be a valid callback, cannot access private method P::pp()
+C parent::s: 
+Deprecated: Use of "parent" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 37
+bool(true)
+
+Deprecated: Use of "parent" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 38
+P::s
+C parent::nope: 
+Deprecated: Use of "parent" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 37
+bool(false)
+
+Deprecated: Use of "parent" in callables is deprecated in @@WHP_CORPUS@@/w_callback_scope.php on line 38
+call_user_func_array(): Argument #1 ($callback) must be a valid callback, class P does not have a method "nope"
+-- Q
+Q parent::i: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, cannot access "parent" when current class scope has no parent
+Q P::i: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, non-static method P::i() cannot be called statically
+Q parent, q: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, cannot access "parent" when current class scope has no parent
+-- global
+self::i: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, cannot access "self" when no class scope is active
+parent::i: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, cannot access "parent" when no class scope is active
+static::i: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, cannot access "static" when no class scope is active
+end

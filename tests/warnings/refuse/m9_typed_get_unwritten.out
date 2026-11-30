@@ -1,0 +1,2 @@
+Error: Typed property Foo::$bar must not be accessed before initialization
+int(5)

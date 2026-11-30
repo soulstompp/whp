@@ -119,9 +119,10 @@ pub(super) struct Haval {
     /// The digest's length in bytes.
     len: usize,
     d: [u32; 8],
+    /// The block under way, its bytes past the input's end as PHP's own buffer leaves them.
     buf: [u8; 128],
-    held: usize,
-    total: u64,
+    /// The input's length in bits, which places the block under way.
+    bits: u64,
 }
 
 impl Haval {
@@ -133,9 +134,29 @@ impl Haval {
             len,
             d,
             buf: [0; 128],
-            held: 0,
-            total: 0,
+            bits: 0,
         }
+    }
+
+    /// The state as PHP's `HashContext` serializes it: the eight words, the length in bits, the
+    /// buffer.
+    pub(super) fn kept(&self) -> ([u32; 8], u64, [u8; 128]) {
+        (self.d, self.bits, self.buf)
+    }
+
+    /// The same algorithm holding what [`Haval::kept`] gives.
+    pub(super) fn restored(&self, d: [u32; 8], bits: u64, buf: [u8; 128]) -> Haval {
+        Haval {
+            passes: self.passes,
+            len: self.len,
+            d,
+            buf,
+            bits,
+        }
+    }
+
+    fn held(&self) -> usize {
+        ((self.bits >> 3) & 127) as usize
     }
 
     fn compress(&mut self, block: &[u8]) {
@@ -171,32 +192,31 @@ impl Haval {
         }
     }
 
+    /// Takes the next piece, as PHP's own buffer takes it: a block that completes the buffer is
+    /// copied into it first, even from an empty buffer.
     pub(super) fn update(&mut self, mut data: &[u8]) {
-        self.total += data.len() as u64;
-        if self.held > 0 {
-            let take = (128 - self.held).min(data.len());
-            self.buf[self.held..self.held + take].copy_from_slice(&data[..take]);
-            self.held += take;
-            data = &data[take..];
-            if self.held < 128 {
-                return;
-            }
-            let b = self.buf;
-            self.compress(&b);
-            self.held = 0;
+        let held = self.held();
+        self.bits = self.bits.wrapping_add((data.len() as u64).wrapping_mul(8));
+        if held + data.len() < 128 {
+            self.buf[held..held + data.len()].copy_from_slice(data);
+            return;
         }
+        let take = 128 - held;
+        self.buf[held..].copy_from_slice(&data[..take]);
+        data = &data[take..];
+        let b = self.buf;
+        self.compress(&b);
         let (blocks, rest) = data.as_chunks::<128>();
         for b in blocks {
             self.compress(b);
         }
         self.buf[..rest.len()].copy_from_slice(rest);
-        self.held = rest.len();
     }
 
     pub(super) fn finish(mut self) -> Vec<u8> {
-        let bits = self.total.wrapping_mul(8);
+        let bits = self.bits;
         let fpt = (self.len * 8) as u32;
-        let mut tail = self.buf[..self.held].to_vec();
+        let mut tail = self.buf[..self.held()].to_vec();
         tail.push(0x01);
         while tail.len() % 128 != 118 {
             tail.push(0);

@@ -1,0 +1,37 @@
+h strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+caught from h line 4
+#0 @@WHP_CORPUS@@/h_null_throw.php(7): h(8192, 'strlen(): Passi...', '@@WHP_CORPUS:15@@...', 7)
+#1 {main}
+r ran
+h str_contains(): Passing null to parameter #1 ($haystack) of type string is deprecated
+caught2
+#0 [internal function]: h(8192, 'str_contains():...', '@@WHP_CORPUS:15@@...', 8)
+#1 @@WHP_CORPUS@@/h_null_throw.php(8): str_contains(NULL, NULL)
+#2 {main}
+h strtoupper(): Passing null to parameter #1 ($string) of type string is deprecated
+caught3
+#0 [internal function]: h(8192, 'strtoupper(): P...', '@@WHP_CORPUS:15@@...', 9)
+#1 @@WHP_CORPUS@@/h_null_throw.php(9): strtoupper(NULL)
+#2 @@WHP_CORPUS@@/h_null_throw.php(10): f(NULL)
+#3 {main}
+h strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+v kept
+h strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+caught4
+h strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+finally
+caught5 #0 @@WHP_CORPUS@@/h_null_throw.php(14): h(8192, 'strlen(): Passi...', '@@WHP_CORPUS:15@@...', 14)
+#1 @@WHP_CORPUS@@/h_null_throw.php(15): g()
+#2 {main}
+h str_contains(): Passing null to parameter #1 ($haystack) of type string is deprecated
+#0 [internal function]: h(8192, 'str_contains():...', '@@WHP_CORPUS:15@@...', 16)
+#1 @@WHP_CORPUS@@/h_null_throw.php(16): str_contains(NULL, 'a')
+#2 {main}
+end
+h strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+
+Fatal error: Uncaught Exception: from h in @@WHP_CORPUS@@/h_null_throw.php:4
+Stack trace:
+#0 @@WHP_CORPUS@@/h_null_throw.php(21): h(8192, 'strlen(): Passi...', '@@WHP_CORPUS:15@@...', 21)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/h_null_throw.php on line 4

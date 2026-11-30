@@ -1,3 +1,3 @@
 <?php
-function f(I&I $x) {} // refused here
+function f(I&I $x) {}
 echo "ran\n";

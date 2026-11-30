@@ -1,2 +1,2 @@
 <?php
-var_dump((int) NAN); // refused here
+var_dump((int) NAN);

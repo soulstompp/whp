@@ -1,0 +1,6 @@
+C::{closure:C::run():5}(): Argument #1 ($x) must be of type int, string given, called in @@WHP_CORPUS@@/closure_names_bound.php on line 8
+C::{closure:C::run():6}(): Return value must be of type int, string returned
+C::{closure:C::run():7}(): Argument #1 ($x) must be of type int, string given, called in @@WHP_CORPUS@@/closure_names_bound.php on line 8
+D::{closure:@@WHP_CORPUS@@/closure_names_bound.php:16}(): Argument #1 ($x) must be of type int, string given, called in @@WHP_CORPUS@@/closure_names_bound.php on line 18
+D::{closure:C::run():5}(): Argument #1 ($x) must be of type int, string given, called in @@WHP_CORPUS@@/closure_names_bound.php on line 18
+C::{closure:C::run():5}(): Argument #1 ($x) must be of type int, string given, called in @@WHP_CORPUS@@/closure_names_bound.php on line 18

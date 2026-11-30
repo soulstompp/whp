@@ -1,0 +1,7 @@
+end
+one 
+Fatal error: Uncaught Exception: boom in @@WHP_CORPUS@@/cb_shutdown_throw.php:2
+Stack trace:
+#0 [internal function]: {closure:@@WHP_CORPUS@@/cb_shutdown_throw.php:2}()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/cb_shutdown_throw.php on line 2

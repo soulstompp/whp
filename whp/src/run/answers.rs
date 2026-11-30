@@ -230,7 +230,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             if let Some(o) = self.answering(v) {
                 return Err(through(&self.blocks.class_of(o).name, line));
             }
-            v = match (props >> n & 1, v) {
+            v = match (prop_bit(props, n), v) {
                 (1, Value::Object(_)) => self.property(v, k, Read::Quiet, line)?,
                 (0, Value::Array(_)) => self.element(v, k, Read::Quiet, line)?,
                 _ => return Ok(None),
@@ -241,7 +241,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         };
         let spot = match append {
             true => Spot::Append,
-            false if props >> (rest.len() - 1) & 1 == 1 => Spot::Property,
+            false if prop_bit(props, rest.len() - 1) == 1 => Spot::Property,
             false => Spot::Offset,
         };
         Ok(Some((o, spot)))

@@ -1,0 +1,9 @@
+a
+
+Deprecated: str_repeat(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/w_null_then_throws.php on line 3
+
+Fatal error: Uncaught TypeError: str_repeat(): Argument #2 ($times) must be of type int, array given in @@WHP_CORPUS@@/w_null_then_throws.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/w_null_then_throws.php(3): str_repeat('', Array)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/w_null_then_throws.php on line 3

@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: explode() expects at least 2 arguments, 1 given in @@WHP_CORPUS@@/pipe_two_required_builtin.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/pipe_two_required_builtin.php(1): explode('a,b')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/pipe_two_required_builtin.php on line 1

@@ -1,0 +1,4 @@
+
+Fatal error: C::__debugInfo(): Return type must be ?array when declared in @@WHP_CORPUS@@/stop_debuginfo_type.php on line 4
+Stack trace:
+#0 {main}

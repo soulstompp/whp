@@ -1,0 +1,7 @@
+before
+
+Fatal error: Uncaught AssertionError: assert(assertion: false) in @@WHP_CORPUS@@/a_named.php:4
+Stack trace:
+#0 @@WHP_CORPUS@@/a_named.php(4): assert(false, 'assert(assertio...')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/a_named.php on line 4

@@ -172,6 +172,28 @@ pub fn yields(stmts: &[Stmt<'_>]) -> bool {
     false
 }
 
+/// The closures and arrow functions a function's body holds, in no order, outside the functions
+/// and classes it declares and outside the closures it holds themselves.
+pub(crate) fn closures<'a, 's>(stmts: &'a [Stmt<'s>]) -> Vec<&'a crate::parse::Closure<'s>> {
+    let mut stack: Vec<&Stmt<'_>> = stmts.iter().collect();
+    let mut exprs: Vec<&Expr<'_>> = Vec::new();
+    let mut out = Vec::new();
+    while let Some(s) = stack.pop() {
+        if matches!(s.kind, StmtKind::Function(_) | StmtKind::Class(_)) {
+            continue;
+        }
+        stmt_parts(s, &mut |x| exprs.push(x));
+        stmt_bodies(s, &mut |b| stack.push(b));
+        while let Some(x) = exprs.pop() {
+            if let Expr::Closure(c) = x {
+                out.push(&**c);
+            }
+            expr_parts(x, &mut |y| exprs.push(y));
+        }
+    }
+    out
+}
+
 /// The parts of a node with parts of their own, in no order.
 fn children<'a, 's>(n: Node<'a, 's>, out: &mut Vec<Node<'a, 's>>) {
     match n {
@@ -323,6 +345,11 @@ pub(crate) fn expr_parts<'a, 's>(x: &'a Expr<'s>, f: &mut impl FnMut(&'a Expr<'s
             }
         }
         Expr::YieldFrom(a, _) => f(a),
+        Expr::Pipe { value, call, .. } => {
+            f(value);
+            f(call);
+        }
+        Expr::Piped { .. } => {}
     }
 }
 
@@ -358,11 +385,11 @@ fn target_parts<'a, 's>(t: &'a AsValue<'s>, f: &mut impl FnMut(&'a Expr<'s>)) {
 }
 
 /// Each expression a statement holds directly, outside the statements it holds.
-fn stmt_parts<'a, 's>(s: &'a Stmt<'s>, f: &mut impl FnMut(&'a Expr<'s>)) {
+pub(crate) fn stmt_parts<'a, 's>(s: &'a Stmt<'s>, f: &mut impl FnMut(&'a Expr<'s>)) {
     match &s.kind {
         StmtKind::Html(_)
         | StmtKind::Break(_)
-        | StmtKind::Continue(_)
+        | StmtKind::Continue(..)
         | StmtKind::Block(_)
         | StmtKind::Namespace { .. }
         | StmtKind::NamespaceEnd
@@ -428,7 +455,7 @@ fn stmt_parts<'a, 's>(s: &'a Stmt<'s>, f: &mut impl FnMut(&'a Expr<'s>)) {
 }
 
 /// Each statement a statement holds directly.
-fn stmt_bodies<'a, 's>(s: &'a Stmt<'s>, f: &mut impl FnMut(&'a Stmt<'s>)) {
+pub(crate) fn stmt_bodies<'a, 's>(s: &'a Stmt<'s>, f: &mut impl FnMut(&'a Stmt<'s>)) {
     let mut body = |b: &'a [Stmt<'s>]| b.iter().for_each(&mut *f);
     match &s.kind {
         StmtKind::If { arms, otherwise } => {
@@ -469,7 +496,7 @@ fn stmt_bodies<'a, 's>(s: &'a Stmt<'s>, f: &mut impl FnMut(&'a Stmt<'s>)) {
         | StmtKind::Echo(_)
         | StmtKind::Expr(_)
         | StmtKind::Break(_)
-        | StmtKind::Continue(_)
+        | StmtKind::Continue(..)
         | StmtKind::Return(..)
         | StmtKind::Unset(_)
         | StmtKind::Static(_)
@@ -648,6 +675,11 @@ fn take_parts<'s>(x: &mut Expr<'s>, out: &mut Vec<Expr<'s>>) {
             }
         }
         Expr::YieldFrom(a, _) => take(a, out),
+        Expr::Pipe { value, call, .. } => {
+            take(value, out);
+            take(call, out);
+        }
+        Expr::Piped { .. } => {}
     }
 }
 
@@ -742,7 +774,7 @@ fn stmt_parts_mut<'a, 's>(
     match &mut s.kind {
         StmtKind::Html(_)
         | StmtKind::Break(_)
-        | StmtKind::Continue(_)
+        | StmtKind::Continue(..)
         | StmtKind::Namespace { .. }
         | StmtKind::NamespaceEnd
         | StmtKind::Use(_) => {}
@@ -1009,5 +1041,10 @@ fn expr_parts_mut<'a, 's>(
             out.extend(value.as_deref_mut());
         }
         Expr::YieldFrom(a, _) => out.push(a),
+        Expr::Pipe { value, call, .. } => {
+            out.push(value);
+            out.push(call);
+        }
+        Expr::Piped { .. } => {}
     }
 }

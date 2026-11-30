@@ -1,0 +1,1 @@
+["-n" "-d" "pcre.backtrack_limit=2M" "-d" "pcre.recursion_limit=1M" "-d" "pcre.jit=0"]

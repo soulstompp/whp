@@ -1,0 +1,20 @@
+aNANbArrayc
+pArray
+NAN Array
+xNAN
+int(2)
+string(42) "unexpected NAN value was coerced to string"
+int(8)
+int(8192)
+string(57) "Implicit conversion from float 1.5 to int loses precision"
+string(36) "Trying to access array offset on int"
+masked: 1 b
+string(74) "Increment on non-numeric string is deprecated, use str_increment() instead"
+array(2) {
+  [1]=>
+  int(1)
+  [0]=>
+  int(2)
+}
+xn
+end

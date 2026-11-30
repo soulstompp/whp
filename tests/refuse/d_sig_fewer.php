@@ -6,7 +6,7 @@ class A
 }
 class B extends A
 {
-    function m($a) { return "b"; } // refused here
+    function m($a) { return "b"; }
 }
 echo (new B)->m(1, 2), "\n";
 echo "after\n";

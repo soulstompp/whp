@@ -1,0 +1,13 @@
+10
+12
+18
+21
+23
+28
+Class "Nope" not found 34
+Call to private P::__construct() from global scope 37
+Cannot instantiate interface I 40
+Class name must be a valid object or a string 42
+ok
+#0 @@WHP_CORPUS@@/new_line.php(51): T->__construct()
+#1 {main}

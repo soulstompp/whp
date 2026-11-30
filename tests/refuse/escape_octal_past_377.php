@@ -1,2 +1,2 @@
 <?php
-echo "\400|\n"; // refused here
+echo "\400|\n";

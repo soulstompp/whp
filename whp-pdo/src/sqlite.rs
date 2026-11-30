@@ -63,9 +63,53 @@ fn misuse() -> Fault {
     })
 }
 
+/// What whp-pdo refuses to open: a database in SQLite's shared-cache mode, where a lock another
+/// connection holds makes sqlx's driver wait until it is let go, though PHP's fails at once.
+const SHARED_CACHE: &str = "a SQLite database opened in shared-cache mode (cache=shared), whose locks whp-pdo's engine waits on where PHP's fails at once";
+
+/// Whether a DSN's file names a URI whose query asks for SQLite's shared cache: `cache=shared`,
+/// each part read with its `%HH` escapes decoded.
+fn shared_cache(file: &str) -> bool {
+    let Some(uri) = file.strip_prefix("file:") else {
+        return false;
+    };
+    let uri = uri.split('#').next().unwrap_or_default();
+    let Some((_, query)) = uri.split_once('?') else {
+        return false;
+    };
+    query.split('&').any(|part| {
+        let (k, v) = part.split_once('=').unwrap_or((part, ""));
+        unescaped(k) == b"cache" && unescaped(v) == b"shared"
+    })
+}
+
+/// A URI's part with its `%HH` escapes decoded.
+fn unescaped(s: &str) -> Vec<u8> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16);
+        match (b[i], b.get(i + 1).copied().and_then(hex), b.get(i + 2).copied().and_then(hex)) {
+            (b'%', Some(h), Some(l)) => {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+            }
+            (c, _, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
 impl Driver for Sqlite {
     fn open(&self, rest: String, flags: Option<i64>) -> Boxed<'static, Result<Box<dyn Connection>, Fault>> {
         Box::pin(async move {
+            if shared_cache(&rest) {
+                return Err(Fault::Unread(SHARED_CACHE.into()));
+            }
             let options = match rest.as_str() {
                 ":memory:" => SqliteConnectOptions::from_str("sqlite::memory:")
                     .map_err(|e| failure(&e, false))?,

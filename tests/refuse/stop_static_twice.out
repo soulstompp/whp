@@ -1,0 +1,4 @@
+
+Fatal error: Duplicate declaration of static variable $n in @@WHP_CORPUS@@/stop_static_twice.php on line 6
+Stack trace:
+#0 {main}

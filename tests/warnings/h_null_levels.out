@@ -1,0 +1,19 @@
+h strlen(): Passing null to parameter #1 ($string) of type string is deprecated er=4437
+int(0)
+h strlen(): Passing null to parameter #1 ($string) of type string is deprecated er=22527
+int(0)
+
+Deprecated: strlen(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/h_null_levels.php on line 11
+int(0)
+int(0)
+h strlen(): Passing null to parameter #1 ($string) of type string is deprecated er=30719
+
+Warning: Undefined variable $u in @@WHP_CORPUS@@/h_null_levels.php on line 15
+int(0)
+NULL
+fa
+int(0)
+strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+fa
+int(0)
+end

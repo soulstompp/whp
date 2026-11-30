@@ -23,6 +23,18 @@ pub enum Target {
     Function(&'static Page, &'static Function),
     /// A first-class callable of one of PHP's functions, by its lowercased name.
     Builtin(&'static [u8]),
+    /// What `Whp\map()`, `Whp\filter()` or `Whp\take()` gives: given an iterable, the generator
+    /// of that stage over it, with the option its slot holds.
+    Whp(Lazy),
+}
+
+/// The stages of the `Whp\` functions: each element's value given to a callable, each element
+/// kept where a callable or its own truth says, or the first elements.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lazy {
+    Map,
+    Filter,
+    Take,
 }
 
 /// A closure: what it calls; its own block, by place and the number it was made with, none for
@@ -198,6 +210,7 @@ impl Blocks {
             }
         }
         self.sweeping = sweeping;
+        self.block_counted_goes(d);
         self.block_goes(d);
         let mut freed = Block::new(call, u32::MAX);
         freed.freed = true;

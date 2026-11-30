@@ -1,5 +1,5 @@
 <?php
 function f() { return 1; }
 echo "a\n";
-$x = &f(); // refused here
+$x = &f();
 echo "b $x\n";

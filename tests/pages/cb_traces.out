@@ -1,0 +1,139 @@
+1: RuntimeException: boom 7
+#0 [internal function]: boom(7)
+#1 @@WHP_CORPUS@@/cb_traces.php(4): array_map('boom', Array)
+#2 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:4}()
+#3 @@WHP_CORPUS@@/cb_traces.php(4): t('1', Object(Closure))
+#4 {main}
+2: RuntimeException: boom 8
+#0 @@WHP_CORPUS@@/cb_traces.php(5): boom(8)
+#1 [internal function]: {closure:{closure:@@WHP_CORPUS@@/cb_traces.php:5}:5}(8)
+#2 @@WHP_CORPUS@@/cb_traces.php(5): array_map(Object(Closure), Array)
+#3 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:5}()
+#4 @@WHP_CORPUS@@/cb_traces.php(5): t('2', Object(Closure))
+#5 {main}
+3: RuntimeException: boom 2
+#0 @@WHP_CORPUS@@/cb_traces.php(6): boom(2)
+#1 [internal function]: {closure:{closure:@@WHP_CORPUS@@/cb_traces.php:6}:6}(2)
+#2 @@WHP_CORPUS@@/cb_traces.php(6): array_filter(Array, Object(Closure))
+#3 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:6}()
+#4 @@WHP_CORPUS@@/cb_traces.php(6): t('3', Object(Closure))
+#5 {main}
+4: RuntimeException: boom 11
+#0 @@WHP_CORPUS@@/cb_traces.php(7): boom(11)
+#1 [internal function]: {closure:{closure:@@WHP_CORPUS@@/cb_traces.php:7}:7}(11, 2)
+#2 @@WHP_CORPUS@@/cb_traces.php(7): array_reduce(Array, Object(Closure), 10)
+#3 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:7}()
+#4 @@WHP_CORPUS@@/cb_traces.php(7): t('4', Object(Closure))
+#5 {main}
+5: RuntimeException: boom 2
+#0 @@WHP_CORPUS@@/cb_traces.php(8): boom(2)
+#1 [internal function]: {closure:{closure:@@WHP_CORPUS@@/cb_traces.php:8}:8}(2, 1)
+#2 @@WHP_CORPUS@@/cb_traces.php(8): array_walk(Array, Object(Closure))
+#3 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:8}()
+#4 @@WHP_CORPUS@@/cb_traces.php(8): t('5', Object(Closure))
+#5 {main}
+6: RuntimeException: boom b
+#0 @@WHP_CORPUS@@/cb_traces.php(9): boom('b')
+#1 [internal function]: {closure:{closure:@@WHP_CORPUS@@/cb_traces.php:9}:9}(Array)
+#2 @@WHP_CORPUS@@/cb_traces.php(9): preg_replace_callback('/b/', Object(Closure), 'abc')
+#3 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:9}()
+#4 @@WHP_CORPUS@@/cb_traces.php(9): t('6', Object(Closure))
+#5 {main}
+7: TypeError: strlen(): Argument #1 ($string) must be of type string, array given
+#0 [internal function]: strlen(Array)
+#1 @@WHP_CORPUS@@/cb_traces.php(10): array_map('strlen', Array)
+#2 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:10}()
+#3 @@WHP_CORPUS@@/cb_traces.php(10): t('7', Object(Closure))
+#4 {main}
+8: TypeError: {closure:{closure:@@WHP_CORPUS@@/cb_traces.php:11}:11}(): Argument #1 ($x) must be of type int, string given
+#0 [internal function]: {closure:{closure:@@WHP_CORPUS@@/cb_traces.php:11}:11}('a')
+#1 @@WHP_CORPUS@@/cb_traces.php(11): array_map(Object(Closure), Array)
+#2 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:11}()
+#3 @@WHP_CORPUS@@/cb_traces.php(11): t('8', Object(Closure))
+#4 {main}
+9: ArgumentCountError: Too few arguments to function {closure:{closure:@@WHP_CORPUS@@/cb_traces.php:12}:12}(), 1 passed and exactly 2 expected
+#0 [internal function]: {closure:{closure:@@WHP_CORPUS@@/cb_traces.php:12}:12}(1)
+#1 @@WHP_CORPUS@@/cb_traces.php(12): array_map(Object(Closure), Array)
+#2 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:12}()
+#3 @@WHP_CORPUS@@/cb_traces.php(12): t('9', Object(Closure))
+#4 {main}
+10: TypeError: array_map(): Argument #1 ($callback) must be a valid callback or null, function "nope" not found or invalid function name
+#0 @@WHP_CORPUS@@/cb_traces.php(13): array_map('nope', Array)
+#1 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:13}()
+#2 @@WHP_CORPUS@@/cb_traces.php(13): t('10', Object(Closure))
+#3 {main}
+11: TypeError: array_filter(): Argument #1 ($array) must be of type array, string given
+#0 @@WHP_CORPUS@@/cb_traces.php(14): array_filter('s')
+#1 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:14}()
+#2 @@WHP_CORPUS@@/cb_traces.php(14): t('11', Object(Closure))
+#3 {main}
+12: TypeError: usort(): Argument #1 ($array) must be of type array, null given
+#0 @@WHP_CORPUS@@/cb_traces.php(15): usort(NULL, 'nope')
+#1 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:15}()
+#2 @@WHP_CORPUS@@/cb_traces.php(15): t('12', Object(Closure))
+#3 {main}
+13: RuntimeException: boom 9
+#0 @@WHP_CORPUS@@/cb_traces.php(16): boom(9)
+#1 [internal function]: {closure:{closure:{closure:@@WHP_CORPUS@@/cb_traces.php:16}:16}:16}(9)
+#2 @@WHP_CORPUS@@/cb_traces.php(16): array_map(Object(Closure), Array)
+#3 [internal function]: {closure:{closure:@@WHP_CORPUS@@/cb_traces.php:16}:16}(9)
+#4 @@WHP_CORPUS@@/cb_traces.php(16): array_map(Object(Closure), Array)
+#5 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:16}()
+#6 @@WHP_CORPUS@@/cb_traces.php(16): t('13', Object(Closure))
+#7 {main}
+14: Exception: current
+#0 [internal function]: It->current()
+#1 @@WHP_CORPUS@@/cb_traces.php(18): iterator_to_array(Object(It))
+#2 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:18}()
+#3 @@WHP_CORPUS@@/cb_traces.php(18): t('14', Object(Closure))
+#4 {main}
+15: Exception: current
+#0 [internal function]: It->current()
+#1 @@WHP_CORPUS@@/cb_traces.php(19): iterator_to_array(Object(It), false)
+#2 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:19}()
+#3 @@WHP_CORPUS@@/cb_traces.php(19): t('15', Object(Closure))
+#4 {main}
+16: Exception: gen
+#0 [internal function]: h()
+#1 @@WHP_CORPUS@@/cb_traces.php(21): iterator_count(Object(Generator))
+#2 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:21}()
+#3 @@WHP_CORPUS@@/cb_traces.php(21): t('16', Object(Closure))
+#4 {main}
+17: Exception: inner
+#0 @@WHP_CORPUS@@/cb_traces.php(23): inner()
+#1 [internal function]: outer()
+#2 @@WHP_CORPUS@@/cb_traces.php(24): iterator_to_array(Object(Generator), false)
+#3 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:24}()
+#4 @@WHP_CORPUS@@/cb_traces.php(24): t('17', Object(Closure))
+#5 {main}
+18: TypeError: array_map(): Argument #3 must be of type array, string given
+#0 @@WHP_CORPUS@@/cb_traces.php(25): array_map(NULL, Array, 'x')
+#1 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:25}()
+#2 @@WHP_CORPUS@@/cb_traces.php(25): t('18', Object(Closure))
+#3 {main}
+19: TypeError: array_walk_recursive(): Argument #1 ($array) must be of type array, null given
+#0 @@WHP_CORPUS@@/cb_traces.php(26): array_walk_recursive(NULL, Object(Closure))
+#1 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:26}()
+#2 @@WHP_CORPUS@@/cb_traces.php(26): t('19', Object(Closure))
+#3 {main}
+20: ArgumentCountError: Too few arguments to function {closure:{closure:@@WHP_CORPUS@@/cb_traces.php:27}:27}(), 2 passed and exactly 3 expected
+#0 [internal function]: {closure:{closure:@@WHP_CORPUS@@/cb_traces.php:27}:27}(NULL, 1)
+#1 @@WHP_CORPUS@@/cb_traces.php(27): array_reduce(Array, Object(Closure))
+#2 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:27}()
+#3 @@WHP_CORPUS@@/cb_traces.php(27): t('20', Object(Closure))
+#4 {main}
+21: TypeError: usort(): Argument #1 ($array) must be of type array, null given
+#0 @@WHP_CORPUS@@/cb_traces.php(29): usort(NULL, 'Cmp::boom')
+#1 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:29}()
+#2 @@WHP_CORPUS@@/cb_traces.php(29): t('21', Object(Closure))
+#3 {main}
+22: TypeError: register_shutdown_function(): Argument #1 ($callback) must be a valid callback, function "nope" not found or invalid function name
+#0 @@WHP_CORPUS@@/cb_traces.php(30): register_shutdown_function('nope')
+#1 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:30}()
+#2 @@WHP_CORPUS@@/cb_traces.php(30): t('22', Object(Closure))
+#3 {main}
+23: TypeError: set_exception_handler(): Argument #1 ($callback) must be a valid callback or null, class It does not have a method "nope"
+#0 @@WHP_CORPUS@@/cb_traces.php(31): set_exception_handler(Array)
+#1 @@WHP_CORPUS@@/cb_traces.php(2): {closure:@@WHP_CORPUS@@/cb_traces.php:31}()
+#2 @@WHP_CORPUS@@/cb_traces.php(31): t('23', Object(Closure))
+#3 {main}

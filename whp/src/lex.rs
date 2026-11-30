@@ -134,6 +134,7 @@ names!(
     Function => "function", "T_FUNCTION";
     Global => "global", "T_GLOBAL";
     Goto => "goto", "T_GOTO";
+    HaltCompiler => "__halt_compiler", "T_HALT_COMPILER";
     If => "if", "T_IF";
     Implements => "implements", "T_IMPLEMENTS";
     Include => "include", "T_INCLUDE";
@@ -379,13 +380,19 @@ fn names_enum(s: &[u8]) -> bool {
     rest.first().is_some_and(|&b| ident_start(b)) && !starts(b"extends") && !starts(b"implements")
 }
 
-/// Lexes a whole page, as PHP does with no setting given.
+/// Lexes a whole page, as PHP's tokenizer does with no setting given: the rest of the page after
+/// any `__halt_compiler();` is one `T_INLINE_HTML`.
 pub fn lex(src: &[u8]) -> Result<Vec<Token>, LexError> {
-    lex_with(src, true)
+    lexed(src, true, true)
 }
 
-/// Lexes a whole page, `<?` alone opening code where `short_open_tag` says so.
+/// Lexes a whole page as PHP's compiler reads it, `<?` alone opening code where
+/// `short_open_tag` says so: only a `__halt_compiler();` outside every brace ends the code.
 pub fn lex_with(src: &[u8], short_open_tag: bool) -> Result<Vec<Token>, LexError> {
+    lexed(src, short_open_tag, false)
+}
+
+fn lexed(src: &[u8], short_open_tag: bool, halts_anywhere: bool) -> Result<Vec<Token>, LexError> {
     let mut lx = Lexer {
         src,
         pos: 0,
@@ -393,6 +400,9 @@ pub fn lex_with(src: &[u8], short_open_tag: bool) -> Result<Vec<Token>, LexError
         out: Vec::new(),
         modes: vec![Mode::Html],
         short_open_tag,
+        halt: None,
+        halts_anywhere,
+        braces: 0,
     };
     lx.run()?;
     Ok(lx.out)
@@ -406,6 +416,13 @@ struct Lexer<'s> {
     modes: Vec<Mode>,
     /// Whether `<?` alone opens code, as `short_open_tag` says.
     short_open_tag: bool,
+    /// After `__halt_compiler`, the tokens PHP still reads, blanks and comments aside, before the
+    /// rest of the page is one `T_INLINE_HTML`.
+    halt: Option<u8>,
+    /// Whether a `__halt_compiler` inside braces ends the code too, as PHP's tokenizer has it.
+    halts_anywhere: bool,
+    /// How many braces are open.
+    braces: u32,
 }
 
 /// The length of the tag opening code at the start of `rest`, where one does: `<?php` and the
@@ -446,6 +463,19 @@ impl<'s> Lexer<'s> {
         });
         self.line += self.src[start..end].iter().filter(|&&b| b == b'\n').count() as u32;
         self.pos = end;
+        match kind {
+            Kind::Char(b'{') | Kind::CurlyOpen | Kind::DollarOpenCurlyBraces => self.braces += 1,
+            Kind::Char(b'}') => self.braces = self.braces.saturating_sub(1),
+            _ => {}
+        }
+        match (self.halt, kind) {
+            (_, Kind::Whitespace | Kind::Comment | Kind::DocComment) => {}
+            (Some(n), _) => self.halt = Some(n.saturating_sub(1)),
+            (None, Kind::Keyword(Kw::HaltCompiler)) if self.halts_anywhere || self.braces == 0 => {
+                self.halt = Some(3)
+            }
+            (None, _) => {}
+        }
     }
 
     fn mode(&self) -> Mode {
@@ -465,6 +495,11 @@ impl<'s> Lexer<'s> {
 
     fn run(&mut self) -> Result<(), LexError> {
         while self.pos < self.src.len() {
+            if self.halt == Some(0) {
+                self.emit(Kind::InlineHtml, self.src.len() - self.pos);
+                self.set_mode(Mode::Html);
+                break;
+            }
             match self.mode() {
                 Mode::Html => self.html(),
                 Mode::Code | Mode::CodeInString { .. } => self.code()?,

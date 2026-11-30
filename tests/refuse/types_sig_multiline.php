@@ -1,7 +1,7 @@
 <?php
 class A { function m(int $x) {} }
 class B extends A {
-  function m( // refused here
+  function m(
     string $x
   ) {}
 }

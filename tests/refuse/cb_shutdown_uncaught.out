@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught Exception: main in @@WHP_CORPUS@@/cb_shutdown_uncaught.php:3
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/cb_shutdown_uncaught.php on line 3
+sd

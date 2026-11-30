@@ -2,7 +2,7 @@
 $old = error_reporting(E_ALL & ~E_WARNING);
 var_dump($old, error_reporting(), ini_get('error_reporting'));
 $x = $u1;                          // silenced
-$s = "abc"; $s++;                  // refused here
+$s = "abc"; $s++;                  // printed
 var_dump(ini_set('error_reporting', (string)(E_ALL & ~E_DEPRECATED)));
 var_dump(error_reporting(), ini_get('error_reporting'));
 $s++;                              // silenced

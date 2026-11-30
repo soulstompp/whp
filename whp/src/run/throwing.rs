@@ -31,7 +31,7 @@ const UNCAUGHT_STATUS: u8 = 255;
 /// the frames it is at, and where it lands in the innermost frame once what that frame held
 /// above its try statement is let go.
 pub(super) struct Thrown {
-    obj: ObjRef,
+    pub(super) obj: ObjRef,
     depth: usize,
     landing: Option<Landing>,
 }
@@ -120,6 +120,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             cloning: self.cloning.len() as u32,
             debugged: self.debugged.len() as u32,
             jsoned: self.jsoned.len() as u32,
+            nulled: self.nulled.len() as u32,
             texting: self.texting.len() as u32,
             silences: self.silences.len() as u32,
         }
@@ -149,6 +150,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.blocks.release_temp(v);
             }
         }
+        self.nulled.truncate(m.nulled as usize);
         self.texting.truncate(m.texting as usize);
         if let Some(c) = self.returned.take() {
             self.blocks.release_cell_temp(c);
@@ -185,6 +187,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             .is_some_and(|t| t.depth == self.frames.len())
     }
 
+    /// The last throw raised, moved to the frame the innermost one returns to: thrown there as
+    /// the innermost frame goes.
+    pub(super) fn throw_goes_back(&mut self) {
+        let t = self.throws.last_mut().expect("a throw");
+        t.depth = t.depth.saturating_sub(1);
+    }
+
     /// Two throws at one depth: one thrown in a destructor while another unwound, now out of the
     /// destructor. The later replaces the earlier, which becomes the end of its chain of previous
     /// throwables.
@@ -192,6 +201,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         while let [.., a, b] = &self.throws[..]
             && a.depth == b.depth
         {
+            // At the request's end PHP prints the later alone, which whp does not hold.
+            if self.ending.is_some() {
+                return Err(Refusal::at(
+                    "a destructor's throw while another's unwinds at the request's end",
+                    line,
+                ));
+            }
             let newer = self.throws.pop().expect("a throw");
             let older = self.throws.pop().expect("a throw");
             self.chain(newer.obj, older.obj, line)?;
@@ -248,12 +264,23 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         call: Option<Inside<'_>>,
         line: u32,
     ) -> Result<(), Refusal> {
-        let top = self.frames.len() - 1;
-        if self.inside_collected() {
+        let Some(top) = self.frames.len().checked_sub(1) else {
             return Err(Refusal::at(
-                "a throwable made inside a generator iterator_to_array(), iterator_count() or a spread walks, whose trace whp does not give",
+                "a throwable one of PHP's built-ins made with no frame of the page's running",
                 line,
             ));
+        };
+        if self.inside_collected() {
+            return Err(Refusal::at(
+                "a throwable made inside a generator a spread walks, whose trace whp does not give",
+                line,
+            ));
+        }
+        if self.inside_whp() {
+            return Err(Refusal::at(super::lazy::MADE_INSIDE, line));
+        }
+        if self.inside_clone_with() {
+            return Err(Refusal::at(super::cloning::CLONE_WITH_TRACE, line));
         }
         if self.frames.iter().any(|f| f.unseen == Some(true)) {
             return Err(Refusal::at(
@@ -269,10 +296,15 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         // still names its page.
         let ignore_args = self.setting_on(b"zend.exception_ignore_args");
         if let Some((class, name, given)) = call {
+            // A built-in that one of PHP's built-ins called back shows no line, and the built-in
+            // calling it after it.
+            let by = self.called_by(self.frames.len());
             let entry = self.blocks.new_array(d);
-            self.blocks
-                .set(entry, key(b"file"), Value::Str(Str::Page(&page.path)), line)?;
-            self.blocks.set(entry, key(b"line"), Value::Int(at as i64), line)?;
+            if by.is_none() {
+                self.blocks
+                    .set(entry, key(b"file"), Value::Str(Str::Page(&page.path)), line)?;
+                self.blocks.set(entry, key(b"line"), Value::Int(at as i64), line)?;
+            }
             self.blocks
                 .set(entry, key(b"function"), Value::Str(Str::Page(name)), line)?;
             if let Some((class, how)) = class {
@@ -283,13 +315,25 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             if !ignore_args {
                 let args = self.blocks.new_array(d);
-                for &v in given {
+                // An argument PHP hides shows as a `SensitiveParameterValue`.
+                let mut named = class.map_or(Vec::new(), |(c, _)| [c, b"::"].concat());
+                named.extend_from_slice(name);
+                named.make_ascii_lowercase();
+                for (i, &v) in given.iter().enumerate() {
+                    if throwables::sensitive(&named, i) {
+                        self.push_hidden(args, line)?;
+                        continue;
+                    }
                     self.blocks.share(v);
                     self.blocks.push(args, v, line)?;
                 }
                 self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
             }
             self.blocks.push(trace, Value::Array(entry), line)?;
+            if let Some(by) = by {
+                let caller = Some(self.frames[top]);
+                self.back_entry(trace, caller, by, ignore_args, line)?;
+            }
         }
         for i in (0..=top).rev() {
             let fr = self.frames[i];
@@ -313,12 +357,26 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             // shows no line either.
             let json = self.json_call_at(i).map(<[Value]>::to_vec);
             let via = fr.generating.and_then(|g| g.via);
+            // A call one of PHP's built-ins made, calling back, shows no line either, and the
+            // built-in beside it the line it was called on.
+            let by = self.called_by(i);
+            // An error handler called for the deprecation of a null a built-in is passed shows
+            // the built-in's line, or none where the built-in shows as a frame of its own beside
+            // it.
+            let nulled = self
+                .nulled_call_at(i)
+                .map(|(call, at)| (call.map(|(k, given)| (k, given.to_vec())), at));
             if let Some(c) = caller
                 && json.is_none()
                 && !self.generated_at(i)
                 && via.is_none()
+                && by.is_none()
+                && nulled.as_ref().is_none_or(|(call, _)| call.is_none())
             {
-                let at = c.code.lines[c.pc.saturating_sub(1)];
+                let at = match nulled {
+                    Some((_, at)) => at,
+                    None => c.code.lines[c.pc.saturating_sub(1)],
+                };
                 self.blocks
                     .set(entry, key(b"file"), Value::Str(Str::Page(&c.page.path)), line)?;
                 self.blocks.set(entry, key(b"line"), Value::Int(at as i64), line)?;
@@ -339,7 +397,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 }
                 self.blocks
                     .set(entry, key(b"function"), Value::Str(Str::Page(name)), line)?;
-            } else if let Some((func, argc)) = fr.func {
+            } else if let Some((func, _)) = fr.func {
                 self.blocks
                     .set(entry, key(b"function"), Value::Str(Str::Page(&func.name)), line)?;
                 if let Some(class) = fr.class {
@@ -357,22 +415,23 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     self.blocks
                         .set(entry, key(b"type"), Value::Str(Str::Page(kind)), line)?;
                 }
-                if ignore_args {
-                    self.blocks.push(trace, Value::Array(entry), line)?;
-                    if let Some(via) = via {
-                        self.via_entry(trace, caller, via, ignore_args, line)?;
-                    }
-                    continue;
-                }
-                if argc as usize > func.params.len() && !func.variadic {
-                    return Err(Refusal::at(
-                        "a trace of a call given more arguments than it names",
-                        line,
-                    ));
-                }
+            }
+            if let Some((func, argc)) = fr.func
+                && fr.included.is_none()
+                && !ignore_args
+            {
                 let fixed = func.params.len() - usize::from(func.variadic);
                 let args = self.blocks.new_array(d);
-                for &p in &func.params[..(argc as usize).min(fixed)] {
+                // An argument PHP hides shows as a `SensitiveParameterValue`: PHP's own methods'
+                // frames are the only ones whose names its list holds.
+                let mut named = fr.class.map_or(Vec::new(), |c| [&c.name[..], b"::"].concat());
+                named.extend_from_slice(&func.name);
+                named.make_ascii_lowercase();
+                for (at, &p) in func.params[..(argc as usize).min(fixed)].iter().enumerate() {
+                    if throwables::sensitive(&named, at) {
+                        self.push_hidden(args, line)?;
+                        continue;
+                    }
                     let v = self
                         .blocks
                         .var(fr.scope, &fr.page.names[p as usize])
@@ -386,7 +445,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     let name = &fr.page.names[func.params[fixed] as usize];
                     match self.blocks.var(fr.scope, name) {
                         Some(Value::Array(a)) => {
-                            for (k, v) in self.blocks.entries(a) {
+                            for (i, (k, v)) in self.blocks.entries(a).into_iter().enumerate() {
+                                if matches!(k, Key::Int(_)) && throwables::sensitive(&named, fixed + i)
+                                {
+                                    self.push_hidden(args, line)?;
+                                    continue;
+                                }
                                 self.blocks.share(v);
                                 match k {
                                     Key::Int(_) => {
@@ -399,12 +463,28 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                         Some(_) => return Err(Refusal::at(VARIADIC_REPLACED, line)),
                         None => {}
                     }
+                } else if argc as usize > func.params.len() {
+                    // The arguments past those it names show after them.
+                    let extras = self
+                        .extra_args
+                        .iter()
+                        .rev()
+                        .find(|&&(n, _)| n == i + 1)
+                        .map(|(_, given)| given.clone())
+                        .unwrap_or_default();
+                    for v in extras {
+                        self.blocks.share(v);
+                        self.blocks.push(args, v, line)?;
+                    }
                 }
                 self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
             }
             self.blocks.push(trace, Value::Array(entry), line)?;
             if let Some(via) = via {
                 self.via_entry(trace, caller, via, ignore_args, line)?;
+            }
+            if let Some(by) = by {
+                self.back_entry(trace, caller, by, ignore_args, line)?;
             }
             if let Some(given) = json {
                 let entry = self.blocks.new_array(d);
@@ -416,13 +496,18 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 }
                 self.blocks
                     .set(entry, key(b"function"), Value::Str(Str::Page(b"json_encode")), line)?;
-                let args = self.blocks.new_array(d);
-                for v in given {
-                    self.blocks.share(v);
-                    self.blocks.push(args, v, line)?;
+                if !ignore_args {
+                    let args = self.blocks.new_array(d);
+                    for v in given {
+                        self.blocks.share(v);
+                        self.blocks.push(args, v, line)?;
+                    }
+                    self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
                 }
-                self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
                 self.blocks.push(trace, Value::Array(entry), line)?;
+            }
+            if let Some((Some((name, given)), at)) = nulled {
+                self.nulled_entry(trace, caller, (name, &given[..], at), ignore_args, line)?;
             }
         }
         let file = Value::Str(Str::Page(&page.path));
@@ -431,6 +516,47 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             .write(At::Declared(o, throwables::LINE), Value::Int(at as i64), line)?;
         self.blocks
             .write(At::Declared(o, throwables::TRACE), Value::Array(trace), line)
+    }
+
+    /// A new `SensitiveParameterValue` pushed onto a trace entry's arguments `args`, in place of
+    /// an argument PHP hides.
+    fn push_hidden(&mut self, args: ArrayRef, line: u32) -> Result<(), Refusal> {
+        let hidden =
+            throwables::class(b"sensitiveparametervalue").expect("PHP's SensitiveParameterValue");
+        let h = self.instantiate(hidden, line)?;
+        self.blocks.push(args, Value::Object(h), line).map(|_| ())
+    }
+
+    /// A trace's entry for the built-in whose deprecation of a null it is passed called the error
+    /// handler whose entry is the trace's last: its name, its arguments and the line it was
+    /// called on from frame `caller`.
+    fn nulled_entry(
+        &mut self,
+        trace: ArrayRef,
+        caller: Option<Frame>,
+        (name, given, at): (&'static [u8], &[Value], u32),
+        ignore_args: bool,
+        line: u32,
+    ) -> Result<(), Refusal> {
+        let d = self.blocks.current_block();
+        let key = |k: &'static [u8]| Key::Str(Str::Page(k));
+        let entry = self.blocks.new_array(d);
+        if let Some(c) = caller {
+            self.blocks
+                .set(entry, key(b"file"), Value::Str(Str::Page(&c.page.path)), line)?;
+            self.blocks.set(entry, key(b"line"), Value::Int(at as i64), line)?;
+        }
+        self.blocks
+            .set(entry, key(b"function"), Value::Str(Str::Page(name)), line)?;
+        if !ignore_args {
+            let args = self.blocks.new_array(d);
+            for &v in given {
+                self.blocks.share(v);
+                self.blocks.push(args, v, line)?;
+            }
+            self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
+        }
+        self.blocks.push(trace, Value::Array(entry), line).map(|_| ())
     }
 
     /// A trace's entry for the method of `Generator` that resumed the generator whose entry is the
@@ -539,6 +665,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 }
                 self.stack.push(Value::Str(s));
                 return Ok(());
+            }
+            Intrinsic::Hidden => {
+                return refuse(
+                    "the value a SensitiveParameterValue hides, which whp does not keep: it makes one only in a trace's arguments",
+                );
             }
             Intrinsic::Argc => {
                 let given = self.frames.last().and_then(|f| f.func).map_or(0, |(_, n)| n);
@@ -720,6 +851,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// left, its variables let go in the order a return lets them go.
     pub(super) fn catch_step(&mut self, line: u32, sink: &mut dyn Write) -> Result<Flow, Refusal> {
         self.merge_throws(line)?;
+        // A comparison callback whp checks the answers of throws nothing.
+        let depth = self.throws.last().map_or(0, |t| t.depth);
+        if self.checking_above(depth + 1) {
+            return Err(Refusal::at(callbacks::CHECKED_SPEAKS, line));
+        }
         let Some(fi) = self.frames.len().checked_sub(1) else {
             return self.uncaught(line, sink);
         };
@@ -758,12 +894,20 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     line,
                 ));
             }
+            if d.native().is_some() {
+                return Err(Refusal::at(super::lazy::THROWN_OUT, line));
+            }
             self.give_up_drive();
+        }
+        // A throw out of what a return lets go of outside every try statement it is in passes
+        // them all.
+        if f.returning {
+            return self.unwind_for_throw(fi, line);
         }
         let at = f.pc.saturating_sub(1) as u32;
         let obj = self.throws.last().expect("a throw").obj;
         for (ri, r) in f.code.tries.iter().enumerate().rev() {
-            if !r.holds(at) {
+            if !r.holds(at) || f.code.left.contains(&(at, ri as u32)) {
                 continue;
             }
             let in_body = at < r.catches.unwrap_or(r.end);
@@ -949,6 +1093,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 line,
             ));
         }
+        // The exception handler takes it, where there is one: one that threw is done.
+        if self.handler_takes(line)? {
+            return Ok(Flow::Go);
+        }
         let o = self.throws.pop().expect("a throw").obj;
         let class = self.blocks.class_of(o);
         let m = class.method(b"__tostring").expect("a throwable's __toString");
@@ -1012,10 +1160,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         self.status = UNCAUGHT_STATUS;
         self.blocks.release(Value::Object(o));
-        match self.frames.first_mut() {
-            Some(main) => main.unwinding = true,
-            None => self.stopped = true,
-        }
+        self.after_uncaught_throw();
         Ok(Flow::Go)
     }
 

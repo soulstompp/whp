@@ -1,0 +1,22 @@
+<?php
+$s = 'abc'; var_dump($s[-4] = 'x'); var_dump($s);
+$s = 'abc'; var_dump($s[0] = 'xy'); var_dump($s);
+$s = 'abc'; var_dump($s['1a'] = 'x'); var_dump($s);
+$s = 'abc'; var_dump($s['9a'] = 'x'); var_dump($s);
+$s = 'abc'; var_dump($s[1.5] = 'x'); var_dump($s);
+$s = 'abc'; var_dump($s[false] = 'x'); var_dump($s);
+$s = 'abc'; var_dump($s[null] = 'x'); var_dump($s);
+$s = 'abc'; var_dump($s[-4] = 'xy'); var_dump($s);
+$s = 'abc'; var_dump($s['-9a'] = 'x'); var_dump($s);
+$s = 'abc'; var_dump($s[1.5] = 'xy'); var_dump($s);
+$s = 'abc'; var_dump($s[6] = 'xy'); var_dump($s);
+$s = 'abc'; var_dump($s[1] = 1.25); var_dump($s);
+$s = 'abc'; var_dump($s[1] = 42); var_dump($s);
+$s = 'abc'; var_dump($s[-1.5] = 'x'); var_dump($s);
+$s = 'abc'; var_dump($s[" 1x"] = 'x'); var_dump($s);
+$s = 'abc'; var_dump($s[1] = [1]); var_dump($s);
+$s = 'abc'; var_dump($s[-4] = [1]); var_dump($s);
+$s = 'abc'; var_dump($s[-4] = ''); var_dump($s);
+$s = 'abc'; [$s[-4], $s[0]] = ['x', 'yz']; var_dump($s);
+$s = 'abc'; ['k' => $s['1x']] = ['k' => 'q']; var_dump($s);
+echo "end\n";

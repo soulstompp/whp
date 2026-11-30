@@ -1,5 +1,5 @@
 <?php
-@include 'inc/compile_w.php'; // refused at line 3
+@include 'inc/compile_w.php';
 echo "--\n";
 @include 'inc/w_inc.php';
 inc_fn();

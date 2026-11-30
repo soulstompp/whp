@@ -1,0 +1,7 @@
+arrow
+
+Fatal error: Uncaught TypeError: f(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/types_callable_closure_uncaught.php on line 5 and defined in @@WHP_CORPUS@@/types_callable_closure_uncaught.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/types_callable_closure_uncaught.php(5): f('nope')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_callable_closure_uncaught.php on line 3

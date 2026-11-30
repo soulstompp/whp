@@ -8,6 +8,6 @@ class A
 class B extends A
 {
     function n($x) {}
-    function m($a, $b) {} // refused here
+    function m($a, $b) {}
 }
 echo "after\n";

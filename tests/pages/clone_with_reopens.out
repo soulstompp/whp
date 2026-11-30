@@ -1,0 +1,57 @@
+object(Clazz)#2 (2) {
+  ["a"]=>
+  string(4) "with"
+  ["b"]=>
+  string(7) "__clone"
+}
+object(Clazz)#2 (2) {
+  ["a"]=>
+  string(7) "default"
+  ["b"]=>
+  string(4) "with"
+}
+object(Clazz)#2 (2) {
+  ["a"]=>
+  string(1) "x"
+  ["b"]=>
+  string(1) "y"
+}
+object(Clazz)#2 (2) {
+  ["a"]=>
+  string(7) "default"
+  ["b"]=>
+  string(7) "__clone"
+}
+object(F)#4 (1) {
+  ["a"]=>
+  string(1) "w"
+}
+object(F)#3 (1) {
+  ["a"]=>
+  string(1) "z"
+}
+object(G)#4 (2) {
+  ["a"]=>
+  string(1) "w"
+  ["n"]=>
+  int(0)
+}
+object(G)#3 (2) {
+  ["a"]=>
+  string(1) "w"
+  ["n"]=>
+  int(5)
+}
+Cannot modify protected(set) readonly property R::$a from global scope
+#0 @@WHP_CORPUS@@/clone_with_reopens.php(24): clone(Object(R), Array)
+#1 {main}
+#0 @@WHP_CORPUS@@/clone_with_reopens.php(25): clone(Object(R), Array)
+#1 @@WHP_CORPUS@@/clone_with_reopens.php(26): g()
+#2 {main}
+int(2)
+Cannot modify protected(set) readonly property D::$a from global scope
+8
+7
+Cannot modify protected(set) readonly property E::$a from global scope
+7
+5

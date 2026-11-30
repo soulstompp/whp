@@ -2,7 +2,7 @@
 echo "before\n";
 class W
 {
-    final private function p() {} // refused here
+    final private function p() {}
 }
 abstract class A { abstract function m(); }
 class C extends A

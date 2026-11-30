@@ -1,3 +1,3 @@
 <?php
-$s = 'z'; $s++; var_dump($s); // refused here
+$s = 'z'; $s++; var_dump($s);
 echo "after\n";

@@ -90,6 +90,36 @@ impl Small {
         Small::Joaat(0)
     }
 
+    /// The one word PHP's `HashContext` serializes: Adler-32's two sums packed as one.
+    pub(super) fn kept(&self) -> u64 {
+        match *self {
+            Small::Adler32(a, b) => u64::from((b << 16) | (a & 0xffff)),
+            Small::Crc32(c)
+            | Small::Crc32b(c)
+            | Small::Crc32c(c)
+            | Small::Fnv132(c)
+            | Small::Fnv1a32(c)
+            | Small::Joaat(c) => u64::from(c),
+            Small::Fnv164(h) | Small::Fnv1a64(h) => h,
+        }
+    }
+
+    /// The same algorithm holding the word [`Small::kept`] gives.
+    pub(super) fn restored(&self, w: u64) -> Small {
+        let w32 = w as u32;
+        match self {
+            Small::Adler32(..) => Small::Adler32(w32 & 0xffff, w32 >> 16),
+            Small::Crc32(_) => Small::Crc32(w32),
+            Small::Crc32b(_) => Small::Crc32b(w32),
+            Small::Crc32c(_) => Small::Crc32c(w32),
+            Small::Fnv132(_) => Small::Fnv132(w32),
+            Small::Fnv1a32(_) => Small::Fnv1a32(w32),
+            Small::Joaat(_) => Small::Joaat(w32),
+            Small::Fnv164(_) => Small::Fnv164(w),
+            Small::Fnv1a64(_) => Small::Fnv1a64(w),
+        }
+    }
+
     pub(super) fn update(&mut self, data: &[u8]) {
         match self {
             Small::Adler32(a, b) => {

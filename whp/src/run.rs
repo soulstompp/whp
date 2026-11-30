@@ -14,6 +14,7 @@
 mod answers;
 mod arguments;
 mod binding;
+mod callbacks;
 mod cloning;
 mod closures;
 mod constants;
@@ -23,6 +24,7 @@ mod errors;
 mod extensions;
 mod generators;
 mod json;
+mod lazy;
 mod magic;
 mod members;
 mod opcache;
@@ -44,6 +46,7 @@ use magic::{Asking, Hook};
 use settings::{Display, stream_scheme};
 
 pub(crate) use generators::METHODS as GENERATOR_METHODS;
+pub(crate) use lazy::{PRINTED as WHP_PRINTED, is_whp_value};
 pub(crate) use typed::{fit_value, ref_misfit};
 
 use std::io::Write;
@@ -64,8 +67,8 @@ use crate::parse::{BinOp, CastTo, ClassKind, IncludeKind, UnOp};
 use crate::store::Store;
 use crate::value::{
     ArrayRef, CellRef, Key, Num, Numeric, ObjRef, Piece, Slot, Str, Value, byte, compare,
-    identical, loose_equal, numeric, spaceship, text_piece, to_float, to_int, to_int_operand,
-    to_key, to_number, truthy, type_name,
+    identical, leading_int, loose_equal, numeric, spaceship, text_piece, to_float, to_int,
+    to_int_operand, to_key, to_number, truthy, type_name,
 };
 
 /// What a class declared where another of its name is already declared meets.
@@ -84,6 +87,25 @@ const THROW_WHILE_ENDING: &str = "a throw out of a destructor while the request 
 const THROW_BEFORE_HANDLER: &str =
     "a throw while messages its instruction raised wait on the error handler";
 
+/// What a pipe meets whose call takes its value by reference, which PHP throws for.
+const PIPE_BY_REF: &str = "a by-reference parameter on the right of |>";
+
+/// What a destructor meets that a `return` runs as it leaves a loop around a try statement it
+/// is in, inside another it is in: a throw out of it is the outer statement's, which whp does not
+/// reach from the return.
+const LOOP_AROUND_TRY: &str =
+    "a destructor a return runs leaving a loop between two try statements it is in";
+
+/// What `unset` meets through a property `__get` gives, which PHP notices has no effect.
+const UNSET_THROUGH_GET: &str =
+    "unset through a property __get gives, an indirect modification PHP notices";
+
+/// What an error handler meets warning of a variable not set that `count()`, `sizeof()` or
+/// `get_class()` reads as an instruction of its own: PHP goes on past a handler's throw to the
+/// call's own TypeError, the throw chained under it.
+const LATE_CHAINED: &str = "a variable not set passed to count(), sizeof() or get_class() with \
+                            an error handler, whose throw PHP chains under the call's TypeError";
+
 /// What PHP throws where a method is named by a value that is not a string.
 const METHOD_NAME: &[u8] = b"Method name must be a string";
 
@@ -93,7 +115,19 @@ const NOT_A_CLASS_NAME: &[u8] = b"Class name must be a valid object or a string"
 
 /// The bits of a path's `props` for the keys after its root, `rest`, the tail of `keys`.
 fn rest_props(path: Path, keys: &[Value], rest: &[Value]) -> u32 {
-    path.props >> (keys.len() - rest.len())
+    u32::try_from(keys.len() - rest.len())
+        .ok()
+        .and_then(|n| path.props.checked_shr(n))
+        .unwrap_or(0)
+}
+
+/// The bit of a path's `props` for its key `n`, 1 where that key is a property's name: 0 past
+/// the bits `props` holds, since a path names no property there.
+pub(crate) fn prop_bit(props: u32, n: usize) -> u32 {
+    u32::try_from(n)
+        .ok()
+        .and_then(|n| props.checked_shr(n))
+        .map_or(0, |p| p & 1)
 }
 
 /// What a request did, read when it ends.
@@ -484,6 +518,9 @@ struct Frame {
     /// Whether `exit` is unwinding the frame, and whether what it holds has been let go.
     unwinding: bool,
     unwound: bool,
+    /// Whether a `return` is letting go of what a loop around every try statement it is in
+    /// holds: a throw out of a destructor that runs passes the frame's try statements.
+    returning: bool,
     /// The class whose method the frame runs, which `self` names and whose members it reaches,
     /// and the class called, which `static` names.
     class: Option<&'static Class>,
@@ -524,6 +561,7 @@ struct Marks {
     cloning: u32,
     debugged: u32,
     jsoned: u32,
+    nulled: u32,
     texting: u32,
     silences: u32,
 }
@@ -552,9 +590,14 @@ enum On {
     Object(ObjRef, Option<ArrayRef>),
     /// An object of a class that implements `Iterator`, walked through its methods.
     Iter(ObjRef),
+    /// Nothing: a `foreach` over a value that is neither, which PHP warns of and skips.
+    Nothing,
 }
 
 const NOT_AN_ARRAY_BY_REF: &str = "foreach by reference over something other than an array";
+
+/// What PHP deprecates of false written into as an array.
+const FALSE_TO_ARRAY: &[u8] = b"Automatic conversion of false to array is deprecated";
 
 /// What a walk over an object refuses where the array of the properties made on the object was
 /// made again as it walked, its places moved.
@@ -652,6 +695,16 @@ enum Callee {
     IsCallable,
     /// One of `Generator`'s own methods, the generator under the call's arguments.
     GeneratorOwn(generators::GenMethod),
+    /// One of PHP's built-ins that calls a callable back.
+    Back(callbacks::Back),
+    /// `register_shutdown_function()`, `set_exception_handler()` or
+    /// `restore_exception_handler()`.
+    Handlers(callbacks::Handlers),
+    /// One of the `Whp\` functions.
+    Whp(lazy::WhpFn),
+    /// The closure `Whp\map()`, `Whp\filter()` or `Whp\take()` made, under the call's
+    /// arguments.
+    WhpApply(ObjRef),
 }
 
 const REORDERING_A_WALK: &str = "reordering an array a foreach walks by reference";
@@ -673,6 +726,9 @@ struct Pending {
     of_value: bool,
     /// How many operands were on the stack when it was found: its arguments lie above them.
     at: usize,
+    /// Whether a built-in's trace shows it as a frame of its own, where the call decides that
+    /// rather than the built-in.
+    frame: Option<bool>,
 }
 
 impl Pending {
@@ -686,6 +742,7 @@ impl Pending {
             by_value: false,
             of_value: false,
             at: 0,
+            frame: None,
         }
     }
 }
@@ -759,6 +816,9 @@ struct Machine<'s, S: Store + ?Sized> {
     /// one holder of each; and those being computed, the innermost last.
     consts: HashMap<(usize, u32), Value>,
     const_busy: Vec<(usize, u32)>,
+    /// The classes whose constants and static properties are computed, as PHP computes them as
+    /// a class's first object is made, by the class's place.
+    classes_ready: HashSet<usize>,
     /// The runs of a page begun: the entry page's, then one for each include.
     runs: u32,
     included: HashSet<&'static [u8]>,
@@ -847,6 +907,22 @@ struct Machine<'s, S: Store + ?Sized> {
     /// The calls of the methods of PHP's interfaces the machine is making for instructions, the
     /// innermost last.
     drives: Vec<Drive>,
+    /// The built-ins calling a callable back, the innermost last: where each stands.
+    backs: Vec<callbacks::Backing>,
+    /// Whether one of PHP's built-ins is beginning a call a `Whp\` old name gave way to.
+    forwarding: bool,
+    /// The functions `register_shutdown_function()` registered, each with its arguments, in the
+    /// order registered, and how many have run.
+    shutdowns: Vec<(Value, Vec<Value>)>,
+    shut: usize,
+    /// Whether the request's end has begun running its shutdown functions.
+    shutting: bool,
+    /// The handler `set_exception_handler()` set, null where there is none, and those it set
+    /// before, for `restore_exception_handler()`.
+    exception_handler: Value,
+    handlers: Vec<Value>,
+    /// The handlers running, each taking a throwable no frame caught, the innermost last.
+    handling: Vec<Value>,
     /// Whether a class declared implements `ArrayAccess`, so that a write through `[]` may call
     /// its methods.
     array_access: bool,
@@ -859,6 +935,9 @@ struct Machine<'s, S: Store + ?Sized> {
     /// The `json_encode` calls whose objects' `jsonSerialize()` are being called, the innermost
     /// last.
     jsoned: Vec<json::Jsonning>,
+    /// The built-in calls whose deprecations of the nulls they are passed are being raised, the
+    /// innermost last.
+    nulled: Vec<arguments::Nulled>,
     /// The copies of arrays a built-in's call made to write the `__toString` of their objects
     /// into before it runs.
     texting: Vec<ArrayRef>,
@@ -963,8 +1042,9 @@ fn bytewise(op: BinOp, x: &[u8], y: &[u8]) -> Vec<u8> {
 }
 
 /// `+`, `-`, `*`, `/` and `**` as PHP computes them: two ints stay an int while the answer fits,
-/// and become a float where it would not; anything with a float is a float.
-fn arith(op: BinOp, x: Num, y: Num, line: u32) -> Result<Value, Refusal> {
+/// and become a float where it would not; anything with a float is a float. `0 ** -1` is INF,
+/// with PHP's deprecation.
+fn arith(b: &Blocks, op: BinOp, x: Num, y: Num, line: u32) -> Result<Value, Refusal> {
     let floats = |f: fn(f64, f64) -> f64| Value::Float(f(x.float(), y.float()));
     Ok(match (op, x, y) {
         (BinOp::Div, _, _) if y.float() == 0.0 => {
@@ -984,11 +1064,8 @@ fn arith(op: BinOp, x: Num, y: Num, line: u32) -> Result<Value, Refusal> {
         }
         (BinOp::Pow, _, _) => {
             let p = crate::math::pow(x, y);
-            if p.deprecated.is_some() {
-                return Err(Refusal::at(
-                    "0 to a negative power, which PHP deprecates",
-                    line,
-                ));
+            if let Some(d) = p.deprecated {
+                b.note(crate::block::E_DEPRECATED, d, line);
             }
             p.value.value()
         }
@@ -1015,34 +1092,55 @@ enum Writing {
 }
 
 /// What `++` (`inc`) or `--` makes of a value: an int past its range becomes a float, null
-/// becomes 1 under `++`, and a numeric string becomes its number, stepped. Anything else is
-/// refused, as PHP warns about or deprecates it.
-fn stepped(blocks: &Blocks, old: Value, inc: bool, line: u32) -> Result<Value, Refusal> {
+/// becomes 1 under `++`, and a numeric string becomes its number, stepped. A string that is not
+/// numeric is stepped as text under `++` and kept under `--` (the empty one becomes -1), null
+/// is kept under `--` and a bool under either, each with what PHP raises.
+fn stepped(blocks: &mut Blocks, old: Value, inc: bool, line: u32) -> Result<Value, Refusal> {
+    use crate::block::{E_DEPRECATED, E_WARNING};
     let step = if inc { 1.0 } else { -1.0 };
     let old = match old {
         Value::Str(s) => match numeric(blocks.bytes(s)) {
             Numeric::Int(i) => Value::Int(i),
             Numeric::Float(x) => Value::Float(x),
-            _ => {
-                return Err(Refusal::at(
-                    if inc {
-                        "++ on a string that is not numeric, which PHP deprecates"
-                    } else {
-                        "-- on a string that is not numeric, which PHP deprecates"
-                    },
+            _ if inc => {
+                blocks.note(
+                    E_DEPRECATED,
+                    "Increment on non-numeric string is deprecated, use str_increment() instead",
                     line,
-                ));
+                );
+                let text = text_stepped(blocks.bytes(s));
+                let d = blocks.current_block();
+                return Ok(Value::Str(blocks.adopt(d, text)));
+            }
+            _ if blocks.bytes(s).is_empty() => {
+                blocks.note(
+                    E_DEPRECATED,
+                    "Decrement on empty string is deprecated as non-numeric",
+                    line,
+                );
+                return Ok(Value::Int(-1));
+            }
+            _ => {
+                blocks.note(
+                    E_DEPRECATED,
+                    "Decrement on non-numeric string has no effect and is deprecated",
+                    line,
+                );
+                return Ok(old);
             }
         },
         old => old,
     };
     Ok(match old {
         Value::Null if inc => Value::Int(1),
-        Value::Null => {
-            return Err(Refusal::at(
-                "-- on null, which PHP warns does nothing",
-                line,
-            ));
+        Value::Null | Value::Bool(_) => {
+            let text = format!(
+                "{} on type {} has no effect, this will change in the next major version of PHP",
+                if inc { "Increment" } else { "Decrement" },
+                type_name(old)
+            );
+            blocks.note(E_WARNING, text, line);
+            old
         }
         Value::Int(i) => {
             let n = if inc {
@@ -1061,8 +1159,40 @@ fn stepped(blocks: &Blocks, old: Value, inc: bool, line: u32) -> Result<Value, R
             m.extend(type_shown(blocks, v));
             return Err(Refusal::throws(TYPE_ERROR, m, line));
         }
-        _ => return Err(Refusal::at("++ or -- on something other than an int", line)),
+        Value::Str(_) => unreachable!("a string stepped above"),
     })
+}
+
+/// A string that is not numeric, stepped as `++` steps it: its last letter or digit moves on,
+/// carrying past `z`, `Z` and `9` into the one before, until a byte that is neither; a carry out
+/// of the first puts `a`, `A` or `1` before it, as the first is. The empty string becomes `1`.
+fn text_stepped(s: &[u8]) -> Vec<u8> {
+    if s.is_empty() {
+        return b"1".to_vec();
+    }
+    let mut out = s.to_vec();
+    let mut first = None;
+    for i in (0..out.len()).rev() {
+        let (low, high) = match out[i] {
+            b'a'..=b'z' => (b'a', b'z'),
+            b'A'..=b'Z' => (b'A', b'Z'),
+            b'0'..=b'9' => (b'0', b'9'),
+            _ => return out,
+        };
+        if out[i] != high {
+            out[i] += 1;
+            return out;
+        }
+        out[i] = low;
+        first = Some(low);
+    }
+    let lead = match first {
+        Some(b'0') => b'1',
+        Some(b) => b,
+        None => return out,
+    };
+    out.insert(0, lead);
+    out
 }
 
 /// The classes of what PHP throws for values and operators, by name.
@@ -1120,10 +1250,9 @@ fn unsupported(b: &Blocks, op: BinOp, x: Value, y: Value, line: u32) -> Refusal 
 /// A value as an operand of arithmetic, where PHP takes it as one: an array, an object and a
 /// string that is not numeric are none.
 fn operand(b: &Blocks, v: Value, line: u32) -> Result<Option<Num>, Refusal> {
-    match v {
-        Value::Array(_) | Value::Object(_) => Ok(None),
-        Value::Str(s) if numeric(b.bytes(s)) == Numeric::No => Ok(None),
-        v => to_number(b, v, line).map(Some),
+    match takes_operand(b, v) {
+        true => to_number(b, v, line).map(Some),
+        false => Ok(None),
     }
 }
 
@@ -1135,10 +1264,19 @@ fn operands(b: &Blocks, op: BinOp, x: Value, y: Value, line: u32) -> Result<(Num
     Ok((p, q))
 }
 
+/// Whether arithmetic takes `v` as an operand at all.
+fn takes_operand(b: &Blocks, v: Value) -> bool {
+    match v {
+        Value::Array(_) | Value::Object(_) => false,
+        Value::Str(s) => numeric(b.bytes(s)) != Numeric::No,
+        _ => true,
+    }
+}
+
 /// `pow($num, $exponent)`: `$num ** $exponent`, its operands taken as `**` takes them.
 pub(crate) fn power(b: &Blocks, x: Value, y: Value, line: u32) -> Result<Value, Refusal> {
     let (p, q) = operands(b, BinOp::Pow, x, y, line)?;
-    arith(BinOp::Pow, p, q, line)
+    arith(b, BinOp::Pow, p, q, line)
 }
 
 /// `x` and `y` as the int operands of `%`, a bitwise operator or a shift, `x` taken first.
@@ -1149,13 +1287,11 @@ fn int_operands(
     y: Value,
     line: u32,
 ) -> Result<(i64, i64), Refusal> {
-    let int = |n: Num| match n {
-        Num::Int(i) => Ok(i),
-        Num::Float(f) => crate::value::whole(f, line),
+    let int = |v: Value| match takes_operand(b, v) {
+        true => to_int_operand(b, v, line),
+        false => Err(unsupported(b, op, x, y, line)),
     };
-    let p = int(operand(b, x, line)?.ok_or_else(|| unsupported(b, op, x, y, line))?)?;
-    let q = int(operand(b, y, line)?.ok_or_else(|| unsupported(b, op, x, y, line))?)?;
-    Ok((p, q))
+    Ok((int(x)?, int(y)?))
 }
 
 /// What PHP throws for key `k`, which is no offset of what it reaches into: `doing` is what it
@@ -1185,31 +1321,68 @@ fn unset_key(b: &Blocks, k: Value, line: u32) -> Result<Key, Refusal> {
         Value::Array(_) | Value::Object(_) => {
             Err(offset_type(b, k, "Cannot unset offset", "on array", line))
         }
+        // Null is the empty string's key here without a word.
+        Value::Null => Ok(Key::Str(Str::Page(b""))),
         k => to_key(b, k, line),
     }
 }
 
-/// `k` as an offset of a string a write or a read that is not quiet takes: an int, or a string
-/// of one. Another string, an array and an object PHP throws for; the rest it warns about.
-fn string_offset(b: &Blocks, k: Value, line: u32) -> Result<i64, Refusal> {
+/// `k` as an offset of a string a write or a read that is not quiet takes, with the text of the
+/// warning PHP raises taking it: an int, or a string of one, taken without a word; a string that
+/// only starts with an int, taken as that int, illegal; a float in the int range, a bool or null,
+/// cast. Another string, an array and an object PHP throws for.
+fn string_offset(b: &Blocks, k: Value, line: u32) -> Result<(i64, Option<Vec<u8>>), Refusal> {
+    const CAST: &[u8] = b"String offset cast occurred";
     match k {
-        Value::Int(i) => Ok(i),
-        Value::Str(s) => match numeric(b.bytes(s)) {
-            Numeric::Int(i) => Ok(i),
-            Numeric::Leading => Err(Refusal::at(
-                "a string offset that only starts with a number, which PHP warns about",
-                line,
-            )),
+        Value::Int(i) => Ok((i, None)),
+        Value::Str(s) => match (numeric(b.bytes(s)), leading_int(b.bytes(s))) {
+            (Numeric::Int(i), _) => Ok((i, None)),
+            (Numeric::Leading, Some(i)) => Ok((i, Some(illegal_offset(b.bytes(s))))),
             _ => Err(offset_type(b, k, "Cannot access offset", "on string", line)),
         },
         Value::Array(_) | Value::Object(_) => {
             Err(offset_type(b, k, "Cannot access offset", "on string", line))
         }
-        k => Err(Refusal::at(
-            format!("{} as a string offset, which PHP warns about", type_name(k)),
+        Value::Float(x) if crate::value::INT_RANGE.contains(&x) => {
+            Ok((x as i64, Some(CAST.to_vec())))
+        }
+        Value::Float(_) => Err(Refusal::at(
+            "a float that is no int as a string offset",
             line,
         )),
+        Value::Bool(x) => Ok((x as i64, Some(CAST.to_vec()))),
+        Value::Null => Ok((0, Some(CAST.to_vec()))),
     }
+}
+
+/// The warning PHP raises writing more than one byte to a string's offset.
+const ONLY_FIRST_BYTE: &[u8] = b"Only the first byte will be assigned to the string offset";
+
+/// What a write into an array refuses where the error handler takes a message its key raises:
+/// PHP calls the handler before it writes, and writes nothing where the handler throws.
+const KEY_HANDLED: &str = "an array written at a key whose message the error handler takes, \
+                           which PHP writes only once the handler returns";
+
+/// What a compound assignment or `++`/`--` refuses where the error handler takes the warning
+/// that a key, or a global variable, is not set: PHP writes nothing where the handler throws.
+const MISSING_HANDLED: &str = "a compound write to a key or global variable not set, whose \
+                               warning the error handler takes, which PHP writes only once the \
+                               handler returns";
+
+/// What a write to a string's offset refuses where the error handler takes a warning raised
+/// before the byte is written, as [`KEY_HANDLED`] says.
+const OFFSET_HANDLED: &str = "a string offset written with a warning the error handler takes, \
+                              which PHP writes only once the handler returns";
+
+/// What `++` or `--` refuses where the error handler takes the deprecation of a string it
+/// changes, as [`KEY_HANDLED`] says.
+const STEP_HANDLED: &str = "++ or -- on a non-numeric string whose deprecation the error \
+                            handler takes, which PHP writes only once the handler returns";
+
+/// The warning PHP raises taking `key`, a string that only starts with an int, as a string
+/// offset.
+fn illegal_offset(key: &[u8]) -> Vec<u8> {
+    [&b"Illegal string offset \""[..], key, b"\""].concat()
 }
 
 fn emit(
@@ -1256,6 +1429,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             enum_values: HashMap::new(),
             consts: HashMap::new(),
             const_busy: Vec::new(),
+            classes_ready: HashSet::new(),
             runs: 0,
             included: HashSet::new(),
             started: false,
@@ -1293,10 +1467,19 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             entry: None,
             collection: None,
             drives: Vec::new(),
+            backs: Vec::new(),
+            forwarding: false,
+            shutdowns: Vec::new(),
+            shut: 0,
+            shutting: false,
+            exception_handler: Value::Null,
+            handlers: Vec::new(),
+            handling: Vec::new(),
             array_access: false,
             cloning: Vec::new(),
             debugged: Vec::new(),
             jsoned: Vec::new(),
+            nulled: Vec::new(),
             texting: Vec::new(),
             throws: Vec::new(),
             caught: None,
@@ -1377,6 +1560,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if self.plugin_function(&f.key).is_some() {
             return refused(format!(
                 "declaring {}(), which a plugin compiled in has",
+                String::from_utf8_lossy(&f.name)
+            ));
+        }
+        if lazy::key(&f.key).is_some() {
+            return refused(format!(
+                "declaring {}(), which whp has built in",
                 String::from_utf8_lossy(&f.name)
             ));
         }
@@ -1570,6 +1759,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             kept: None,
             unwinding: false,
             unwound: false,
+            returning: false,
             inner: Inner::No,
             class: None,
             called: None,
@@ -1593,6 +1783,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// and `$_FILES` off its form. What PHP's request startup warns of reading them is raised
     /// here, before the page.
     fn fill(&mut self) -> Result<(), Refusal> {
+        self.process_says()?;
         match std::mem::take(&mut self.host) {
             Host::CommandLine(given) => {
                 self.fill_command_line(&given);
@@ -1600,14 +1791,31 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Host::Served(Some(given)) => {
                 let filled = self.fill_served(&given);
+                let read = given.input_read;
                 self.host = Host::Served(Some(given));
                 for w in filled? {
                     self.raise_startup(&w)?;
                 }
+                self.input_in_time(read)?;
             }
             other => self.host = other,
         }
         Ok(())
+    }
+
+    /// Where `max_input_time` limits the request's input, whp refuses a request whose input in
+    /// hand took longer than it to reach the page, where PHP stops at its timer.
+    fn input_in_time(&self, read: Option<std::time::Instant>) -> Result<(), Refusal> {
+        let limit = self.process_settings().quantity(b"max_input_time").unwrap_or(-1);
+        match read {
+            Some(at) if limit > 0 && at.elapsed() > Duration::from_secs(limit.unsigned_abs()) => {
+                Err(Refusal::at(
+                    "a request whose input took longer than max_input_time to read",
+                    0,
+                ))
+            }
+            _ => Ok(()),
+        }
     }
 
     fn fill_command_line(&mut self, given: &CommandLine) {
@@ -2022,6 +2230,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 (None, On::Object(o, _) | On::Iter(o)) => {
                     (Slot::Val(Value::Object(o)), "a walk by value")
                 }
+                (None, On::Nothing) => continue,
             });
             if let Some(a) = w.aggregate {
                 roots.push((Slot::Val(a), "a walk's aggregate"));
@@ -2086,6 +2295,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 .into_iter()
                 .map(|v| (Slot::Val(v), "a plugin's call waiting on its answer")),
         );
+        roots.extend(self.handlers_held());
         for (o, owed) in &self.dying {
             roots.push((Slot::Val(Value::Object(*o)), "a running destructor's queue"));
             roots.extend(
@@ -2148,8 +2358,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if !self.started {
             self.started = true;
             self.settings_read();
-            self.limits_begin();
             let entry = self.frames[0].page;
+            self.startup_raised(sink).map_err(|r| r.in_file(&entry.path))?;
+            self.limits_begin();
             self.page_runs(entry);
             self.fill().map_err(|r| r.in_file(&entry.path))?;
             self.plugins_begin();
@@ -2161,8 +2372,18 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             self.prepend = around(b"auto_prepend_file");
             self.append = around(b"auto_append_file");
             if self.prepend.is_none() {
-                self.entry_begins()?;
+                match self.entry_begins() {
+                    Ok(()) => {}
+                    // The error PHP raises as it compiles the page ends the request before any
+                    // of it runs.
+                    Err(r) if r.compiled_how().is_some() => {
+                        return self.fatal_printed(r, sink).map_err(|r| r.in_file(&entry.path));
+                    }
+                    Err(r) => return Err(r),
+                }
             }
+            // What PHP said as it compiled the page goes out before the page's first byte.
+            self.put_raised(sink, 0).map_err(|r| r.in_file(&entry.path))?;
         }
         // A plugin's call that waited goes on with its future's answer.
         self.plugin_resumed()?;
@@ -2180,10 +2401,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
         }
         loop {
-            if (self.prepend.is_some() || self.append_due)
-                && let Some(wait) = self.around_step()?
-            {
-                return Ok(Some(wait));
+            if self.prepend.is_some() || self.append_due {
+                match self.around_step() {
+                    Ok(Some(wait)) => return Ok(Some(wait)),
+                    Ok(None) => {}
+                    Err(r) if r.compiled_how().is_some() => return self.fatal_printed(r, sink),
+                    Err(r) => return Err(r),
+                }
+                self.put_raised(sink, 0)?;
             }
             let top = self.frames.last().copied();
             let (end_page, end_line) = self.end_at.expect("a request started");
@@ -2512,8 +2737,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Op::IncDec { var, pre, inc } => {
                 let old = match self.blocks.var(f.scope, name(var)) {
                     Some(old) => old,
-                    // `--` on null warns again, that it does nothing.
-                    None if !inc || name(var) == b"this" => {
+                    None if name(var) == b"this" => {
                         return Err(Refusal::at(
                             format!(
                                 "++ or -- on ${}, which is not set",
@@ -2527,7 +2751,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         Value::Null
                     }
                 };
-                let new = stepped(&self.blocks, old, inc, line)?;
+                let new = self.step_of(old, inc, line)?;
                 // An int stepped past its range through a typed property's reference PHP throws
                 // for in words of its own.
                 if let (Value::Int(_), Value::Float(_)) = (old, new)
@@ -2598,7 +2822,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let old = self
                     .blocks
                     .deref(self.blocks.slot(slot).expect("an element"));
-                let new = match stepped(&self.blocks, old, inc, line) {
+                // A property `++` or `--` may not write PHP refuses before it steps the value.
+                if let Err(r) = self.check_write(slot, typed::Reach::Assign, line) {
+                    return Err(self.held_for_throw(r, &keys));
+                }
+                let new = match self.step_of(old, inc, line) {
                     Ok(n) => n,
                     Err(r) => return Err(self.held_for_throw(r, &keys)),
                 };
@@ -2648,7 +2876,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
                 let mut v = self.value_at(root).unwrap_or(Value::Null);
                 for (n, &k) in rest.iter().enumerate() {
-                    v = match props >> n & 1 {
+                    v = match prop_bit(props, n) {
                         1 => self.property(v, k, Read::Quiet, line)?,
                         _ => self.element(v, k, Read::Quiet, line)?,
                     };
@@ -2726,6 +2954,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Op::Echo => {
                 let v = self.pop();
                 let piece = self.echoed(v, line)?;
+                // What the conversion raised goes out before the text.
+                self.put_raised(sink, line)?;
                 emit(&self.blocks, &mut self.out_bytes, sink, piece, line)?;
                 self.wrote();
                 self.blocks.release_temp(v);
@@ -2733,6 +2963,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Op::Print => {
                 let v = self.pop();
                 let piece = self.echoed(v, line)?;
+                self.put_raised(sink, line)?;
                 emit(&self.blocks, &mut self.out_bytes, sink, piece, line)?;
                 self.wrote();
                 self.blocks.release_temp(v);
@@ -2746,6 +2977,16 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let v = self.top();
                 self.blocks.share(v);
                 self.stack.push(v);
+            }
+            Op::CheckClass => {
+                let by = self.top();
+                self.spec_class(&f, ClassSpec::Dynamic, Some(by), line)?;
+            }
+            Op::Put(n) => {
+                let v = self.pop();
+                let at = self.stack.len() - 1 - n as usize;
+                let was = std::mem::replace(&mut self.stack[at], v);
+                self.blocks.release_temp(was);
             }
             Op::Bin(BinOp::Concat) if self.own_text(1, line)? || self.own_text(0, line)? => {}
             Op::Bin(op) if self.own_compared(op, line)? => {}
@@ -3118,9 +3359,35 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         (callee, name(global))
                     }
                 };
-                self.push_pending(Pending::of(callee, found));
+                // A built-in found only as the call is made is a call of its own in the trace.
+                let mut p = Pending::of(callee, found);
+                p.frame = Some(true);
+                self.push_pending(p);
             }
             Op::DeclareFunction(n) => self.declare_function(f.page, &f.page.functions[n as usize])?,
+            Op::LateArg { n, place, back } => {
+                let unset = self.blocks.var(f.scope, var(place)).is_none();
+                if unset
+                    && self.handles(errors::E_WARNING)
+                    && let Some(p) = self.pending.last()
+                    && matches!(p.name, b"count" | b"sizeof" | b"get_class")
+                {
+                    return Err(Refusal::at(LATE_CHAINED, line));
+                }
+                if let Some(v) = self.arg(f.scope, n, (var(place), place, &[]), line)? {
+                    let slot = self.stack.len() - back as usize;
+                    let old = std::mem::replace(&mut self.stack[slot], v);
+                    self.blocks.release_temp(old);
+                }
+                if let Some(p) = self.pending.last_mut() {
+                    // A cell it takes by reference stands among the others in their order.
+                    p.cells.sort_by_key(|&(i, _)| i);
+                    // A call that warned of a variable not set shows no frame of its own.
+                    if unset {
+                        p.frame = Some(false);
+                    }
+                }
+            }
             Op::Arg { n, place } => {
                 let at = self.stack.len() - place.keys();
                 let keys: Vec<Value> = self.stack[at..].to_vec();
@@ -3165,11 +3432,22 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                             .cells
                             .push((n, c));
                     }
+                    // PHP passes the value in a reference of its own, and notices.
                     None => {
-                        return Err(Refusal::at(
-                            "a call's result passed by reference, which PHP notices",
+                        self.raise_error(
+                            errors::E_NOTICE,
+                            b"Only variables should be passed by reference",
                             line,
-                        ));
+                        )?;
+                        let v = self.pop();
+                        let c = self.blocks.new_cell_in(v, self.blocks.current_block());
+                        self.stack.push(Value::Null);
+                        let n = self.at_of(n).unwrap_or(n);
+                        self.pending
+                            .last_mut()
+                            .expect("a found call")
+                            .cells
+                            .push((n, c));
                     }
                 }
             }
@@ -3195,21 +3473,27 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Op::ReturnCall => {
                 let Some(c) = self.returned.take() else {
-                    return Err(Refusal::at(crate::compile::NON_VARIABLE_RETURNED, line));
+                    return self.return_temp(line);
                 };
                 return self.ret(Some(c), line);
             }
+            Op::ReturnTemp => return self.return_temp(line),
             Op::BindReturned(place) => {
+                // From a function that does not return by reference, PHP assigns the value as
+                // `=` does, and notices.
+                if self.returned.is_none() {
+                    self.raise_error(
+                        errors::E_NOTICE,
+                        b"Only variables should be assigned by reference",
+                        line,
+                    )?;
+                    return self.step(Op::StoreDim(place), f, line, sink);
+                }
                 let v = self.pop();
                 let at = self.stack.len() - place.keys();
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
-                let Some(c) = self.returned.take() else {
-                    return Err(Refusal::at(
-                        "a call's result assigned by reference from a function that does not return by reference, which PHP notices",
-                        line,
-                    ));
-                };
+                let c = self.returned.take().expect("a cell the call returned");
                 let bound = self
                     .place_of(f.scope, var(place), place, &keys, Writing::Ref, line)
                     .and_then(|dst| self.blocks.bind(dst, c, line));
@@ -3323,10 +3607,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.blocks.bind(At::Var(f.scope, name(var)), c, line)?;
             }
             // A built-in that takes an object with `__toString` as a string takes its string,
-            // and `var_dump` and `print_r` print what `__debugInfo` gives.
+            // and `var_dump` and `print_r` print what `__debugInfo` gives; what PHP deprecates
+            // taking a null is raised among them, in the arguments' order.
+            Op::Call { name: n, argc, .. }
+                if self.nulls_due(name(n), self.argc_now(argc), false, line)? => {}
             Op::Call { argc, .. } if self.own_text_typed(self.argc_now(argc), line)? => {}
             Op::Call { name: n, argc, .. }
                 if self.own_text_args(name(n), self.argc_now(argc), line)? => {}
+            Op::Call { name: n, argc, .. }
+                if self.nulls_due(name(n), self.argc_now(argc), true, line)? => {}
             Op::Call { name: n, argc, .. }
                 if self.debug_due(name(n), self.argc_now(argc), sink, line)? => {}
             Op::Call { name: n, argc, .. }
@@ -3349,6 +3638,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.drop_json_given();
                 let called = called?;
                 if !self.printed.is_empty() {
+                    // What the call raised goes out before what it printed.
+                    self.put_raised(sink, line)?;
                     self.out_bytes += self.printed.len() as u64;
                     sink.write_all(&self.printed)
                         .map_err(|e| Refusal::at(format!("writing the page out: {e}"), line))?;
@@ -3359,9 +3650,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     return Ok(Flow::Wait(w));
                 }
             }
-            Op::Return => return self.ret(None, line),
+            Op::Return => return self.return_op(line),
             Op::Exit(_) if self.collection.is_some() => {
                 return Err(Refusal::at(CYCLE_COLLECTION, line));
+            }
+            Op::Exit(_) if self.drives.iter().any(|d| d.native().is_some()) => {
+                return Err(Refusal::at(lazy::EXITED, line));
             }
             Op::Exit(given) => {
                 let status = if given {
@@ -3477,11 +3771,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Value::Array(a) => On::Array(a),
                     // The stack's holder of the object is the walk's now.
                     Value::Object(o) => On::Object(o, self.blocks.object_dynamic(o)),
-                    _ => {
-                        return Err(Refusal::at(
-                            "foreach over something other than an array",
-                            line,
-                        ));
+                    v => {
+                        self.blocks.release_temp(v);
+                        self.not_walked(v, line)?;
+                        On::Nothing
                     }
                 };
                 self.walks.push(Walk {
@@ -3513,10 +3806,22 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         let v = self.pop();
                         if !matches!(v, Value::Array(_) | Value::Object(_)) {
                             self.blocks.release_temp(v);
-                            return Err(Refusal::at(NOT_AN_ARRAY_BY_REF, line));
+                            self.not_walked(v, line)?;
+                            None
+                        } else {
+                            Some(self.blocks.new_ref(v, self.blocks.current_block()))
                         }
-                        self.blocks.new_ref(v, self.blocks.current_block())
                     }
+                };
+                let Some(c) = c else {
+                    self.walks.push(Walk {
+                        on: On::Nothing,
+                        pos: 0,
+                        cell: None,
+                        keeper: None,
+                        aggregate: None,
+                    });
+                    return Ok(Flow::Go);
                 };
                 if let Err(r) = self.own_walk_by_ref(self.blocks.cell_value(c), line) {
                     self.blocks.release_cell_temp(c);
@@ -3631,7 +3936,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let key = self.pop();
                 let source = *self.lists.last().expect("a list's source");
                 let found = self.list_array(source, line).and_then(|arr| {
-                    Ok((arr, array_key(&self.blocks, key, "on array", line)?))
+                    Ok((arr, self.write_key(key, line)?))
                 });
                 let (arr, k) = match found {
                     Ok(found) => found,
@@ -3669,6 +3974,37 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         return Err(r);
                     }
                 }
+            }
+            Op::ListOfCall(to) => match self.returned.take() {
+                Some(c) => {
+                    let v = self.pop();
+                    self.blocks.release_temp(v);
+                    self.lists.push(c);
+                }
+                None => self.frame().pc = to as usize,
+            },
+            Op::ListTemp => {
+                let key = self.pop();
+                let container = self.top();
+                if let Value::Object(_) = container {
+                    return Err(Refusal::at(
+                        "a list bound by reference to an object a call gave",
+                        line,
+                    ));
+                }
+                self.raise_error(
+                    errors::E_NOTICE,
+                    b"Attempting to set reference to non referenceable value",
+                    line,
+                )?;
+                let v = match self.list_read(container, key, line) {
+                    Ok(v) => v,
+                    Err(r) => return Err(self.held_for_throw(r, &[key])),
+                };
+                self.blocks.share(v);
+                self.blocks.release_temp(key);
+                let c = self.blocks.new_cell_in(v, self.blocks.current_block());
+                self.lists.push(c);
             }
             Op::ListEnd { keep } => {
                 let c = self.lists.pop().expect("a list's source");
@@ -3719,6 +4055,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.page_runs(page);
                     self.runs += 1;
                     self.opcache_begins(page, false)?;
+                    self.included_says(page, line).map_err(|r| r.in_file(&page.path))?;
                     self.declare(page, self.runs, line)?;
                     let (base, walks) = (self.stack.len(), self.walks.len());
                     self.frames.push(Frame {
@@ -3735,6 +4072,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         kept: None,
                         unwinding: false,
                         unwound: false,
+                        returning: false,
                         inner: Inner::No,
                         class: f.class,
                         called: f.called,
@@ -3857,8 +4195,24 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         self.opcache_declaring(c, found.is_err() || rejected.is_some(), line)?;
                         found?;
                         if let Some((what, at)) = rejected {
-                            return Err(Refusal::at(what, at));
+                            // PHP's fatal error, where whp knows its words.
+                            return Err(match &c.kin.says {
+                                Some((how, m)) => {
+                                    // A compile error PHP raises as it links the class.
+                                    let r = Refusal::compiled(*how, m.to_vec(), at);
+                                    let mut r = self.fatal_traced(r, None, at);
+                                    // At line 0 PHP names no file.
+                                    if at == 0
+                                        && let Some((file, ..)) = r.fatal.as_mut().and_then(|f| f.at.as_mut())
+                                    {
+                                        *file = b"Unknown".to_vec();
+                                    }
+                                    r
+                                }
+                                None => Refusal::at(what, at),
+                            });
                         }
+                        self.linked_says(f.page, c)?;
                         self.classes.insert(&c.key, (c, f.run, f.page));
                         self.opcache_declared(c);
                         self.note_declared(f.page, c);
@@ -3914,7 +4268,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Op::CallMethod { argc, .. } if self.own_text_typed(self.argc_now(argc), line)? => {}
             Op::CallMethod { argc, keep } => {
-                if let Some(w) = self.call(b"", self.argc_now(argc), false, keep, line)? {
+                let want_ref = matches!(f.code.ops.get(f.pc + 1), Some(Op::ArgCall(_)));
+                if let Some(w) = self.call(b"", self.argc_now(argc), want_ref, keep, line)? {
                     return Ok(Flow::Wait(w));
                 }
             }
@@ -3944,8 +4299,19 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                             Refusal::at("a static method of Closure whp does not have", line)
                         });
                     }
+                    // `C::__construct()` written so, of a class with no constructor.
+                    let find = |k: &[u8]| self.declared_class(k);
+                    if n.is_some()
+                        && key == b"__construct"
+                        && matches!(
+                            crate::family::find_method(&find, f.class, c, &key),
+                            crate::family::Method::Missing
+                        )
+                    {
+                        return Err(Refusal::throws(ERROR, "Cannot call constructor", line));
+                    }
                     self.static_method(&f, class, c, &key, self.blocks.bytes(spelled), line)
-                        .or_else(|e| self.missing_static(&f, c, &key, spelled).ok_or(e))
+                        .or_else(|e| self.missing_static(&f, c, &key, spelled, line).unwrap_or(Err(e)))
                 })();
                 for v in [named, by].into_iter().flatten() {
                     self.blocks.release_temp(v);
@@ -3954,7 +4320,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Op::CallStatic(argc) if self.own_text_typed(self.argc_now(argc), line)? => {}
             Op::CallStatic(argc) => {
-                if let Some(w) = self.call(b"", self.argc_now(argc), false, false, line)? {
+                let want_ref = matches!(f.code.ops.get(f.pc + 1), Some(Op::ArgCall(_)));
+                if let Some(w) = self.call(b"", self.argc_now(argc), want_ref, false, line)? {
                     return Ok(Flow::Wait(w));
                 }
             }
@@ -4025,16 +4392,20 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let v = match spec {
                     ClassSpec::Dynamic => {
                         let v = self.pop();
+                        let class = match v {
+                            Value::Object(o) => Some(self.blocks.class_of(o)),
+                            _ => None,
+                        };
                         self.blocks.release_temp(v);
-                        match v {
-                            Value::Object(o) => Value::Str(Str::Page(&self.blocks.class_of(o).name)),
-                            Value::Bool(_) => {
+                        match (v, class) {
+                            (_, Some(class)) => Value::Str(Str::Page(&class.name)),
+                            (Value::Bool(_), _) => {
                                 return Err(Refusal::at(
                                     "::class on a bool, an error PHP throws",
                                     line,
                                 ));
                             }
-                            v => {
+                            (v, _) => {
                                 let mut m = b"Cannot use \"::class\" on ".to_vec();
                                 m.extend_from_slice(type_name(v).as_bytes());
                                 return Err(Refusal::throws(TYPE_ERROR, m, line));
@@ -4106,6 +4477,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
                 self.blocks.write(at, fitted, line)?;
             }
+            Op::AssertSkip(t) => {
+                if !self.assertions_run() {
+                    self.stack.push(Value::Bool(true));
+                    self.frame().pc = t as usize;
+                }
+            }
             Op::JumpIfNull(t) => {
                 if matches!(self.top(), Value::Null) {
                     self.frame().pc = t as usize;
@@ -4133,9 +4510,32 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
             }
             Op::FindValue(via) => self.find_value(via, line)?,
+            Op::PipeArg => {
+                if self.takes_ref(0) {
+                    return Err(Refusal::at(PIPE_BY_REF, line));
+                }
+            }
+            Op::PipeValue => {
+                let c = self.pop();
+                let v = self.pop();
+                self.stack.push(c);
+                if let Err(r) = self.find_value(crate::compile::Via::Value, line) {
+                    self.blocks.release_temp(v);
+                    return Err(r);
+                }
+                if self.takes_ref(0) {
+                    self.blocks.release_temp(v);
+                    return Err(Refusal::at(PIPE_BY_REF, line));
+                }
+                self.stack.push(v);
+            }
+            Op::CallValue { argc, .. }
+                if self.nulls_due(self.found_name(), self.argc_now(argc), false, line)? => {}
             Op::CallValue { argc, .. } if self.own_text_typed(self.argc_now(argc), line)? => {}
             Op::CallValue { argc, .. }
                 if self.own_text_args(self.found_name(), self.argc_now(argc), line)? => {}
+            Op::CallValue { argc, .. }
+                if self.nulls_due(self.found_name(), self.argc_now(argc), true, line)? => {}
             Op::CallValue { argc, .. }
                 if self.debug_due(self.found_name(), self.argc_now(argc), sink, line)? => {}
             Op::CallValue { argc, want_ref } => {
@@ -4149,6 +4549,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
                 let called = called?;
                 if !self.printed.is_empty() {
+                    self.put_raised(sink, line)?;
                     self.out_bytes += self.printed.len() as u64;
                     sink.write_all(&self.printed)
                         .map_err(|e| Refusal::at(format!("writing the page out: {e}"), line))?;
@@ -4239,6 +4640,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Ok(c) => c,
             Err(r) if r.thrown.is_some() => {
                 let thrown = self.throw_named(r, None, line);
+                // The object made for a constructor the running code may not reach is never
+                // destroyed as a live one.
+                self.blocks.never_destruct(o);
                 self.blocks.release_temp(Value::Object(o));
                 return thrown.map(|()| false);
             }
@@ -4306,7 +4710,19 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     }
 
     /// An object of `class`, made in the running call's block, its properties at their defaults.
+    /// Before the class's first object is made its constants and its static properties are
+    /// computed, as PHP computes them; what PHP throws in one whp refuses.
     fn instantiate(&mut self, class: &'static Class, line: u32) -> Result<ObjRef, Refusal> {
+        let id = std::ptr::from_ref(class) as usize;
+        if !self.classes_ready.contains(&id) {
+            self.class_ready(class, line)?;
+            self.classes_ready.insert(id);
+        }
+        self.instantiated(class, line)
+    }
+
+    /// [`Machine::instantiate`]'s object, its properties at their defaults.
+    fn instantiated(&mut self, class: &'static Class, line: u32) -> Result<ObjRef, Refusal> {
         let d = self.blocks.current_block();
         let mut props = Vec::with_capacity(class.defaults.len());
         for (i, (k, info)) in class.defaults.iter().zip(&class.info).enumerate() {
@@ -4384,7 +4800,20 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// A property's name, as PHP takes a value for one: a string as it is, a number or a bool as
     /// echo writes it. A name starting with a NUL byte PHP throws for.
     fn prop_name(&mut self, name: Value, line: u32) -> Result<Str, Refusal> {
-        let s = match name {
+        let s = self.prop_text(name, line)?;
+        if self.blocks.bytes(s).first() == Some(&0) {
+            return Err(Refusal::throws(
+                ERROR,
+                "Cannot access property starting with \"\\0\"",
+                line,
+            ));
+        }
+        Ok(s)
+    }
+
+    /// A property's name as [`Machine::prop_name`] takes it, a NUL byte first among the rest.
+    fn prop_text(&mut self, name: Value, line: u32) -> Result<Str, Refusal> {
+        Ok(match name {
             Value::Str(s) => s,
             Value::Array(_) | Value::Object(_) => {
                 return Err(Refusal::at(
@@ -4405,19 +4834,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.blocks.adopt(d, t.bytes().to_vec())
                 }
             },
-        };
-        if self.blocks.bytes(s).first() == Some(&0) {
-            return Err(Refusal::throws(
-                ERROR,
-                "Cannot access property starting with \"\\0\"",
-                line,
-            ));
-        }
-        Ok(s)
+        })
     }
 
     /// Reads `base->name`. Quietly, as `??`, `isset` and `empty` read, a property that is not
-    /// there or a value that is no object reads null; otherwise PHP warns, so whp refuses.
+    /// there or a value that is no object reads null; otherwise null, with PHP's warning.
     fn property(
         &mut self,
         base: Value,
@@ -4426,16 +4847,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         line: u32,
     ) -> Result<Value, Refusal> {
         let Value::Object(o) = base else {
-            return match read {
-                Read::Loud => Err(Refusal::at(
-                    format!(
-                        "reading a property of {}, a warning PHP prints",
-                        type_name(base)
-                    ),
-                    line,
-                )),
-                _ => Ok(Value::Null),
-            };
+            if read == Read::Loud {
+                let name = self.prop_text(name, line)?;
+                let mut m = b"Attempt to read property \"".to_vec();
+                m.extend_from_slice(members::c_text(self.blocks.bytes(name)));
+                m.extend_from_slice(b"\" on ");
+                m.extend_from_slice(&value_shown(&self.blocks, base));
+                self.raise_error(errors::E_WARNING, &m, line)?;
+            }
+            return Ok(Value::Null);
         };
         let name = match read {
             Read::Loud => self.prop_name(name, line)?,
@@ -4449,10 +4869,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             None if read == Read::Loud && self.guard(at).is_some_and(|g| g.ty.is_some()) => {
                 Err(self.not_initialized(at, line))
             }
-            None if read == Read::Loud => Err(Refusal::at(
-                "reading a property that is not set, a warning PHP prints",
-                line,
-            )),
+            None if read == Read::Loud => {
+                self.undefined_property(at, line)?;
+                Ok(Value::Null)
+            }
             None => Ok(Value::Null),
         }
     }
@@ -4498,6 +4918,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         line: u32,
     ) -> Result<At, Refusal> {
         if prop {
+            // A write through a declared property not initialized is a write into it, which
+            // a readonly one, or one the running code may not set, refuses.
+            if why != Writing::Step
+                && matches!(at, At::Declared(..))
+                && self.blocks.slot(at).is_none()
+            {
+                self.check_write(at, typed::Reach::Through, line)?;
+            }
             let name = self.prop_name(k, line)?;
             let o = self.object_in(at, name, (why, last), line)?;
             return Ok(self
@@ -4506,14 +4934,16 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
         self.reach_into(at, Some(k), why, last, line)?;
         let arr = self.container(at, why, line)?;
-        Ok(At::Elem(arr, array_key(&self.blocks, k, "on array", line)?))
+        Ok(At::Elem(arr, self.write_key(k, line)?))
     }
 
     /// What PHP throws where a write of kind `why` reaches into the string or the scalar the
     /// slot at `at` holds, with key `k` (none for `[]`), the place written where `last`: nothing
     /// where it holds anything else, or where a write PHP makes to a string's offset is made.
+    /// Where PHP throws for a string's offset, the warning it raises taking the offset comes
+    /// first.
     fn reach_into(
-        &self,
+        &mut self,
         at: At,
         k: Option<Value>,
         why: Writing,
@@ -4532,7 +4962,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         line,
                     ));
                 };
-                string_offset(&self.blocks, k, line)?;
+                let (_, warning) = string_offset(&self.blocks, k, line)?;
                 let what = match why {
                     _ if !last => "Cannot use string offset as an array",
                     Writing::Value => return Ok(()),
@@ -4540,6 +4970,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Writing::Compound => "Cannot use assign-op operators with string offsets",
                     Writing::Step => "Cannot increment/decrement string offsets",
                 };
+                if let Some(w) = warning {
+                    self.raise_error(errors::E_WARNING, &w, line)?;
+                }
                 Err(Refusal::throws(ERROR, what, line))
             }
             Some(Value::Int(_) | Value::Float(_) | Value::Bool(true)) => Err(Refusal::throws(
@@ -4551,7 +4984,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
     }
 
-    /// Reads `container[key]`. A missing element reads null: aloud, PHP warns of its key.
+    /// Reads `container[key]`. A missing element reads null: aloud, PHP warns of its key. An
+    /// offset of null, a bool or a number reads null: aloud, PHP warns of it.
     fn element(
         &mut self,
         container: Value,
@@ -4583,23 +5017,39 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Value::Str(s) => {
                 // Quietly, as `??`, `??=` and `isset` read, PHP takes a bool, null or a whole
-                // float as the int it casts to; a float with a fraction it deprecates there.
+                // float as the int it casts to; a float with a fraction `??` truncates without
+                // a word, where `isset` and `empty` deprecate it.
                 let offset = match key {
-                    _ if !quiet => Some(string_offset(&self.blocks, key, line)?),
+                    _ if !quiet => {
+                        let (i, warning) = string_offset(&self.blocks, key, line)?;
+                        if let Some(w) = warning {
+                            self.raise_error(errors::E_WARNING, &w, line)?;
+                        }
+                        Some(i)
+                    }
                     Value::Int(i) => Some(i),
                     Value::Str(k) => match numeric(self.blocks.bytes(k)) {
                         Numeric::Int(i) => Some(i),
                         // `isset` and `empty` answer without a word, where `??` warns.
                         Numeric::Leading if read == Read::Quiet => {
-                            return Err(Refusal::at(
-                                "a string offset that only starts with a number, which PHP warns about",
-                                line,
-                            ));
+                            match leading_int(self.blocks.bytes(k)) {
+                                Some(i) => {
+                                    let w = illegal_offset(self.blocks.bytes(k));
+                                    self.raise_error(errors::E_WARNING, &w, line)?;
+                                    Some(i)
+                                }
+                                None => None,
+                            }
                         }
                         _ => None,
                     },
                     Value::Bool(b) if quiet => Some(b as i64),
                     Value::Null if quiet => Some(0),
+                    Value::Float(x)
+                        if read == Read::Quiet && crate::value::INT_RANGE.contains(&x) =>
+                    {
+                        Some(x as i64)
+                    }
                     Value::Float(x) if quiet => Some(crate::value::whole(x, line)?),
                     _ => None,
                 };
@@ -4611,19 +5061,25 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         Some(i)
                     }
                 });
-                match at.filter(|&i| i >= 0 && (i as usize) < s.len()) {
-                    Some(i) => Ok(Value::Str(byte(s[i as usize]))),
-                    None if quiet => Ok(Value::Null),
-                    None => Err(Refusal::at("a string offset that is not there", line)),
+                match (at.filter(|&i| i >= 0 && (i as usize) < s.len()), offset) {
+                    (Some(i), _) => Ok(Value::Str(byte(s[i as usize]))),
+                    (None, Some(i)) if !quiet => {
+                        let w = format!("Uninitialized string offset {i}");
+                        self.raise_error(errors::E_WARNING, w.as_bytes(), line)?;
+                        Ok(Value::Str(Str::Page(b"")))
+                    }
+                    (None, _) => Ok(Value::Null),
                 }
             }
             // PHP throws for this however it is read, `isset` and `??` too.
             Value::Object(o) => Err(self.as_array(o, line)),
             _ if quiet => Ok(Value::Null),
-            _ => Err(Refusal::at(
-                "reading an offset of something other than an array or a string",
-                line,
-            )),
+            v => {
+                let mut text = b"Trying to access array offset on ".to_vec();
+                text.extend(value_shown(&self.blocks, v));
+                self.raise_error(crate::block::E_WARNING, &text, line)?;
+                Ok(Value::Null)
+            }
         }
     }
 
@@ -4688,6 +5144,17 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 line,
             )),
             Some(Value::Object(o)) => Err(self.as_array(o, line)),
+            Some(Value::Bool(false)) if self.takes_array(at) => {
+                self.raise_error(crate::block::E_DEPRECATED, FALSE_TO_ARRAY, line)?;
+                let a = self.blocks.new_array(home);
+                if let Err(r) = self.blocks.hold(at, Value::Array(a), line) {
+                    if r.thrown.is_some() {
+                        self.blocks.release_temp(Value::Array(a));
+                    }
+                    return Err(r);
+                }
+                Ok(a)
+            }
             Some(Value::Bool(false)) if why == Writing::Ref => Err(Refusal::at(
                 "a reference that turns false into an array",
                 line,
@@ -4750,12 +5217,6 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     fn named_at(&mut self, scope: Home, name: Value, line: u32) -> Result<At, Refusal> {
         let key = match name {
             Value::Int(i) => Key::Int(i),
-            Value::Array(_) => {
-                return Err(Refusal::at(
-                    "an array as a variable's name, which PHP warns about",
-                    line,
-                ));
-            }
             v => match text_piece(&self.blocks, v, line)? {
                 Piece::Str(s) => Key::Str(s),
                 Piece::Text(t) => {
@@ -4821,6 +5282,33 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         Ok(at)
     }
 
+    /// What `++` (`inc`) or `--` makes of `old`, as [`stepped`] says, refused where the error
+    /// handler takes what PHP raises stepping a string it then changes: PHP calls the handler
+    /// before it writes, and writes nothing where the handler throws.
+    pub(super) fn step_of(&mut self, old: Value, inc: bool, line: u32) -> Result<Value, Refusal> {
+        let before = self.blocks.noted_len();
+        let new = stepped(&mut self.blocks, old, inc, line)?;
+        let changes = matches!(old, Value::Str(_)) && (inc || matches!(new, Value::Int(_)));
+        if changes
+            && self.blocks.noted_len() > before
+            && self.handles(self.blocks.noted_levels(before))
+        {
+            return Err(Refusal::at(STEP_HANDLED, line));
+        }
+        Ok(new)
+    }
+
+    /// `k` as the key of an array a write reaches into, as [`array_key`] takes it, refused where
+    /// the error handler takes what PHP raises taking it.
+    fn write_key(&self, k: Value, line: u32) -> Result<Key, Refusal> {
+        let before = self.blocks.noted_len();
+        let key = array_key(&self.blocks, k, "on array", line)?;
+        if self.blocks.noted_len() > before && self.handles(self.blocks.noted_levels(before)) {
+            return Err(Refusal::at(KEY_HANDLED, line));
+        }
+        Ok(key)
+    }
+
     /// The slot `root[k1]…[kn]` names, or `root[k1]…[]` when `append`, with its path made for a
     /// write: the arrays on the way made or copied, a property where its bit in `props` is set
     /// reached on the object its step holds, and `[]` appending a null. A property `__get` gives
@@ -4836,10 +5324,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     ) -> Result<At, Refusal> {
         let mut at = root;
         for (n, &k) in keys.iter().enumerate() {
-            if props >> n & 1 == 0 {
+            if prop_bit(props, n) == 0 {
                 self.reach_into(at, Some(k), why, n + 1 == keys.len() && !append, line)?;
                 let arr = self.container(at, why, line)?;
-                at = At::Elem(arr, array_key(&self.blocks, k, "on array", line)?);
+                at = At::Elem(arr, self.write_key(k, line)?);
                 continue;
             }
             if let Some(Value::Object(o)) = self.value_at(at) {
@@ -4905,9 +5393,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         };
         let mut at = root;
         for (n, k) in walk.iter().enumerate() {
-            at = self.step_into(at, *k, props >> n & 1 == 1, (Writing::Value, false), line)?;
+            at = self.step_into(at, *k, prop_bit(props, n) == 1, (Writing::Value, false), line)?;
         }
-        if !append && props >> (keys.len() - 1) & 1 == 1 {
+        if !append && prop_bit(props, keys.len() - 1) == 1 {
             let place =
                 self.step_into(at, keys[keys.len() - 1], true, (Writing::Value, true), line)?;
             let v = self.fit_at(place, v, line)?;
@@ -4929,14 +5417,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             self.check_write(at, typed::Reach::Through, line)?;
             let b = self.write_offset(at, s, keys[keys.len() - 1], v, line)?;
             self.blocks.release_temp(v);
-            return Ok(Value::Str(byte(b)));
+            return Ok(b.map_or(Value::Null, |b| Value::Str(byte(b))));
         }
         let last = (!append).then(|| keys[keys.len() - 1]);
         self.reach_into(at, last, Writing::Value, true, line)?;
         let arr = self.container(at, Writing::Value, line)?;
         let place = match last {
             None => At::Elem(arr, self.blocks.push(arr, Value::Null, line)?),
-            Some(k) => At::Elem(arr, array_key(&self.blocks, k, "on array", line)?),
+            Some(k) => At::Elem(arr, self.write_key(k, line)?),
         };
         // Through a reference a typed property holds, the value is converted as it takes it.
         let v = self.blocks.fit_for(place, v, line)?;
@@ -4947,7 +5435,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
 
     /// `$s[key] = v` on string `s`, which the slot at `at` holds: a new string, made in the slot's
     /// home, with the one byte `v` writes at that offset, spaces filling any gap past the end.
-    /// Gives back the byte. What PHP warns about or throws for is refused.
+    /// Gives back the byte, or none where the offset is before the string's start and nothing is
+    /// written. PHP warns taking an offset that is not an int, at an offset before the start, at
+    /// an array written and at more than one byte, in that order, and writes the first byte.
     fn write_offset(
         &mut self,
         at: At,
@@ -4955,14 +5445,25 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         key: Value,
         v: Value,
         line: u32,
-    ) -> Result<u8, Refusal> {
-        let offset = string_offset(&self.blocks, key, line)?;
+    ) -> Result<Option<u8>, Refusal> {
+        let (offset, warning) = string_offset(&self.blocks, key, line)?;
+        let mut warned = warning.is_some();
+        if let Some(w) = warning {
+            self.raise_error(errors::E_WARNING, &w, line)?;
+        }
+        let len = self.blocks.bytes(s).len() as i64;
+        let pos = if offset < 0 { len + offset } else { offset };
+        if pos < 0 {
+            let w = format!("Illegal string offset {offset}");
+            self.raise_error(errors::E_WARNING, w.as_bytes(), line)?;
+            return Ok(None);
+        }
         let b = match v {
             Value::Array(_) => {
-                return Err(Refusal::at(
-                    "an array written to a string offset, which PHP warns about",
-                    line,
-                ));
+                warned = true;
+                self.raise_error(errors::E_WARNING, b"Array to string conversion", line)?;
+                self.raise_error(errors::E_WARNING, ONLY_FIRST_BYTE, line)?;
+                b'A'
             }
             v => {
                 let p = text_piece(&self.blocks, v, line)?;
@@ -4970,7 +5471,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Piece::Str(s) => self.blocks.bytes(*s),
                     Piece::Text(t) => t.bytes(),
                 };
-                match bytes {
+                match *bytes {
                     [] => {
                         return Err(Refusal::throws(
                             ERROR,
@@ -4978,25 +5479,19 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                             line,
                         ));
                     }
-                    [b] => *b,
-                    _ => {
-                        return Err(Refusal::at(
-                            "a string offset written with more than one byte, which PHP warns about",
-                            line,
-                        ));
+                    [b] => b,
+                    [b, ..] => {
+                        warned = true;
+                        self.raise_error(errors::E_WARNING, ONLY_FIRST_BYTE, line)?;
+                        b
                     }
                 }
             }
         };
-        let old = self.blocks.bytes(s);
-        let len = old.len() as i64;
-        let pos = if offset < 0 { len + offset } else { offset };
-        if pos < 0 {
-            return Err(Refusal::at(
-                "a string offset before the string's start, which PHP warns about",
-                line,
-            ));
+        if warned && self.handles(errors::E_WARNING) {
+            return Err(Refusal::at(OFFSET_HANDLED, line));
         }
+        let old = self.blocks.bytes(s);
         let pos = usize::try_from(pos).unwrap_or(usize::MAX);
         self.blocks
             .string_fits(pos.saturating_add(1).max(old.len()), line)?;
@@ -5010,7 +5505,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let home = self.blocks.value_home(at);
         let new = self.blocks.adopt(home, out);
         self.blocks.write(at, Value::Str(new), line)?;
-        Ok(b)
+        Ok(Some(b))
     }
 
     /// The slot a compound assignment or `++`/`--` reads and writes, `root[k1]…[kn]` or
@@ -5038,22 +5533,29 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             if !matches!(root, At::Var(..) | At::Named(..)) {
                 return Err(Refusal::at(format!("reading {var}, which is not set"), line));
             }
+            if global && self.handles(errors::E_WARNING) {
+                return Err(Refusal::at(MISSING_HANDLED, line));
+            }
             self.undefined_variable(root, global, line)?;
             self.blocks.write(root, Value::Null, line)?;
         }
         for (n, k) in keys.iter().enumerate() {
-            let prop = props >> n & 1 == 1;
+            let prop = prop_bit(props, n) == 1;
             let last = n + 1 == keys.len() && !append;
             at = self.step_into(at, *k, prop, (why, last), line)?;
             if self.blocks.slot(at).is_none() {
+                if !prop && self.handles(errors::E_WARNING) {
+                    return Err(Refusal::at(MISSING_HANDLED, line));
+                }
                 if prop && self.guard(at).is_some_and(|g| g.ty.is_some()) {
                     return Err(self.not_initialized(at, line));
                 }
                 let At::Elem(_, key) = at else {
-                    return Err(Refusal::at(
-                        "reading a property that is not set, a warning PHP prints",
-                        line,
-                    ));
+                    // The property is made, with PHP's deprecation where its class takes none,
+                    // before PHP warns it was not set.
+                    self.blocks.write(at, Value::Null, line)?;
+                    self.undefined_property(at, line)?;
+                    continue;
                 };
                 self.undefined_key(key, line)?;
                 self.blocks.write(at, Value::Null, line)?;
@@ -5104,7 +5606,16 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         keys: &[Value],
         props: u32,
         line: u32,
-    ) -> Result<CellRef, Refusal> {
+    ) -> Result<Option<CellRef>, Refusal> {
+        // A variable not set is read, as PHP warns of it, and stays unset.
+        if keys.is_empty()
+            && matches!(root, At::Var(..) | At::Named(..))
+            && self.value_at(root).is_none()
+        {
+            self.undefined_variable(root, false, line)?;
+            self.not_walked(Value::Null, line)?;
+            return Ok(None);
+        }
         let at = self.place_at(root, keys, props, false, Writing::Ref, line)?;
         self.check_ref(at, line)?;
         let held = self.blocks.slot(at).map(|s| self.blocks.deref(s));
@@ -5113,15 +5624,35 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.container(at, Writing::Ref, line)?;
             }
             Some(Value::Object(_)) => {}
-            _ => return Err(Refusal::at(NOT_AN_ARRAY_BY_REF, line)),
+            // An element not there is made, holding null.
+            None => {
+                self.blocks.write(at, Value::Null, line)?;
+                self.not_walked(Value::Null, line)?;
+                return Ok(None);
+            }
+            Some(v) => {
+                self.not_walked(v, line)?;
+                return Ok(None);
+            }
         }
-        self.blocks.cell_at(at, line)
+        self.blocks.cell_at(at, line).map(Some)
+    }
+
+    /// Raises PHP's warning for a `foreach` over `v`, which is neither an array nor an object.
+    fn not_walked(&mut self, v: Value, line: u32) -> Result<(), Refusal> {
+        let mut text = b"foreach() argument must be of type array|object, ".to_vec();
+        text.extend(value_shown(&self.blocks, v));
+        text.extend_from_slice(b" given");
+        self.raise_error(crate::block::E_WARNING, &text, line)
     }
 
     /// One step of the innermost walk, by value: the next element's key and value, if there is
     /// one.
     fn step_value(&mut self, line: u32) -> Result<Option<(Key, Value)>, Refusal> {
         let w = self.walks.len() - 1;
+        if self.walks[w].on == On::Nothing {
+            return Ok(None);
+        }
         let On::Array(array) = self.walks[w].on else {
             let found = self.step_object(w, line)?;
             return Ok(found.map(|(k, s, _)| (k, self.blocks.deref(s))));
@@ -5217,6 +5748,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             return Ok(Some((k, element)));
         }
         let Value::Array(now) = self.blocks.cell_value(c) else {
+            // The walked variable now holds a scalar: PHP warns of it, and the walk ends.
+            let held = self.blocks.cell_value(c);
+            if !matches!(held, Value::Object(_)) {
+                self.not_walked(held, line)?;
+                return Ok(None);
+            }
             return Err(Refusal::at(NOT_AN_ARRAY_BY_REF, line));
         };
         if self.walks[w].on != On::Array(now) {
@@ -5247,8 +5784,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     }
 
     /// One place of a list read by value from `container`, with `key`: a null container gives
-    /// null, and a key that is not set null, as PHP warns. A container that is neither an array
-    /// nor null is refused, as PHP warns.
+    /// null, and a key that is not set null, as PHP warns; so does any other scalar, with PHP's
+    /// warning.
     fn list_read(&mut self, container: Value, key: Value, line: u32) -> Result<Value, Refusal> {
         match container {
             Value::Array(a) => {
@@ -5261,15 +5798,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Value::Null => Ok(Value::Null),
             Value::Object(o) => Err(self.as_array(o, line)),
             v => {
-                let a = if matches!(v, Value::Int(_)) {
-                    "an"
-                } else {
-                    "a"
-                };
-                Err(Refusal::at(
-                    format!("destructuring {a} {}, which PHP warns about", type_name(v)),
-                    line,
-                ))
+                let text = format!("Cannot use {} as array", type_name(v));
+                self.raise_error(crate::block::E_WARNING, text.as_bytes(), line)?;
+                Ok(Value::Null)
             }
         }
     }
@@ -5343,6 +5874,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             (Some(c), _) => self.blocks.release_cell_temp(c),
             (None, On::Array(a)) => self.blocks.release_temp(Value::Array(a)),
             (None, On::Object(o, _) | On::Iter(o)) => self.blocks.release_temp(Value::Object(o)),
+            (None, On::Nothing) => {}
         }
         if let Some(a) = w.aggregate {
             self.blocks.release_temp(a);
@@ -5431,15 +5963,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     }
 
     /// What `unset` meets reaching with key `k` into `v`, which is no array, null or object, the
-    /// place's last key where `last`: a string's offset and a scalar's are what PHP throws for,
-    /// false what it deprecates.
-    fn unset_into(&self, v: Value, k: Value, last: bool, line: u32) -> Result<(), Refusal> {
+    /// place's last key where `last`: a string's offset and a scalar's are what PHP throws for;
+    /// false it deprecates, and keeps.
+    fn unset_into(&mut self, v: Value, k: Value, last: bool, line: u32) -> Result<(), Refusal> {
         let what = match v {
             Value::Bool(false) => {
-                return Err(Refusal::at(
-                    "unset of an offset of false, a deprecation PHP prints",
-                    line,
-                ));
+                return self.raise_error(crate::block::E_DEPRECATED, FALSE_TO_ARRAY, line);
             }
             Value::Str(_) if last => "Cannot unset string offsets",
             Value::Str(_) => match k {
@@ -5497,7 +6026,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let mut at = root;
         for (n, &k) in keys.iter().enumerate() {
             let last = n + 1 == keys.len();
-            if props >> n & 1 == 1 {
+            if prop_bit(props, n) == 1 {
                 let Some(Value::Object(o)) = self.value_at(at) else {
                     return Ok(());
                 };
@@ -5514,6 +6043,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
                 at = place;
                 if self.blocks.slot(at).is_none() {
+                    // Through a typed property not initialized, `unset` reaches nothing.
+                    if self.guard(at).is_some_and(|g| g.ty.is_some()) {
+                        if self.hooked(o, name, Hook::Get) {
+                            return Err(Refusal::at(UNSET_THROUGH_GET, line));
+                        }
+                        return Ok(());
+                    }
                     if self.guard(at).is_some() {
                         return Err(self.not_initialized(at, line));
                     }
@@ -5580,12 +6116,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
                 _ => {
                     let (x, y) = operands(bl, op, a, b, line)?;
-                    arith(op, x, y, line)?
+                    arith(bl, op, x, y, line)?
                 }
             },
             BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Pow => {
                 let (x, y) = operands(bl, op, a, b, line)?;
-                arith(op, x, y, line)?
+                arith(bl, op, x, y, line)?
             }
             BinOp::Mod => {
                 let (x, y) = int_operands(bl, op, a, b, line)?;
@@ -5717,6 +6253,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if let Some(n) = self.plugin_function(key) {
             return Ok(Callee::Plugin(n));
         }
+        if let Some(w) = lazy::WhpFn::named(key) {
+            return Ok(Callee::Whp(w));
+        }
         if key == crate::plugin::RESERVED && self.in_plugin_page() {
             return Ok(Callee::PluginMethod);
         }
@@ -5767,6 +6306,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if let Some(b) = builtins::find_by_ref(key) {
             return Ok(Callee::ByRef(b, key));
         }
+        if let Some(b) = callbacks::Back::named(key) {
+            return Ok(Callee::Back(b));
+        }
+        if let Some(h) = callbacks::Handlers::named(key) {
+            return Ok(Callee::Handlers(h));
+        }
         if builtins::by_reference(key) {
             return Err(Refusal::at(
                 format!(
@@ -5775,9 +6320,6 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 ),
                 line,
             ));
-        }
-        if builtins::takes_callback(key) {
-            return Err(builtins::callback_refused(key, line));
         }
         if let Some(b) = builtins::find_by_class(key) {
             return Ok(Callee::Classes(b));
@@ -5825,6 +6367,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
             }
             Callee::ByRef(b, _) => b.takes(n),
+            Callee::Back(b) => b.takes(n),
             _ => false,
         }
     }
@@ -5918,9 +6461,16 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     ) -> Result<(), Refusal> {
         let (gaps, extras) = laid.map_or((Vec::new(), Vec::new()), |s| (s.gaps, s.extras));
         let argc = self.stack.len() - at - extras.len();
+        // A comparison callback whp checks calls only code that is silent.
+        if self.checking_above(self.frames.len()) && !self.silent_code(page, func, &mut Vec::new())
+        {
+            return Err(Refusal::at(callbacks::NOT_SILENT, line));
+        }
         let too_few = (argc < func.required).then(|| self.too_few(func, argc, line));
         let caller = self.frames.last().map(|f| f.page);
-        let strict = caller.is_some_and(|p| p.strict);
+        // A built-in calling a callable back passes its arguments as code outside strict mode.
+        let by_builtin = self.entering.by_builtin;
+        let strict = caller.is_some_and(|p| p.strict) && !by_builtin;
         self.calls += 1;
         self.live_calls += 1;
         self.blocks.push_call(self.calls);
@@ -5946,7 +6496,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             self.blocks.share(Value::Object(o));
             self.blocks.set_var(scope, b"this", Value::Object(o));
         }
-        // The arguments past those a function names, which `func_get_args()` gives.
+        // The arguments past those a function names, which `func_get_args()` and a trace give,
+        // held until the call returns.
         let mut extra_args = Vec::new();
         // A variadic parameter collects the arguments from its position on, then those passed by
         // a name no parameter has, under their names.
@@ -5980,11 +6531,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.blocks.set_var(scope, &page.names[p as usize], arg);
                 }
                 (None, Some(c)) => self.blocks.release_cell(c),
-                (None, None) if func.code.gets_args => {
+                (None, None) => {
                     let v = self.blocks.settle(arg, scope);
                     extra_args.push(v);
                 }
-                (None, None) => self.blocks.release(arg),
             }
         }
         if let Some((o, _)) = entering.closure {
@@ -6014,6 +6564,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             kept: None,
             unwinding: false,
             unwound: false,
+            returning: false,
             inner: Inner::No,
             class: match entering.closure {
                 Some((_, scope)) => scope,
@@ -6035,7 +6586,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         // Each argument is converted to its parameter's type, in the mode of the call, in order;
         // PHP throws inside the call, at the first parameter not taking its argument, then at the
         // parameter left out, in the page that declares it.
-        let from = caller.map_or(&b""[..], |p| &p.path[..]);
+        let from = match by_builtin {
+            true => &b""[..],
+            false => caller.map_or(&b""[..], |p| &p.path[..]),
+        };
         // A parameter passed nothing that has no default PHP throws for first.
         if let Some(&g) = gaps.iter().find(|&&g| (g as usize) < func.required) {
             let n = g as usize;
@@ -6077,13 +6631,21 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             sent,
             by_value,
             of_value,
+            frame,
             ..
         } = self.pending.pop().expect("a found call");
         let laid = sent.and_then(|s| s.settled);
         if by_value {
             self.by_value_fits(callee, argc, line)?;
         }
-        if self.misfit_thrown(key, callee, at, &cells, laid.is_some() || of_value, line)? {
+        self.entering.frame = frame;
+        let raised = self.nulls_raised(at);
+        let laid_or_value = laid.is_some() || of_value;
+        let misfit = self.misfit_thrown(key, callee, at, &cells, laid_or_value, raised, line);
+        if !matches!(misfit, Ok(false)) {
+            self.entering = closures::Entering::default();
+        }
+        if misfit? {
             return Ok(None);
         }
         self.entering.of_value = of_value;
@@ -6223,7 +6785,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Err(r) if r.thrown.is_some() => {
                         self.throw_named(r, Some((None, key, &args)), line).map(|()| None)
                     }
-                    r => r.map(Some),
+                    // So is the fatal error it raises.
+                    Err(r) if r.fatal.is_some() => {
+                        Err(self.fatal_traced(r, Some((None, key, &args)), line))
+                    }
+                    r => r,
                 };
                 for a in args {
                     self.blocks.release_temp(a);
@@ -6372,6 +6938,19 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.collect(to_array, at, line)?;
                 Ok(None)
             }
+            Callee::Back(b) => self.back_begins(b, at, cells, line),
+            Callee::Whp(w) => self.whp_call(w, at, cells, line),
+            Callee::WhpApply(c) => {
+                for (_, cell) in cells {
+                    self.blocks.release_cell_temp(cell);
+                }
+                self.whp_apply(c, at, keep, line)?;
+                Ok(None)
+            }
+            Callee::Handlers(h) => {
+                self.handlers_call(h, at, line)?;
+                Ok(None)
+            }
             // `count()` (and `sizeof()`) of a `Countable` object is its `count()`.
             Callee::Builtin(_)
                 if matches!(key, b"count" | b"sizeof") && argc > 0 && self.own_count(at, line)? =>
@@ -6382,12 +6961,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let args: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
                 self.printed.clear();
-                // What `var_dump` and `print_r` show of a closure, a generator, or an object whose
-                // class answers for its members, is made before they run.
+                // What `var_dump` and `print_r` show of a closure, a generator, an object whose
+                // class answers for its members, or an object of the base's with a
+                // `__debugInfo`, is made before they run.
                 let shows = matches!(key, b"var_dump" | b"print_r")
                     && (self.blocks.has_closures()
                         || self.blocks.has_generators()
-                        || self.plugins.is_some_and(|h| h.answers_any()));
+                        || self.plugins.is_some_and(|h| h.answers_any())
+                        || self.blocks.has_states());
                 if shows && let Err(r) = self.show_closures(&args, line) {
                     self.blocks.unshow_closures();
                     return Err(r);
@@ -6399,8 +6980,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let r = match ran {
                     Ok(r) => r,
                     Err(r) if r.thrown.is_some() => {
-                        let framed =
-                            laid.is_some() || self.entering.of_value || builtins::framed(key, argc);
+                        let framed = laid.is_some()
+                            || self.entering.of_value
+                            || self.framed_builtin(key, argc);
                         let inside = framed.then_some((None, key, &args[..]));
                         self.throw_named(r, inside, line)?;
                         for a in args {
@@ -6467,8 +7049,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let r = match builtin(&mut self.blocks, &at, &args, line) {
                     Ok(r) => r,
                     Err(r) if r.thrown.is_some() => {
-                        let framed =
-                            laid.is_some() || self.entering.of_value || builtins::framed(key, argc);
+                        let framed = laid.is_some()
+                            || self.entering.of_value
+                            || self.framed_builtin(key, argc);
                         let inside = framed.then_some((None, key, &args[..]));
                         self.throw_named(r, inside, line)?;
                         for a in args {
@@ -6614,6 +7197,70 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 Ok(None)
             }
         }
+    }
+
+    /// Leaves a function that returns by reference with the value on top of its stack, which is
+    /// no variable: PHP returns it in a reference of its own, and notices.
+    fn return_temp(&mut self, line: u32) -> Result<Flow, Refusal> {
+        self.raise_error(
+            errors::E_NOTICE,
+            b"Only variable references should be returned by reference",
+            line,
+        )?;
+        let v = self.top();
+        self.blocks.share(v);
+        let c = self.blocks.new_cell_in(v, self.blocks.current_block());
+        self.ret(Some(c), line)
+    }
+
+    /// `return`, the instruction just taken: what the frame's loops and expressions hold goes
+    /// before the frame does, one by one while it still runs, so a destructor that falls due then
+    /// runs inside it, at the return, which is taken again once it has run; then
+    /// [`Machine::ret`]. A throw out of such a destructor is the try statements' that hold the
+    /// loop: none of those inside it, where `return` has left them, and so none of the frame's
+    /// where the loop is around every try statement the return is in.
+    fn return_op(&mut self, line: u32) -> Result<Flow, Refusal> {
+        let f = *self.frames.last().expect("a frame");
+        self.frame().returning = false;
+        let at = f.pc.saturating_sub(1) as u32;
+        let around = f.code.tries.iter().filter(|t| t.holds(at));
+        // The bases of the innermost and of the outermost try statement the return is in.
+        let (inner, outer) = around.fold((None, None), |(_, o), t| (Some(t), o.or(Some(t))));
+        loop {
+            // The innermost of what the frame holds: an operand under the value returned, or
+            // else a walk.
+            let (stack_at, walk_at) = (self.stack.len() - 1 - f.base, self.walks.len() - f.walks);
+            let operand = stack_at > 0;
+            if !operand && walk_at == 0 {
+                break;
+            }
+            let held = |t: &crate::compile::TryRegion| match operand {
+                true => stack_at > t.stack as usize,
+                false => walk_at > t.walks as usize,
+            };
+            if operand {
+                let v = self.pop();
+                let left = self.pop();
+                self.stack.push(v);
+                self.blocks.release_temp(left);
+            } else {
+                let w = self.walks.pop().expect("a walk");
+                self.end_walk(w);
+            }
+            if !self.blocks.destructor_due() {
+                continue;
+            }
+            match (inner, outer) {
+                (Some(i), Some(o)) if !held(i) => match held(o) {
+                    true => return Err(Refusal::at(LOOP_AROUND_TRY, line)),
+                    false => self.frame().returning = true,
+                },
+                _ => {}
+            }
+            self.frame().pc -= 1;
+            return Ok(Flow::Go);
+        }
+        self.ret(None, line)
     }
 
     /// Leaves the current frame with the value on top of its stack, and `cell` where it returns
@@ -6847,6 +7494,53 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             return self.close_generator(o, owed, line);
         }
         let class = self.blocks.class_of(o);
+        // A destructor the running code may not reach is not called and the object goes: PHP
+        // throws for it where code is running, the code a returning call goes back to for the
+        // call's own variables, the throwable made before the object goes; it warns once no code
+        // is running.
+        if let Some(m) = class.method(b"__destruct")
+            && m.vis != crate::parse::Visibility::Public
+        {
+            let n = self.frames.len();
+            let back = self.frames.last().is_some_and(|f| f.leaving) && n > 1;
+            let (scope, line) = match back {
+                true => {
+                    let f = &self.frames[n - 2];
+                    (f.class, f.code.lines[f.pc.saturating_sub(1)])
+                }
+                false => (self.scope_class(), line),
+            };
+            let find = |k: &[u8]| self.declared_class(k);
+            if !crate::family::reaches(&find, scope, m.vis, &m.owner, &m.root) {
+                let mut s = b"Call to ".to_vec();
+                s.extend_from_slice(match m.vis {
+                    crate::parse::Visibility::Private => b"private ",
+                    _ => b"protected ",
+                });
+                s.extend_from_slice(&class.name);
+                s.extend_from_slice(b"::");
+                s.extend_from_slice(&m.name);
+                s.extend_from_slice(b"() from ");
+                match scope {
+                    Some(c) => {
+                        s.extend_from_slice(b"scope ");
+                        s.extend_from_slice(&c.name);
+                    }
+                    None => s.extend_from_slice(b"global scope"),
+                }
+                if n == 0 {
+                    self.blocks.after_destructor(o, owed);
+                    s.extend_from_slice(b" during shutdown ignored");
+                    return self.raise_error(errors::E_WARNING, &s, line);
+                }
+                let thrown = self.throw_named(Refusal::throws(ERROR, s, line), None, line);
+                if back && thrown.is_ok() {
+                    self.throw_goes_back();
+                }
+                self.blocks.after_destructor(o, owed);
+                return thrown;
+            }
+        }
         let (page, func) = self.func_at(class, class.dtor.expect("a class with a destructor"));
         self.dying.push((o, owed));
         self.enter(
@@ -6883,12 +7577,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Value::Int(i) => i as u8,
             Value::Bool(b) => b as u8,
-            Value::Float(x) if x.fract() == 0.0 && x >= -(2f64.powi(63)) && x < 2f64.powi(63) => {
-                x as i64 as u8
+            // A float with a fraction truncated, with PHP's deprecation.
+            Value::Float(x) if crate::value::INT_RANGE.contains(&x) => {
+                let i = crate::value::implicit_int(&self.blocks, x, line);
+                self.put_raised(sink, line)?;
+                i as u8
             }
             Value::Float(_) => {
                 return Err(Refusal::at(
-                    "exit() given a float that is not a whole int, which PHP deprecates",
+                    "exit() given a float outside the int range",
                     line,
                 ));
             }
@@ -6905,8 +7602,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     }
 
     /// `exit`, at `line` of `page`: the request ends with `status`. Every frame is unwound, the
-    /// innermost first, and then the request's end runs; an `exit` once that end has begun stops
-    /// it, and no destructor runs after the unwinding. `finally` does not run.
+    /// innermost first, and then the request's end runs; an `exit` in a shutdown function ends
+    /// the shutdown functions, and one once the walk over the request's variables has begun stops
+    /// it, no destructor running after the unwinding. `finally` does not run.
     fn exit(&mut self, status: u8, page: &'static Page, line: u32) {
         self.status = status;
         self.drop_throws();
@@ -6914,7 +7612,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         self.end_at = Some((page, line));
         if self.ending.is_some() {
             self.stopped = true;
+        } else if self.shutting {
+            self.end_shutdowns();
         }
+        self.give_up_unframed();
         for f in &mut self.frames {
             f.unwinding = true;
         }
@@ -7004,19 +7705,22 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         Ok(Flow::Go)
     }
 
-    /// One step of the request's end, once no frame is left (its shutdown functions are
-    /// refused before it, as `register_shutdown_function` is). First the request's variables are
-    /// walked from the last back, and each holding an object nothing else holds is released; a
-    /// variable holding anything else, an object held twice or a reference among them, is passed
-    /// over. The walk repeats while it releases something. Then every object still alive has its
-    /// destructor run, by id, freeing nothing itself. Then what is left goes with no destructor
-    /// run.
+    /// One step of the request's end, once no frame is left. First the shutdown functions run,
+    /// in the order registered, those registered meanwhile among them. Then the request's
+    /// variables are walked from the last back, and each holding an object nothing else holds is
+    /// released; a variable holding anything else, an object held twice or a reference among
+    /// them, is passed over. The walk repeats while it releases something. Then every object
+    /// still alive has its destructor run, by id, freeing nothing itself. Then what is left goes
+    /// with no destructor run.
     fn end_step(&mut self, line: u32) -> Result<Flow, Refusal> {
         if self.ended {
             return Ok(Flow::Done);
         }
         if self.stopped {
             return Ok(self.finish());
+        }
+        if self.ending.is_none() && self.shut < self.shutdowns.len() {
+            return self.shutdown_next(line);
         }
         match self.ending.take() {
             None => {
@@ -7052,6 +7756,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 } else if released {
                     None
                 } else {
+                    self.blocks.new_places_only();
                     Some(Ending::Objects(0))
                 };
             }
@@ -7078,6 +7783,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.blocks.release_cell(c);
             }
         }
+        self.release_handlers();
         self.blocks.release_at_the_end();
         Flow::Done
     }

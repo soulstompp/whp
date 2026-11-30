@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: time() expects exactly 0 arguments, 1 given in @@WHP_CORPUS@@/pipe_zero_params_builtin.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/pipe_zero_params_builtin.php(1): time(1)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/pipe_zero_params_builtin.php on line 1

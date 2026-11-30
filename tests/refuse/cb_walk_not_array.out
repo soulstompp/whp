@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: array_walk(): Argument #1 ($array) must be of type array, string given in @@WHP_CORPUS@@/cb_walk_not_array.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/cb_walk_not_array.php(1): array_walk('s', Object(Closure))
+#1 {main}
+  thrown in @@WHP_CORPUS@@/cb_walk_not_array.php on line 1

@@ -1,3 +1,3 @@
 <?php
-function f((I&J)|(J&I) $x) {} // refused here
+function f((I&J)|(J&I) $x) {}
 echo "ran\n";

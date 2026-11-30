@@ -1,0 +1,5 @@
+before
+
+Fatal error: Declaration of P::m() must be compatible with T::m(array $a) in @@WHP_CORPUS@@/stop_link_trait_parent.php on line 4
+Stack trace:
+#0 {main}

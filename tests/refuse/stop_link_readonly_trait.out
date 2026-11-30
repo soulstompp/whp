@@ -1,0 +1,5 @@
+before
+
+Fatal error: Readonly class C cannot use trait with a non-readonly property T::$b in @@WHP_CORPUS@@/stop_link_readonly_trait.php on line 7
+Stack trace:
+#0 {main}

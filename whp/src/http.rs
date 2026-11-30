@@ -6,7 +6,7 @@
 //! of `$_GET` and `$_COOKIE`, and a `POST`'s form as the variables of `$_POST` and the files of
 //! `$_FILES`, each name read the one way PHP reads every input variable's name.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::Refusal;
 
@@ -45,6 +45,9 @@ pub struct HttpRequest {
     pub env: Vec<(Vec<u8>, Vec<u8>)>,
     /// When the request began, since the Unix epoch.
     pub time: Duration,
+    /// When its input was in hand, its body read where it has one: from here `max_input_time`
+    /// counts until the page's first line. None where the host does not time it.
+    pub input_read: Option<Instant>,
     /// Its body, as PHP's server reads it into `$_POST` and `$_FILES`: empty but for a `POST`
     /// of a form.
     pub form: Form,

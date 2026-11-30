@@ -1,0 +1,1 @@
+<?php $a = [1, 2, 3]; echo "a\n"; usort($a, fn($x, $y) => true); echo json_encode($a), "\n"; $n = 0; $b = [1, 2]; usort($b, function ($x, $y) use (&$n) { $n++; return false; }); echo json_encode($b), $n, "\n"; // refused here

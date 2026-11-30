@@ -1,0 +1,5 @@
+ArgumentCountError: password_hash() expects at least 2 arguments, 1 given in @@WHP_CORPUS@@/m9_sensitive_value.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/m9_sensitive_value.php(3): password_hash(Object(SensitiveParameterValue))
+#1 {main}
+string(3) "foo"

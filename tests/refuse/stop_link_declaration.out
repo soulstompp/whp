@@ -1,0 +1,4 @@
+
+Fatal error: Declaration of C::m(string|int &$a, $b = 'x'): ?static must be compatible with P::m(string|int &$a, $b = 'a long def...', $c = [...], ?P $d = null, $e = true, $f = -1.5): ?static in @@WHP_CORPUS@@/stop_link_declaration.php on line 7
+Stack trace:
+#0 {main}

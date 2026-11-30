@@ -1,0 +1,4 @@
+
+Fatal error: Type A&B&C is redundant as it is more restrictive than type A&B in @@WHP_CORPUS@@/stop_type_restrictive.php on line 3
+Stack trace:
+#0 {main}

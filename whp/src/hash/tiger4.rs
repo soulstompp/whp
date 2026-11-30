@@ -130,7 +130,8 @@ pub(super) struct Tiger4 {
     state: [u64; 3],
     buf: [u8; 64],
     held: usize,
-    total: u64,
+    /// The bits of the blocks taken so far.
+    passed: u64,
 }
 
 impl Default for Tiger4 {
@@ -139,15 +140,30 @@ impl Default for Tiger4 {
             state: INIT,
             buf: [0; 64],
             held: 0,
-            total: 0,
+            passed: 0,
         }
     }
 }
 
 impl Tiger4 {
+    /// The state as PHP's `HashContext` serializes it: the three words, the bits passed, the
+    /// buffer and the bytes it holds.
+    pub(super) fn kept(&self) -> ([u64; 3], u64, [u8; 64], usize) {
+        (self.state, self.passed, self.buf, self.held)
+    }
+
+    /// The state read back from what [`Tiger4::kept`] gives, `held` under 64.
+    pub(super) fn restored(state: [u64; 3], passed: u64, buf: [u8; 64], held: usize) -> Tiger4 {
+        Tiger4 {
+            state,
+            buf,
+            held,
+            passed,
+        }
+    }
+
     pub(super) fn update(&mut self, mut data: &[u8]) {
         let t = &**SBOXES;
-        self.total += data.len() as u64;
         if self.held > 0 {
             let take = (64 - self.held).min(data.len());
             self.buf[self.held..self.held + take].copy_from_slice(&data[..take]);
@@ -158,11 +174,15 @@ impl Tiger4 {
             }
             let b = self.buf;
             compress(t, &mut self.state, &b, 4);
+            self.passed = self.passed.wrapping_add(512);
+            // PHP's own buffer is set to 0 once its block is taken, which its state shows.
+            self.buf = [0; 64];
             self.held = 0;
         }
         let (blocks, rest) = data.as_chunks::<64>();
         for b in blocks {
             compress(t, &mut self.state, b, 4);
+            self.passed = self.passed.wrapping_add(512);
         }
         self.buf[..rest.len()].copy_from_slice(rest);
         self.held = rest.len();
@@ -170,7 +190,7 @@ impl Tiger4 {
 
     pub(super) fn finish(mut self) -> Vec<u8> {
         let t = &**SBOXES;
-        let bits = self.total.wrapping_mul(8);
+        let bits = self.passed.wrapping_add(self.held as u64 * 8);
         let mut tail = self.buf[..self.held].to_vec();
         tail.push(0x01);
         while tail.len() % 64 != 56 {

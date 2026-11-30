@@ -2,6 +2,6 @@
 echo "before\n";
 class A
 {
-    function m($a = 1, $b) {} // refused here
+    function m($a = 1, $b) {}
 }
 echo "after\n";

@@ -1,0 +1,4 @@
+before
+
+Deprecated: ini_set(): assert.callback INI setting is deprecated in @@WHP_CORPUS@@/set_assert_callback.php on line 3
+after

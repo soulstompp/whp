@@ -1,0 +1,4 @@
+
+Fatal error: Defining a custom assert() function is not allowed, as the function has special semantics in @@WHP_CORPUS@@/a_declared.php on line 5
+Stack trace:
+#0 {main}

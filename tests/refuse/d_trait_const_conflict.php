@@ -4,7 +4,7 @@ trait T
 {
     const X = 1;
 }
-class C // refused here
+class C
 {
     use T;
     const X = 2;

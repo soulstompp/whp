@@ -1,0 +1,4 @@
+before
+#0 [internal function]: E->__clone()
+#1 @@WHP_CORPUS@@/clone_with_throw.php(12): clone(Object(E), Array)
+#2 {main}

@@ -29,7 +29,8 @@ Each page in `pages/` writes its rows one line a row, a tab between values: firs
 of the statement's columns. `throws.php` writes what the catalogue throws instead.
 
 The same pages run on PHP's own binary with PDO's PostgreSQL driver: there `Whp\Sqlc\prepare()`
-is the plain PHP of `php/sqlc_twin.php`, which reads the composed statements committed here.
+is the plain PHP of whp's twin, `php/sqlc.php` at the root of this repository, which
+`php/sqlc.php` here points at the composed statements committed beside it.
 
 ## The composed statements
 

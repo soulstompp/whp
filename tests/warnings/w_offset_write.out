@@ -1,0 +1,87 @@
+
+Warning: Illegal string offset -4 in @@WHP_CORPUS@@/w_offset_write.php on line 2
+NULL
+string(3) "abc"
+
+Warning: Only the first byte will be assigned to the string offset in @@WHP_CORPUS@@/w_offset_write.php on line 3
+string(1) "x"
+string(3) "xbc"
+
+Warning: Illegal string offset "1a" in @@WHP_CORPUS@@/w_offset_write.php on line 4
+string(1) "x"
+string(3) "axc"
+
+Warning: Illegal string offset "9a" in @@WHP_CORPUS@@/w_offset_write.php on line 5
+string(1) "x"
+string(10) "abc      x"
+
+Warning: String offset cast occurred in @@WHP_CORPUS@@/w_offset_write.php on line 6
+string(1) "x"
+string(3) "axc"
+
+Warning: String offset cast occurred in @@WHP_CORPUS@@/w_offset_write.php on line 7
+string(1) "x"
+string(3) "xbc"
+
+Warning: String offset cast occurred in @@WHP_CORPUS@@/w_offset_write.php on line 8
+string(1) "x"
+string(3) "xbc"
+
+Warning: Illegal string offset -4 in @@WHP_CORPUS@@/w_offset_write.php on line 9
+NULL
+string(3) "abc"
+
+Warning: Illegal string offset "-9a" in @@WHP_CORPUS@@/w_offset_write.php on line 10
+
+Warning: Illegal string offset -9 in @@WHP_CORPUS@@/w_offset_write.php on line 10
+NULL
+string(3) "abc"
+
+Warning: String offset cast occurred in @@WHP_CORPUS@@/w_offset_write.php on line 11
+
+Warning: Only the first byte will be assigned to the string offset in @@WHP_CORPUS@@/w_offset_write.php on line 11
+string(1) "x"
+string(3) "axc"
+
+Warning: Only the first byte will be assigned to the string offset in @@WHP_CORPUS@@/w_offset_write.php on line 12
+string(1) "x"
+string(7) "abc   x"
+
+Warning: Only the first byte will be assigned to the string offset in @@WHP_CORPUS@@/w_offset_write.php on line 13
+string(1) "1"
+string(3) "a1c"
+
+Warning: Only the first byte will be assigned to the string offset in @@WHP_CORPUS@@/w_offset_write.php on line 14
+string(1) "4"
+string(3) "a4c"
+
+Warning: String offset cast occurred in @@WHP_CORPUS@@/w_offset_write.php on line 15
+string(1) "x"
+string(3) "abx"
+
+Warning: Illegal string offset " 1x" in @@WHP_CORPUS@@/w_offset_write.php on line 16
+string(1) "x"
+string(3) "axc"
+
+Warning: Array to string conversion in @@WHP_CORPUS@@/w_offset_write.php on line 17
+
+Warning: Only the first byte will be assigned to the string offset in @@WHP_CORPUS@@/w_offset_write.php on line 17
+string(1) "A"
+string(3) "aAc"
+
+Warning: Illegal string offset -4 in @@WHP_CORPUS@@/w_offset_write.php on line 18
+NULL
+string(3) "abc"
+
+Warning: Illegal string offset -4 in @@WHP_CORPUS@@/w_offset_write.php on line 19
+NULL
+string(3) "abc"
+
+Warning: Illegal string offset -4 in @@WHP_CORPUS@@/w_offset_write.php on line 20
+
+Warning: Only the first byte will be assigned to the string offset in @@WHP_CORPUS@@/w_offset_write.php on line 20
+string(3) "ybc"
+
+Warning: Illegal string offset "1x" in @@WHP_CORPUS@@/w_offset_write.php on line 21
+string(3) "aqc"
+end

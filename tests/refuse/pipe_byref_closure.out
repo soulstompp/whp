@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: {closure:@@WHP_CORPUS@@/pipe_byref_closure.php:1}(): Argument #1 ($x) could not be passed by reference in @@WHP_CORPUS@@/pipe_byref_closure.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/pipe_byref_closure.php on line 1

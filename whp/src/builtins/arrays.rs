@@ -162,19 +162,15 @@ fn arrays(args: &[Value], least: usize, name: &str, line: u32) -> Result<Vec<Arr
 
 /// The key a value becomes where PHP writes it as a string and keys an array by it, as
 /// `array_combine`, `array_fill_keys` and the like do: an int stays an int, and anything else is
-/// its string, a decimal int string becoming that int. An array PHP warns about; an object with
-/// `__toString` whp does not call here; any other object PHP throws for.
-fn string_key(b: &mut Blocks, v: Value, name: &str, line: u32) -> Result<Key, Refusal> {
+/// its string, a decimal int string becoming that int, an array `Array` with PHP's warning. An
+/// object with `__toString` whp does not call here; any other object PHP throws for.
+fn string_key(b: &mut Blocks, v: Value, line: u32) -> Result<Key, Refusal> {
     match v {
         Value::Int(i) => Ok(Key::Int(i)),
         Value::Str(s) => Ok(match int_key(b.bytes(s)) {
             Some(i) => Key::Int(i),
             None => Key::Str(s),
         }),
-        Value::Array(_) => Err(Refusal::at(
-            format!("{name}() given an array as a key, which PHP warns about"),
-            line,
-        )),
         Value::Object(o) if stringable(b, o) => Err(Refusal::at(UNCALLED_TO_STRING, line)),
         Value::Object(o) => Err(not_a_string(b, o, line)),
         v => {
@@ -392,7 +388,7 @@ pub(super) fn array_fill_keys(
     let keys = array_arg(args[0], "array_fill_keys", line)?;
     let mut ks = Vec::new();
     for (_, v) in b.entries(keys) {
-        ks.push(string_key(b, v, "array_fill_keys", line)?);
+        ks.push(string_key(b, v, line)?);
     }
     let mut m = Making::default();
     for k in ks {
@@ -421,7 +417,7 @@ pub(super) fn array_combine(
     }
     let mut ks = Vec::new();
     for (_, v) in b.entries(keys) {
-        ks.push(string_key(b, v, "array_combine", line)?);
+        ks.push(string_key(b, v, line)?);
     }
     let mut m = Making::default();
     for (k, (_, s)) in ks.into_iter().zip(b.slots(values)) {
@@ -855,6 +851,7 @@ pub(super) fn array_merge(
     line: u32,
 ) -> Result<Value, Refusal> {
     let all = arrays(args, 0, "array_merge", line)?;
+    let total = merged_total(b, &all, line)?;
     let maybe = match merged_as_is(b, &all, "array_merge", line)? {
         Merged::Itself(one) => {
             b.share(Value::Array(one));
@@ -862,6 +859,8 @@ pub(super) fn array_merge(
         }
         Merged::New(maybe) => maybe,
     };
+    // PHP makes room for every element given before it merges them.
+    b.array_fits_now(total, args, line)?;
     let mut m = Making::default();
     for a in all {
         for (k, s) in b.slots(a) {
@@ -876,6 +875,24 @@ pub(super) fn array_merge(
         b.held_as(new, one);
     }
     Ok(Value::Array(new))
+}
+
+/// The most elements the merges take from the arrays they are given, all told, before PHP
+/// throws.
+const MERGED_MOST: u64 = 1 << 30;
+
+/// How many elements the arrays a merge is given hold, all told: PHP throws where it reaches
+/// `MERGED_MOST`, before it merges any.
+fn merged_total(b: &Blocks, all: &[ArrayRef], line: u32) -> Result<u64, Refusal> {
+    let total = all.iter().map(|&a| b.len(a) as u64).sum::<u64>();
+    if total >= MERGED_MOST {
+        return Err(Refusal::throws(
+            b"Error",
+            format!("The total number of elements must be lower than {MERGED_MOST}"),
+            line,
+        ));
+    }
+    Ok(total)
 }
 
 /// What PHP gives back of the arrays a merge is given: one of them itself, or a new array, which
@@ -963,6 +980,7 @@ pub(super) fn array_merge_recursive(
     line: u32,
 ) -> Result<Value, Refusal> {
     let all = arrays(args, 0, "array_merge_recursive", line)?;
+    let total = merged_total(b, &all, line)?;
     let maybe = match merged_as_is(b, &all, "array_merge_recursive", line)? {
         Merged::Itself(one) => {
             b.share(Value::Array(one));
@@ -970,6 +988,8 @@ pub(super) fn array_merge_recursive(
         }
         Merged::New(maybe) => maybe,
     };
+    // The merged array holds every element given, or arrays holding them.
+    b.array_fits_now(total, args, line)?;
     let new = b.new_array(b.current_block());
     let mut path = Vec::new();
     for a in all {
@@ -1248,6 +1268,7 @@ pub(super) fn array_unique(
             }
             let mut order: Vec<usize> = (0..values.len()).collect();
             let mut failed = None;
+            let noted = b.noted_len();
             order.sort_by(|&i, &j| match compare(b, values[i], values[j], line) {
                 Ok(Some(o)) => o,
                 Ok(None) => {
@@ -1261,6 +1282,11 @@ pub(super) fn array_unique(
             });
             if let Some(e) = failed {
                 return Err(e);
+            }
+            // What a comparison raised hangs on which pairs PHP's own algorithm compares.
+            if b.noted_len() != noted {
+                b.unnote(noted);
+                return Err(Refusal::at(OWN_ALGORITHM, line));
             }
             let mut keep = Vec::new();
             let mut run: Option<usize> = None;
@@ -1493,7 +1519,7 @@ fn range_ints(b: &mut Blocks, s: i64, e: i64, step: i64, line: u32) -> Result<Va
         return Err(range_error(SPANNED, line));
     }
     let calc = span / step;
-    if calc >= PHP_RANGES {
+    if calc.saturating_add(1) >= PHP_RANGES {
         let by = calc.wrapping_add(1).wrapping_sub(PHP_RANGES);
         return Err(range_error(
             format!(

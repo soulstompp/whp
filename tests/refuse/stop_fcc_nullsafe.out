@@ -1,0 +1,4 @@
+
+Fatal error: Cannot combine nullsafe operator with Closure creation in @@WHP_CORPUS@@/stop_fcc_nullsafe.php on line 4
+Stack trace:
+#0 {main}

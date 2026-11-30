@@ -164,6 +164,14 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
     }
 
+    /// Whether PHP's server's output buffer may hold some of the page, unsent: under
+    /// `output_buffering`, once any of it is written.
+    pub(super) fn buffer_may_hold(&self) -> bool {
+        self.is_served()
+            && self.process().quantity(b"output_buffering").unwrap_or(0) > 0
+            && self.out_bytes > 0
+    }
+
     /// Whether PHP's server has sent the response's head by now: once any of the page has gone
     /// out, or under `output_buffering` once the bytes its buffer holds reach the buffer's size,
     /// and never while one of no size holds them.
@@ -200,8 +208,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// The entry page begins: the superglobals it names are made, its names join the request's,
-    /// and its declarations are made, as PHP compiles it, after the page `auto_prepend_file`
-    /// names where there is one.
+    /// what PHP said as it compiled it is raised, and its declarations are made, as PHP compiles
+    /// it, after the page `auto_prepend_file` names where there is one.
     pub(super) fn entry_begins(&mut self) -> Result<(), Refusal> {
         let entry = self.frames[0].page;
         self.superglobals_of(entry);
@@ -211,7 +219,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.blocks
             .list_globals(entry.main.vars.iter().map(|&n| &*entry.names[n as usize]));
         self.opcache_begins(entry, true)?;
-        self.declare(entry, 0, 0)
+        self.compiled_says(entry, 0)
+            .and_then(|()| self.declare(entry, 0, 0))
             .map_err(|r| r.in_file(&entry.path))
     }
 
@@ -250,6 +259,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.included.insert(&page.path);
         self.runs += 1;
         self.opcache_begins(page, false)?;
+        self.included_says(page, 0).map_err(|r| r.in_file(&page.path))?;
         self.declare(page, self.runs, 0)?;
         let (base, walks) = (self.stack.len(), self.walks.len());
         self.frames.push(Frame {
@@ -266,6 +276,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             kept: None,
             unwinding: false,
             unwound: false,
+            returning: false,
             inner: Inner::No,
             class: None,
             called: None,
@@ -302,10 +313,34 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.blocks.charset = self.setting(b"default_charset").unwrap_or_default().to_vec();
         self.html_errors = self.setting_on(b"html_errors");
         self.memory_limit_read();
+        // A PCRE limit below PHP's default is one a match may reach, as PCRE counts it.
+        let lowered = |name: &[u8]| {
+            let default = ini::setting(name)
+                .and_then(|s| s.default())
+                .and_then(ini::quantity)
+                .expect("a PCRE limit's default");
+            ini::quantity(self.setting(name).unwrap_or_default()).is_none_or(|n| n < default)
+        };
+        self.blocks.pcre_lowered = if lowered(b"pcre.backtrack_limit") {
+            Some("pcre.backtrack_limit")
+        } else if lowered(b"pcre.recursion_limit") {
+            Some("pcre.recursion_limit")
+        } else {
+            None
+        };
+    }
+
+    /// The base's setting `name` set to `value` for the request, as `assert_options()` sets it:
+    /// with no answer of `ini_set`'s.
+    pub(super) fn set_for_request(&mut self, name: &[u8], value: Vec<u8>) {
+        let i = ini::index_of(name).expect("a setting of the base");
+        self.local.insert(i, Some(value));
+        self.blocks.memory_settings_changed();
+        self.settings_read();
     }
 
     /// A page's string of `bytes`.
-    fn string(&mut self, bytes: &[u8]) -> Value {
+    pub(super) fn string(&mut self, bytes: &[u8]) -> Value {
         let d = self.blocks.current_block();
         Value::Str(self.blocks.adopt(d, bytes.to_vec()))
     }
@@ -374,7 +409,30 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             self.settings_read();
             return Ok(self.string(&current.unwrap_or_default()));
         }
-        let answer = ini::set_answer(s, self.process().way(), &value, current.as_deref());
+        // `zend.assertions` is changed to or from a value below 0, which compiles assertions out,
+        // only by the process's files and flags.
+        let (new, old) = (
+            ini::leading_int(&value),
+            ini::leading_int(current.as_deref().unwrap_or_default()),
+        );
+        if s.name() == "zend.assertions" && (new < 0 || old < 0) && new != old {
+            self.raise_error(
+                errors::E_WARNING,
+                b"zend.assertions may be completely enabled or disabled only in php.ini",
+                line,
+            )?;
+            return Ok(Value::Bool(false));
+        }
+        // An `assert.*` setting set to mean other than its default, PHP deprecates, and takes.
+        let deprecated = ini::assert_deprecated(s.name(), &value);
+        if deprecated {
+            let said = format!("{f}(): {} INI setting is deprecated", s.name());
+            self.raise_error(errors::E_DEPRECATED, said.as_bytes(), line)?;
+        }
+        let answer = match ini::set_answer(s, self.process().way(), &value, current.as_deref()) {
+            SetAnswer::Warns | SetAnswer::Unread if deprecated => SetAnswer::Takes,
+            answer => answer,
+        };
         match answer {
             SetAnswer::False => return Ok(Value::Bool(false)),
             SetAnswer::Warns => {

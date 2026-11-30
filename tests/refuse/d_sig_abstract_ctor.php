@@ -6,6 +6,6 @@ abstract class A
 }
 class B extends A
 {
-    function __construct($a, $b) {} // refused here
+    function __construct($a, $b) {}
 }
 echo "after\n";

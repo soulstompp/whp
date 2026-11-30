@@ -106,7 +106,7 @@ pub(super) struct GenRun {
 /// What a generator resumed is given: nothing, to begin; null, for the `yield` it stopped at; a
 /// value sent; a throwable thrown in; the return value of the generator it delegated to; or its
 /// close.
-enum Input {
+pub(super) enum Input {
     Start,
     Next,
     Send(Value),
@@ -166,7 +166,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// The value a generator gives as what it yielded last, through the generators it delegates
     /// to: its slot `n`, the value or the key.
-    fn yielded(&self, o: ObjRef, n: u32) -> Value {
+    pub(super) fn yielded(&self, o: ObjRef, n: u32) -> Value {
         let mut at = o;
         loop {
             match self.blocks.generator_slot(at, DELEGATE) {
@@ -194,12 +194,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.stack.push(v);
     }
 
-    fn finished(&self, o: ObjRef) -> bool {
+    pub(super) fn finished(&self, o: ObjRef) -> bool {
         self.blocks.generator(o).is_none_or(|g| g.state == State::Finished)
     }
 
     /// What the frame under generator `o` wants, once it has stopped or ended, given it.
-    fn answer(&mut self, r: GenRun, line: u32) -> Result<(), Refusal> {
+    pub(super) fn answer(&mut self, r: GenRun, line: u32) -> Result<(), Refusal> {
         let o = r.obj;
         match r.want {
             Want::Current => {
@@ -278,6 +278,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 collected: false,
             };
             return self.answer(r, line);
+        }
+        // A `Whp\` function's generator runs its own step.
+        if self.blocks.is_native(o) {
+            return self.native_resume(o, input, want, via, line);
         }
         // The chain of generators delegated to, down to the one that runs.
         let mut path = vec![o];
@@ -441,7 +445,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// The machine's holds on generator frame `r`'s generator and its method's argument go.
-    fn release_run(&mut self, r: &GenRun) {
+    pub(super) fn release_run(&mut self, r: &GenRun) {
         if let Some((_, Some(v))) = r.via {
             self.blocks.release_temp(v);
         }
@@ -518,11 +522,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         // then (after the variables) the arguments of the calls under way, what the loops walk,
         // the outermost first, the other operands, and what the `finally`s running keep.
         let walk_slots = |w: &Walk| -> Vec<Slot> {
-            let mut out = vec![match (w.cell, w.on) {
-                (Some(c), _) => Slot::Ref(c),
-                (None, On::Array(a)) => Slot::Val(Value::Array(a)),
-                (None, On::Object(o, _) | On::Iter(o)) => Slot::Val(Value::Object(o)),
-            }];
+            let mut out: Vec<Slot> = match (w.cell, w.on) {
+                (Some(c), _) => vec![Slot::Ref(c)],
+                (None, On::Array(a)) => vec![Slot::Val(Value::Array(a))],
+                (None, On::Object(o, _) | On::Iter(o)) => vec![Slot::Val(Value::Object(o))],
+                (None, On::Nothing) => Vec::new(),
+            };
             out.extend(w.aggregate.map(Slot::Val));
             out.extend(w.keeper.map(|k| Slot::Val(Value::Object(k))));
             out
@@ -665,6 +670,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 "Cannot yield from finally in a force-closed generator",
                 line,
             ));
+        }
+        if let Value::Object(i) = v
+            && self.blocks.is_native(i)
+        {
+            self.blocks.release_temp(v);
+            return Err(Refusal::at(super::lazy::DELEGATED, line));
         }
         if let Value::Object(i) = v
             && self.blocks.generator(i).is_some()
@@ -1002,7 +1013,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// reference.
     pub(super) fn generator_by_ref(&self, o: ObjRef, line: u32) -> Result<(), Refusal> {
         let g = self.blocks.generator(o).expect("a generator");
-        if !g.func.yields_ref {
+        if !g.code.is_some_and(|(_, func)| func.yields_ref) {
             return Err(Refusal::throws(
                 b"Exception",
                 "You can only iterate a generator by-reference if it declared that it yields by-reference",
@@ -1041,19 +1052,26 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 _ => {}
             }
         }
+        out.extend(self.native_roots());
         out
     }
 
-    /// Whether a throwable made now would be made inside a generator a built-in walks, whose
+    /// Whether a throwable made now would be made inside a generator a spread walks, whose
     /// trace whp does not give.
     pub(super) fn inside_collected(&self) -> bool {
         self.frames.iter().any(|f| f.generating.is_some_and(|g| g.collected))
+            && self
+                .drives
+                .iter()
+                .any(|d| d.spreading() && d.base < self.frames.len())
     }
 
     /// What `var_dump` and `print_r` show of generator `o`: the function it runs.
     pub(super) fn generator_shown(&mut self, o: ObjRef, line: u32) -> Result<ArrayRef, Refusal> {
         let g = self.blocks.generator(o).expect("a generator");
-        let func = g.func;
+        let Some((_, func)) = g.code else {
+            return Err(Refusal::at(super::lazy::PRINTED, line));
+        };
         let name: Vec<u8> = match &func.class {
             Some(c) if func.closure.is_none() => [&c[..], b"::", &func.name[..]].concat(),
             _ => func.name.to_vec(),

@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: sort(): Argument #1 ($array) could not be passed by reference in @@WHP_CORPUS@@/pipe_byref_builtin.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/pipe_byref_builtin.php on line 1

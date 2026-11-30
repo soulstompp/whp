@@ -1,0 +1,10 @@
+callStatic x
+call zap
+call zip
+Error: Cannot call abstract method Foo::BAR()
+Error: Cannot call abstract method I::BAR()
+
+Fatal error: Uncaught Error: Cannot call abstract method Foo::bar() in @@WHP_CORPUS@@/m9_callstatic_abstract.php:30
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/m9_callstatic_abstract.php on line 30

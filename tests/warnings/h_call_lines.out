@@ -1,0 +1,28 @@
+ErrorException: Undefined variable $u1 line 12
+  h@12
+ErrorException: Undefined variable $u2 line 18
+  h@18
+ErrorException: Undefined variable $u3 line 20
+  h@20
+ErrorException: Undefined variable $u4 line 25
+  h@25
+ErrorException: Undefined variable $u5 line 29
+  h@29
+  inner@31
+handled 33: Undefined variable $u6
+TypeError: in_array(): Argument #2 ($haystack) must be of type array, null given line 33
+TypeError: in_array(): Argument #2 ($haystack) must be of type array, null given line 38
+  in_array@38
+handled 42: Undefined variable $u7
+TypeError: implode(): If argument #1 ($separator) is of type string, argument #2 ($array) must be of type array, null given line 42
+handled 46: Undefined variable $u8
+TypeError: implode(): If argument #1 ($separator) is of type string, argument #2 ($array) must be of type array, null given line 46
+  deeper@47
+handled 50: Undefined variable $u9
+TypeError: array_key_exists(): Argument #2 ($array) must be of type array, null given line 50
+handled 52: Undefined variable $u10
+
+Fatal error: Uncaught TypeError: implode(): If argument #1 ($separator) is of type string, argument #2 ($array) must be of type array, null given in @@WHP_CORPUS@@/h_call_lines.php:52
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/h_call_lines.php on line 52

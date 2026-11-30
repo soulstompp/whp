@@ -22,6 +22,11 @@ pub(super) const NOT_ITS_TYPE: &str = "a value a typed property does not take, a
 pub(super) const GUARDED_REF: &str =
     "a reference to a static typed, class-typed or asymmetric property";
 
+/// What a reference meets to a `readonly` property that holds an object, which PHP gives a copy
+/// of the property's value, leaving the property as it is.
+const READONLY_OBJECT_REF: &str =
+    "a reference to a readonly property holding an object, which PHP makes to a copy";
+
 /// How a write reaches a property.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Reach {
@@ -89,6 +94,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let Some(g) = self.guard(at) else {
             return Ok(());
         };
+        if g.readonly && matches!(self.value_at(at), Some(Value::Object(_))) {
+            return Err(Refusal::at(READONLY_OBJECT_REF, line));
+        }
         if g.readonly {
             let mut m = b"Cannot indirectly modify readonly property ".to_vec();
             m.extend_from_slice(&self.prop_shown(at));
@@ -201,6 +209,42 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.blocks.fit_for(at, v, line)
     }
 
+    /// `v`, with the caller's holder of it, which `__get` of `class` returned for the typed
+    /// property at place `at`, which `unset` reached: converted to the property's type, in the
+    /// mode of the code that read it, or what PHP throws where the type does not take it.
+    pub(super) fn got_typed(
+        &mut self,
+        class: &'static Class,
+        at: u32,
+        v: Value,
+        line: u32,
+    ) -> Result<Value, Refusal> {
+        let info = &class.info[at as usize];
+        let Some(ty) = info.ty.as_ref() else {
+            return Ok(v);
+        };
+        let strict = self.strict_here();
+        let home = self.blocks.current_block();
+        match self.fit(ty, v, home, strict, line) {
+            Err(r) if r.what == NOT_ITS_TYPE => {
+                let getter = class.method(b"__get").expect("a class with __get");
+                let owner = self.declared_class(&getter.owner).map_or(&getter.owner, |c| &c.name);
+                let mut m = b"Value of type ".to_vec();
+                m.extend_from_slice(&value_shown(&self.blocks, v));
+                m.extend_from_slice(b" returned from ");
+                m.extend_from_slice(&members::member(owner, b"::", &getter.name));
+                m.extend_from_slice(b"() must be compatible with unset property ");
+                let prop = &class.props[at as usize];
+                m.extend_from_slice(&members::member(&info.owner_name, b"::$", prop));
+                m.extend_from_slice(b" of type ");
+                m.extend_from_slice(&ty.shown);
+                self.blocks.release_temp(v);
+                Err(Refusal::throws(TYPE_ERROR, m, line))
+            }
+            r => r,
+        }
+    }
+
     /// Whether the code running is in strict mode: its file declares `strict_types=1`.
     pub(super) fn strict_here(&self) -> bool {
         self.frames.last().is_some_and(|f| f.page.strict)
@@ -253,8 +297,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// `v` as a property of type `t` takes it, written from code in strict mode where `strict`,
     /// a string it makes made in block `home`: as the type table converts it, a value the type
-    /// does not take refused as [`NOT_ITS_TYPE`], and what PHP deprecates or warns about refused
-    /// by name.
+    /// does not take refused as [`NOT_ITS_TYPE`], and what PHP deprecates or warns about raised
+    /// on `line`.
     pub(super) fn fit(
         &mut self,
         t: &PropType,
@@ -263,7 +307,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         strict: bool,
         line: u32,
     ) -> Result<Value, Refusal> {
-        match self.take(&t.set, v, strict, home) {
+        match self.take(&t.set, v, (strict, home), line) {
             Fit::Kept => Ok(v),
             Fit::Takes(new) => Ok(new),
             Fit::Refused => Err(Refusal::at(NOT_ITS_TYPE, line)),
@@ -283,7 +327,7 @@ pub(crate) fn fit_value(
     line: u32,
     other: &dyn Fn(&Blocks, &types::Declared, Value) -> Other,
 ) -> Result<Value, Refusal> {
-    match types::convert(b, &t.set, v, strict, home, other) {
+    match types::convert(b, &t.set, v, (strict, home), other, line) {
         Fit::Kept => Ok(v),
         Fit::Takes(new) => Ok(new),
         Fit::Refused => Err(Refusal::at(NOT_ITS_TYPE, line)),
@@ -302,7 +346,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         line: u32,
     ) -> Result<Value, Refusal> {
         let other = self.others();
-        match types::decide(&self.blocks, &t.set, v, true, &other) {
+        match types::decide(&self.blocks, &t.set, v, true, &other, line) {
             types::Decided::Kept => Ok(v),
             types::Decided::Takes(new) => Ok(new),
             _ => Err(misfit(&self.blocks, b"class constant", named, t, v, line)),

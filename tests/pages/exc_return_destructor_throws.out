@@ -1,0 +1,34 @@
+dtor A
+exception2
+string(4) "late"
+dtor A
+c 1
+after 1
+dtor A
+c 2
+after 2
+string(3) "end"
+dtor A
+c3
+int(6)
+dtor A
+c4
+loop4
+end4
+f5
+dtor inner
+dtor subject
+dtor outer
+string(2) "r5"
+dtor i6
+dtor s6
+dtor o6
+string(2) "r6"
+dtor A
+c7
+int(4)
+int(1)
+dtor A
+cg
+int(9)
+end

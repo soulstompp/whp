@@ -1,0 +1,7 @@
+in handler
+
+Fatal error: Uncaught LogicException: again in @@WHP_CORPUS@@/cb_handler_throws.php:2
+Stack trace:
+#0 [internal function]: {closure:@@WHP_CORPUS@@/cb_handler_throws.php:2}(Object(Exception))
+#1 {main}
+  thrown in @@WHP_CORPUS@@/cb_handler_throws.php on line 2

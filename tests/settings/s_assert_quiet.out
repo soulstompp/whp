@@ -1,0 +1,12 @@
+
+Deprecated: PHP Startup: assert.warning INI setting is deprecated in Unknown on line 0
+
+Deprecated: PHP Startup: assert.exception INI setting is deprecated in Unknown on line 0
+f(0)
+bool(false)
+f(0)
+bool(false)
+f(1)
+bool(true)
+NULL
+end

@@ -1,2 +1,2 @@
 <?php
-$a = ['k' => true]; $a['k']++; // refused here
+$a = ['k' => true]; $a['k']++;

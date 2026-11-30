@@ -36,10 +36,10 @@ mod collect;
 mod generators;
 pub(crate) mod memory;
 
-pub use closures::{Closure, Target};
-pub use generators::{CLOSURE as GEN_CLOSURE, DELEGATE, KEY, RETURN, State, VALUE};
+pub use closures::{Closure, Lazy, Target};
+pub use generators::{CLOSURE as GEN_CLOSURE, DELEGATE, FIXED as GEN_FIXED, KEY, RETURN, State, VALUE};
 pub use collect::{CYCLE_COLLECTION, Held, Kept};
-pub(crate) use memory::{CHUNK, GUARD, compiled as compiled_memory, frame as frame_memory};
+pub(crate) use memory::{CHUNK, GUARD, Made, compiled as compiled_memory, frame as frame_memory};
 
 use crate::Refusal;
 use crate::compile::Class;
@@ -224,6 +224,13 @@ pub struct Array {
     /// PHP shares the array with a holder whp copied it apart for, so PHP may copy it before a
     /// write that whp makes in place.
     twin: bool,
+    /// An int key was written past the next one, so PHP may hold empty places whp does not.
+    skipped: bool,
+    /// PHP may hold the elements in places other than whp's entries, empty ones among them:
+    /// an element was added after empty places at the end, which PHP drops; or to an array
+    /// with empty places once its first room was used, which PHP may move together; or the
+    /// array was copied from a list with empty places, which PHP may keep.
+    unplaced: bool,
     /// How PHP holds it, for its buffer of possible cycles.
     held: Held,
 }
@@ -270,8 +277,16 @@ impl Array {
             keyed: false,
             used: 0,
             twin: false,
+            skipped: false,
+            unplaced: false,
             held: Held::Own,
         }
+    }
+
+    /// Whether an empty place lies between two of its elements.
+    fn holes_inside(&self) -> bool {
+        let end = self.entries.iter().rposition(|e| e.is_some()).map_or(0, |p| p + 1);
+        self.entries[..end].iter().any(|e| e.is_none())
     }
 
     /// Whether the pointer is off the array, past its last entry.
@@ -312,6 +327,9 @@ impl Array {
         new.keyed = self.keyed;
         new.used = self.used.max(new.entries.len());
         new.twin = self.twin && !apart;
+        new.skipped = self.skipped;
+        // A copy of a list keeps the empty places PHP holds, which whp's copy drops.
+        new.unplaced = self.unplaced || (!self.keyed && self.holes_inside());
     }
 
     /// The bytes the array holds beyond its own place in its block.
@@ -324,6 +342,11 @@ impl Array {
     /// Appends an entry whose key the array does not hold.
     fn append(&mut self, hash: u64, key: Key, slot: Slot) {
         let pos = self.entries.len();
+        if self.entries.last().is_some_and(|e| e.is_none())
+            || (pos >= FIRST_ROOM && self.len < pos)
+        {
+            self.unplaced = true;
+        }
         self.entries.push(Some((key, slot)));
         self.hashes.push(hash);
         let Array { index, hashes, .. } = self;
@@ -644,6 +667,8 @@ struct Block {
     rooted: u32,
     /// The bytes the block holds.
     held: usize,
+    /// What the count of PHP's memory holds for the block's strings and arrays.
+    counted: u64,
 }
 
 impl Block {
@@ -664,6 +689,7 @@ impl Block {
             named: Vec::new(),
             rooted: 0,
             held: 0,
+            counted: 0,
         }
     }
 
@@ -873,6 +899,9 @@ pub struct Blocks {
     objects: Vec<Object>,
     /// The places of the objects freed, the last freed taken first.
     free_objects: Vec<u32>,
+    /// Whether a new object takes a new place, past every other, and never a freed one: from
+    /// when the request's end runs the destructors of the objects left, by place.
+    new_places_only: bool,
     /// The bytes the objects' declared properties take.
     prop_bytes: usize,
     /// Whether the request has made an object.
@@ -922,8 +951,8 @@ pub struct Blocks {
     listed: HashSet<Box<[u8]>>,
     /// Whether the request's end has stopped running destructors: none falls due after it.
     destructors_stopped: bool,
-    /// The typed properties unset after they were written, by object and place: PHP calls an
-    /// object's `__get` and its kin for those, and not for one never written.
+    /// The typed properties `unset` has reached, by object and place: PHP calls an object's
+    /// `__get` and its kin for those, and not for one left uninitialized from its declaration.
     cleared: Vec<(ObjRef, u32)>,
     /// The typed properties that hold a reference, each with its cell: a write through the cell
     /// is one each property's type must take.
@@ -938,6 +967,9 @@ pub struct Blocks {
     /// The request's `default_charset`, as the machine last set it: the charset a string function
     /// given none reads its bytes in.
     pub charset: Vec<u8>,
+    /// The PCRE limit the request has set below PHP's default, as the machine last read them:
+    /// `pcre.backtrack_limit` or `pcre.recursion_limit`, which a match may then reach.
+    pub pcre_lowered: Option<&'static str>,
     /// What `__debugInfo` gave for each argument of the `var_dump` or `print_r` about to run, by
     /// position: none for an argument with no `__debugInfo`.
     debug: Vec<Option<ArrayRef>>,
@@ -974,7 +1006,22 @@ pub struct Blocks {
     /// What each generator is, by its object's place: freed with the object, and its block with
     /// it.
     generators: HashMap<u32, generators::Generator>,
+    /// What a conversion met on the way that PHP raises a message for, in order, until the
+    /// machine raises it through the request.
+    noted: std::cell::RefCell<Vec<Noted>>,
 }
+
+/// A message a conversion meets: PHP's level and text, and the line it is raised on.
+#[derive(Debug, Clone)]
+pub struct Noted {
+    pub level: i64,
+    pub text: Vec<u8>,
+    pub line: u32,
+}
+
+/// The levels a conversion's message is raised at.
+pub const E_WARNING: i64 = 2;
+pub const E_DEPRECATED: i64 = 8192;
 
 /// The seed the places are drawn from: `WHP_SCRAMBLE_SEED` as the build was given it, in decimal,
 /// or a fixed one.
@@ -1054,6 +1101,7 @@ impl Blocks {
             statics: Vec::new(),
             objects: Vec::new(),
             free_objects: Vec::new(),
+            new_places_only: false,
             prop_bytes: 0,
             made_object: false,
             sweeping: false,
@@ -1081,6 +1129,7 @@ impl Blocks {
             precision: crate::print::PRECISION,
             serialize_precision: crate::print::SERIALIZE_PRECISION,
             charset: b"UTF-8".to_vec(),
+            pcre_lowered: None,
             debug: Vec::new(),
             states: HashMap::new(),
             lent: HashMap::new(),
@@ -1095,7 +1144,38 @@ impl Blocks {
             shown: HashMap::new(),
             mem: memory::Memory::default(),
             generators: HashMap::new(),
+            noted: std::cell::RefCell::new(Vec::new()),
         }
+    }
+
+    /// A conversion meets what PHP raises a message of `level` and `text` for, on `line`.
+    pub fn note(&self, level: i64, text: impl Into<Vec<u8>>, line: u32) {
+        self.noted.borrow_mut().push(Noted {
+            level,
+            text: text.into(),
+            line,
+        });
+    }
+
+    /// The messages the conversions met since the last time, in order.
+    pub fn take_noted(&mut self) -> Vec<Noted> {
+        std::mem::take(self.noted.get_mut())
+    }
+
+    /// How many messages are noted and not yet raised.
+    pub fn noted_len(&self) -> usize {
+        self.noted.borrow().len()
+    }
+
+    /// The levels of the messages noted past the first `from`, together.
+    pub fn noted_levels(&self, from: usize) -> i64 {
+        self.noted.borrow().iter().skip(from).fold(0, |l, n| l | n.level)
+    }
+
+    /// Takes back what was noted past the first `keep`: what a conversion tried and did not go
+    /// through with.
+    pub fn unnote(&self, keep: usize) {
+        self.noted.borrow_mut().truncate(keep);
     }
 
     /// The request's own Mt19937.
@@ -1147,6 +1227,11 @@ impl Blocks {
     pub fn has_state(&self, o: ObjRef) -> bool {
         self.object(o);
         self.states.contains_key(&o.index)
+    }
+
+    /// Whether any object the request holds has Rust state.
+    pub fn has_states(&self) -> bool {
+        !self.states.is_empty()
     }
 
     /// The error the last `json_encode` left: 0 where it had none.
@@ -1347,6 +1432,7 @@ impl Blocks {
                 }
             }
         }
+        self.block_counted_goes(d);
         self.block_goes(d);
         let place = self.list.pop().expect("a call's block");
         // The closure whose outermost call this was ranks past every call again.
@@ -1652,7 +1738,7 @@ impl Blocks {
                 let len = sp.len as usize;
                 let (to, at) = self.reserve(h, len);
                 self.append(h, to, &Piece::Str(s));
-                self.made_string(len);
+                self.made_string(h, len);
                 self.span(h, to, at, len)
             }
             Str::Made(sp) => {
@@ -1689,7 +1775,8 @@ impl Blocks {
     }
 
     /// A new object of `class`, homed in block `home`, its declared properties `props`, which lie
-    /// there already, with one holder: whoever made it. It takes the place freed last, if any.
+    /// there already, with one holder: whoever made it. It takes the place freed last, if any,
+    /// until the request's end runs the destructors left.
     pub fn new_object(
         &mut self,
         class: &'static Class,
@@ -1699,7 +1786,11 @@ impl Blocks {
         let before = self.table_bytes();
         self.made_object_of(class.info.len().max(props.len()));
         self.prop_bytes += props.capacity() * size_of::<Option<Slot>>();
-        let o = match self.free_objects.pop() {
+        let freed = match self.new_places_only {
+            true => None,
+            false => self.free_objects.pop(),
+        };
+        let o = match freed {
             Some(i) => {
                 let obj = &mut self.objects[i as usize];
                 obj.class = class;
@@ -1946,6 +2037,7 @@ impl Blocks {
 
     /// Frees the place of an object whose properties have gone: a closure's block goes with it.
     fn free_place(&mut self, o: ObjRef) {
+        self.object_gone(o);
         self.forget_root(collect::Root::Object(o));
         if !self.closures.is_empty()
             && let Some(c) = self.closures.remove(&o.index)
@@ -2098,7 +2190,7 @@ impl Blocks {
         obj.props[..obj.class.info.len()].iter().any(Option::is_none)
     }
 
-    /// Whether the typed property at place `i` of object `o` was unset after it was written.
+    /// Whether the typed property at place `i` of object `o` was reached by `unset`.
     pub fn cleared(&self, o: ObjRef, i: u32) -> bool {
         self.cleared.contains(&(o, i))
     }
@@ -2153,7 +2245,7 @@ impl Blocks {
 
     /// Puts `s` in the property `name` of object `o` as it is, giving back what it held. A
     /// property the object's class does not declare is made where the class takes such
-    /// properties; elsewhere PHP deprecates making one, so it is refused.
+    /// properties, and elsewhere with PHP's deprecation.
     fn put_prop(
         &mut self,
         o: ObjRef,
@@ -2180,10 +2272,13 @@ impl Blocks {
             return Err(Refusal::throws(b"Error", m, line));
         }
         if !class.dynamic {
-            return Err(Refusal::at(
-                "a property made on an object whose class does not declare it, a deprecation PHP prints",
-                line,
-            ));
+            let shown = |b: &[u8]| b.split(|&c| c == 0).next().unwrap_or(b).to_vec();
+            let mut m = b"Creation of dynamic property ".to_vec();
+            m.extend(shown(&class.name));
+            m.extend_from_slice(b"::$");
+            m.extend(shown(self.bytes(name)));
+            m.extend_from_slice(b" is deprecated");
+            self.note(E_DEPRECATED, m, line);
         }
         let d = match held {
             Some(d) => d,
@@ -2200,12 +2295,13 @@ impl Blocks {
     }
 
     /// Removes the property at `at` of an object, as `unset` does, giving back its slot to
-    /// release. A declared one is left unset in its place.
+    /// release. A declared one is left unset in its place; a typed one, written or not, is then
+    /// one an object's `__get` and its kin answer for.
     pub fn unset_prop(&mut self, at: At) -> Option<Slot> {
         match at {
             At::Declared(o, i) => {
                 let s = self.object_mut(o).props[i as usize].take();
-                if s.is_some() && self.object(o).class.info[i as usize].ty.is_some() {
+                if self.object(o).class.info[i as usize].ty.is_some() && !self.cleared(o, i) {
                     self.cleared.push((o, i));
                 }
                 s
@@ -3144,14 +3240,14 @@ impl Blocks {
             let grown = self.span(d, Place::Buf(i), s.at, len);
             // `.=` grows the string PHP holds; any other concatenation makes PHP a new one.
             if grow {
-                self.grew_string(old, len, grown);
+                self.grew_string(d, old, len, grown);
             } else {
-                self.made_string(len);
+                self.made_string(d, len);
                 self.grown(grown);
             }
             return Ok(grown);
         }
-        self.made_string(len);
+        self.made_string(d, len);
         let (to, at) = if grow {
             let room = (2 * len).clamp(32, u32::MAX as usize).max(len);
             let blk = &mut self.table[d];
@@ -3180,7 +3276,7 @@ impl Blocks {
         }
         let (to, at) = self.reserve(d, bytes.len());
         self.table[d].place_mut(to).extend_from_slice(bytes);
-        self.made_string(bytes.len());
+        self.made_string(d, bytes.len());
         self.span(d, to, at, bytes.len())
     }
 
@@ -3196,7 +3292,7 @@ impl Blocks {
         blk.chunks.push(out);
         let i = blk.chunks.len() - 1;
         self.resized(d, 0, room);
-        self.made_string(len);
+        self.made_string(d, len);
         self.span(d, Place::Chunk(i), 0, len)
     }
 
@@ -3216,7 +3312,7 @@ impl Blocks {
 
     fn adopt_array(&mut self, d: Home, a: Array) -> ArrayRef {
         let bytes = a.bytes();
-        self.array_grew(0, &a);
+        self.array_grew(d, 0, &a);
         let blk = &mut self.table[d];
         let before = blk.arrays.capacity() * size_of::<Array>();
         blk.arrays.push(a);
@@ -3400,16 +3496,30 @@ impl Blocks {
         self.array(r).removed
     }
 
+    /// The places PHP holds the array's elements in, each live or empty, in order, up to its
+    /// last element: where whp holds the same places.
+    pub fn places(&self, r: ArrayRef) -> Option<Vec<bool>> {
+        let a = self.array(r);
+        if a.unplaced || a.skipped || a.twin {
+            return None;
+        }
+        let end = a.entries.iter().rposition(|e| e.is_some()).map_or(0, |p| p + 1);
+        Some(a.entries[..end].iter().map(|e| e.is_some()).collect())
+    }
+
     /// An array made from another's elements, which PHP may hold as that one or as a list of its
     /// own: what PHP may hold of it is carried over, its pointer kept on the first element.
     pub fn held_as(&mut self, r: ArrayRef, from: ArrayRef) {
         let (sparse, used) = (self.array(from).sparse, self.array(from).used);
         let removed = self.array(from).removed;
         let before = Self::array_size(self.array(r));
+        let (skipped, unplaced) = (self.array(from).skipped, self.array(from).unplaced);
         let a = self.array_mut(r);
         a.packed = false;
         a.sparse |= sparse;
         a.removed |= removed;
+        a.skipped |= skipped;
+        a.unplaced |= unplaced || removed;
         a.used = a.used.max(used);
         a.held = Held::Unsure;
         self.array_regrew(r, before);
@@ -3424,7 +3534,7 @@ impl Blocks {
         }
         let after = Self::array_size(&blk.arrays[slot as usize]);
         if after > before {
-            self.made_bytes(after);
+            self.made_in(Home(block), after);
         }
     }
 
@@ -3463,7 +3573,6 @@ impl Blocks {
             (None, Key::Str(k)) => Key::Str(self.settle_str(k, r.home())),
             (_, key) => key,
         };
-        let _ = line;
         let php = Self::array_size(self.array(r));
         let a = self.array_mut(r);
         if matches!(a.held, Held::Empty | Held::Literal(_)) {
@@ -3491,6 +3600,7 @@ impl Blocks {
         a.keyed |= matches!(key, Key::Str(_));
         if let Key::Int(i) = key {
             a.sparse |= i > append_key;
+            a.skipped |= i > append_key;
             let reach = usize::try_from(i).map_or(0, |i| i.saturating_add(1));
             a.used = a.used.max(reach);
         }
@@ -3500,6 +3610,7 @@ impl Blocks {
         let after = a.bytes();
         self.resized(r.home(), before, after);
         self.array_regrew(r, php);
+        self.array_grown_fits(r, php, line)?;
         Ok(None)
     }
 
@@ -3649,6 +3760,7 @@ impl Blocks {
         new.keyed = a.keyed;
         new.used = a.used.max(new.entries.len());
         new.twin = a.twin;
+        new.unplaced = a.unplaced;
         let before = a.bytes();
         let after = new.bytes();
         *a = new;
@@ -3689,6 +3801,8 @@ impl Blocks {
         new.keyed = a.keyed && !renumber;
         new.used = a.used.max(new.entries.len());
         new.twin = a.twin;
+        new.skipped = a.skipped && !renumber;
+        new.unplaced = a.unplaced || new.removed;
         let before = a.bytes();
         let after = new.bytes();
         *a = new;
@@ -3950,6 +4064,7 @@ impl Blocks {
                     return;
                 }
                 let inner = self.array_freed(r, kept);
+                self.array_gone(r);
                 let a = self.array(r);
                 if a.entries.is_empty() {
                     return;
@@ -4002,6 +4117,9 @@ impl Blocks {
                 };
                 let obj = self.object_mut(o);
                 let dynamic = obj.dynamic.take();
+                if dynamic.is_some() {
+                    self.properties_gone(o);
+                }
                 let used = at.entered(false);
                 if used > self.free_budget {
                     self.met_too_deep(FREEING_TOO_DEEP);
@@ -4030,6 +4148,11 @@ impl Blocks {
 
     // -----------------------------------------------------------------------------------------
     // Deaths
+
+    /// Whether a destructor has fallen due and waits to run.
+    pub fn destructor_due(&self) -> bool {
+        self.due.is_some()
+    }
 
     /// The object whose destructor is due, with the queue's holder of it, and the releases owed
     /// after it, which wait while the destructor runs.
@@ -4104,6 +4227,12 @@ impl Blocks {
     pub fn at_the_end(&mut self) {
         self.gc_ends();
         self.free_budget = FREE_BUDGET_AT_THE_END;
+    }
+
+    /// The request's end runs the destructors of the objects left, by place: a new object takes
+    /// a new place from now on.
+    pub fn new_places_only(&mut self) {
+        self.new_places_only = true;
     }
 
     /// No destructor falls due from now on: the request's end has run them, or an `exit` stopped

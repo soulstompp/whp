@@ -86,7 +86,7 @@ fn audited(store: &Files, page: &Path, dir: &Path) {
 
 #[test]
 fn every_holder_count_is_exact_on_every_page() {
-    let dirs: Vec<PathBuf> = ["../tests/pages", "../tests/refuse"]
+    let dirs: Vec<PathBuf> = ["../tests/pages", "../tests/refuse", "../tests/whp", "../tests/whp/refuse"]
         .iter()
         .map(|d| {
             Path::new(env!("CARGO_MANIFEST_DIR"))

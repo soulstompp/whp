@@ -721,6 +721,45 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             let made = self.data_value(Data::Object(*object), line)?;
             self.hold_on(owner, made);
         }
+        // A previous throwable is made first, as PHP's own code throws it before the one over it.
+        let previous = match t.previous.take() {
+            Some(p) => Some(self.plugin_made(*p, target, name, args, line)?),
+            None => None,
+        };
+        let o = match (self.plugin_made(t, target, name, args, line), previous) {
+            (Ok(o), Some(p)) => {
+                let set = self.blocks.write(
+                    At::Declared(o, crate::throwables::PREVIOUS),
+                    Value::Object(p),
+                    line,
+                );
+                if let Err(r) = set {
+                    self.blocks.release(Value::Object(o));
+                    return Err(r);
+                }
+                o
+            }
+            (Ok(o), None) => o,
+            (Err(r), p) => {
+                if let Some(p) = p {
+                    self.blocks.release(Value::Object(p));
+                }
+                return Err(r);
+            }
+        };
+        self.raise(o);
+        Ok(())
+    }
+
+    /// The throwable a plugin's call throws, made where the call was made and not yet thrown.
+    fn plugin_made(
+        &mut self,
+        t: Throw,
+        target: Target,
+        name: &'static [u8],
+        args: &[Value],
+        line: u32,
+    ) -> Result<ObjRef, Refusal> {
         let key = t.class.trim_start_matches('\\').to_ascii_lowercase();
         let host = self.plugins.expect("a host with plugins");
         let class = match crate::throwables::class(key.as_bytes()) {
@@ -749,12 +788,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             self.blocks.release(Value::Object(b));
         }
         let o = o?;
-        let made = self.plugin_thrown(o, t, inside, line);
-        match made {
-            Ok(()) => {
-                self.raise(o);
-                Ok(())
-            }
+        match self.plugin_thrown(o, t, inside, line) {
+            Ok(()) => Ok(o),
             Err(r) => {
                 self.blocks.release(Value::Object(o));
                 Err(r)
@@ -1603,6 +1638,15 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if d.generated() {
             self.give_up_generating();
         }
+        if d.backing() {
+            self.give_up_back();
+        }
+        if d.excepted() {
+            self.exception_handler_returned();
+        }
+        if let Some(o) = d.native() {
+            self.give_up_native(o);
+        }
     }
 
     /// The constructors of the objects a plugin's answer made, run in the order made, once the
@@ -2035,6 +2079,13 @@ impl<S: Store + ?Sized> plugin::Reach for Machine<'_, S> {
         match self.base_args.get(n) {
             Some(&Value::Array(a)) => self.blocks.removed(a),
             _ => false,
+        }
+    }
+
+    fn base_places(&mut self, n: usize) -> Option<Vec<bool>> {
+        match self.base_args.get(n) {
+            Some(&Value::Array(a)) => self.blocks.places(a),
+            _ => None,
         }
     }
 

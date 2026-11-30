@@ -79,14 +79,24 @@ fn round32(acc: u32, lane: u32) -> u32 {
         .wrapping_mul(P32_1)
 }
 
+/// The state of `xxh32`, its fields those PHP's `HashContext` serializes.
 #[derive(Clone)]
 pub(super) struct Xxh32 {
-    seed: u32,
+    /// The four accumulators; the third is the seed until a stripe is taken.
     acc: [u32; 4],
     buf: [u8; 16],
     held: usize,
-    total: u64,
+    /// The input's length, wrapping at 32 bits.
+    total: u32,
+    /// Not 0 once the input or a piece of it reached a stripe's length.
+    large: u32,
+    /// A word PHP keeps and never reads.
+    reserved: u32,
 }
+
+/// The fields of `xxh32`'s state, in PHP's order: the length, whether it is large, the
+/// accumulators, the buffer, the bytes it holds and the reserved word.
+pub(super) type Xxh32Kept = (u32, u32, [u32; 4], [u8; 16], usize, u32);
 
 impl Xxh32 {
     pub(super) fn new(seed: u32) -> Xxh32 {
@@ -97,16 +107,37 @@ impl Xxh32 {
             seed.wrapping_sub(P32_1),
         ];
         Xxh32 {
-            seed,
             acc,
             buf: [0; 16],
             held: 0,
             total: 0,
+            large: 0,
+            reserved: 0,
+        }
+    }
+
+    pub(super) fn kept(&self) -> Xxh32Kept {
+        (self.total, self.large, self.acc, self.buf, self.held, self.reserved)
+    }
+
+    /// The state read back from what [`Xxh32::kept`] gives, the bytes held under 16.
+    pub(super) fn restored(k: Xxh32Kept) -> Xxh32 {
+        let (total, large, acc, buf, held, reserved) = k;
+        Xxh32 {
+            acc,
+            buf,
+            held,
+            total,
+            large,
+            reserved,
         }
     }
 
     pub(super) fn update(&mut self, data: &[u8]) {
-        self.total += data.len() as u64;
+        self.total = self.total.wrapping_add(data.len() as u32);
+        if data.len() >= 16 || self.total >= 16 {
+            self.large |= 1;
+        }
         let acc = &mut self.acc;
         feed(&mut self.buf, &mut self.held, data, |s| {
             for (i, a) in acc.iter_mut().enumerate() {
@@ -116,16 +147,16 @@ impl Xxh32 {
     }
 
     pub(super) fn finish(self) -> Vec<u8> {
-        let mut acc = if self.total >= 16 {
+        let mut acc = if self.large != 0 {
             let [a1, a2, a3, a4] = self.acc;
             a1.rotate_left(1)
                 .wrapping_add(a2.rotate_left(7))
                 .wrapping_add(a3.rotate_left(12))
                 .wrapping_add(a4.rotate_left(18))
         } else {
-            self.seed.wrapping_add(P32_5)
+            self.acc[2].wrapping_add(P32_5)
         };
-        acc = acc.wrapping_add(self.total as u32);
+        acc = acc.wrapping_add(self.total);
         let rest = &self.buf[..self.held];
         let (words, bytes) = rest.as_chunks::<4>();
         for w in words {
@@ -161,14 +192,21 @@ fn merge64(acc: u64, lane: u64) -> u64 {
         .wrapping_add(P64_4)
 }
 
+/// The state of `xxh64`, its fields those PHP's `HashContext` serializes.
 #[derive(Clone)]
 pub(super) struct Xxh64 {
-    seed: u64,
+    /// The four accumulators; the third is the seed until a stripe is taken.
     acc: [u64; 4],
     buf: [u8; 32],
     held: usize,
     total: u64,
+    /// Two words PHP keeps and never reads.
+    reserved: (u32, u64),
 }
+
+/// The fields of `xxh64`'s state, in PHP's order: the length, the accumulators, the buffer, the
+/// bytes it holds and the two reserved words.
+pub(super) type Xxh64Kept = (u64, [u64; 4], [u8; 32], usize, (u32, u64));
 
 impl Xxh64 {
     pub(super) fn new(seed: u64) -> Xxh64 {
@@ -179,16 +217,32 @@ impl Xxh64 {
             seed.wrapping_sub(P64_1),
         ];
         Xxh64 {
-            seed,
             acc,
             buf: [0; 32],
             held: 0,
             total: 0,
+            reserved: (0, 0),
+        }
+    }
+
+    pub(super) fn kept(&self) -> Xxh64Kept {
+        (self.total, self.acc, self.buf, self.held, self.reserved)
+    }
+
+    /// The state read back from what [`Xxh64::kept`] gives, the bytes held under 32.
+    pub(super) fn restored(k: Xxh64Kept) -> Xxh64 {
+        let (total, acc, buf, held, reserved) = k;
+        Xxh64 {
+            acc,
+            buf,
+            held,
+            total,
+            reserved,
         }
     }
 
     pub(super) fn update(&mut self, data: &[u8]) {
-        self.total += data.len() as u64;
+        self.total = self.total.wrapping_add(data.len() as u64);
         let acc = &mut self.acc;
         feed(&mut self.buf, &mut self.held, data, |s| {
             for (i, a) in acc.iter_mut().enumerate() {
@@ -210,10 +264,11 @@ impl Xxh64 {
             }
             acc
         } else {
-            self.seed.wrapping_add(P64_5)
+            self.acc[2].wrapping_add(P64_5)
         };
         acc = acc.wrapping_add(self.total);
-        let mut rest = &self.buf[..self.held];
+        // The bytes left are those the length leaves past its last stripe, as PHP counts them.
+        let mut rest = &self.buf[..(self.total & 31) as usize];
         while rest.len() >= 8 {
             acc = (acc ^ round64(0, r64(rest, 0)))
                 .rotate_left(27)

@@ -8,7 +8,7 @@ abstract class B extends A
 {
     abstract function n();
 }
-class C extends B // refused here
+class C extends B
 {
     function n() {}
 }

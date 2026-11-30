@@ -8,15 +8,22 @@
 
 use super::*;
 use crate::family;
-use crate::parse::Visibility;
 use crate::types::{self, Decided, Declared, Fit, Other};
 
-/// What a method a callable names meets, where the method's reach decides: checked from a
-/// method, or one PHP reaches only through `__call` or `__callStatic`.
-const METHOD_CALLABLE: &str = "a callable naming a method that only a class's scope could reach";
+/// What a callable naming `self`, `parent` or `static` meets in a class, which PHP deprecates.
+const SELF_CALLABLE: &str = "self, parent or static in a callable, which PHP deprecates";
 
 /// What a callable naming its method as `Class::method` meets, which PHP deprecates.
 const NAMED_METHOD: &str = "a callable naming its method as Class::method (PHP deprecates)";
+
+/// Where a TypeError for an argument says the call was made: nowhere, for a call one of PHP's
+/// built-ins made.
+fn called_in(from: &[u8], called: u32) -> String {
+    match from.is_empty() {
+        true => String::new(),
+        false => format!(", called in {} on line {called}", String::from_utf8_lossy(from)),
+    }
+}
 
 /// What the type table asks of the machine, borrowed apart from its blocks: its classes and
 /// functions, and the running call's classes.
@@ -26,43 +33,66 @@ pub(super) struct Asker<'a> {
     /// The class `static` names, and the class whose method runs.
     called: Option<&'static Class>,
     scope: Option<&'static Class>,
+    /// The class of the running call's `$this`, where it has one.
+    this: Option<&'static Class>,
     /// The process's settings, whose `disable_functions` takes functions away.
     process: &'static crate::ini::Process,
 }
 
-/// What the type table asks of the machine whose classes, functions and frames these are, in its
-/// innermost call, in a process with `process`'s settings.
+/// What the type table asks of the machine whose classes, functions, frames and blocks these
+/// are, in its innermost call, in a process with `process`'s settings.
 pub(super) fn asker<'a>(
     classes: &'a HashMap<&'static [u8], (&'static Class, u32, &'static Page)>,
     functions: &'a HashMap<&'static [u8], (&'static Page, &'static Function)>,
     frames: &'a [Frame],
+    blocks: &Blocks,
     process: &'static crate::ini::Process,
 ) -> Asker<'a> {
     let f = frames.last();
+    let this = f.filter(|f| f.class.is_some()).and_then(|f| match blocks.var(f.scope, b"this") {
+        Some(Value::Object(o)) => Some(blocks.class_of(o)),
+        _ => None,
+    });
     Asker {
         classes,
         functions,
         called: f.and_then(|f| f.called),
         scope: f.and_then(|f| f.class),
+        this,
         process,
     }
 }
 
 impl<S: Store + ?Sized> Machine<'_, S> {
     /// `v` as type `t` takes it, from code in strict mode where `strict`, a string it makes made
-    /// in block `home`.
-    pub(super) fn take(&mut self, t: &Declared, v: Value, strict: bool, home: Home) -> Fit {
+    /// in block `home`, what PHP raises on the way raised on `line`.
+    pub(super) fn take(
+        &mut self,
+        t: &Declared,
+        v: Value,
+        (strict, home): (bool, Home),
+        line: u32,
+    ) -> Fit {
         let process = self.process_settings();
-        let ask = asker(&self.classes, &self.functions, &self.frames, process);
+        let ask = asker(&self.classes, &self.functions, &self.frames, &self.blocks, process);
         let other = |b: &Blocks, t: &Declared, v: Value| ask.other(b, t, v);
-        types::convert(&mut self.blocks, t, v, strict, home, &other)
+        types::convert(&mut self.blocks, t, v, (strict, home), &other, line)
     }
 
     /// What the type table asks of the machine for type `t`, of a value its kinds alone do not
     /// decide.
     pub(super) fn other(&self, b: &Blocks, t: &Declared, v: Value) -> Other {
         let process = self.process_settings();
-        asker(&self.classes, &self.functions, &self.frames, process).other(b, t, v)
+        asker(&self.classes, &self.functions, &self.frames, &self.blocks, process).other(b, t, v)
+    }
+
+    /// The name PHP writes for `func` in a message from its running call: a closure's after the
+    /// class its call is bound to, where it is bound to one.
+    fn shown_here(&self, func: &'static Function) -> String {
+        match (&func.closure, self.frames.last().and_then(|f| f.class)) {
+            (Some(_), Some(c)) => format!("{}::{}", String::from_utf8_lossy(&c.name), func.shown()),
+            _ => func.shown(),
+        }
     }
 
     /// Converts the first `argc` arguments of the call of `func` just entered, bound in the
@@ -121,17 +151,17 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             };
             let at = At::Elem(a, k);
             let home = self.blocks.value_home(at);
-            match self.take(t, v, strict, home) {
+            match self.take(t, v, (strict, home), line) {
                 Fit::Kept => {}
                 Fit::Takes(new) => self.blocks.write(at, new, line)?,
                 Fit::Refused => {
                     let m = format!(
-                        "{}(): Argument #{} must be of type {}, {} given, called in {} on line {called}",
-                        func.shown(),
+                        "{}(): Argument #{} must be of type {}, {} given{}",
+                        self.shown_here(func),
                         position,
                         String::from_utf8_lossy(&t.shown()),
                         String::from_utf8_lossy(&types::given(&self.blocks, v)),
-                        String::from_utf8_lossy(from),
+                        called_in(from, called),
                     );
                     self.throw_named(Refusal::throws(TYPE_ERROR, m, line), None, line)?;
                     return Ok(true);
@@ -160,7 +190,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let line = func.lines[n];
         let v = self.blocks.var(scope, name).unwrap_or(Value::Null);
         let home = self.blocks.value_home(at);
-        match self.take(t, v, strict, home) {
+        match self.take(t, v, (strict, home), line) {
             Fit::Kept => Ok(true),
             Fit::Takes(new) => {
                 self.blocks.write(at, new, line)?;
@@ -168,13 +198,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             Fit::Refused => {
                 let m = format!(
-                    "{}(): Argument #{} (${}) must be of type {}, {} given, called in {} on line {called}",
-                    func.shown(),
+                    "{}(): Argument #{} (${}) must be of type {}, {} given{}",
+                    self.shown_here(func),
                     n + 1,
                     String::from_utf8_lossy(name),
                     String::from_utf8_lossy(&t.shown()),
                     String::from_utf8_lossy(&types::given(&self.blocks, v)),
-                    String::from_utf8_lossy(from),
+                    called_in(from, called),
                 );
                 self.throw_named(Refusal::throws(TYPE_ERROR, m, line), None, line)?;
                 Ok(false)
@@ -219,7 +249,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             let v = self.stack[at + n];
             let other = |b: &Blocks, t: &Declared, v: Value| self.other(b, t, v);
-            match types::decide(&self.blocks, t, v, false, &other) {
+            // Only asked here: the conversion itself raises what it meets.
+            let noted = self.blocks.noted_len();
+            let decided = types::decide(&self.blocks, t, v, false, &other, line);
+            self.blocks.unnote(noted);
+            match decided {
                 Decided::Unrun(types::TO_STRING) => return self.own_text(argc - 1 - n, line),
                 Decided::Kept | Decided::Takes(_) | Decided::Text(_) => {}
                 Decided::Refused | Decided::Unrun(_) => return Ok(false),
@@ -263,7 +297,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             return Ok(());
         };
         let v = self.top();
-        match self.take(t, v, f.page.strict, f.scope) {
+        match self.take(t, v, (f.page.strict, f.scope), line) {
             Fit::Kept => Ok(()),
             Fit::Takes(new) => {
                 let old = self.stack.pop().expect("a value returned");
@@ -279,7 +313,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 let called = f.called.map_or(&b"static"[..], |c| &c.name[..]);
                 let m = format!(
                     "{}(): Return value must be of type {}, {} returned",
-                    func.shown(),
+                    self.shown_here(func),
                     String::from_utf8_lossy(&t.shown_as(called)),
                     String::from_utf8_lossy(&types::given(&self.blocks, v)),
                 );
@@ -299,11 +333,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let m = match (never, &func.ret) {
             (true, _) => format!(
                 "{}(): never-returning function must not implicitly return",
-                func.shown()
+                self.shown_here(func)
             ),
             (false, Some(t)) => format!(
                 "{}(): Return value must be of type {}, none returned",
-                func.shown(),
+                self.shown_here(func),
                 String::from_utf8_lossy(&t.shown_as(f.called.map_or(&b"static"[..], |c| &c.name[..])))
             ),
             (false, None) => return Ok(()),
@@ -338,7 +372,10 @@ impl Asker<'_> {
                 {
                     return Other::Yes;
                 }
-                if t.has(types::CALLABLE) && c.table.iter().any(|m| &*m.key == b"__invoke") {
+                if t.has(types::CALLABLE)
+                    && (std::ptr::eq(c, &*crate::compile::CLOSURE_CLASS)
+                        || c.table.iter().any(|m| &*m.key == b"__invoke"))
+                {
                     return Other::Yes;
                 }
                 Other::No
@@ -354,8 +391,8 @@ impl Asker<'_> {
                 }
                 let name = name.strip_prefix(b"\\").unwrap_or(name);
                 let key = name.to_ascii_lowercase();
-                let builtin =
-                    builtins::php_has(&key) && !self.process.disabled(&key);
+                let builtin = (builtins::php_has(&key) && !self.process.disabled(&key))
+                    || super::lazy::key(&key).is_some();
                 match self.functions.contains_key(&key[..]) || builtin {
                     true => Other::Yes,
                     false => Other::No,
@@ -378,9 +415,12 @@ impl Asker<'_> {
     }
 
     /// Whether the method named `method` of the class named `class`, or of an object's class
-    /// `object`, is a callable from the scope of the function the type belongs to: a public one,
-    /// static where named through the class; one `__call` or `__callStatic` takes in its place;
-    /// none where the class is not known. What only a class's scope decides is refused by name.
+    /// `object`, is a callable from the scope of the function the type belongs to. Named on an
+    /// object: one the scope reaches, or any where the class has `__call`. Named through the
+    /// class: a static one the scope reaches; another the scope reaches, or any where the class
+    /// has `__call`, only with the call's `$this` and from a scope of the class's line; any
+    /// where the class has `__callStatic`. None where the class is not known, nor an abstract
+    /// one, whatever the class has.
     fn method_callable(
         &self,
         class: &[u8],
@@ -396,7 +436,10 @@ impl Asker<'_> {
                 let name = class.strip_prefix(b"\\").unwrap_or(class);
                 let key = name.to_ascii_lowercase();
                 if matches!(&key[..], b"self" | b"parent" | b"static") {
-                    return self.in_scope(Other::No);
+                    return match self.scope {
+                        None => Other::No,
+                        Some(_) => Other::Unrun(SELF_CALLABLE),
+                    };
                 }
                 match self.find(&key) {
                     Some(c) => c,
@@ -404,34 +447,33 @@ impl Asker<'_> {
                 }
             }
         };
-        let magic: &[u8] = match object {
-            Some(_) => b"__call",
-            None => b"__callstatic",
+        let find = |key: &[u8]| self.find(key);
+        let key = method.to_ascii_lowercase();
+        let found = match family::find_method(&find, self.scope, c, &key) {
+            family::Method::Found(m) => Some(m),
+            family::Method::Hidden(_) | family::Method::Missing => None,
         };
-        let has_magic = c.method(magic).is_some();
-        let found = match c.method(&method.to_ascii_lowercase()) {
-            Some(m) => m,
-            None if has_magic => return Other::Yes,
-            None => return Other::No,
-        };
-        if found.is_abstract {
-            return Other::Unrun(METHOD_CALLABLE);
-        }
-        match (found.vis, object.is_some() || found.is_static) {
-            (Visibility::Public, true) => Other::Yes,
-            (Visibility::Public, false) if !has_magic => self.in_scope(Other::No),
-            (Visibility::Public, false) => Other::Unrun(METHOD_CALLABLE),
-            _ if has_magic => Other::Unrun(METHOD_CALLABLE),
-            _ => self.in_scope(Other::No),
+        match (found, object) {
+            (Some(m), _) if m.is_abstract => Other::No,
+            (Some(_), Some(_)) => Other::Yes,
+            (None, Some(_)) if c.method(b"__call").is_some() => Other::Yes,
+            (None, Some(_)) => Other::No,
+            (Some(m), None) if m.is_static => Other::Yes,
+            (Some(_), None) => self.through_this(c),
+            (None, None) if c.method(b"__callstatic").is_some() => Other::Yes,
+            (None, None) if c.method(b"__call").is_some() => self.through_this(c),
+            (None, None) => Other::No,
         }
     }
 
-    /// `answer`, what a callable is from a function outside any class, where the type belongs to
-    /// one; refused by name where it belongs to a method, whose class may reach further.
-    fn in_scope(&self, answer: Other) -> Other {
-        match self.scope {
-            None => answer,
-            Some(_) => Other::Unrun(METHOD_CALLABLE),
+    /// Whether a method of class `c` named through the class is called on the call's `$this`:
+    /// where the call has one, and it and the call's scope are both of `c`'s line.
+    fn through_this(&self, c: &'static Class) -> Other {
+        let find = |key: &[u8]| self.find(key);
+        let of = |k: &'static Class| family::is_a(&find, k, &c.key);
+        match (self.this, self.scope) {
+            (Some(t), Some(s)) if of(s) && of(t) => Other::Yes,
+            _ => Other::No,
         }
     }
 }

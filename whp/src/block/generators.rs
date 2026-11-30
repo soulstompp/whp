@@ -42,14 +42,14 @@ pub enum State {
     Finished,
 }
 
-/// A generator: the function it runs and the page that declares it; its own block, by place and
-/// the number it was made with, none once it finished holding nothing a block keeps; where it
-/// stands; the key a `yield` without one gives next; whether it is suspended inside a try
-/// statement whose `finally` its close runs; how many of what its frame holds go before its
-/// variables when it is freed; and what the machine kept of its frame while it is suspended.
+/// A generator: the function it runs and the page that declares it, none for one of the `Whp\`
+/// functions', which runs in Rust; its own block, by place and the number it was made with, none
+/// once it finished holding nothing a block keeps; where it stands; the key a `yield` without one
+/// gives next; whether it is suspended inside a try statement whose `finally` its close runs; how
+/// many of what its frame holds go before its variables when it is freed; and what the machine
+/// kept of its frame while it is suspended, or the state of a `Whp\` function's.
 pub struct Generator {
-    pub page: &'static Page,
-    pub func: &'static Function,
+    pub code: Option<(&'static Page, &'static Function)>,
     pub block: Option<(Home, u32)>,
     pub state: State,
     pub next_key: i64,
@@ -144,8 +144,7 @@ impl Blocks {
         self.generators.insert(
             o.index,
             Generator {
-                page,
-                func,
+                code: Some((page, func)),
                 block: Some((d, call)),
                 state: State::Unstarted,
                 next_key: 0,
@@ -158,6 +157,67 @@ impl Blocks {
             },
         );
         o
+    }
+
+    /// A new generator of one of the `Whp\` functions, with `held` slots after the fixed ones
+    /// for what it holds, and `state`, its own: a block of its own, numbered `call`, on no list,
+    /// what enters it copied there. Its frame takes `frame` bytes of PHP's memory. Gives back the
+    /// generator, with one holder, homed in the innermost block.
+    pub fn native_made(&mut self, held: usize, state: Box<dyn Any + Send>, call: u64, frame: u64) -> ObjRef {
+        let d = self.closure_block(call);
+        let home = self.current_block();
+        let props = FIXED + held;
+        let o = self.new_object(&GENERATOR_CLASS, vec![None; props], home);
+        self.made_native(props, frame);
+        self.generators.insert(
+            o.index,
+            Generator {
+                code: None,
+                block: Some((d, call as u32)),
+                state: State::Unstarted,
+                next_key: 0,
+                closes: false,
+                lead: 0,
+                saved: Some(state),
+                past_first: false,
+                returned: false,
+                frame,
+            },
+        );
+        o
+    }
+
+    /// Whether `o` is a generator of one of the `Whp\` functions.
+    pub fn is_native(&self, o: ObjRef) -> bool {
+        self.generators.get(&o.index).is_some_and(|g| g.code.is_none())
+    }
+
+    /// Generator `o`, of a `Whp\` function, runs its own step: its block is the innermost on
+    /// the list, as a generator's is while its frame runs.
+    pub fn native_lists(&mut self, o: ObjRef) {
+        let (d, _) = self.generators[&o.index].block.expect("a generator's block");
+        if self.list.last() == Some(&d.0) {
+            return;
+        }
+        self.table[d].rank = self.list.len() as u32;
+        self.list.push(d.0);
+    }
+
+    /// Generator `o`, of a `Whp\` function, hands what it found to the frame that asked: its
+    /// block leaves the list.
+    pub fn native_unlists(&mut self, o: ObjRef) {
+        let Some((d, _)) = self.generators[&o.index].block else {
+            return;
+        };
+        if self.list.last() == Some(&d.0) {
+            self.list.pop();
+            self.table[d].rank = u32::MAX;
+        }
+    }
+
+    /// Takes slot `n` of generator `o`, which a `Whp\` function's generator lets go of.
+    pub fn take_generator_slot(&mut self, o: ObjRef, n: u32) -> Option<Slot> {
+        self.object_mut(o).props[n as usize].take()
     }
 
     /// Generator `o` runs: its block is the innermost on the list.
@@ -298,11 +358,19 @@ impl Blocks {
         let props = std::mem::take(&mut self.object_mut(o).props);
         let cap = props.capacity();
         let g = &self.generators[&o.index];
-        let (lead, page, func) = (g.lead as usize, g.page, g.func);
+        let (lead, code) = (g.lead as usize, g.code);
         let running_vars = !matches!(g.state, State::Finished);
         let block = g.block;
         let mut out: Vec<Option<Slot>> = Vec::with_capacity(props.len() + 8);
-        if running_vars && let Some((d, _)) = block {
+        if running_vars && code.is_none() {
+            // A `Whp\` function's generator holds its variables, then what its walk holds, in
+            // its slots after the fixed ones, in the order a free lets them go.
+            out.push(props[DELEGATE as usize]);
+            out.extend(props.iter().skip(FIXED).copied());
+        } else if running_vars
+            && let Some((d, _)) = block
+            && let Some((page, func)) = code
+        {
             out.push(props[DELEGATE as usize]);
             out.extend(props[FIXED..FIXED + lead.min(props.len() - FIXED)].iter().copied());
             out.extend(self.take_vars(d, page, func).into_iter().map(Some));

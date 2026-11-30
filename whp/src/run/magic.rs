@@ -83,6 +83,20 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
     }
 
+    /// Where `__get`, about to be called for property `name` of object `o`, answers for a typed
+    /// property its class declares, which `unset` reached: what it returns is held to the
+    /// property's type once it has returned.
+    fn check_got(&mut self, o: ObjRef, name: Str, line: u32) {
+        let class = self.blocks.class_of(o);
+        let find = |k: &[u8]| self.declared_class(k);
+        if let Prop::Declared(i) =
+            family::find_prop(&find, self.scope_class(), class, self.blocks.bytes(name))
+            && class.info[i].ty.is_some()
+        {
+            self.after_got(class, i as u32, line);
+        }
+    }
+
     /// Calls `hook` on the object under its `argc` arguments, the property's name the first of
     /// them, as [`Machine::call_own`] calls a method: its value pushed where `keep`.
     pub(super) fn call_hook(
@@ -136,6 +150,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.stack.push(base);
         self.stack.push(Value::Str(n));
         if hook == Hook::Get {
+            self.check_got(o, n, line);
             return self.call_hook(Hook::Get, 1, true, line).map(|()| true);
         }
         self.dup(base);
@@ -154,6 +169,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             unreachable!("a hook's object and the property's name")
         };
         if exists && get && self.hooked(o, name, Hook::Get) {
+            self.check_got(o, name, line);
             return self.call_hook(Hook::Get, 1, true, line);
         }
         let name = self.pop();
@@ -194,7 +210,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let quietly = hook == Hook::Isset;
         for (n, &k) in rest.iter().enumerate() {
             let last = n + 1 == rest.len() && !append;
-            if props >> n & 1 == 0 {
+            if prop_bit(props, n) == 0 {
                 v = match v {
                     Value::Array(_) => self.element(v, k, Read::Quiet, line)?,
                     _ => return Ok(None),
@@ -289,7 +305,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// stepped.
     pub(super) fn hook_stepped(&mut self, pre: bool, inc: bool, line: u32) -> Result<(), Refusal> {
         let old = self.pop();
-        let new = stepped(&self.blocks, old, inc, line);
+        let new = self.step_of(old, inc, line);
         let new = match new {
             Ok(v) => v,
             Err(e) => {
@@ -357,14 +373,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// The method a `C::name()` call finds in frame `f` where `class` has none of lowercased
     /// name `key`, or one the code may not reach: `__call` with the frame's `$this` where that is
-    /// an object of `class`, else `__callStatic`, given the name `spelled`.
+    /// an object of `class`, its object's own, else `__callStatic`, given the name `spelled`.
+    /// An abstract `__callStatic` PHP throws for, naming the method called.
     pub(super) fn missing_static(
         &self,
         f: &Frame,
         class: &'static Class,
         key: &[u8],
         spelled: Str,
-    ) -> Option<Callee> {
+        line: u32,
+    ) -> Option<Result<Callee, Refusal>> {
         let find = |k: &[u8]| self.declared_class(k);
         if class.kin.kind == ClassKind::Trait {
             return None;
@@ -381,28 +399,40 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             _ => None,
         };
         if let Some(o) = this
-            && let Some(m) = class.method(b"__call")
+            && class.method(b"__call").is_some()
         {
-            let (page, func) = self.func_at(class, m.at);
-            return Some(Callee::Hooked {
+            let of = self.blocks.class_of(o);
+            let m = of.method(b"__call").expect("an object of a class with __call has one");
+            let (page, func) = self.func_at(of, m.at);
+            return Some(Ok(Callee::Hooked {
                 page,
                 func,
                 name: spelled,
                 this: Some(o),
-                called: self.blocks.class_of(o),
+                called: of,
                 under: false,
-            });
+            }));
         }
         let m = class.method(b"__callstatic")?;
+        if m.is_abstract {
+            let mut s = b"Cannot call abstract method ".to_vec();
+            s.extend_from_slice(&super::members::member(
+                &class.name,
+                b"::",
+                self.blocks.bytes(spelled),
+            ));
+            s.extend_from_slice(b"()");
+            return Some(Err(Refusal::throws(ERROR, s, line)));
+        }
         let (page, func) = self.func_at(class, m.at);
-        Some(Callee::Hooked {
+        Some(Ok(Callee::Hooked {
             page,
             func,
             name: spelled,
             this: None,
             called: class,
             under: false,
-        })
+        }))
     }
 
     /// Before a call of PHP's `var_dump` or `print_r`, its `argc` arguments on the stack, where
@@ -483,8 +513,20 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 Some(Value::Array(a)) => Some(a),
                 _ => None,
             };
+            // What it shows of a closure or an object of the base's inside it is made now, as
+            // its turn comes.
+            let mut inner = vec![self.stack[at + n]];
+            inner.extend(shown.map(Value::Array));
+            if (self.blocks.has_closures() || self.blocks.has_states())
+                && let Err(r) = self.show_closures(&inner, line)
+            {
+                self.blocks.unshow_closures();
+                return Err(r);
+            }
             let mut out = Vec::new();
-            builtins::dump(&self.blocks, self.stack[at + n], shown, &mut out, line)?;
+            let dumped = builtins::dump(&self.blocks, self.stack[at + n], shown, &mut out, line);
+            self.blocks.unshow_closures();
+            dumped?;
             self.out_bytes += out.len() as u64;
             sink.write_all(&out)
                 .map_err(|e| Refusal::at(format!("writing the page out: {e}"), line))?;

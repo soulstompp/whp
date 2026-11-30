@@ -1,0 +1,9 @@
+AssertionError: assert(false)|1
+AssertionError: assert(false)|1
+AssertionError: assert(K > 1)|1
+AssertionError: assert(1 > 2)|1
+AssertionError: assert(\M_PI > 4 && namespace\K && \N\K && K && PHP_EOL)|1
+AssertionError: assert(strlen('') > 0 && \strlen('') && namespace\f())|1
+Error: Call to undefined function N\assert()|0
+AssertionError: assert(false && N\K)|1
+end

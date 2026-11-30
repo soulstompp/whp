@@ -1,0 +1,5 @@
+before
+
+Fatal error: T2 and T1 define the same constant (K) in the composition of T2. However, the definition differs and is considered incompatible. Class was composed in @@WHP_CORPUS@@/stop_link_trait_const.php on line 6
+Stack trace:
+#0 {main}

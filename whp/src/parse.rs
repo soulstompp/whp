@@ -11,6 +11,7 @@ use winnow::prelude::*;
 use winnow::token::any;
 
 use crate::lex::{Cast, Kind, Kw, Magic, Op, Token};
+use crate::said::{E_COMPILE_WARNING, E_DEPRECATED, When, note, place};
 
 /// A token as the parser sees it: whitespace, comments and open tags are gone.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,6 +53,9 @@ thread_local! {
     static CONST_ALIASES: std::cell::RefCell<Vec<Vec<u8>>> = const { std::cell::RefCell::new(Vec::new()) };
     /// Where a `declare` read next at the page's top level stands among its statements.
     static LEADING: std::cell::Cell<Place> = const { std::cell::Cell::new(Place::First) };
+    /// Whether the code being read is an assertion read again to be written back as PHP writes
+    /// it: every constant and class keeps its name as written, none folded to its value.
+    static AS_WRITTEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Where a `declare` stands: among the page's first statements, which only `declare`s and empty
@@ -185,8 +189,9 @@ pub enum StmtKind<'s> {
     },
     /// `break`, with how many loops it leaves.
     Break(u32),
-    /// `continue`, with how many loops it leaves.
-    Continue(u32),
+    /// `continue`, with how many loops it leaves, and where its keyword stands in the page's
+    /// source, which orders what PHP says of it as it compiles it.
+    Continue(u32, usize),
     /// The value returned, and the line PHP names for it: the line its tokens are on, 0 where
     /// they span lines.
     Return(Option<Expr<'s>>, u32),
@@ -494,6 +499,9 @@ pub enum TraitRule<'s> {
         method: &'s [u8],
         visibility: Option<Visibility>,
         alias: Option<&'s [u8]>,
+        /// A modifier written in the visibility's place but a visibility, `static`, `abstract`,
+        /// `final` or `readonly`, and its line.
+        modifier: Option<(Kw, u32)>,
     },
 }
 
@@ -692,12 +700,14 @@ pub enum Expr<'s> {
     /// `base[key]`; a missing key is `base[]`, which only an assignment may name.
     Dim(Box<Expr<'s>>, Option<Box<Expr<'s>>>, u32),
     /// A call of a function by its name: as written, without the leading `\` of a fully
-    /// qualified name or the `namespace\` of a relative one, and how it was written.
+    /// qualified name or the `namespace\` of a relative one, and how it was written; `ends` is
+    /// the line its last argument ends on where that is a value as written, else 0.
     Call {
         name: &'s [u8],
         form: Form,
         args: Vec<Expr<'s>>,
         line: u32,
+        ends: u32,
     },
     Unary(UnOp, Box<Expr<'s>>, u32),
     Cast(CastTo, Box<Expr<'s>>, u32),
@@ -833,6 +843,18 @@ pub enum Expr<'s> {
     },
     /// `yield from value`, and the line of `yield`.
     YieldFrom(Box<Expr<'s>>, u32),
+    /// `value |> callable`, and the line of `|>`. Where `direct`, the callable was a first-class
+    /// callable of a function or a method, and `call` is that call given the value; else `call`
+    /// is the callable, called with the value.
+    Pipe {
+        value: Box<Expr<'s>>,
+        call: Box<Expr<'s>>,
+        direct: bool,
+        line: u32,
+    },
+    /// The only argument of a pipe's direct call: the pipe's value, under the `raise` operands
+    /// the call's finding leaves on the stack.
+    Piped { raise: u32, line: u32 },
 }
 
 /// The class a `new`, a `::` or an `instanceof` names.
@@ -932,10 +954,95 @@ pub fn significant<'s>(src: &'s [u8], tokens: &[Token]) -> Vec<Tok<'s>> {
         .collect()
 }
 
+/// The first parse error PHP raises in a page's tokens that whp knows the words of, and its line:
+/// a comment not closed, a decimal number written with a leading zero and a digit octal has not,
+/// an argument list opened with a comma, a `new` of a class's member, a trait or an interface that
+/// implements, a trait that extends.
+pub(crate) fn misread(src: &[u8], tokens: &[Token], toks: &[Tok<'_>]) -> Option<(Vec<u8>, u32)> {
+    let mut found: Vec<(u32, Vec<u8>)> = Vec::new();
+    if let Some(t) = tokens.iter().find(|t| {
+        let s = t.text(src);
+        matches!(t.kind, Kind::Comment | Kind::DocComment)
+            && s.starts_with(b"/*")
+            && (s.len() < 4 || !s.ends_with(b"*/"))
+    }) {
+        let text = format!("Unterminated comment starting line {}", t.line);
+        found.push((t.line, text.into_bytes()));
+    }
+    let unexpected = |t: &Tok<'_>, then: &str| -> Vec<u8> {
+        let what = match t.kind {
+            Kind::String => format!("identifier \"{}\"", String::from_utf8_lossy(t.text)),
+            _ => format!("token \"{}\"", String::from_utf8_lossy(t.text)),
+        };
+        format!("syntax error, unexpected {what}{then}").into_bytes()
+    };
+    let named = |t: Option<&Tok<'_>>| {
+        t.is_some_and(|t| {
+            matches!(
+                t.kind,
+                Kind::String | Kind::NameQualified | Kind::NameFullyQualified | Kind::NameRelative
+            )
+        })
+    };
+    for (n, t) in toks.iter().enumerate() {
+        let at = |k: usize| toks.get(n + k);
+        let back = |k: usize| n.checked_sub(k).and_then(|j| toks.get(j));
+        let declares = matches!(
+            back(2).map(|b| b.kind),
+            Some(Kind::Keyword(Kw::Function | Kw::Fn) | Kind::AmpVar | Kind::AmpNotVar)
+        );
+        match t.kind {
+            Kind::LNumber | Kind::DNumber
+                if t.text.len() > 1
+                    && t.text[0] == b'0'
+                    && t.text.iter().all(|&b| b.is_ascii_digit() || b == b'_')
+                    && t.text.iter().any(|&b| b == b'8' || b == b'9') =>
+            {
+                found.push((t.line, b"Invalid numeric literal".to_vec()));
+            }
+            Kind::Char(b'(')
+                if at(1).is_some_and(|c| c.kind == Kind::Char(b','))
+                    && (matches!(
+                        back(1).map(|b| b.kind),
+                        Some(Kind::Variable | Kind::Keyword(Kw::Isset))
+                    ) || (named(back(1)) && !declares)) =>
+            {
+                let c = at(1).expect("a comma");
+                found.push((c.line, unexpected(c, "")));
+            }
+            Kind::Keyword(Kw::New)
+                if (named(at(1)) || at(1).is_some_and(|c| c.kind == Kind::Keyword(Kw::Static)))
+                    && at(2).is_some_and(|c| c.kind == Kind::Op(Op::DoubleColon))
+                    && at(3).is_some_and(|c| {
+                        matches!(c.kind, Kind::String | Kind::Keyword(Kw::Class))
+                    }) =>
+            {
+                let c = at(3).expect("a name");
+                found.push((c.line, unexpected(c, ", expecting variable or \"$\"")));
+            }
+            Kind::Keyword(Kw::Trait | Kw::Interface)
+                if at(1).is_some_and(|c| c.kind == Kind::String)
+                    && at(2).is_some_and(|c| {
+                        c.kind == Kind::Keyword(Kw::Implements)
+                            || (t.kind == Kind::Keyword(Kw::Trait)
+                                && c.kind == Kind::Keyword(Kw::Extends))
+                    }) =>
+            {
+                let c = at(2).expect("a keyword");
+                found.push((c.line, unexpected(c, ", expecting \"{\"")));
+            }
+            _ => {}
+        }
+    }
+    found.into_iter().min_by_key(|&(line, _)| line).map(|(line, text)| (text, line))
+}
+
 /// Parses a page's significant tokens into its statements: every statement up to the first that
 /// does not parse, and why that one does not, if there is one.
 pub fn parse_page<'s>(toks: &[Tok<'s>]) -> (Vec<Stmt<'s>>, Option<ParseError>) {
     let mut input: In<'_, 's> = toks;
+    crate::said::clear();
+    crate::said::take_stops();
     HEIGHT.with(|h| h.set(0));
     NESTED.with(|n| n.set(0));
     OVER.with(|o| o.set(None));
@@ -1015,6 +1122,18 @@ fn top_statements<'s>(i: &mut In<'_, 's>, out: &mut Vec<Stmt<'s>>, braced: bool)
                 CONST_ALIASES.with(|c| c.borrow_mut().clear());
             }
             continue;
+        }
+        // `__halt_compiler();` at the page's top level ends it: what follows is data, never run.
+        if !braced
+            && first.kind == Kind::Keyword(Kw::HaltCompiler)
+            && let [_, a, b, end, rest @ ..] = *i
+            && a.kind == Kind::Char(b'(')
+            && b.kind == Kind::Char(b')')
+            && matches!(end.kind, Kind::Char(b';') | Kind::CloseTag)
+            && rest.iter().all(|t| t.kind == Kind::InlineHtml)
+        {
+            *i = &[];
+            return;
         }
         let parsed = if first.kind == Kind::Keyword(Kw::Const) {
             nested(i, const_statement)
@@ -1145,6 +1264,7 @@ fn construct(t: &Tok<'_>, next: Option<&Tok<'_>>) -> Option<&'static str> {
             Kw::Yield => "generators",
             Kw::Namespace => "a namespace declaration PHP cannot parse",
             Kw::Goto => "goto",
+            Kw::HaltCompiler => "__halt_compiler where PHP rejects it",
             Kw::Declare | Kw::EndDeclare => "declare",
             Kw::Eval => "eval",
             Kw::Const => "a const declaration PHP cannot parse",
@@ -1152,7 +1272,7 @@ fn construct(t: &Tok<'_>, next: Option<&Tok<'_>>) -> Option<&'static str> {
         },
         Kind::Op(Op::Arrow | Op::NullsafeArrow) => "objects",
         Kind::Op(Op::DoubleColon) => "classes",
-        Kind::Op(Op::Pipe) => "the pipe operator",
+        Kind::Op(Op::Pipe) => "an assignment on the right of |>, or another |> whp cannot parse",
         Kind::Op(Op::Ellipsis) => "variadics and spreads",
         Kind::AmpVar | Kind::AmpNotVar => "references",
         Kind::Attribute => "attributes",
@@ -1220,7 +1340,7 @@ fn variable_variable<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
                 && close.kind == Kind::Char(b'}')
             {
                 let written = &s.text[1..s.text.len() - 1];
-                if constant_string(s.text).is_ok_and(|cooked| cooked == written) {
+                if constant_string(s.text, s.line).is_ok_and(|cooked| cooked == written) {
                     any.parse_next(i)?;
                     any.parse_next(i)?;
                     return Ok(Expr::Var(written, dollar.line));
@@ -1270,7 +1390,7 @@ fn statement_here<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
         Kind::Keyword(Kw::Foreach) => foreach_statement(i),
         Kind::Keyword(Kw::Switch) => switch_statement(i),
         Kind::Keyword(Kw::Break) => jump(i).map(StmtKind::Break),
-        Kind::Keyword(Kw::Continue) => jump(i).map(StmtKind::Continue),
+        Kind::Keyword(Kw::Continue) => jump(i).map(|n| StmtKind::Continue(n, place(first.text))),
         Kind::Keyword(Kw::Return) => {
             any.parse_next(i)?;
             let before = *i;
@@ -1310,6 +1430,22 @@ fn statement_here<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
         _ if class_ahead(i) => class_declaration.map(StmtKind::Class).parse_next(i),
         Kind::Char(b'{') => block.map(StmtKind::Block).parse_next(i),
         Kind::Char(b';') | Kind::CloseTag => end.map(|_| StmtKind::Block(Vec::new())).parse_next(i),
+        // `__halt_compiler();` but at the page's top level: a call by its name, which PHP
+        // rejects where it stands.
+        Kind::Keyword(Kw::HaltCompiler)
+            if i.get(1).is_some_and(|t| t.kind == Kind::Char(b'('))
+                && i.get(2).is_some_and(|t| t.kind == Kind::Char(b')')) =>
+        {
+            let t = any.parse_next(i)?;
+            (ch(b'('), ch(b')'), end).parse_next(i)?;
+            Ok(StmtKind::Expr(Expr::Call {
+                name: t.text,
+                form: Form::Unqualified,
+                args: Vec::new(),
+                line: t.line,
+                ends: 0,
+            }))
+        }
         _ => {
             let x = expr(i)?;
             fits(i, 2)?;
@@ -1741,8 +1877,8 @@ fn use_statement<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
 }
 
 /// switch_statement: `switch (subject) { case c: … default: … }`, or the same with `:` and
-/// `endswitch;`. What PHP refuses or deprecates in one (two defaults, a case ending in `;`, HTML
-/// before the first case) refuses the statement, which is read whole either way.
+/// `endswitch;`. What PHP refuses in one (two defaults, HTML before the first case) refuses the
+/// statement, which is read whole either way; a case ending in `;` is noted, as PHP deprecates it.
 fn switch_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
     kw(Kw::Switch).parse_next(i)?;
     let subject = paren_at(i, 1)?;
@@ -1782,7 +1918,9 @@ fn switch_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
         match sep.kind {
             Kind::Char(b':') => {}
             Kind::Char(b';') => {
-                refused.get_or_insert(("a case ending in ;, which PHP 8.5 deprecates", sep.line));
+                let text = b"Case statements followed by a semicolon (;) are deprecated, use a colon \
+                             (:) instead";
+                note(When::Compiling, place(t.text), E_DEPRECATED, text.to_vec(), t.line);
             }
             _ => return fail.parse_next(i),
         }
@@ -2034,6 +2172,9 @@ fn ident<'s>(i: &mut In<'_, 's>) -> PResult<&'s [u8]> {
 }
 
 fn class_ref(name: &[u8]) -> ClassRef<'_> {
+    if AS_WRITTEN.with(|w| w.get()) {
+        return ClassRef::Named(name);
+    }
     if name.eq_ignore_ascii_case(b"self") {
         ClassRef::SelfClass
     } else if name.eq_ignore_ascii_case(b"parent") {
@@ -2405,8 +2546,24 @@ fn trait_rule<'s>(i: &mut In<'_, 's>) -> PResult<TraitRule<'s>> {
         _ => None,
     }))
     .parse_next(i)?;
+    // A modifier but a visibility, then `;` or a name: PHP reads it as the modifier.
+    let modifier = match (visibility, i.first(), i.get(1)) {
+        (None, Some(t), Some(next))
+            if matches!(
+                t.kind,
+                Kind::Keyword(Kw::Static | Kw::Abstract | Kw::Final | Kw::Readonly)
+            ) && (next.kind == Kind::Char(b';') || next.kind == Kind::String) =>
+        {
+            let Kind::Keyword(k) = t.kind else {
+                unreachable!("a modifier")
+            };
+            any.parse_next(i)?;
+            Some((k, t.line))
+        }
+        _ => None,
+    };
     let alias = opt(ident).parse_next(i)?;
-    if visibility.is_none() && alias.is_none() {
+    if visibility.is_none() && alias.is_none() && modifier.is_none() {
         return fail.parse_next(i);
     }
     ch(b';').parse_next(i)?;
@@ -2415,6 +2572,7 @@ fn trait_rule<'s>(i: &mut In<'_, 's>) -> PResult<TraitRule<'s>> {
         method,
         visibility,
         alias,
+        modifier,
     })
 }
 
@@ -2446,9 +2604,9 @@ fn args_after<'s>(i: &mut In<'_, 's>, held: u32) -> PResult<Vec<Expr<'s>>> {
 }
 
 /// new_expr: `new` and the class, by name, `static`, a variable or a parenthesised value, then
-/// its arguments if it has them.
+/// its arguments if it has them. The `new` is on the line of the class that follows it.
 fn new_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
-    let t = kw(Kw::New).parse_next(i)?;
+    kw(Kw::New).parse_next(i)?;
     let Some(c) = i.first().copied() else {
         return fail.parse_next(i);
     };
@@ -2489,7 +2647,7 @@ fn new_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     Ok(Expr::New {
         class,
         args,
-        line: t.line,
+        line: c.line,
     })
 }
 
@@ -2576,14 +2734,16 @@ fn static_prop_name<'s>(i: &mut In<'_, 's>) -> PResult<MemberName<'s>> {
 fn arrow<'s>(i: &mut In<'_, 's>, base: Expr<'s>) -> PResult<Expr<'s>> {
     let t = any.parse_next(i)?;
     let nullsafe = t.kind == Kind::Op(Op::NullsafeArrow);
+    let named_at = i.first().map_or(t.line, |n| n.line);
     let name = member_name(i)?;
     Ok(match opt(|i: &mut In<'_, 's>| args_at(i, 3)).parse_next(i)? {
+        // A call is on the line its name begins on.
         Some(args) => Expr::MethodCall {
+            line: named_at,
             base: Box::new(base),
             name,
             args,
             nullsafe,
-            line: t.line,
         },
         None => Expr::Prop {
             base: Box::new(base),
@@ -2626,11 +2786,12 @@ fn static_member<'s>(i: &mut In<'_, 's>, class: ClassRef<'s>) -> PResult<Expr<'s
         _ => return fail.parse_next(i),
     };
     Ok(match opt(|i: &mut In<'_, 's>| args_at(i, 3)).parse_next(i)? {
+        // A call is on the line its name begins on.
         Some(args) => Expr::StaticCall {
+            line: t.line,
             class,
             name,
             args,
-            line,
         },
         None => Expr::ClassConst { class, name, line },
     })
@@ -2696,6 +2857,7 @@ mod power {
     pub const BIT_AND: i64 = 120;
     pub const EQUALITY: i64 = 130;
     pub const COMPARISON: i64 = 140;
+    pub const PIPE: i64 = 145;
     pub const CONCAT: i64 = 150;
     pub const SHIFT: i64 = 160;
     pub const ADD: i64 = 170;
@@ -2722,6 +2884,7 @@ enum Infix {
     Coalesce,
     AssignCoalesce,
     InstanceOf,
+    Pipe,
 }
 
 #[derive(Clone, Copy)]
@@ -2779,6 +2942,7 @@ fn infix(k: Kind) -> Option<(i64, Assoc, Infix)> {
         Kind::Op(Op::SmallerOrEqual) => (power::COMPARISON, Neither, Bin(BinOp::LessOrEqual)),
         Kind::Char(b'>') => (power::COMPARISON, Neither, Bin(BinOp::Greater)),
         Kind::Op(Op::GreaterOrEqual) => (power::COMPARISON, Neither, Bin(BinOp::GreaterOrEqual)),
+        Kind::Op(Op::Pipe) => (power::PIPE, Left, Infix::Pipe),
         Kind::Char(b'.') => (power::CONCAT, Left, Bin(BinOp::Concat)),
         Kind::Op(Op::ShiftLeft) => (power::SHIFT, Left, Bin(BinOp::ShiftLeft)),
         Kind::Op(Op::ShiftRight) => (power::SHIFT, Left, Bin(BinOp::ShiftRight)),
@@ -2917,6 +3081,27 @@ fn inc_dec<'s>(pre: bool, inc: bool, place: Expr<'s>, line: u32) -> PResult<Expr
     })
 }
 
+/// A cast written `t` by cast `c`'s name: PHP deprecates the names it does not keep as it reads
+/// them.
+fn non_canonical(c: Cast, t: &Tok<'_>) {
+    let (name, canonical): (&[u8], &[u8]) = match c {
+        Cast::Integer => (b"integer", b"int"),
+        Cast::Boolean => (b"boolean", b"bool"),
+        Cast::Double => (b"double", b"float"),
+        Cast::Binary => (b"binary", b"string"),
+        _ => return,
+    };
+    let text = [
+        &b"Non-canonical cast ("[..],
+        name,
+        b") is deprecated, use the (",
+        canonical,
+        b") cast instead",
+    ]
+    .concat();
+    note(When::Reading, place(t.text), E_DEPRECATED, text, t.line);
+}
+
 fn fold_prefix<'s>(op: Prefix, a: Expr<'s>, line: u32) -> PResult<Expr<'s>> {
     Ok(match op {
         Prefix::Unary(op) => Expr::Unary(op, Box::new(a), line),
@@ -2930,12 +3115,10 @@ fn fold_prefix<'s>(op: Prefix, a: Expr<'s>, line: u32) -> PResult<Expr<'s>> {
                 Cast::String => CastTo::Str,
                 Cast::Bool => CastTo::Bool,
                 Cast::Array => CastTo::Array,
-                Cast::Integer | Cast::Boolean | Cast::Double | Cast::Binary => {
-                    return Ok(Expr::Refused {
-                        what: "a cast by a name PHP 8.5 deprecates",
-                        line,
-                    });
-                }
+                Cast::Integer => CastTo::Int,
+                Cast::Boolean => CastTo::Bool,
+                Cast::Double => CastTo::Float,
+                Cast::Binary => CastTo::Str,
                 Cast::Object => return Ok(Expr::ObjectCast(Box::new(a), line)),
                 Cast::Real | Cast::Unset | Cast::Void => {
                     return Ok(Expr::Refused {
@@ -2958,9 +3141,39 @@ fn fold_infix<'s>(op: Infix, a: Expr<'s>, b: Expr<'s>, line: u32) -> PResult<Exp
         Infix::AssignCoalesce if a.is_place() => {
             Expr::AssignCoalesce(Box::new(a), Box::new(b), line)
         }
+        Infix::Pipe => pipe(a, b, line),
         // `instanceof` takes a class, not a value, on its right: read in `expr_from`.
         Infix::AssignCoalesce | Infix::InstanceOf => return Err(ContextError::new()),
     })
+}
+
+/// `value |> callable`: where the callable is a first-class callable of a function, a method or
+/// a static method, the call of it given the value, as PHP compiles it; else the callable, called
+/// with the value once both have run.
+fn pipe<'s>(value: Expr<'s>, mut call: Expr<'s>, line: u32) -> Expr<'s> {
+    let fcc = |args: &[Expr<'_>]| matches!(args, [Expr::Fcc(_)]);
+    // What finding the call leaves on the stack above the value: a method's object.
+    let raise = match &call {
+        Expr::Call { args, .. } | Expr::StaticCall { args, .. } if fcc(args) => Some(0),
+        Expr::MethodCall {
+            args,
+            nullsafe: false,
+            ..
+        } if fcc(args) => Some(1),
+        _ => None,
+    };
+    if let Some(raise) = raise
+        && let Expr::Call { args, .. } | Expr::StaticCall { args, .. } | Expr::MethodCall { args, .. } =
+            &mut call
+    {
+        *args = vec![Expr::Piped { raise, line }];
+    }
+    Expr::Pipe {
+        value: Box::new(value),
+        call: Box::new(call),
+        direct: raise.is_some(),
+        line,
+    }
 }
 
 /// An expression whose operators bind at least as tightly as `min`: an operand, or a prefix
@@ -3012,6 +3225,9 @@ fn expr_here<'s>(i: &mut In<'_, 's>, min: i64) -> PResult<Expr<'s>> {
                     return fail.parse_next(i);
                 };
                 any.parse_next(i)?;
+                if let Prefix::Cast(c) = op {
+                    non_canonical(c, &t);
+                }
                 let a = within(i, 1, |i: &mut In<'_, 's>| expr_from(i, power))?;
                 fold_prefix(op, a, t.line)?
             }
@@ -3079,8 +3295,24 @@ fn expr_here<'s>(i: &mut In<'_, 's>, min: i64) -> PResult<Expr<'s>> {
                 bare_ternary = None;
                 continue;
             }
+            // An arrow function on the right of `|>` must be in parentheses, or PHP refuses it.
+            let bare_arrow = matches!(op, Infix::Pipe)
+                && matches!(
+                    (i.first().map(|t| t.kind), i.get(1).map(|t| t.kind)),
+                    (Some(Kind::Keyword(Kw::Fn)), _)
+                        | (Some(Kind::Keyword(Kw::Static)), Some(Kind::Keyword(Kw::Fn)))
+                );
             let from: In<'_, 's> = i;
             let rhs = within(i, 2, |i: &mut In<'_, 's>| expr_from(i, right))?;
+            if bare_arrow {
+                lhs = Expr::Refused {
+                    what: "an arrow function on the right of |> without parentheses, which PHP refuses",
+                    line: t.line,
+                };
+                lhs_literal = false;
+                bare_ternary = None;
+                continue;
+            }
             if lhs_literal
                 && matches!(op, Infix::Bin(BinOp::Concat))
                 && literal(&rhs, &from[..from.len() - i.len()])
@@ -3261,7 +3493,7 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         }
         Kind::ConstantEncapsedString => {
             any.parse_next(i)?;
-            Ok(match constant_string(t.text) {
+            Ok(match constant_string(t.text, t.line) {
                 Ok(s) => Expr::Str(s),
                 Err(what) => Expr::Refused { what, line: t.line },
             })
@@ -3337,6 +3569,7 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
                 form: Form::Fully,
                 args,
                 line: t.line,
+                ends: 0,
             })
         }
         // `readonly(…)` calls the global function of that name, wherever it is written.
@@ -3350,6 +3583,7 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
                 form: Form::Fully,
                 args,
                 line: t.line,
+                ends: 0,
             })
         }
         Kind::Keyword(Kw::New) => new_expr(i),
@@ -3469,6 +3703,30 @@ fn capture_error(params: &[Param<'_>], uses: &[Capture<'_>]) -> Option<(&'static
     None
 }
 
+/// Whether `x` is a value as written: a scalar, or an array of them.
+pub(crate) fn written(x: &Expr<'_>) -> bool {
+    match x {
+        Expr::Null | Expr::Bool(_) | Expr::Int(_) | Expr::Float(_) | Expr::Str(_) => true,
+        Expr::Array(items, ..) => items.iter().all(|it| {
+            it.by_ref.is_none() && it.key.as_ref().is_none_or(written) && written(&it.value)
+        }),
+        _ => false,
+    }
+}
+
+/// The line the last of `args`, read from the tokens `read`, ends on where it is a value as
+/// written, else 0.
+fn value_ends(read: &[Tok<'_>], args: &[Expr<'_>]) -> u32 {
+    match args.last() {
+        Some(last) if written(last) => read
+            .iter()
+            .rev()
+            .find(|t| t.kind != Kind::Char(b','))
+            .map_or(0, |t| t.line),
+        _ => 0,
+    }
+}
+
 /// A name: a call `name(args)`, a class's member `name::…`, or a constant.
 fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     let t = any.parse_next(i)?;
@@ -3484,16 +3742,62 @@ fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         return static_member(i, class_ref(t.text));
     }
     if opt(ch(b'(')).parse_next(i)?.is_some() {
-        let args = args_after(i, 1)?;
+        let from: In<'_, 's> = i;
+        let mut args = args_after(i, 1)?;
+        let ends = value_ends(&from[..from.len() - i.len()], &args);
+        if matches!(form, Form::Unqualified | Form::Fully) && text.eq_ignore_ascii_case(b"assert")
+        {
+            describe(&mut args, &from[..from.len() - i.len()], t.line);
+        }
         ch(b')').parse_next(i)?;
         return Ok(Expr::Call {
             name: text,
             form,
             args,
             line: t.line,
+            ends,
         });
     }
     Ok(constant_name(text, form, t.line))
+}
+
+/// An `assert()` given its assertion alone is given its description as PHP compiles it: the
+/// call as PHP writes it back, its arguments read again from `tokens` with every name kept as
+/// written. Where PHP writes it back otherwise than whp has read, the description is refused,
+/// when it is reached.
+fn describe<'s>(args: &mut Vec<Expr<'s>>, tokens: &[Tok<'s>], line: u32) {
+    let named = match args.as_slice() {
+        [Expr::Spread(..) | Expr::Fcc(_)] => return,
+        [Expr::Named { name, .. }] if !name.eq_ignore_ascii_case(b"assertion") => return,
+        [Expr::Named { .. }] => true,
+        [_] => false,
+        _ => return,
+    };
+    // An assertion inside one read again is written back as it was read, with no description.
+    if AS_WRITTEN.with(|w| w.get()) {
+        return;
+    }
+    AS_WRITTEN.with(|w| w.set(true));
+    let mut again: In<'_, 's> = tokens;
+    let read = args_after(&mut again, 1);
+    AS_WRITTEN.with(|w| w.set(false));
+    let precision = JOIN_PRECISION.with(|p| p.get());
+    let text = match read {
+        Ok(a) => crate::assertion::described(&a, precision),
+        Err(_) => Err("an assertion whp cannot read again to write it back"),
+    };
+    let description = match text {
+        Ok(t) => Expr::Str(t),
+        Err(what) => Expr::Refused { what, line },
+    };
+    args.push(match named {
+        true => Expr::Named {
+            name: b"description",
+            value: Box::new(description),
+            line,
+        },
+        false => description,
+    });
 }
 
 /// A constant named `text`, written as `form`. `true`, `false` and `null` in any case are
@@ -3501,6 +3805,13 @@ fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
 /// can only be the global one: in the global namespace, unless a `use const` imports it, or
 /// fully qualified. Any other is read when it runs.
 fn constant_name(text: &[u8], form: Form, line: u32) -> Expr<'_> {
+    if AS_WRITTEN.with(|w| w.get()) {
+        return Expr::ConstName {
+            name: text,
+            form,
+            line,
+        };
+    }
     let in_namespace = IN_NAMESPACE.with(|n| n.get());
     let imported = form == Form::Unqualified && const_imported(text);
     let global =
@@ -3633,7 +3944,8 @@ fn match_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     let subject_end = start[start.len() - i.len() - 1].line;
     let start: In<'_, 's> = *i;
     let mut read = 0;
-    let arms = delimited(
+    #[allow(clippy::type_complexity)]
+    let arms: Vec<(Option<Vec<Expr<'s>>>, Expr<'s>)> = delimited(
         ch(b'{'),
         terminated(
             separated(
@@ -3653,6 +3965,34 @@ fn match_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         ch(b'}'),
     )
     .parse_next(i)?;
+    // A second `default` arm stops the page as PHP compiles it, at the arm.
+    if arms.iter().filter(|(c, _)| c.is_none()).count() > 1 {
+        let read = &start[..start.len() - i.len()];
+        let mut depth = 0i32;
+        let mut defaults = 0;
+        for (n, t) in read.iter().enumerate() {
+            match t.kind {
+                Kind::Char(b'(' | b'[' | b'{') | Kind::CurlyOpen | Kind::DollarOpenCurlyBraces => {
+                    depth += 1
+                }
+                Kind::Char(b')' | b']' | b'}') => depth -= 1,
+                Kind::Keyword(Kw::Default)
+                    if depth == 1
+                        && read.get(n + 1).is_some_and(|a| a.kind == Kind::Op(Op::DoubleArrow)) =>
+                {
+                    defaults += 1;
+                    if defaults == 2 {
+                        crate::said::stop(
+                            crate::Compiled::Traced,
+                            b"Match expressions may only contain one default arm".to_vec(),
+                            t.line,
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
     Ok(Expr::Match {
         subject: Box::new(subject),
         arms,
@@ -3687,12 +4027,14 @@ fn double_quoted<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         let t = any.parse_next(i)?;
         match t.kind {
             Kind::Char(b'"') => break,
-            Kind::EncapsedAndWhitespace => match cook(t.text, Quote::Double) {
-                Ok(text) => parts.push(Part::Text(text)),
-                Err(what) => {
-                    refused.get_or_insert(Expr::Refused { what, line: t.line });
+            Kind::EncapsedAndWhitespace => {
+                match cook(t.text, Quote::Double, Some((place(t.text), t.line))) {
+                    Ok(text) => parts.push(Part::Text(text)),
+                    Err(what) => {
+                        refused.get_or_insert(Expr::Refused { what, line: t.line });
+                    }
                 }
-            },
+            }
             _ => {
                 let held = if parts.is_empty() { 2 } else { 3 };
                 parts.push(Part::Expr(interpolated(i, t, held)?))
@@ -3783,13 +4125,13 @@ fn heredoc<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
                 let text = if nowdoc {
                     out
                 } else {
-                    match cook(&out, Quote::Heredoc) {
+                    match cook(&out, Quote::Heredoc, Some((place(text), first_line))) {
                         Ok(text) => text,
                         Err(what) => {
                             // An escape lies on one line: the first that does not cook.
                             let at = out
                                 .split(|&b| b == b'\n')
-                                .position(|l| cook(l, Quote::Heredoc).is_err())
+                                .position(|l| cook(l, Quote::Heredoc, None).is_err())
                                 .unwrap_or(0);
                             return refused(what, first_line + at as u32);
                         }
@@ -3808,6 +4150,13 @@ fn heredoc<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     }
     Ok(Expr::Interp(parts, start.line))
 }
+
+/// What PHP says of `${name}` in a string, as it compiles it.
+const DOLLAR_BRACE_VAR: &[u8] = b"Using ${var} in strings is deprecated, use {$var} instead";
+
+/// What PHP says of `${expr}` in a string, as it compiles it.
+const DOLLAR_BRACE_EXPR: &[u8] =
+    b"Using ${expr} (variable variables) in strings is deprecated, use {${expr}} instead";
 
 /// One interpolation inside a string, its first token already taken, after `held` symbols of the
 /// string.
@@ -3845,10 +4194,27 @@ fn interpolated<'s>(i: &mut In<'_, 's>, t: Tok<'s>, held: u32) -> PResult<Expr<'
             Ok(Expr::Dim(Box::new(var), Some(Box::new(key)), t.line))
         }
         Kind::CurlyOpen => terminated(value_within(held), ch(b'}')).parse_next(i),
-        Kind::DollarOpenCurlyBraces => Ok(Expr::Refused {
-            what: "${…} in strings",
-            line: t.line,
-        }),
+        Kind::DollarOpenCurlyBraces => {
+            // `${name}` and `${name[key]}` name a variable; `${expr}` a variable variable.
+            if let Some(n) = opt(kind(Kind::StringVarname)).parse_next(i)? {
+                let text = DOLLAR_BRACE_VAR.to_vec();
+                note(When::Compiling, place(t.text), E_DEPRECATED, text, t.line);
+                let var = Expr::Var(n.text, n.line);
+                let x = match opt(ch(b'[')).parse_next(i)? {
+                    Some(_) => {
+                        let key = terminated(value_within(held + 2), ch(b']')).parse_next(i)?;
+                        Expr::Dim(Box::new(var), Some(Box::new(key)), n.line)
+                    }
+                    None => var,
+                };
+                ch(b'}').parse_next(i)?;
+                return Ok(x);
+            }
+            let name = terminated(value_within(held), ch(b'}')).parse_next(i)?;
+            let text = DOLLAR_BRACE_EXPR.to_vec();
+            note(When::Compiling, place(t.text), E_DEPRECATED, text, t.line);
+            Ok(Expr::VarVar(Box::new(name), t.line))
+        }
         _ => fail.parse_next(i),
     }
 }
@@ -3928,8 +4294,9 @@ enum Quote {
     Heredoc,
 }
 
-/// A whole constant string token: single-quoted, or double-quoted with nothing interpolated.
-fn constant_string(text: &[u8]) -> Result<Vec<u8>, &'static str> {
+/// A whole constant string token, on `line`: single-quoted, or double-quoted with nothing
+/// interpolated.
+fn constant_string(text: &[u8], line: u32) -> Result<Vec<u8>, &'static str> {
     let body = &text[1..text.len() - 1];
     if text[0] == b'\'' {
         let mut out = Vec::with_capacity(body.len());
@@ -3945,7 +4312,7 @@ fn constant_string(text: &[u8]) -> Result<Vec<u8>, &'static str> {
         }
         Ok(out)
     } else {
-        cook(body, Quote::Double)
+        cook(body, Quote::Double, Some((place(body), line)))
     }
 }
 
@@ -3961,8 +4328,9 @@ fn push_utf8(out: &mut Vec<u8>, c: u32) {
 }
 
 /// The escapes of a double-quoted string or a heredoc. An escape PHP does not know stays as it
-/// is written, backslash and all. An escape PHP refuses, or warns about, is refused.
-fn cook(raw: &[u8], quote: Quote) -> Result<Vec<u8>, &'static str> {
+/// is written, backslash and all. An escape PHP refuses is refused. One it warns about is noted
+/// where `from` says `raw` begins, its place and its line, and is noted nowhere without it.
+fn cook(raw: &[u8], quote: Quote, from: Option<(usize, u32)>) -> Result<Vec<u8>, &'static str> {
     let mut out = Vec::with_capacity(raw.len());
     let mut k = 0;
     while k < raw.len() {
@@ -3999,9 +4367,19 @@ fn cook(raw: &[u8], quote: Quote) -> Result<Vec<u8>, &'static str> {
             let v = raw[k + 1..k + 1 + digits]
                 .iter()
                 .fold(0u32, |v, &d| v * 8 + (d - b'0') as u32);
-            if v > 0o377 {
-                return Err("an octal escape past \\377");
+            if v > 0o377
+                && let Some((at, line)) = from
+            {
+                let text = [
+                    &b"Octal escape sequence overflow "[..],
+                    &raw[k..k + 1 + digits],
+                    b" is greater than \\377",
+                ]
+                .concat();
+                let line = line + raw[..k].iter().filter(|&&b| b == b'\n').count() as u32;
+                note(When::Reading, at + k, E_COMPILE_WARNING, text, line);
             }
+            // PHP keeps the escape's low byte.
             out.push(v as u8);
             k += 1 + digits;
             continue;
@@ -4114,18 +4492,14 @@ mod tests {
     #[test]
     fn escapes_cook_and_unknown_ones_stay() {
         assert_eq!(
-            cook(br"a\tb\q\x41\101\u{263A}\u{D800}", Quote::Double).unwrap(),
+            cook(br"a\tb\q\x41\101\u{263A}\u{D800}", Quote::Double, None).unwrap(),
             b"a\tb\\qAA\xe2\x98\xba\xed\xa0\x80"
         );
-        for bad in [
-            &br"\u{}"[..],
-            br"\u{zz}",
-            br"\u{41",
-            br"\u{110000}",
-            br"\400",
-        ] {
-            assert!(cook(bad, Quote::Double).is_err(), "{bad:?}");
+        for bad in [&br"\u{}"[..], br"\u{zz}", br"\u{41", br"\u{110000}"] {
+            assert!(cook(bad, Quote::Double, None).is_err(), "{bad:?}");
         }
+        // An octal escape past `\377` keeps its low byte.
+        assert_eq!(cook(br"\400\777", Quote::Double, None).unwrap(), b"\x00\xff");
     }
 
     #[test]

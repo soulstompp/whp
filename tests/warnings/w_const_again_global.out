@@ -1,0 +1,26 @@
+
+Warning: Constant K already defined, this will be an error in PHP 9 in @@WHP_CORPUS@@/w_const_again_global.php on line 3
+1
+
+Warning: Constant K already defined, this will be an error in PHP 9 in @@WHP_CORPUS@@/w_const_again_global.php on line 5
+bool(false)
+bool(true)
+14
+
+Warning: Constant PHP_EOL already defined, this will be an error in PHP 9 in @@WHP_CORPUS@@/w_const_again_global.php on line 7
+bool(false)
+
+Warning: Constant E_ALL already defined, this will be an error in PHP 9 in @@WHP_CORPUS@@/w_const_again_global.php on line 8
+bool(false)
+
+Warning: Constant true already defined, this will be an error in PHP 9 in @@WHP_CORPUS@@/w_const_again_global.php on line 9
+
+Warning: Constant NULL already defined, this will be an error in PHP 9 in @@WHP_CORPUS@@/w_const_again_global.php on line 9
+
+Warning: Constant M_PI already defined, this will be an error in PHP 9 in @@WHP_CORPUS@@/w_const_again_global.php on line 9
+bool(false)
+bool(false)
+bool(false)
+
+Warning: Constant PHP_EOL already defined, this will be an error in PHP 9 in @@WHP_CORPUS@@/w_const_again_global.php on line 10
+end

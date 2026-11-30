@@ -168,6 +168,15 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 Some(t) => self.plugin_goes(t, name),
                 None => Goes::Unheld(PLUGIN_NAMED),
             },
+            // An old name takes its arguments as the built-in it gives way to does.
+            Callee::Whp(w) => match w.builtin().map(|b| builtins::named(b, name)) {
+                Some(Some(Ok(n))) => Goes::At(n as u32),
+                Some(Some(Err(true))) => Goes::NoUnknown,
+                Some(Some(Err(false))) => Goes::Unknown,
+                Some(None) => Goes::Unheld(UNHELD_NAMED),
+                None => Goes::Unheld(super::lazy::NAMED),
+            },
+            Callee::WhpApply(_) => Goes::Unheld(super::lazy::NAMED),
             _ => match builtins::named(p.name, name) {
                 Some(Ok(n)) => Goes::At(n as u32),
                 Some(Err(true)) => Goes::NoUnknown,
@@ -380,6 +389,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let mut s = p.sent.take().expect("a call sent by position or by name");
         p.cells.sort_by_key(|&(n, _)| n);
         let (callee, key) = (p.callee, p.name);
+        // An old name's arguments take the defaults of the built-in it gives way to.
+        let key = match callee {
+            Callee::Whp(w) => w.builtin().unwrap_or(key),
+            _ => key,
+        };
         let region = self.stack.split_off(s.base);
         let mut slots: Vec<Option<Value>> = vec![None; s.count as usize];
         let (mut extras, mut extra_values) = (Vec::new(), Vec::new());
@@ -490,6 +504,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     String::from_utf8_lossy(key),
                     n + 1
                 );
+                // The twin passes the call on to the built-in, which throws inside the twin.
+                if matches!(callee, Callee::Whp(_)) {
+                    self.stack.extend(shown.iter().copied().chain(extra_values));
+                    return Err(Refusal::at(super::lazy::MADE_INSIDE, line));
+                }
                 let r = Refusal::throws(b"ArgumentCountError", m, line);
                 self.throw_named(r, Some((None, key, &shown)), line)?;
                 let p = self.pending.pop().expect("a found call");

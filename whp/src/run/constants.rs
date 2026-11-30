@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::builtins::PhpValue;
-use crate::compile::{CONST_AGAIN, CONST_FELL_BACK, CONST_OBJECT, const_key};
+use crate::compile::{CONST_FELL_BACK, CONST_OBJECT, const_key};
 
 /// What PHP throws for a constant no one declared, by its full name as written: up to a NUL
 /// byte, where PHP's message ends.
@@ -18,6 +18,9 @@ fn undefined(spelled: &[u8], line: u32) -> Refusal {
     m.push(b'"');
     Refusal::throws(ERROR, m, line)
 }
+
+/// The constant each page that halts has of its own, and no page may declare.
+const HALT_OFFSET: &[u8] = b"__COMPILER_HALT_OFFSET__";
 
 /// The value of one of PHP's constants.
 fn php_value(v: &'static PhpValue) -> Value {
@@ -66,7 +69,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             return Some(Ok(v));
         }
         Some(match builtins::php_constant(name, self.served_constants())? {
-            Ok(v) => Ok(php_value(v)),
+            // A constant PHP deprecates raises its deprecation each time it is read.
+            Ok(v) => match builtins::php_deprecation(name) {
+                Some(said) => self
+                    .raise_error(super::errors::E_DEPRECATED, said.as_bytes(), line)
+                    .map(|()| php_value(v)),
+                None => Ok(php_value(v)),
+            },
             Err(why) => Err(Refusal::at(why, line)),
         })
     }
@@ -111,37 +120,43 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         Err(undefined(spelled, line))
     }
 
-    /// Declares the constant `key` with `v`, one holder of which it takes: refused where PHP has
-    /// a constant by that key already, where a read of its name in its namespace fell back to the
-    /// global one, and where its value is or holds an object or a reference.
+    /// Declares the constant `key` with `v`, one holder of which it takes. Where a constant by
+    /// that key stands already, the page's or PHP's own, PHP warns and keeps it, and this gives
+    /// back false. Refused where a read of its name in its namespace fell back to the global one,
+    /// and where its value is or holds an object or a reference.
     pub(super) fn declare_constant(
         &mut self,
         key: &[u8],
         v: Value,
         line: u32,
-    ) -> Result<(), Refusal> {
+    ) -> Result<bool, Refusal> {
         if self.const_fell_back.contains(key) {
             return Err(Refusal::at(CONST_FELL_BACK, line));
         }
-        if self.constants.contains_key(key) {
-            return Err(Refusal::at(CONST_AGAIN, line));
+        let mut stands = self.constants.contains_key(key);
+        if !stands && !key.contains(&b'\\') {
+            stands = key == HALT_OFFSET
+                || literal(key).is_some()
+                || builtins::php_defines(key, self.served_constants())
+                    .map_err(|why| Refusal::at(why, line))?;
         }
-        if !key.contains(&b'\\') {
-            if literal(key).is_some() {
-                return Err(Refusal::at(CONST_AGAIN, line));
-            }
-            match builtins::php_defines(key, self.served_constants()) {
-                Ok(false) => {}
-                Ok(true) => return Err(Refusal::at(CONST_AGAIN, line)),
-                Err(why) => return Err(Refusal::at(why, line)),
-            }
+        if stands {
+            let text = [
+                &b"Constant "[..],
+                key,
+                b" already defined, this will be an error in PHP 9",
+            ]
+            .concat();
+            self.raise_error(errors::E_WARNING, &text, line)?;
+            self.blocks.release_temp(v);
+            return Ok(false);
         }
         if !self.plain_constant(v) {
             return Err(Refusal::at(CONST_OBJECT, line));
         }
         let v = self.blocks.settle(v, Home::REQUEST);
         self.constants.insert(key.into(), v);
-        Ok(())
+        Ok(true)
     }
 
     /// Whether `v` holds no object and no reference, at any depth.
@@ -186,8 +201,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             ));
         }
         self.blocks.share(v);
-        self.declare_constant(&const_key(&name), v, line)?;
-        Ok(Value::Bool(true))
+        let declared = self.declare_constant(&const_key(&name), v, line)?;
+        Ok(Value::Bool(declared))
     }
 
     /// `constant($name)`, or `defined($name)` where `defined`, of a constant that is not a
@@ -200,6 +215,22 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     ) -> Result<Value, Refusal> {
         let name = bytes.strip_prefix(b"\\").unwrap_or(bytes);
         let key = const_key(name);
+        // The offset of the data after the calling page's `__halt_compiler();`, where it halts.
+        // What `defined()` says of it there hangs on how and where its name is written.
+        if name == HALT_OFFSET {
+            let halt = self.frames.last().and_then(|f| f.page.halt);
+            match (defined, halt) {
+                (true, Some(_)) => {
+                    return Err(Refusal::at(
+                        "defined() asking after __COMPILER_HALT_OFFSET__ in a page that halts",
+                        line,
+                    ));
+                }
+                (true, None) => return Ok(Value::Bool(false)),
+                (false, Some(offset)) => return Ok(Value::Int(offset)),
+                (false, None) => {}
+            }
+        }
         if let Some(&v) = self.constants.get(&key[..]) {
             if defined {
                 return Ok(Value::Bool(true));

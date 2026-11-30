@@ -1,0 +1,5 @@
+before
+
+Fatal error: C and T define the same constant (K) in the composition of C. However, the definition differs and is considered incompatible. Class was composed in @@WHP_CORPUS@@/stop_link_class_trait_const.php on line 6
+Stack trace:
+#0 {main}

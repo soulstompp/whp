@@ -1,3 +1,3 @@
 <?php
-$x = [null => 1]; // refused here
+$x = [null => 1];
 echo count($x), "\n";

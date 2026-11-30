@@ -1,4 +1,4 @@
 <?php
 interface I { function m(int $x): string; }
-class B implements I { function m(int $x): int { return 1; } } // refused here
+class B implements I { function m(int $x): int { return 1; } }
 echo "ran\n";

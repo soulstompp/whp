@@ -23,9 +23,8 @@ pub enum Kind {
 /// The settings whp runs something that reads, and does not yet honour.
 const REFUSED: &[&str] = &[
     "arg_separator.input",
-    "display_startup_errors",
-    "fatal_error_backtraces",
-    "max_input_time",
+    "assert.bail",
+    "assert.callback",
     "max_multipart_body_parts",
     "memory_hard_limit_percent",
     "output_handler",
@@ -49,6 +48,9 @@ const REFUSED: &[&str] = &[
 /// `open_basedir`), is refused where it is given.
 const HONOURED: &[&str] = &[
     "allow_url_include",
+    "assert.active",
+    "assert.exception",
+    "assert.warning",
     "auto_append_file",
     "auto_globals_jit",
     "auto_prepend_file",
@@ -56,11 +58,13 @@ const HONOURED: &[&str] = &[
     "default_mimetype",
     "disable_functions",
     "display_errors",
+    "display_startup_errors",
     "enable_post_data_reading",
     "error_append_string",
     "error_log",
     "error_prepend_string",
     "error_reporting",
+    "fatal_error_backtraces",
     "file_uploads",
     "html_errors",
     "ignore_repeated_errors",
@@ -71,6 +75,7 @@ const HONOURED: &[&str] = &[
     "max_execution_time",
     "max_file_uploads",
     "max_input_nesting_level",
+    "max_input_time",
     "max_input_vars",
     "max_memory_limit",
     "memory_limit",
@@ -83,9 +88,31 @@ const HONOURED: &[&str] = &[
     "short_open_tag",
     "upload_max_filesize",
     "variables_order",
+    "zend.assertions",
     "zend.exception_ignore_args",
     "zend.exception_string_param_max_len",
 ];
+
+/// The `assert.*` settings, which PHP 8.5 deprecates, in the order PHP raises their deprecations
+/// at startup.
+pub(crate) const ASSERT_SETTINGS: [&str; 5] = [
+    "assert.active",
+    "assert.bail",
+    "assert.warning",
+    "assert.callback",
+    "assert.exception",
+];
+
+/// Whether PHP deprecates `value` given to the setting `name`: an `assert.*` setting given a
+/// value that means other than its default.
+pub(crate) fn assert_deprecated(name: &str, value: &[u8]) -> bool {
+    match name {
+        "assert.active" | "assert.warning" | "assert.exception" => !on(value),
+        "assert.bail" => on(value),
+        "assert.callback" => !value.is_empty(),
+        _ => false,
+    }
+}
 
 /// How whp stands to the base's setting `name`.
 pub(crate) fn kind_of(name: &str) -> Kind {
@@ -241,8 +268,9 @@ mod tests {
         assert!(same("error_reporting", "", Way::Run) == same("error_reporting", "0", Way::Run));
         // A setting whp does not honour yet is refused only away from PHP's default; one it
         // honours or never reads, at every value.
-        assert!(refused(s("max_input_time"), Way::Run, Some(b"-1")).is_none());
-        assert!(refused(s("max_input_time"), Way::Run, Some(b"60")).is_some());
+        assert!(refused(s("max_multipart_body_parts"), Way::Run, Some(b"-1")).is_none());
+        assert!(refused(s("max_multipart_body_parts"), Way::Run, Some(b"60")).is_some());
+        assert!(refused(s("max_input_time"), Way::Serve, Some(b"60")).is_none());
         assert!(refused(s("memory_limit"), Way::Run, Some(b"64M")).is_none());
         assert!(refused(s("precision"), Way::Run, Some(b"4")).is_none());
         assert!(refused(s("display_errors"), Way::Run, Some(b"0")).is_none());

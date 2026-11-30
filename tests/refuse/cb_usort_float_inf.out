@@ -1,0 +1,7 @@
+a
+
+Warning: The float INF is not representable as an int, cast occurred in @@WHP_CORPUS@@/cb_usort_float_inf.php on line 1
+[2,1]
+
+Warning: The float -INF is not representable as an int, cast occurred in @@WHP_CORPUS@@/cb_usort_float_inf.php on line 1
+[2,1]

@@ -1,0 +1,8 @@
+<br />
+<b>Warning</b>:  Octal escape sequence overflow \777 is greater than \377 in <b>@@WHP_CORPUS@@/c_form_html.php</b> on line <b>4</b><br />
+<br />
+<b>Deprecated</b>:  Non-canonical cast (integer) is deprecated, use the (int) cast instead in <b>@@WHP_CORPUS@@/c_form_html.php</b> on line <b>5</b><br />
+<br />
+<b>Deprecated</b>:  f(): Optional parameter $a declared before required parameter $b is implicitly treated as a required parameter in <b>@@WHP_CORPUS@@/c_form_html.php</b> on line <b>6</b><br />
+first
+end

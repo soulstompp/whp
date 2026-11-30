@@ -1,0 +1,5 @@
+before
+
+Fatal error: Cannot make non static method T::m() static in class C in @@WHP_CORPUS@@/stop_link_trait_static.php on line 8
+Stack trace:
+#0 {main}

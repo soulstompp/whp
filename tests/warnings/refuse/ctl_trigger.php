@@ -10,5 +10,5 @@ try { trigger_error("w", 0); } catch (Throwable $e) { echo get_class($e), ": ", 
 function inside() { trigger_error("from fn", E_USER_WARNING); }
 inside();
 echo "before fatal\n";
-trigger_error("e1", E_USER_ERROR); // refused here
+trigger_error("e1", E_USER_ERROR);
 echo "after fatal\n";

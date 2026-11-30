@@ -1,0 +1,7 @@
+handled 8192
+
+Fatal error: fatal in @@WHP_CORPUS@@/r_backtraces_queued.php on line 5
+Stack trace:
+#0 @@WHP_CORPUS@@/r_backtraces_queued.php(5): trigger_error('fatal', 256)
+#1 @@WHP_CORPUS@@/r_backtraces_queued.php(6): g()
+#2 {main}

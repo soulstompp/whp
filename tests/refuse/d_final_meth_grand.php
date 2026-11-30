@@ -7,6 +7,6 @@ class A
 class B extends A {}
 class C extends B
 {
-    function m() {} // refused here
+    function m() {}
 }
 echo "after\n";

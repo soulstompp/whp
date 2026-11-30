@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught Error: Call to protected P::__destruct() from global scope in @@WHP_CORPUS@@/uncaught_dtor_out_of_reach.php:6
+Stack trace:
+#0 @@WHP_CORPUS@@/uncaught_dtor_out_of_reach.php(7): g()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/uncaught_dtor_out_of_reach.php on line 6

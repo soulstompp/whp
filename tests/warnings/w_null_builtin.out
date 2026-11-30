@@ -1,0 +1,53 @@
+
+Deprecated: abs(): Passing null to parameter #1 ($num) of type int|float is deprecated in @@WHP_CORPUS@@/w_null_builtin.php on line 2
+
+Deprecated: sqrt(): Passing null to parameter #1 ($num) of type float is deprecated in @@WHP_CORPUS@@/w_null_builtin.php on line 2
+
+Deprecated: str_repeat(): Passing null to parameter #2 ($times) of type int is deprecated in @@WHP_CORPUS@@/w_null_builtin.php on line 2
+int(0)
+float(0)
+string(0) ""
+
+Deprecated: in_array(): Passing null to parameter #3 ($strict) of type bool is deprecated in @@WHP_CORPUS@@/w_null_builtin.php on line 3
+
+Deprecated: substr(): Passing null to parameter #2 ($offset) of type int is deprecated in @@WHP_CORPUS@@/w_null_builtin.php on line 3
+
+Deprecated: trim(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/w_null_builtin.php on line 3
+
+Deprecated: json_encode(): Passing null to parameter #2 ($flags) of type int is deprecated in @@WHP_CORPUS@@/w_null_builtin.php on line 3
+bool(true)
+string(2) "ab"
+string(0) ""
+string(1) "1"
+int(0)
+strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+
+Deprecated: str_pad(): Passing null to parameter #2 ($length) of type int is deprecated in @@WHP_CORPUS@@/w_null_builtin.php on line 6
+x|
+
+Deprecated: strtoupper(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/w_null_builtin.php on line 7
+string(0) ""
+
+Deprecated: explode(): Passing null to parameter #2 ($string) of type string is deprecated in @@WHP_CORPUS@@/w_null_builtin.php on line 9
+array(1) {
+  [0]=>
+  string(0) ""
+}
+
+Deprecated: str_contains(): Passing null to parameter #1 ($haystack) of type string is deprecated in @@WHP_CORPUS@@/w_null_builtin.php on line 10
+
+Deprecated: str_contains(): Passing null to parameter #2 ($needle) of type string is deprecated in @@WHP_CORPUS@@/w_null_builtin.php on line 10
+bool(true)
+
+Deprecated: array_slice(): Passing null to parameter #2 ($offset) of type int is deprecated in @@WHP_CORPUS@@/w_null_builtin.php on line 11
+
+Deprecated: array_slice(): Passing null to parameter #4 ($preserve_keys) of type bool is deprecated in @@WHP_CORPUS@@/w_null_builtin.php on line 11
+array(3) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+  [2]=>
+  int(3)
+}
+end

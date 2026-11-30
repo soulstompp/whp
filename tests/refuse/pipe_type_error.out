@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: needint(): Argument #1 ($x) must be of type int, string given, called in @@WHP_CORPUS@@/pipe_type_error.php on line 1 and defined in @@WHP_CORPUS@@/pipe_type_error.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/pipe_type_error.php(1): needint('abc')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/pipe_type_error.php on line 1

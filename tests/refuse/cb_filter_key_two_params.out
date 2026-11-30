@@ -1,0 +1,8 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: Too few arguments to function {closure:@@WHP_CORPUS@@/cb_filter_key_two_params.php:1}(), 1 passed and exactly 2 expected in @@WHP_CORPUS@@/cb_filter_key_two_params.php:1
+Stack trace:
+#0 [internal function]: {closure:@@WHP_CORPUS@@/cb_filter_key_two_params.php:1}('a')
+#1 @@WHP_CORPUS@@/cb_filter_key_two_params.php(1): array_filter(Array, Object(Closure), 2)
+#2 {main}
+  thrown in @@WHP_CORPUS@@/cb_filter_key_two_params.php on line 1

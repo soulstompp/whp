@@ -1,0 +1,96 @@
+$o, pp: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, cannot access private method C::pp()
+call_user_func_array(): Argument #1 ($callback) must be a valid callback, cannot access private method C::pp()
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, cannot access private method C::pp()
+Error: Call to private method P::pp() from global scope
+$o, pr: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, cannot access protected method C::pr()
+call_user_func_array(): Argument #1 ($callback) must be a valid callback, cannot access protected method C::pr()
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, cannot access protected method C::pr()
+Error: Call to protected method P::pr() from global scope
+$o, PP: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, cannot access private method C::pp()
+call_user_func_array(): Argument #1 ($callback) must be a valid callback, cannot access private method C::pp()
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, cannot access private method C::pp()
+Error: Call to private method P::PP() from global scope
+C, i: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, non-static method C::i() cannot be called statically
+call_user_func_array(): Argument #1 ($callback) must be a valid callback, non-static method C::i() cannot be called statically
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, non-static method C::i() cannot be called statically
+Error: Non-static method P::i() cannot be called statically
+C, pp: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, non-static method C::pp() cannot be called statically
+call_user_func_array(): Argument #1 ($callback) must be a valid callback, non-static method C::pp() cannot be called statically
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, non-static method C::pp() cannot be called statically
+Error: Call to private method P::pp() from global scope
+C, pr: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, non-static method C::pr() cannot be called statically
+call_user_func_array(): Argument #1 ($callback) must be a valid callback, non-static method C::pr() cannot be called statically
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, non-static method C::pr() cannot be called statically
+Error: Call to protected method P::pr() from global scope
+C, ps: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, cannot access private method C::ps()
+call_user_func_array(): Argument #1 ($callback) must be a valid callback, cannot access private method C::ps()
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, cannot access private method C::ps()
+Error: Call to private method P::ps() from global scope
+C::i: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, non-static method C::i() cannot be called statically
+call_user_func_array(): Argument #1 ($callback) must be a valid callback, non-static method C::i() cannot be called statically
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, non-static method C::i() cannot be called statically
+Error: Non-static method P::i() cannot be called statically
+c::I: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, non-static method C::i() cannot be called statically
+call_user_func_array(): Argument #1 ($callback) must be a valid callback, non-static method C::i() cannot be called statically
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, non-static method C::i() cannot be called statically
+Error: Non-static method P::i() cannot be called statically
+C::pp: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, non-static method C::pp() cannot be called statically
+call_user_func_array(): Argument #1 ($callback) must be a valid callback, non-static method C::pp() cannot be called statically
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, non-static method C::pp() cannot be called statically
+Error: Call to private method P::pp() from global scope
+C::ps: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, cannot access private method C::ps()
+call_user_func_array(): Argument #1 ($callback) must be a valid callback, cannot access private method C::ps()
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, cannot access private method C::ps()
+Error: Call to private method P::ps() from global scope
+P::pp: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, non-static method P::pp() cannot be called statically
+call_user_func_array(): Argument #1 ($callback) must be a valid callback, non-static method P::pp() cannot be called statically
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, non-static method P::pp() cannot be called statically
+Error: Call to private method P::pp() from global scope
+P::ps: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, cannot access private method P::ps()
+call_user_func_array(): Argument #1 ($callback) must be a valid callback, cannot access private method P::ps()
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, cannot access private method P::ps()
+Error: Call to private method P::ps() from global scope
+A::ab: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, cannot call abstract method A::ab()
+call_user_func_array(): Argument #1 ($callback) must be a valid callback, cannot call abstract method A::ab()
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, cannot call abstract method A::ab()
+Error: Cannot call abstract method A::ab()
+A, ab: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, cannot call abstract method A::ab()
+call_user_func_array(): Argument #1 ($callback) must be a valid callback, cannot call abstract method A::ab()
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, cannot call abstract method A::ab()
+Error: Cannot call abstract method A::ab()
+C::nope: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, class C does not have a method "nope"
+call_user_func_array(): Argument #1 ($callback) must be a valid callback, class C does not have a method "nope"
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, class C does not have a method "nope"
+Error: Call to undefined method C::nope()
+$o, nope: bool(false)
+call_user_func(): Argument #1 ($callback) must be a valid callback, class C does not have a method "nope"
+call_user_func_array(): Argument #1 ($callback) must be a valid callback, class C does not have a method "nope"
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, class C does not have a method "nope"
+Error: Call to undefined method C::nope()
+C::s: bool(true)
+s
+s
+set
+s
+$o, s: bool(true)
+s
+s
+set
+s
+end

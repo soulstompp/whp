@@ -1,0 +1,6 @@
+
+Warning: "continue" targeting switch is equivalent to "break" in @@WHP_CORPUS@@/stop_warning_then_fatal.php on line 5
+
+Fatal error: Type declaration 'mixed' must be unqualified in @@WHP_CORPUS@@/stop_warning_then_fatal.php on line 7
+Stack trace:
+#0 {main}

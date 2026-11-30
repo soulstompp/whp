@@ -1,0 +1,44 @@
+
+Deprecated: Using ${var} in strings is deprecated, use {$var} instead in @@WHP_CORPUS@@/c_dollar_brace.php on line 5
+
+Deprecated: Using ${var} in strings is deprecated, use {$var} instead in @@WHP_CORPUS@@/c_dollar_brace.php on line 6
+
+Deprecated: Using ${var} in strings is deprecated, use {$var} instead in @@WHP_CORPUS@@/c_dollar_brace.php on line 7
+
+Deprecated: Using ${var} in strings is deprecated, use {$var} instead in @@WHP_CORPUS@@/c_dollar_brace.php on line 8
+
+Deprecated: Using ${expr} (variable variables) in strings is deprecated, use {${expr}} instead in @@WHP_CORPUS@@/c_dollar_brace.php on line 9
+
+Deprecated: Using ${expr} (variable variables) in strings is deprecated, use {${expr}} instead in @@WHP_CORPUS@@/c_dollar_brace.php on line 10
+
+Deprecated: Using ${expr} (variable variables) in strings is deprecated, use {${expr}} instead in @@WHP_CORPUS@@/c_dollar_brace.php on line 11
+
+Deprecated: Using ${var} in strings is deprecated, use {$var} instead in @@WHP_CORPUS@@/c_dollar_brace.php on line 13
+
+Deprecated: Using ${var} in strings is deprecated, use {$var} instead in @@WHP_CORPUS@@/c_dollar_brace.php on line 13
+
+Deprecated: Using ${var} in strings is deprecated, use {$var} instead in @@WHP_CORPUS@@/c_dollar_brace.php on line 15
+
+Deprecated: Using ${var} in strings is deprecated, use {$var} instead in @@WHP_CORPUS@@/c_dollar_brace.php on line 16
+
+Deprecated: Using ${var} in strings is deprecated, use {$var} instead in @@WHP_CORPUS@@/c_dollar_brace.php on line 16
+
+Deprecated: Using ${var} in strings is deprecated, use {$var} instead in @@WHP_CORPUS@@/c_dollar_brace.php on line 17
+
+Deprecated: Using ${var} in strings is deprecated, use {$var} instead in @@WHP_CORPUS@@/c_dollar_brace.php on line 19
+1 A
+2 K
+3 Z
+4 T
+5 A
+6 A
+7 A
+8 A K
+Warning: Undefined variable $undefined in @@WHP_CORPUS@@/c_dollar_brace.php on line 15
+
+9 |
+10 K AA
+in
+
+Warning: Undefined array key "missing" in @@WHP_CORPUS@@/c_dollar_brace.php on line 19
+11 |

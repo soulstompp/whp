@@ -1,0 +1,10 @@
+bool(true)
+array(2) {
+  [0]=>
+  object(SensitiveParameterValue)#2 (0) {
+  }
+  [1]=>
+  object(SensitiveParameterValue)#3 (0) {
+  }
+}
+bool(false)

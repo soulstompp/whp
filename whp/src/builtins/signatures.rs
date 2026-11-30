@@ -273,8 +273,75 @@ pub fn framed(name: &[u8], argc: usize) -> bool {
     !TABLE.frameless.iter().any(|&(n, c)| n == name && c == argc)
 }
 
-/// What null passed to a scalar parameter of a built-in meets, outside strict types.
+/// The built-ins PHP runs as a call made by an instruction of its own, by count of arguments:
+/// the instruction reads each variable passed to it on the call's line, after the other
+/// arguments, and a call that warned of one not set shows no frame of its own (read off the
+/// oracle, each variable on a line after the call's).
+const READS_ITS_VARIABLES: [(&[u8], usize); 26] = [
+    (b"class_exists", 1),
+    (b"class_exists", 2),
+    (b"dechex", 1),
+    (b"implode", 1),
+    (b"implode", 2),
+    (b"in_array", 2),
+    (b"in_array", 3),
+    (b"is_numeric", 1),
+    (b"max", 2),
+    (b"min", 2),
+    (b"preg_match", 2),
+    (b"preg_replace", 3),
+    (b"property_exists", 2),
+    (b"str_contains", 2),
+    (b"str_replace", 3),
+    (b"str_starts_with", 2),
+    (b"strpos", 2),
+    (b"strpos", 3),
+    (b"strstr", 2),
+    (b"strstr", 3),
+    (b"strtr", 2),
+    (b"strtr", 3),
+    (b"substr", 2),
+    (b"substr", 3),
+    (b"trim", 1),
+    (b"trim", 2),
+];
+
+/// Whether PHP makes a call of the built-in lowercased `name` with `argc` arguments an
+/// instruction that reads the variables passed to it itself: none where it is no such call,
+/// whether it answers alone where it is, on the line its last argument leaves, rather than
+/// running as a call on the call's own line.
+pub fn own_instruction(name: &[u8], argc: usize) -> Option<bool> {
+    const ALONE: [&[u8]; 4] = [b"strval", b"intval", b"floatval", b"boolval"];
+    if !framed(name, argc) || (argc == 1 && ALONE.contains(&name)) {
+        return Some(true);
+    }
+    READS_ITS_VARIABLES
+        .iter()
+        .any(|&(n, c)| n == name && c == argc)
+        .then_some(false)
+}
+
+/// What null passed to a scalar parameter of a built-in meets, outside strict types, where whp
+/// does not hold the value PHP takes it as or the place its deprecation falls.
 pub const NULL_SCALAR: &str = "null passed to a built-in's scalar parameter (PHP deprecates)";
+
+/// The value null passed to a parameter of type `t`, scalar and not nullable, is taken as outside
+/// strict types: none for a type with a kind beside int, float, string and bool, or more than int
+/// and float of them.
+fn null_taken(t: &Declared) -> Option<Value> {
+    use types::{BOOL, FLOAT, INT, STRING};
+    if t.names_classes() {
+        return None;
+    }
+    Some(match t.kinds {
+        INT => Value::Int(0),
+        FLOAT => Value::Float(0.0),
+        STRING => Value::Str(crate::value::Str::Page(b"")),
+        BOOL => Value::Bool(false),
+        k if k == INT | FLOAT => Value::Int(0),
+        _ => return None,
+    })
+}
 
 /// What `in_array`'s `$strict` of another kind than bool meets under strict types: PHP checks it
 /// only where the array searched is not written in place.
@@ -290,10 +357,12 @@ pub const DEFINED_STRICT: &str =
 pub enum Bound {
     /// Each is taken: those at these positions as these values, the rest as they are. Where
     /// `body`, the built-in itself meets the argument at its position, which PHP warns about,
-    /// deprecates or reads its own way, and no argument after it is checked.
+    /// deprecates or reads its own way, and no argument after it is checked. `said` holds the
+    /// deprecations PHP raises taking them, in order, each with its argument's position.
     Taken {
         converted: Vec<(usize, Decided)>,
         body: Option<usize>,
+        said: Vec<(usize, Vec<u8>)>,
     },
     /// PHP throws, at the argument of this position (0 for their count).
     Throws(usize, Refusal),
@@ -305,13 +374,37 @@ pub enum Bound {
 /// What PHP does with `args` given to the built-in of lowercased `name` from code in strict mode
 /// where `strict`, before it runs: their count checked, then each taken into its parameter's
 /// type in order. `other` says whether an object is of a class a type names. None where whp
-/// holds no signature of it.
+/// holds no signature of it. What PHP throws for after a deprecation it raised taking an earlier
+/// argument is refused by name.
 pub fn bind(
     b: &Blocks,
     name: &[u8],
     args: &[Value],
     strict: bool,
     other: &dyn Fn(&Blocks, &Declared, Value) -> Other,
+    line: u32,
+) -> Option<Bound> {
+    let mut said = Vec::new();
+    let bound = taking(b, name, args, strict, other, &mut said, line)?;
+    Some(match bound {
+        Bound::Taken { converted, body, .. } => Bound::Taken {
+            converted,
+            body,
+            said,
+        },
+        Bound::Throws(..) if !said.is_empty() => Bound::Speaks(Refusal::at(NULL_SCALAR, line)),
+        bound => bound,
+    })
+}
+
+/// [`bind`]'s work, each deprecation PHP raises taking an argument written to `said`.
+fn taking(
+    b: &Blocks,
+    name: &[u8],
+    args: &[Value],
+    strict: bool,
+    other: &dyn Fn(&Blocks, &Declared, Value) -> Other,
+    said: &mut Vec<(usize, Vec<u8>)>,
     line: u32,
 ) -> Option<Bound> {
     let s = signature(name)?;
@@ -339,6 +432,7 @@ pub fn bind(
             None => Bound::Taken {
                 converted: Vec::new(),
                 body: None,
+                said: Vec::new(),
             },
         });
     }
@@ -369,6 +463,7 @@ pub fn bind(
             Some(Bound::Taken {
                 converted: Vec::new(),
                 body: Some(n),
+                said: Vec::new(),
             })
         };
         let across = across(name, n, given);
@@ -385,24 +480,37 @@ pub fn bind(
                 Own::Throws(r) => return Some(Bound::Throws(n, r)),
             },
             Check::Exact(t) => {
-                if !matches!(types::decide(b, t, v, true, other), Decided::Kept) {
+                if !matches!(types::decide(b, t, v, true, other, line), Decided::Kept) {
                     return Some(wrong(t));
                 }
             }
             Check::Table(t) => {
                 // A kind its reflected type takes and its check does not, the built-in reads.
                 if across.is_none() && p.reflected.as_ref().is_some_and(|r| {
-                    !matches!(types::decide(b, r, v, true, other), Decided::Refused)
-                }) && matches!(types::decide(b, t, v, true, other), Decided::Refused)
+                    !matches!(types::decide(b, r, v, true, other, line), Decided::Refused)
+                }) && matches!(types::decide(b, t, v, true, other, line), Decided::Refused)
                 {
                     return with(converted, body());
                 }
                 let scalar = types::INT | types::FLOAT | types::STRING | types::BOOL;
                 let null = matches!(v, Value::Null) && !t.has(types::NULL);
                 if null && !strict && t.kinds & scalar != 0 {
-                    return Some(Bound::Speaks(Refusal::at(NULL_SCALAR, line)));
+                    // PHP's type and name in its words, where they are the parameter's own.
+                    let own = across.is_none()
+                        && !named.is_empty()
+                        && p.reflected.as_ref().is_none_or(|r| r.kinds == t.kinds);
+                    let Some(taken) = null_taken(t).filter(|_| own) else {
+                        return Some(Bound::Speaks(Refusal::at(NULL_SCALAR, line)));
+                    };
+                    let m = format!(
+                        "{shown}(): Passing null to parameter #{at}{named} of type {} is deprecated",
+                        String::from_utf8_lossy(&t.shown())
+                    );
+                    said.push((n, m.into_bytes()));
+                    converted.push((n, Decided::Takes(taken)));
+                    continue;
                 }
-                match types::decide(b, t, v, strict, other) {
+                match types::decide(b, t, v, strict, other, line) {
                     Decided::Kept => {}
                     Decided::Refused => return Some(wrong(t)),
                     Decided::Unrun(what) => return Some(Bound::Speaks(Refusal::at(what, line))),
@@ -414,6 +522,7 @@ pub fn bind(
     Some(Bound::Taken {
         converted,
         body: None,
+        said: Vec::new(),
     })
 }
 
@@ -429,9 +538,6 @@ fn across(name: &[u8], n: usize, given: usize) -> Option<Check> {
         (b"str_replace" | b"str_ireplace", 1) => table("array|string"),
         // An array of replacements takes an array of patterns, which the built-in checks.
         (b"preg_replace" | b"preg_filter", 1) => table("array|string"),
-        // Reached only with a context.
-        (b"hash_final", 1) => table("bool"),
-        (b"hash_update", 1) => table("string"),
         (b"hash_equals", 0 | 1) => Some(Check::Exact(parse("string"))),
         // `strtr($string, $replace_pairs)`, or `strtr($string, $from, $to)`.
         (b"strtr", 0) => table("string"),
@@ -447,7 +553,11 @@ fn across(name: &[u8], n: usize, given: usize) -> Option<Check> {
 /// reads itself.
 fn with(converted: Vec<(usize, Decided)>, bound: Option<Bound>) -> Option<Bound> {
     match bound {
-        Some(Bound::Taken { body, .. }) => Some(Bound::Taken { converted, body }),
+        Some(Bound::Taken { body, said, .. }) => Some(Bound::Taken {
+            converted,
+            body,
+            said,
+        }),
         b => b,
     }
 }
@@ -573,7 +683,11 @@ pub fn misfit(b: &Blocks, name: &[u8], args: &[Value], line: u32) -> Option<(usi
             _ => Other::No,
         }
     };
-    match bind(b, name, args, false, &classes, line)? {
+    // Only asked here: the call itself raises what its arguments meet.
+    let noted = b.noted_len();
+    let bound = bind(b, name, args, false, &classes, line);
+    b.unnote(noted);
+    match bound? {
         Bound::Throws(n, r) => Some((n, r)),
         _ => None,
     }

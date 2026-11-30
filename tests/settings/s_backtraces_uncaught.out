@@ -1,0 +1,7 @@
+
+Fatal error: Uncaught RuntimeException: uncaught in @@WHP_CORPUS@@/s_backtraces_uncaught.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/s_backtraces_uncaught.php(3): f('arg')
+#1 @@WHP_CORPUS@@/s_backtraces_uncaught.php(4): g()
+#2 {main}
+  thrown in @@WHP_CORPUS@@/s_backtraces_uncaught.php on line 2

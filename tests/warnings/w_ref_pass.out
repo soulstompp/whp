@@ -1,0 +1,45 @@
+a
+
+Notice: Only variables should be passed by reference in @@WHP_CORPUS@@/w_ref_pass.php on line 11
+int(2)
+int(2)
+int(2)
+
+Notice: Only variables should be passed by reference in @@WHP_CORPUS@@/w_ref_pass.php on line 13
+int(2)
+
+Notice: Only variables should be passed by reference in @@WHP_CORPUS@@/w_ref_pass.php on line 14
+int(4)
+
+Notice: Only variables should be passed by reference in @@WHP_CORPUS@@/w_ref_pass.php on line 15
+
+Notice: Only variables should be passed by reference in @@WHP_CORPUS@@/w_ref_pass.php on line 15
+int(1)
+int(4)
+int(2)
+int(2)
+
+Notice: Only variables should be passed by reference in @@WHP_CORPUS@@/w_ref_pass.php on line 17
+string(1) "y"
+
+Notice: Only variables should be passed by reference in @@WHP_CORPUS@@/w_ref_pass.php on line 18
+int(2)
+
+Notice: Only variables should be passed by reference in @@WHP_CORPUS@@/w_ref_pass.php on line 19
+string(1) "q"
+
+Notice: Only variables should be passed by reference in @@WHP_CORPUS@@/w_ref_pass.php on line 20
+int(2)
+int(2)
+string(44) "Only variables should be passed by reference"
+
+Notice: Only variables should be passed by reference in @@WHP_CORPUS@@/w_ref_pass.php on line 24
+
+Notice: Only variables should be passed by reference in @@WHP_CORPUS@@/w_ref_pass.php on line 24
+array(2) {
+  [0]=>
+  int(2)
+  [1]=>
+  int(2)
+}
+b

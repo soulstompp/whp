@@ -1,0 +1,78 @@
+
+Deprecated: strlen(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/w_call_lines.php on line 16
+0
+
+Warning: Undefined variable $u1 in @@WHP_CORPUS@@/w_call_lines.php on line 19
+
+Deprecated: strlen(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/w_call_lines.php on line 19
+0
+TypeError line 22: {closure:@@WHP_CORPUS@@/w_call_lines.php:21}@7 t@21
+TypeError line 25: {closure:@@WHP_CORPUS@@/w_call_lines.php:24}@7 t@24
+
+Warning: Undefined variable $u2 in @@WHP_CORPUS@@/w_call_lines.php on line 28
+TypeError line 28: {closure:@@WHP_CORPUS@@/w_call_lines.php:27}@7 t@27
+TypeError line 32: {closure:@@WHP_CORPUS@@/w_call_lines.php:30}@7 t@30
+TypeError line 35: {closure:@@WHP_CORPUS@@/w_call_lines.php:34}@7 t@34
+
+Warning: Array to string conversion in @@WHP_CORPUS@@/w_call_lines.php on line 38
+Array
+
+Warning: Object of class stdClass could not be converted to int in @@WHP_CORPUS@@/w_call_lines.php on line 41
+1
+
+Warning: Undefined variable $u3 in @@WHP_CORPUS@@/w_call_lines.php on line 43
+TypeError line 43: {closure:@@WHP_CORPUS@@/w_call_lines.php:43}@7 t@43
+
+Warning: Undefined variable $u4 in @@WHP_CORPUS@@/w_call_lines.php on line 47
+TypeError line 47: {closure:@@WHP_CORPUS@@/w_call_lines.php:47}@7 t@47
+
+Warning: Undefined variable $u5 in @@WHP_CORPUS@@/w_call_lines.php on line 51
+
+Deprecated: str_contains(): Passing null to parameter #1 ($haystack) of type string is deprecated in @@WHP_CORPUS@@/w_call_lines.php on line 51
+bool(false)
+
+Warning: Undefined variable $u6 in @@WHP_CORPUS@@/w_call_lines.php on line 55
+
+Deprecated: substr(): Passing null to parameter #2 ($offset) of type int is deprecated in @@WHP_CORPUS@@/w_call_lines.php on line 55
+string(3) "abc"
+bool(true)
+
+Warning: Undefined variable $u7 in @@WHP_CORPUS@@/w_call_lines.php on line 62
+
+Deprecated: str_contains(): Passing null to parameter #1 ($haystack) of type string is deprecated in @@WHP_CORPUS@@/w_call_lines.php on line 62
+
+Warning: Undefined array key 8 in @@WHP_CORPUS@@/w_call_lines.php on line 62
+
+Warning: Undefined variable $u8 in @@WHP_CORPUS@@/w_call_lines.php on line 62
+
+Deprecated: str_contains(): Passing null to parameter #1 ($haystack) of type string is deprecated in @@WHP_CORPUS@@/w_call_lines.php on line 62
+
+Deprecated: str_contains(): Passing null to parameter #2 ($needle) of type string is deprecated in @@WHP_CORPUS@@/w_call_lines.php on line 62
+bool(true)
+bool(true)
+
+Warning: Undefined variable $u9 in @@WHP_CORPUS@@/w_call_lines.php on line 63
+int(1)
+
+Warning: Undefined variable $u10 in @@WHP_CORPUS@@/w_call_lines.php on line 67
+
+Deprecated: trim(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/w_call_lines.php on line 67
+string(0) ""
+
+Warning: Undefined variable $u11 in @@WHP_CORPUS@@/w_call_lines.php on line 71
+bool(false)
+
+Warning: Undefined variable $u12 in @@WHP_CORPUS@@/w_call_lines.php on line 76
+
+Deprecated: str_repeat(): Passing null to parameter #2 ($times) of type int is deprecated in @@WHP_CORPUS@@/w_call_lines.php on line 74
+string(0) ""
+ValueError line 78: str_repeat@78 {closure:@@WHP_CORPUS@@/w_call_lines.php:78}@7 t@78
+
+Warning: Undefined variable $u13 in @@WHP_CORPUS@@/w_call_lines.php on line 83
+
+
+Warning: Undefined variable $u14 in @@WHP_CORPUS@@/w_call_lines.php on line 86
+
+Exception line 14: s@88 {closure:@@WHP_CORPUS@@/w_call_lines.php:88}@7 t@88
+TypeError line 91: strlen@91 {closure:@@WHP_CORPUS@@/w_call_lines.php:91}@7 t@91
+end

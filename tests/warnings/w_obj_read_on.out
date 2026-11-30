@@ -1,0 +1,74 @@
+
+Warning: Attempt to read property "a" on null in @@WHP_CORPUS@@/w_obj_read_on.php on line 3
+NULL
+
+Warning: Attempt to read property "a" on true in @@WHP_CORPUS@@/w_obj_read_on.php on line 4
+NULL
+
+Warning: Attempt to read property "a" on false in @@WHP_CORPUS@@/w_obj_read_on.php on line 5
+NULL
+
+Warning: Attempt to read property "a" on int in @@WHP_CORPUS@@/w_obj_read_on.php on line 6
+NULL
+
+Warning: Attempt to read property "a" on float in @@WHP_CORPUS@@/w_obj_read_on.php on line 7
+NULL
+
+Warning: Attempt to read property "a" on string in @@WHP_CORPUS@@/w_obj_read_on.php on line 8
+NULL
+
+Warning: Attempt to read property "a" on array in @@WHP_CORPUS@@/w_obj_read_on.php on line 9
+NULL
+
+Warning: Attempt to read property "a" on null in @@WHP_CORPUS@@/w_obj_read_on.php on line 10
+
+Warning: Attempt to read property "b" on null in @@WHP_CORPUS@@/w_obj_read_on.php on line 10
+NULL
+
+Warning: Attempt to read property "dyn" on null in @@WHP_CORPUS@@/w_obj_read_on.php on line 11
+NULL
+
+Warning: Attempt to read property "x y" on null in @@WHP_CORPUS@@/w_obj_read_on.php on line 12
+NULL
+
+Warning: Attempt to read property "5" on null in @@WHP_CORPUS@@/w_obj_read_on.php on line 13
+NULL
+
+Warning: Attempt to read property "" on null in @@WHP_CORPUS@@/w_obj_read_on.php on line 14
+NULL
+
+Warning: Attempt to read property "1" on null in @@WHP_CORPUS@@/w_obj_read_on.php on line 15
+NULL
+
+Warning: Attempt to read property "1.5" on null in @@WHP_CORPUS@@/w_obj_read_on.php on line 16
+NULL
+
+Warning: Attempt to read property "" on null in @@WHP_CORPUS@@/w_obj_read_on.php on line 17
+NULL
+NULL
+
+Warning: Attempt to read property "a" on null in @@WHP_CORPUS@@/w_obj_read_on.php on line 19
+|
+bool(false)
+bool(true)
+string(1) "d"
+
+Warning: Attempt to read property "a" on null in @@WHP_CORPUS@@/w_obj_read_on.php on line 22
+NULL
+
+Warning: Attempt to read property "a" on null in @@WHP_CORPUS@@/w_obj_read_on.php on line 23
+xy
+
+Warning: Attempt to read property "a" on null in @@WHP_CORPUS@@/w_obj_read_on.php on line 24
+x y
+
+Warning: Attempt to read property "a" on null in @@WHP_CORPUS@@/w_obj_read_on.php on line 25
+int(1)
+NULL
+
+Warning: Undefined variable $undefined in @@WHP_CORPUS@@/w_obj_read_on.php on line 27
+
+Warning: Attempt to read property "a" on null in @@WHP_CORPUS@@/w_obj_read_on.php on line 27
+NULL
+string(36) "Attempt to read property "a" on null"
+end

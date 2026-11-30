@@ -1,4 +1,4 @@
 <?php
 $n = null;
-$n--; // refused here
+$n--;
 echo "ok\n";

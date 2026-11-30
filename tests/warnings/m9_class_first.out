@@ -1,0 +1,8 @@
+
+Warning: Undefined variable $a in @@WHP_CORPUS@@/m9_class_first.php on line 8
+Error: Class name must be a valid object or a string
+Error: Class "Nope" not found
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/m9_class_first.php on line 20
+Error: Method name must be a string
+m

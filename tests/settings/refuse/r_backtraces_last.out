@@ -1,0 +1,4 @@
+
+Deprecated: Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in @@WHP_CORPUS@@/r_backtraces_last.php on line 4
+handled 256
+type,message,file,line,trace

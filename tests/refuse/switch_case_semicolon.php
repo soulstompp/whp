@@ -1,3 +1,3 @@
 <?php
-switch (1): case 1; echo "semi"; break; endswitch; // refused here
+switch (1): case 1; echo "semi"; break; endswitch;
 echo "\n";

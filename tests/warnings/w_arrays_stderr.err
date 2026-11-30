@@ -1,0 +1,56 @@
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 5
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 6
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 7
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 8
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 9
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 10
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 11
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 12
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 13
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 14
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 15
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 16
+Warning: Trying to access array offset on null in @@WHP_CORPUS@@/inc/arrays.php on line 17
+Warning: Trying to access array offset on int in @@WHP_CORPUS@@/inc/arrays.php on line 18
+Warning: Trying to access array offset on true in @@WHP_CORPUS@@/inc/arrays.php on line 19
+Warning: Trying to access array offset on false in @@WHP_CORPUS@@/inc/arrays.php on line 20
+Warning: Trying to access array offset on float in @@WHP_CORPUS@@/inc/arrays.php on line 21
+Warning: Trying to access array offset on null in @@WHP_CORPUS@@/inc/arrays.php on line 21
+Warning: Undefined array key "x" in @@WHP_CORPUS@@/inc/arrays.php on line 23
+Warning: Trying to access array offset on null in @@WHP_CORPUS@@/inc/arrays.php on line 23
+Warning: Undefined variable $undef in @@WHP_CORPUS@@/inc/arrays.php on line 24
+Warning: Trying to access array offset on null in @@WHP_CORPUS@@/inc/arrays.php on line 24
+Warning: foreach() argument must be of type array|object, null given in @@WHP_CORPUS@@/inc/arrays.php on line 25
+Warning: foreach() argument must be of type array|object, int given in @@WHP_CORPUS@@/inc/arrays.php on line 26
+Warning: foreach() argument must be of type array|object, string given in @@WHP_CORPUS@@/inc/arrays.php on line 27
+Warning: foreach() argument must be of type array|object, float given in @@WHP_CORPUS@@/inc/arrays.php on line 28
+Warning: foreach() argument must be of type array|object, false given in @@WHP_CORPUS@@/inc/arrays.php on line 29
+Warning: Undefined variable $nope in @@WHP_CORPUS@@/inc/arrays.php on line 30
+Warning: foreach() argument must be of type array|object, null given in @@WHP_CORPUS@@/inc/arrays.php on line 30
+Warning: foreach() argument must be of type array|object, int given in @@WHP_CORPUS@@/inc/arrays.php on line 32
+Warning: foreach() argument must be of type array|object, null given in @@WHP_CORPUS@@/inc/arrays.php on line 32
+Warning: foreach() argument must be of type array|object, int given in @@WHP_CORPUS@@/inc/arrays.php on line 33
+Warning: foreach() argument must be of type array|object, int given in @@WHP_CORPUS@@/inc/arrays.php on line 35
+Warning: Cannot use int as array in @@WHP_CORPUS@@/inc/arrays.php on line 36
+Warning: Cannot use string as array in @@WHP_CORPUS@@/inc/arrays.php on line 36
+Warning: Cannot use int as array in @@WHP_CORPUS@@/inc/arrays.php on line 37
+Warning: Cannot use int as array in @@WHP_CORPUS@@/inc/arrays.php on line 37
+Warning: Cannot use bool as array in @@WHP_CORPUS@@/inc/arrays.php on line 38
+Warning: Cannot use string as array in @@WHP_CORPUS@@/inc/arrays.php on line 39
+Warning: Cannot use int as array in @@WHP_CORPUS@@/inc/arrays.php on line 40
+Warning: Cannot use float as array in @@WHP_CORPUS@@/inc/arrays.php on line 41
+Deprecated: Automatic conversion of false to array is deprecated in @@WHP_CORPUS@@/inc/arrays.php on line 42
+Deprecated: Automatic conversion of false to array is deprecated in @@WHP_CORPUS@@/inc/arrays.php on line 43
+Deprecated: Automatic conversion of false to array is deprecated in @@WHP_CORPUS@@/inc/arrays.php on line 44
+Warning: Undefined array key "k" in @@WHP_CORPUS@@/inc/arrays.php on line 44
+Deprecated: Automatic conversion of false to array is deprecated in @@WHP_CORPUS@@/inc/arrays.php on line 45
+Deprecated: Automatic conversion of false to array is deprecated in @@WHP_CORPUS@@/inc/arrays.php on line 46
+Deprecated: Automatic conversion of false to array is deprecated in @@WHP_CORPUS@@/inc/arrays.php on line 47
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/inc/arrays.php on line 48
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/inc/arrays.php on line 49
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/inc/arrays.php on line 49
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/inc/arrays.php on line 49
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/inc/arrays.php on line 50
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/inc/arrays.php on line 51
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 53
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 54

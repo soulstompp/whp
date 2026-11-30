@@ -1,0 +1,5 @@
+before
+
+Fatal error: Type of C::K must be compatible with I::K of type string in @@WHP_CORPUS@@/stop_link_iface_const.php on line 6
+Stack trace:
+#0 {main}

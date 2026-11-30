@@ -1,0 +1,8 @@
+closure ok
+strlen ok
+C::m ok
+arr ok
+priv priv take(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_strict.php on line 7
+int int take(): Argument #1 ($c) must be of type callable, int given, called in @@WHP_CORPUS@@/callable_strict.php on line 7
+nope nope take(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_strict.php on line 7
+float float take(): Argument #1 ($c) must be of type callable, float given, called in @@WHP_CORPUS@@/callable_strict.php on line 7

@@ -1,2 +1,2 @@
 <?php
-echo [1], "\n"; // refused here
+echo [1], "\n";

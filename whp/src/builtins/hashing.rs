@@ -412,6 +412,8 @@ pub(super) fn hash_pbkdf2(
 pub struct HashState {
     algo: Algo,
     running: Option<Running>,
+    /// `hash_init()`'s `$flags`, as given.
+    flags: i64,
 }
 
 #[derive(Clone)]
@@ -425,17 +427,133 @@ fn context_class() -> &'static Class {
     crate::plugin::base_class(HASH_CONTEXT).expect("HashContext")
 }
 
-/// What whp meets in `HashContext`'s `__serialize()` and `__unserialize()`.
-const CONTEXT_STATE: &str =
-    "HashContext's __serialize() or __unserialize(), whose state whp does not give as PHP does";
+/// The `Exception` PHP throws from `HashContext`'s `__serialize()` or `__unserialize()`.
+fn context_exception(message: impl Into<String>) -> plugin::Stop {
+    plugin::Throw::new("Exception", message.into()).into()
+}
+
+/// What whp refuses where a state read back sets properties, which PHP creates with a
+/// deprecation.
+const CONTEXT_MEMBERS: &str =
+    "HashContext::__unserialize() given properties, which PHP creates with a deprecation";
+
+/// An element of an array argument, by its int key.
+fn element(data: &plugin::Data, i: usize) -> Option<&plugin::Data> {
+    match data {
+        plugin::Data::Map(m) => m
+            .iter()
+            .find(|(k, _)| *k == plugin::Key::Int(i as i64))
+            .map(|(_, d)| d),
+        plugin::Data::List(l) => l.get(i),
+        _ => None,
+    }
+}
 
 impl HashState {
+    /// `__serialize()`: the algorithm, the flags, the state's fields, its magic number, and the
+    /// properties (none).
     fn serialize(&mut self, _: &plugin::Args, _: &mut plugin::Call<'_>) -> Result<plugin::Answer, plugin::Stop> {
-        Err(Refusal::at(CONTEXT_STATE, 0).into())
+        if self.flags & HASH_HMAC != 0 {
+            return Err(context_exception(
+                "HashContext with HASH_HMAC option cannot be serialized",
+            ));
+        }
+        let saved = match &self.running {
+            Some(Running::Plain(h)) => h.save(),
+            _ => None,
+        };
+        let (Some(fields), Some(magic)) = (saved, hash::magic(self.algo)) else {
+            return Err(context_exception(format!(
+                "HashContext for algorithm \"{}\" cannot be serialized",
+                self.algo.name()
+            )));
+        };
+        let state = fields
+            .into_iter()
+            .map(|f| match f {
+                hash::Field::Int(i) => plugin::Data::Int(i),
+                hash::Field::Bytes(b) => plugin::Data::Bytes(b),
+            })
+            .collect();
+        Ok(plugin::Data::List(vec![
+            plugin::Data::bytes(self.algo.name()),
+            plugin::Data::Int(self.flags),
+            plugin::Data::List(state),
+            plugin::Data::Int(magic),
+            plugin::Data::List(Vec::new()),
+        ])
+        .into())
     }
 
-    fn unserialize(&mut self, _: &plugin::Args, _: &mut plugin::Call<'_>) -> Result<plugin::Answer, plugin::Stop> {
-        Err(Refusal::at(CONTEXT_STATE, 0).into())
+    /// `__unserialize($data)`: only into a context `hash_final()` has finished, and only what
+    /// `__serialize()` writes, checked as PHP checks it.
+    fn unserialize(&mut self, args: &plugin::Args, _: &mut plugin::Call<'_>) -> Result<plugin::Answer, plugin::Stop> {
+        if self.running.is_some() {
+            return Err(context_exception(
+                "HashContext::__unserialize called on initialized object",
+            ));
+        }
+        let data = args.get(0);
+        let ill = || context_exception("Incomplete or ill-formed serialization data");
+        let (
+            Some(plugin::Data::Bytes(name)),
+            Some(plugin::Data::Int(flags)),
+            Some(state),
+            Some(plugin::Data::Int(magic)),
+            Some(members @ (plugin::Data::Map(_) | plugin::Data::List(_))),
+        ) = (
+            element(data, 0),
+            element(data, 1),
+            element(data, 2),
+            element(data, 3),
+            element(data, 4),
+        )
+        else {
+            return Err(ill());
+        };
+        if flags & HASH_HMAC != 0 {
+            return Err(context_exception(
+                "HashContext with HASH_HMAC option cannot be serialized",
+            ));
+        }
+        let Some(algo) = Algo::find(name) else {
+            return Err(context_exception("Unknown hash algorithm"));
+        };
+        let coded = |code: i64| {
+            context_exception(format!(
+                "Incomplete or ill-formed serialization data (\"{}\" code {code})",
+                algo.name()
+            ))
+        };
+        if hash::magic(algo) != Some(*magic)
+            || !matches!(state, plugin::Data::Map(_) | plugin::Data::List(_))
+        {
+            return Err(coded(-1));
+        }
+        let at = |i: usize| {
+            element(state, i).map(|d| match d {
+                plugin::Data::Int(v) => hash::Given::Int(*v),
+                plugin::Data::Bytes(b) => hash::Given::Bytes(b),
+                _ => hash::Given::Other,
+            })
+        };
+        let h = match Hasher::restore(algo, &at) {
+            Ok(h) => h,
+            Err(hash::Unread::Code(code)) => return Err(coded(code)),
+            Err(hash::Unread::Refused(what)) => return Err(Refusal::at(what, 0).into()),
+        };
+        let has_members = match members {
+            plugin::Data::Map(m) => !m.is_empty(),
+            plugin::Data::List(l) => !l.is_empty(),
+            _ => false,
+        };
+        if has_members {
+            return Err(Refusal::at(CONTEXT_MEMBERS, 0).into());
+        }
+        self.algo = algo;
+        self.flags = *flags;
+        self.running = Some(Running::Plain(h));
+        Ok(plugin::Data::Null.into())
     }
 
     fn debug_info(&mut self, _: &plugin::Args, _: &mut plugin::Call<'_>) -> Result<plugin::Answer, plugin::Stop> {
@@ -551,6 +669,7 @@ pub(super) fn hash_init(
         HashState {
             algo: a,
             running: Some(running),
+            flags,
         },
     ))
 }

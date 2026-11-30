@@ -164,20 +164,28 @@ fn cases() -> Vec<(Vec<String>, Vec<u8>, &'static str, &'static str)> {
 
 #[test]
 fn the_request_startup_s_warnings_go_before_the_page_as_php_s_server_prints_them() {
-    for (flags, html) in [(&["-n"][..], true), (&["-n", "-d", "html_errors=0", "-d", "log_errors=1"], false)] {
+    // Each set of flags with the form the warning is shown in: HTML, the command line's, or none
+    // where `display_startup_errors` is off, the warning still logged and still the last error.
+    let sets: [(&[&str], Option<bool>); 3] = [
+        (&["-n"], Some(true)),
+        (&["-n", "-d", "html_errors=0", "-d", "log_errors=1"], Some(false)),
+        (&["-n", "-d", "display_startup_errors=0", "-d", "log_errors=1"], None),
+    ];
+    for (flags, html) in sets {
         let (_server, log, addr) = serve(flags);
         for (head, body, counts, warning) in cases() {
             let got = ask(&addr, &head, &body);
             let text = format!("PHP Request Startup: {warning}");
             let shown = match html {
-                true => format!(
+                Some(true) => format!(
                     "<br />\n<b>Warning</b>:  {text} in <b>Unknown</b> on line <b>0</b><br />\n"
                 ),
-                false => format!("\nWarning: {text} in Unknown on line 0\n"),
+                Some(false) => format!("\nWarning: {text} in Unknown on line 0\n"),
+                None => String::new(),
             };
             let want = format!("{shown}page start\n{counts}\n2 {text} Unknown 0\nend\n");
             assert_eq!(String::from_utf8_lossy(&got), want, "{flags:?} {}", head[0].len());
-            if !html {
+            if html != Some(true) {
                 // The server's log line, after its date: `[Sat Nov 28 20:09:42 2026] `.
                 let line = log.recv_timeout(PATIENCE).expect("the server's log line");
                 let logged = format!("] PHP Warning:  {text} in Unknown on line 0");

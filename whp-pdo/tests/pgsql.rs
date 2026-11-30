@@ -13,7 +13,17 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+
+/// The one database `whp_pdo` every test with a server shares: the pages make and drop the same
+/// schemas and tables in it, so these tests hold it one at a time, whatever the test threads.
+static WHP_PDO: Mutex<()> = Mutex::new(());
+
+/// `whp_pdo`, held until the guard goes, a test that failed holding it letting it go as well.
+fn whp_pdo() -> MutexGuard<'static, ()> {
+    WHP_PDO.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 fn host() -> &'static str {
     env!("CARGO_BIN_EXE_whp-pdo-host")
@@ -247,6 +257,7 @@ fn masked(name: &str, want: &[u8], mut got: Vec<u8>) -> Vec<u8> {
 #[test]
 #[ignore = "needs PostgreSQL 18.6 on 127.0.0.1:28818, user kenny, database whp_pdo"]
 fn every_pgsql_page_served_and_run_gives_php_s_bytes_but_its_named_masks() {
+    let _whp_pdo = whp_pdo();
     served_pages();
     run_pages();
 }
@@ -292,6 +303,7 @@ fn run_pages() {
 #[test]
 #[ignore = "needs PostgreSQL 18.6 on 127.0.0.1:28818, user kenny, database whp_pdo"]
 fn what_whp_pdo_does_not_run_on_postgresql_is_refused_by_name() {
+    let _whp_pdo = whp_pdo();
     let dsn = "pgsql:host=127.0.0.1;port=28818;dbname=whp_pdo";
     let open = format!("<?php $p = new PDO('{dsn}', 'kenny');");
     let cases = [
@@ -397,6 +409,7 @@ mod audit;
 #[test]
 #[ignore = "needs PostgreSQL 18.6 on 127.0.0.1:28818, user kenny, database whp_pdo"]
 fn every_holder_count_is_exact_on_every_pgsql_page() {
+    let _whp_pdo = whp_pdo();
     let (dir, names) = pgsql_pages();
     let canonical = dir.canonicalize().unwrap();
     let audited = audit::Audited::new(&dir);

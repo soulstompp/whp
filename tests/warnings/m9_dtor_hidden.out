@@ -1,0 +1,12 @@
+T gone
+in
+Error: Call to private T::__destruct() from global scope
+U gone
+killed
+
+Fatal error: Uncaught Error: Call to protected U::__destruct() from global scope in @@WHP_CORPUS@@/m9_dtor_hidden.php:33
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/m9_dtor_hidden.php on line 33
+
+Warning: Call to protected V::__destruct() from global scope during shutdown ignored in Unknown on line 0

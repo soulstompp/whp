@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Call to undefined function nope() in @@WHP_CORPUS@@/pipe_undefined_function.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/pipe_undefined_function.php on line 1

@@ -1,0 +1,8 @@
+a
+
+Warning: Undefined variable $tmp in @@WHP_CORPUS@@/cb_walk_extra_ref.php on line 1
+
+Warning: {closure:@@WHP_CORPUS@@/cb_walk_extra_ref.php:1}(): Argument #3 ($acc) must be passed by reference, value given in @@WHP_CORPUS@@/cb_walk_extra_ref.php on line 1
+
+Warning: {closure:@@WHP_CORPUS@@/cb_walk_extra_ref.php:1}(): Argument #3 ($acc) must be passed by reference, value given in @@WHP_CORPUS@@/cb_walk_extra_ref.php on line 1
+string(5) "unset"

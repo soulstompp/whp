@@ -1,0 +1,4 @@
+a
+
+Deprecated: usort(): Returning bool from comparison function is deprecated, return an integer less than, equal to, or greater than zero in @@WHP_CORPUS@@/cb_usort_bool_lt.php on line 1
+[3,2,1]

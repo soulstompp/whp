@@ -1,0 +1,8 @@
+end
+one 
+Fatal error: Uncaught Exception: b in @@WHP_CORPUS@@/cb_shutdown_throw_dtor.php:4
+Stack trace:
+#0 [internal function]: {closure:@@WHP_CORPUS@@/cb_shutdown_throw_dtor.php:4}()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/cb_shutdown_throw_dtor.php on line 4
+~d 

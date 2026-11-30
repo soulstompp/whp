@@ -1,0 +1,5 @@
+before
+
+Fatal error: Declaration of B::m(): string|int must be compatible with A::m(): int in @@WHP_CORPUS@@/stop_link_iface_ret.php on line 7
+Stack trace:
+#0 {main}

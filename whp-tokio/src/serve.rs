@@ -20,7 +20,7 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use hyper::body::{Body as _, Bytes, Frame, Incoming};
 use hyper::header::CONTENT_TYPE;
@@ -630,16 +630,18 @@ impl Uploads {
 }
 
 /// A request's body read whole, and its form read off it as PHP's server reads it, each file it
-/// takes written to its temporary file: what the request waits on before its page runs. A body
-/// PHP reads none of is left unread, its form only PHP's warning.
+/// takes written to its temporary file: what the request waits on before its page runs, with
+/// when the body was in hand. A body PHP reads none of is left unread, its form only PHP's
+/// warning.
 async fn read_body(
     form: BodyForm,
     mut body: Incoming,
     dir: PathBuf,
     limits: Limits,
-) -> Result<(Form, Uploads), Refusal> {
+) -> Result<(Form, Uploads, Instant), Refusal> {
     if form.unread() {
-        return Ok((whp::read_form_in(&form, &[], &limits)?, Uploads::default()));
+        let read = Instant::now();
+        return Ok((whp::read_form_in(&form, &[], &limits)?, Uploads::default(), read));
     }
     let mut bytes = Vec::new();
     while let Some(frame) = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await {
@@ -652,10 +654,11 @@ async fn read_body(
             return Err(Refusal::at("a body larger than post_max_size", 0));
         }
     }
+    let read = Instant::now();
     tokio::task::spawn_blocking(move || {
         let mut form = whp::read_form_in(&form, &bytes, &limits)?;
         let uploads = Uploads::write(&mut form, &bytes, &dir)?;
-        Ok((form, uploads))
+        Ok((form, uploads, read))
     })
     .await
     .map_err(|e| Refusal::at(format!("reading a request body: {e}"), 0))?
@@ -719,6 +722,7 @@ async fn answer(
         time: SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default(),
+        input_read: Some(Instant::now()),
         form: Form::default(),
     };
     let (to, frames) = unbounded_channel();
@@ -739,8 +743,9 @@ async fn answer(
             Some(form) => {
                 waited = 1;
                 match tokio::spawn(read_body(form, body, dir, limits)).await {
-                    Ok(Ok((form, written))) => {
+                    Ok(Ok((form, written, read))) => {
                         given.form = form;
+                        given.input_read = Some(read);
                         uploads = written;
                         Ok(())
                     }

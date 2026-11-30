@@ -122,6 +122,19 @@ pub fn own_at(key: &[u8]) -> Option<usize> {
     OWN.iter().position(|i| *i.key == *key)
 }
 
+/// A return type of a method of PHP's interfaces, as PHP's messages print it.
+pub fn returns_shown(returns: Returns) -> &'static [u8] {
+    match returns {
+        Returns::Untyped | Returns::WillChange => b"",
+        Returns::Mixed => b"mixed",
+        Returns::Void => b"void",
+        Returns::Bool => b"bool",
+        Returns::Int => b"int",
+        Returns::Str => b"string",
+        Returns::Iface(k) => own(k).map_or(k, |i| i.name),
+    }
+}
+
 /// The method of PHP's interfaces that `key`, lowercased, names, with the return type a method of
 /// a class that declares one may give it: the interface's own, or, for `getIterator`, an
 /// interface that extends `Traversable`.

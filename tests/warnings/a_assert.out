@@ -1,0 +1,62 @@
+f(1)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+AssertionError: [assert(false)] code 1 line 14
+f(0)
+AssertionError: [assert(f(0))] code 1 line 15
+AssertionError: [assert(null)] code 1 line 16
+AssertionError: [assert([])] code 1 line 17
+AssertionError: [assert('0')] code 1 line 18
+AssertionError: [assert('')] code 1 line 19
+AssertionError: [assert(0.0)] code 1 line 20
+AssertionError: [my message] code 1 line 21
+f(described)
+AssertionError: [described] code 1 line 22
+AssertionError: [] code 1 line 23
+AssertionError: [] code 1 line 24
+AssertionError: [5] code 1 line 25
+AssertionError: [1.5] code 1 line 26
+AssertionError: [1] code 1 line 27
+RuntimeException: [rt] code 3 line 28
+AssertionError: [ae] code 8 line 29
+TypeError: [assert(): Argument #2 ($description) must be of type Throwable|string|null, array given] code 0 line 30
+TypeError: [assert(): Argument #2 ($description) must be of type Throwable|string|null, array given] code 0 line 31
+TypeError: [assert(): Argument #2 ($description) must be of type Throwable|string|null, stdClass given] code 0 line 32
+ArgumentCountError: [assert() expects at least 1 argument, 0 given] code 0 line 33
+ArgumentCountError: [assert() expects at most 2 arguments, 3 given] code 0 line 34
+AssertionError: [assert(false)] code 1 line 35
+AssertionError: [assert(false)] code 1 line 36
+AssertionError: [assert(1 > 2)] code 1 line 37
+AssertionError: [fully] code 1 line 38
+LogicException: [same] code 0 line 39
+LogicException: [same] code 0 line 39
+string(0) ""
+int(0)
+bool(true)
+string(5) "Error"
+bool(true)
+bool(true)
+AssertionError: big in @@WHP_CORPUS@@/a_assert.php:45
+Stack trace:
+#0 @@WHP_CORPUS@@/a_assert.php(45): assert(false, 'big')
+#1 @@WHP_CORPUS@@/a_assert.php(47): inner(0)
+#2 {main}
+#0 @@WHP_CORPUS@@/a_assert.php(52): assert(0, 'assert(0)')
+#1 {main}
+string(6) "assert"
+array(2) {
+  [0]=>
+  int(0)
+  [1]=>
+  string(9) "assert(0)"
+}
+AssertionError: [] code 1 line 59
+AssertionError: [d] code 1 line 60
+bool(true)
+NULL
+ArgumentCountError: get_exception_handler() expects exactly 0 arguments, 1 given
+NULL
+end

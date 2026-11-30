@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught TypeError: Unsupported operand types: Closure + int in @@WHP_CORPUS@@/pipe_prec_plus.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/pipe_prec_plus.php on line 1

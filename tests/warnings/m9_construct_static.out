@@ -1,0 +1,11 @@
+Error: Cannot call constructor
+Error: Non-static method C::__construct() cannot be called statically
+C ctor
+C ctor
+Error: Cannot call constructor
+Error: Cannot call constructor
+
+Fatal error: Uncaught Error: Cannot call constructor in @@WHP_CORPUS@@/m9_construct_static.php:34
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/m9_construct_static.php on line 34

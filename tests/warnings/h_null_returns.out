@@ -1,0 +1,56 @@
+t 8192 strlen(): Passing null to parameter #1 ($string) of type string is deprecated 8
+int(0)
+x
+t 8192 str_repeat(): Passing null to parameter #2 ($times) of type int is deprecated 10
+t 8192 substr(): Passing null to parameter #2 ($offset) of type int is deprecated 10
+t 8192 sqrt(): Passing null to parameter #1 ($num) of type float is deprecated 10
+t 8192 in_array(): Passing null to parameter #3 ($strict) of type bool is deprecated 10
+string(0) ""
+string(2) "ab"
+float(0)
+bool(true)
+t 8192 abs(): Passing null to parameter #1 ($num) of type int|float is deprecated 11
+t 8192 json_encode(): Passing null to parameter #2 ($flags) of type int is deprecated 11
+t 8192 explode(): Passing null to parameter #2 ($string) of type string is deprecated 11
+t 8192 array_slice(): Passing null to parameter #2 ($offset) of type int is deprecated 11
+int(0)
+string(1) "1"
+array(1) {
+  [0]=>
+  string(0) ""
+}
+array(1) {
+  [0]=>
+  int(1)
+}
+fa strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+
+Deprecated: strlen(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/h_null_returns.php on line 13
+int(0)
+no strtoupper(): Passing null to parameter #1 ($string) of type string is deprecated
+string(0) ""
+array(3) {
+  ["type"]=>
+  int(8192)
+  ["message"]=>
+  string(77) "strlen(): Passing null to parameter #1 ($string) of type string is deprecated"
+  ["line"]=>
+  int(13)
+}
+no strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+a0b
+no strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+no strtoupper(): Passing null to parameter #1 ($string) of type string is deprecated
+no strtoupper(): Passing null to parameter #1 ($string) of type string is deprecated
+array(2) {
+  [0]=>
+  int(0)
+  [1]=>
+  string(0) ""
+}
+int(0)
+no trim(): Passing null to parameter #1 ($string) of type string is deprecated
+ran 0
+no trim(): Passing null to parameter #1 ($string) of type string is deprecated
+ran 1
+end

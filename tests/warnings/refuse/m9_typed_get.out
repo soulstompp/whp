@@ -1,0 +1,6 @@
+string(7) "violate"
+
+Fatal error: Uncaught TypeError: Value of type string returned from Foo::__get() must be compatible with unset property Foo::$bar of type int in @@WHP_CORPUS@@/m9_typed_get.php:14
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/m9_typed_get.php on line 14

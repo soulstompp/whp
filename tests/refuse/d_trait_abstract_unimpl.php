@@ -4,7 +4,7 @@ trait T
 {
     abstract function m();
 }
-class C // refused here
+class C
 {
     use T;
 }

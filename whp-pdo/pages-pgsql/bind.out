@@ -332,8 +332,8 @@ array(3) {
 HINT:  Perhaps you need a different "DateStyle" setting.
 CONTEXT:  unnamed portal parameter $1 = '...'"
 }
-select ?::date 'today'                        array (
-  0 => '2026-11-28',
+select ?::date 'epoch'                        array (
+  0 => '1970-01-01',
 )
 select ?::uuid 'x'                            SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type uuid: "x"
 CONTEXT:  unnamed portal parameter $1 = '...'

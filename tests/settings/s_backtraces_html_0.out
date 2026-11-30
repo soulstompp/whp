@@ -1,0 +1,5 @@
+backtraces 0
+<br />
+<b>Deprecated</b>:  Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in <b>@@WHP_CORPUS@@/s_backtraces_html_0.php</b> on line <b>4</b><br />
+<br />
+<b>Fatal error</b>:  a <b> & "q" in <b>@@WHP_CORPUS@@/s_backtraces_html_0.php</b> on line <b>4</b><br />

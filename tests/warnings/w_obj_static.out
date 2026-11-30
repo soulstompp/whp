@@ -1,0 +1,67 @@
+
+Notice: Accessing static property S::$n as non static in @@WHP_CORPUS@@/w_obj_static.php on line 7
+
+Warning: Undefined property: S::$n in @@WHP_CORPUS@@/w_obj_static.php on line 7
+NULL
+bool(false)
+string(1) "d"
+
+Notice: Accessing static property S::$n as non static in @@WHP_CORPUS@@/w_obj_static.php on line 10
+
+Deprecated: Creation of dynamic property S::$n is deprecated in @@WHP_CORPUS@@/w_obj_static.php on line 10
+
+Notice: Accessing static property S::$n as non static in @@WHP_CORPUS@@/w_obj_static.php on line 11
+int(5)
+1
+
+Notice: Accessing static property S::$n as non static in @@WHP_CORPUS@@/w_obj_static.php on line 4
+
+Warning: Undefined property: S::$n in @@WHP_CORPUS@@/w_obj_static.php on line 4
+NULL
+
+Notice: Accessing static property S::$n as non static in @@WHP_CORPUS@@/w_obj_static.php on line 15
+
+Deprecated: Creation of dynamic property S::$n is deprecated in @@WHP_CORPUS@@/w_obj_static.php on line 15
+
+Warning: Undefined property: S::$n in @@WHP_CORPUS@@/w_obj_static.php on line 15
+object(S)#2 (1) {
+  ["n"]=>
+  string(1) "q"
+}
+
+Notice: Accessing static property S::$pv as non static in @@WHP_CORPUS@@/w_obj_static.php on line 4
+
+Warning: Undefined property: S::$pv in @@WHP_CORPUS@@/w_obj_static.php on line 4
+NULL
+
+Notice: Accessing static property S::$n as non static in @@WHP_CORPUS@@/w_obj_static.php on line 18
+int(1)
+
+Notice: Accessing static property T::$n as non static in @@WHP_CORPUS@@/w_obj_static.php on line 22
+
+Warning: Undefined property: T::$n in @@WHP_CORPUS@@/w_obj_static.php on line 22
+NULL
+
+Notice: Accessing static property T::$n as non static in @@WHP_CORPUS@@/w_obj_static.php on line 23
+
+Deprecated: Creation of dynamic property T::$n is deprecated in @@WHP_CORPUS@@/w_obj_static.php on line 23
+bool(true)
+int(5)
+bool(false)
+
+Notice: Accessing static property T::$n as non static in @@WHP_CORPUS@@/w_obj_static.php on line 25
+bool(false)
+
+Notice: Accessing static property S::$n as non static in @@WHP_CORPUS@@/w_obj_static.php on line 27
+
+Notice: Accessing static property T::$pr as non static in @@WHP_CORPUS@@/w_obj_static.php on line 5
+
+Warning: Undefined property: T::$pr in @@WHP_CORPUS@@/w_obj_static.php on line 5
+NULL
+bool(false)
+
+Warning: Undefined property: T::$pv in @@WHP_CORPUS@@/w_obj_static.php on line 5
+NULL
+Cannot access protected property T::$pr
+Cannot access protected property S::$pr
+end

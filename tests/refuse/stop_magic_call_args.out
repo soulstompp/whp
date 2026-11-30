@@ -1,0 +1,4 @@
+
+Fatal error: N\C::__callStatic(): Parameter #2 ($args) must be of type array when declared in @@WHP_CORPUS@@/stop_magic_call_args.php on line 5
+Stack trace:
+#0 {main}

@@ -1,0 +1,14 @@
+
+Warning: Class "AAAABBBB" not found in @@WHP_CORPUS@@/m9_bind_scope.php on line 7
+NULL
+
+Warning: Class "\Nope\X" not found in @@WHP_CORPUS@@/m9_bind_scope.php on line 8
+NULL
+string(25) "Class "\Nope\X" not found"
+
+Warning: Class "Nope" not found in @@WHP_CORPUS@@/m9_bind_scope.php on line 13
+NULL
+handler: Class "Nope3" not found
+NULL
+handler: Class "Nope4" not found
+NULL

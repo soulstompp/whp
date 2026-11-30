@@ -1,0 +1,12 @@
+a
+
+Warning: {closure:@@WHP_CORPUS@@/cb_map_byref_callback.php:1}(): Argument #1 ($x) must be passed by reference, value given in @@WHP_CORPUS@@/cb_map_byref_callback.php on line 1
+
+Warning: {closure:@@WHP_CORPUS@@/cb_map_byref_callback.php:1}(): Argument #1 ($x) must be passed by reference, value given in @@WHP_CORPUS@@/cb_map_byref_callback.php on line 1
+array(2) {
+  [0]=>
+  int(10)
+  [1]=>
+  int(20)
+}
+[1,2]

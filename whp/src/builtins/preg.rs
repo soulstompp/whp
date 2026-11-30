@@ -4,14 +4,14 @@
 //! The `preg_*` functions, on whp's own regex engine: matching, replacing, splitting, quoting and
 //! filtering as PHP does them, with the error each call leaves for `preg_last_error`. A pattern
 //! compiled once is kept, by its text, for the rest of the request. A pattern
-//! PHP does not compile is one PHP warns about, so it is refused; and the two that call a
-//! callback back are refused until whp calls callables from its built-ins.
+//! PHP does not compile is one PHP warns about, so it is refused. The two that call a callback
+//! back take their matches from here, and the machine calls the callback for each.
 
 use std::sync::Arc;
 
 use super::{int_arg, made, string_arg, text, VALUE_ERROR, TYPE_ERROR};
 use crate::Refusal;
-use crate::block::{Blocks, Home};
+use crate::block::{Blocks, Home, Made};
 use crate::pcre::{Captures, Regex, Stop, preg};
 use crate::value::{ArrayRef, CellRef, Key, Str, Value, text_piece};
 
@@ -26,25 +26,66 @@ const UNMATCHED_AS_NULL: i64 = 512;
 /// `preg_match_all`'s set order; 0 and 1 are its pattern order.
 const SET_ORDER: i64 = 2;
 
-/// Whether `name` is one of PHP's `preg_*` functions that calls a callback back.
-pub fn takes_callback(name: &[u8]) -> bool {
-    matches!(name, b"preg_replace_callback" | b"preg_replace_callback_array")
-}
+/// The matches a callback replaces: in a list the array the callback is given for each, and
+/// each one's span.
+pub type Matched = (ArrayRef, Vec<(usize, usize)>);
 
-/// What a call of one that calls a callback back is refused as.
-pub fn callback_refused(name: &[u8], line: u32) -> Refusal {
-    Refusal::at(
-        format!(
-            "a callback to {}(), which whp does not call back yet",
-            String::from_utf8_lossy(name)
-        ),
-        line,
-    )
+/// The matches of `pattern` in `subject` a callback replaces, the first `limit` of them where
+/// there is a limit, each match's array as `flags` asks. None where PHP's PCRE does not take the
+/// subject, its error left for `preg_last_error()`.
+pub fn callback_matches(
+    b: &mut Blocks,
+    (pattern, subject): (&[u8], &[u8]),
+    limit: Option<usize>,
+    flags: i64,
+    line: u32,
+) -> Result<Option<Matched>, Refusal> {
+    if flags & !(OFFSET_CAPTURE | UNMATCHED_AS_NULL) != 0 {
+        return Err(Refusal::at("a preg_replace_callback() flag whp does not run", line));
+    }
+    let re = compiled(b, pattern, line)?;
+    let how = (flags & OFFSET_CAPTURE != 0, flags & UNMATCHED_AS_NULL != 0);
+    b.set_preg_error(0);
+    if let Err(stop) = re.check(subject, 0) {
+        b.set_preg_error(checked(stop, line)?);
+        return Ok(None);
+    }
+    // The matches are an array whp makes, refused by name where it would not fit.
+    let most = b.array_most();
+    let past = |n: usize| b.array_past_text(n);
+    let mut found = match preg::match_all(&re, subject, 0, most, &past) {
+        Ok(found) => found,
+        Err(stop) => {
+            b.set_preg_error(checked(stop, line)?);
+            return Ok(None);
+        }
+    };
+    if let Some(n) = limit {
+        found.truncate(n);
+    }
+    let home = b.current_block();
+    let list = b.new_array(home);
+    let mut spans = Vec::with_capacity(found.len());
+    for m in &found {
+        let one = match_array(b, home, (&re, subject), m, how, line)?;
+        b.push(list, Value::Array(one), line)?;
+        spans.push(m.groups[0].expect("a match's whole span"));
+    }
+    Ok(Some((list, spans)))
 }
 
 /// A pattern compiled, the one the request kept where it compiled this text before, or the
-/// engine's refusal of it: a pattern PHP does not compile is one PHP warns about.
+/// engine's refusal of it: a pattern PHP does not compile is one PHP warns about. Every match
+/// is refused while the request holds a PCRE limit below PHP's default.
 fn compiled(b: &mut Blocks, pattern: &[u8], line: u32) -> Result<Arc<Regex>, Refusal> {
+    if let Some(name) = b.pcre_lowered {
+        return Err(Refusal::at(
+            format!(
+                "a regex match under {name} below PHP's default, a limit PCRE counts and whp's engine does not"
+            ),
+            line,
+        ));
+    }
     if let Some(re) = b.kept_pattern(pattern) {
         return Ok(re);
     }
@@ -101,10 +142,12 @@ fn home_of(b: &Blocks, cells: &[(u32, CellRef)], n: u32) -> Home {
 
 /// A string of block `home`.
 fn bytes_in(b: &mut Blocks, home: Home, s: &[u8]) -> Value {
-    if s.is_empty() {
-        return Value::Str(Str::Page(b""));
+    match s {
+        [] => Value::Str(Str::Page(b"")),
+        // PHP shares a string of one byte, holding nothing more for it.
+        &[c] => Value::Str(crate::value::byte(c)),
+        _ => Value::Str(b.adopt(home, s.to_vec())),
     }
-    Value::Str(b.adopt(home, s.to_vec()))
 }
 
 /// A group's value as a match's array holds it: its text, or "" (null where `nulls`) where it is
@@ -292,20 +335,75 @@ fn matching(
         write_back(b, cells, 2, Value::Array(shown));
         return Ok(Value::Int(i64::from(found.is_some())));
     }
-    let found = preg::match_all(&re, &s, offset).map_err(|e| stopped(e, line))?;
-    if cells.iter().any(|&(i, _)| i == 2) {
-        let shown = if set_order {
-            let list = b.new_array(home);
-            for m in &found {
-                let one = match_array(b, home, (&re, &s), m, how, line)?;
-                b.push(list, Value::Array(one), line)?;
-            }
-            list
-        } else {
-            columns(b, home, (&re, &s), &found, how, line)?
-        };
-        write_back(b, cells, 2, Value::Array(shown));
+    if !cells.iter().any(|&(i, _)| i == 2) {
+        // Only the count is wanted: no match is kept.
+        let mut m = preg::Matches::new(&re, &s, offset);
+        let mut n = 0i64;
+        while m.next_match().map_err(|e| stopped(e, line))?.is_some() {
+            n += 1;
+        }
+        return Ok(Value::Int(n));
     }
+    let most = b.array_most();
+    let past = |n: usize| b.array_past_text(n);
+    let found = preg::match_all(&re, &s, offset, most, &past).map_err(|e| stopped(e, line))?;
+    let plain = !set_order && re.groups() == 0 && how == (false, false);
+    if plain && found.iter().all(|m| m.mark.is_none()) {
+        let subject = matches!(args[1], Value::Str(Str::Made(_))).then_some(s.len());
+        let lens = || {
+            let at = |m: &Captures| m.groups.first().copied().flatten();
+            found.iter().map(move |m| at(m).map_or(0, |(x, y)| y - x))
+        };
+        b.pieces_made_fit_now("preg_match_all", lens, (subject, true, Made::Appended), args)
+            .map_err(|o| o.refusal(line))?;
+    }
+    // What PHP holds at least beside the outer array: each group's text, each match's array in
+    // set order or each other group's column, and each offset's pair.
+    let groups = found.first().map_or(1, |m| m.groups.len());
+    let strings = found
+        .iter()
+        .flat_map(|m| m.groups.iter().flatten())
+        .map(|&(x, y)| Blocks::piece_bytes(y - x, true))
+        .fold(0u64, u64::saturating_add);
+    // In set order a match's array holds the groups it shows; in pattern order every column a
+    // value for each match.
+    let shown = |m: &Captures| match set_order {
+        true => preg::shown_groups(m, how.1).len(),
+        false => groups,
+    };
+    let pair = match how.0 {
+        true => Blocks::list_bytes(2),
+        false => 0,
+    };
+    // What a match makes as it is met: its pairs, and its own array in set order.
+    let made = |m: &Captures| {
+        let own = match set_order {
+            true => Blocks::list_bytes(shown(m)),
+            false => 0,
+        };
+        pair.saturating_mul(shown(m) as u64).saturating_add(own)
+    };
+    let other_columns = match set_order {
+        true => 0,
+        false => Blocks::list_bytes(found.len()).saturating_mul(groups as u64 - 1),
+    };
+    let more = found
+        .iter()
+        .map(made)
+        .fold(strings.saturating_add(other_columns), u64::saturating_add);
+    let each = found.iter().map(made).min().unwrap_or(0);
+    b.pieces_fit_now(found.len() as u64, more, Some(each), args, line)?;
+    let shown = if set_order {
+        let list = b.new_array(home);
+        for m in &found {
+            let one = match_array(b, home, (&re, &s), m, how, line)?;
+            b.push(list, Value::Array(one), line)?;
+        }
+        list
+    } else {
+        columns(b, home, (&re, &s), &found, how, line)?
+    };
+    write_back(b, cells, 2, Value::Array(shown));
     Ok(Value::Int(found.len() as i64))
 }
 
@@ -462,13 +560,41 @@ pub(super) fn preg_split(
     };
     let offsets = flags & 4 != 0;
     b.set_preg_error(0);
-    let pieces = match preg::split(&re, &s, limit, cut) {
+    let most = b.array_most();
+    let pieces = match preg::split(&re, &s, limit, cut, most) {
         Ok(p) => p,
         Err(stop) => {
             b.set_preg_error(checked(stop, line)?);
             return Ok(Value::Bool(false));
         }
     };
+    // Cut short past the room `memory_limit` leaves: PHP's fatal where the pieces so far make it
+    // certain, refused otherwise.
+    let short = pieces.len() > most;
+    if !offsets {
+        let subject = matches!(args[1], Value::Str(Str::Made(_))).then_some(s.len());
+        let lens = || pieces.iter().map(|p| p.map_or(0, |(x, y)| y - x));
+        b.pieces_made_fit_now("preg_split", lens, (subject, true, Made::Appended), args)
+            .map_err(|o| o.refusal(line))?;
+    }
+    if short {
+        return Err(Refusal::at(b.array_past_text(pieces.len()), line));
+    }
+    let strings = pieces
+        .iter()
+        .flatten()
+        .map(|&(x, y)| Blocks::piece_bytes(y - x, true))
+        .fold(0u64, u64::saturating_add);
+    // With their offsets, each piece is a pair.
+    let pairs = match offsets {
+        true => Blocks::list_bytes(2).saturating_mul(pieces.len() as u64),
+        false => 0,
+    };
+    let each = match offsets {
+        true => Blocks::list_bytes(2),
+        false => 0,
+    };
+    b.pieces_fit_now(pieces.len() as u64, strings.saturating_add(pairs), Some(each), args, line)?;
     let home = b.current_block();
     let list = b.new_array(home);
     for p in pieces {

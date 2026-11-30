@@ -1,0 +1,19 @@
+
+Deprecated: Using "_" as a class name is deprecated since 8.4 in @@WHP_CORPUS@@/m9_underscore_names.php on line 5
+
+Deprecated: Using "_" as an interface name is deprecated since 8.4 in @@WHP_CORPUS@@/m9_underscore_names.php on line 10
+
+Deprecated: Using "_" as a trait name is deprecated since 8.4 in @@WHP_CORPUS@@/m9_underscore_names.php on line 15
+
+Deprecated: Using "_" as a class name is deprecated since 8.4 in @@WHP_CORPUS@@/m9_underscore_names.php on line 21
+
+Deprecated: Using "_" as an enum name is deprecated since 8.4 in @@WHP_CORPUS@@/m9_underscore_names.php on line 23
+start
+array(3) {
+  ["type"]=>
+  int(8192)
+  ["message"]=>
+  string(49) "Using "_" as an enum name is deprecated since 8.4"
+  ["line"]=>
+  int(23)
+}

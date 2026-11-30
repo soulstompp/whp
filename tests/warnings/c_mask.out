@@ -1,0 +1,4 @@
+
+Warning: Octal escape sequence overflow \777 is greater than \377 in @@WHP_CORPUS@@/c_mask.php on line 4
+first
+end

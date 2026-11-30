@@ -1,0 +1,12 @@
+NULL
+string(2) "h1"
+bool(true)
+string(2) "h1"
+bool(true)
+bool(true)
+bool(true)
+
+Fatal error: Uncaught Exception: e in @@WHP_CORPUS@@/cb_handler_restore.php:11
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/cb_handler_restore.php on line 11

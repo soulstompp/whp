@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use "abstract" as method modifier in trait alias in @@WHP_CORPUS@@/stop_alias_abstract.php on line 5
+Stack trace:
+#0 {main}

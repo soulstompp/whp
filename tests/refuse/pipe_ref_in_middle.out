@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: array_pop(): Argument #1 ($array) could not be passed by reference in @@WHP_CORPUS@@/pipe_ref_in_middle.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/pipe_ref_in_middle.php on line 1

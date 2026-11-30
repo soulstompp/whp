@@ -1,0 +1,23 @@
+get bar
+int(5)
+get bar
+Value of type string returned from Foo::__get() must be compatible with unset property Foo::$bar of type int
+get bar
+int(5)
+get bar
+Value of type null returned from Foo::__get() must be compatible with unset property Foo::$bar of type int
+get bar
+int(1)
+get bar
+Value of type array returned from Foo::__get() must be compatible with unset property Foo::$bar of type int
+get n
+NULL
+get n
+int(7)
+bool(false)
+get bar
+Value of type string returned from Foo::__get() must be compatible with unset property Foo::$bar of type int
+get w
+int(9)
+Typed property Foo::$bar must not be accessed before initialization
+Value of type null returned from Strict::__get() must be compatible with unset property Strict::$bar of type int

@@ -1,4 +1,4 @@
 <?php
 echo "start\n";
-var_dump(substr_replace(["Hello"], "J", [1e30], [1])); // refused here
+var_dump(substr_replace(["Hello"], "J", [1e30], [1]));
 echo "end\n";

@@ -203,6 +203,8 @@ fn refused(source: &str, what: &str) {
 #[test]
 fn what_pdo_s_core_does_not_run_is_refused_by_name() {
     let open = "<?php $p = new PDO('sqlite::memory:');";
+    refused("<?php $p = new PDO('sqlite:file:foo?mode=memory&cache=shared');", "shared-cache mode");
+    refused("<?php $p = PDO::connect('sqlite:file:foo?cache=%73hared&mode=memory');", "shared-cache mode");
     refused(&format!("{open} $p->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_WARNING);"), "ERRMODE_WARNING");
     refused(&format!("{open} $p->setAttribute(PDO::ATTR_PERSISTENT, true);"), "ATTR_PERSISTENT");
     refused("<?php new PDO('sqlite::memory:', null, null, [PDO::ATTR_PERSISTENT => true]);", "ATTR_PERSISTENT");

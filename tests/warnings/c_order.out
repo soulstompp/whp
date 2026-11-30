@@ -1,0 +1,38 @@
+
+Warning: Octal escape sequence overflow \400 is greater than \377 in @@WHP_CORPUS@@/c_order.php on line 6
+
+Deprecated: Non-canonical cast (integer) is deprecated, use the (int) cast instead in @@WHP_CORPUS@@/c_order.php on line 8
+
+Warning: Octal escape sequence overflow \777 is greater than \377 in @@WHP_CORPUS@@/c_order.php on line 12
+
+Deprecated: f(): Implicitly marking parameter $a as nullable is deprecated, the explicit nullable type must be used instead in @@WHP_CORPUS@@/c_order.php on line 5
+
+Deprecated: f(): Optional parameter $b declared before required parameter $c is implicitly treated as a required parameter in @@WHP_CORPUS@@/c_order.php on line 5
+
+Warning: Private methods cannot be final as they are never overridden by other classes in @@WHP_CORPUS@@/c_order.php on line 7
+
+Warning: "continue" targeting switch is equivalent to "break". Did you mean to use "continue 2"? in @@WHP_CORPUS@@/c_order.php on line 7
+
+Deprecated: Case statements followed by a semicolon (;) are deprecated, use a colon (:) instead in @@WHP_CORPUS@@/c_order.php on line 9
+
+Deprecated: Using ${var} in strings is deprecated, use {$var} instead in @@WHP_CORPUS@@/c_order.php on line 10
+
+Warning: The magic method M::__get() must have public visibility in @@WHP_CORPUS@@/c_order.php on line 11
+
+Deprecated: h(): Optional parameter $a declared before required parameter $c is implicitly treated as a required parameter in @@WHP_CORPUS@@/c_order.php on line 14
+
+Deprecated: h(): Implicitly marking parameter $b as nullable is deprecated, the explicit nullable type must be used instead in @@WHP_CORPUS@@/c_order.php on line 14
+
+Deprecated: i(): Implicitly marking parameter $x as nullable is deprecated, the explicit nullable type must be used instead in @@WHP_CORPUS@@/c_order.php on line 16
+
+Deprecated: i(): Optional parameter $y declared before required parameter $z is implicitly treated as a required parameter in @@WHP_CORPUS@@/c_order.php on line 17
+
+Warning: Private methods cannot be final as they are never overridden by other classes in @@WHP_CORPUS@@/c_order.php on line 20
+
+Deprecated: P::q(): Implicitly marking parameter $r as nullable is deprecated, the explicit nullable type must be used instead in @@WHP_CORPUS@@/c_order.php on line 20
+
+Warning: The magic method P::__call() must have public visibility in @@WHP_CORPUS@@/c_order.php on line 20
+first
+x
+null1gz2
+m

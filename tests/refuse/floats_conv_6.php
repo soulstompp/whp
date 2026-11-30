@@ -1,2 +1,2 @@
 <?php
-var_dump((int) INF); // refused here
+var_dump((int) INF);

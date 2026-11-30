@@ -1,0 +1,35 @@
+2M 1M
+int(1)
+string(8) "No error"
+array(8) {
+  [0]=>
+  string(0) ""
+  [1]=>
+  string(1) "a"
+  [2]=>
+  string(1) "b"
+  [3]=>
+  string(0) ""
+  [4]=>
+  string(1) "c"
+  [5]=>
+  string(0) ""
+  [6]=>
+  string(1) "u"
+  [7]=>
+  string(0) ""
+}
+string(8) "No error"
+int(1)
+array(4) {
+  [0]=>
+  string(4) "aeio"
+  [1]=>
+  string(3) "eio"
+  [2]=>
+  string(2) "io"
+  [3]=>
+  string(2) "io"
+}
+string(3) "cbt"
+int(0)

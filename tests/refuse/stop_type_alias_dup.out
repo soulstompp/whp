@@ -1,0 +1,4 @@
+
+Fatal error: Duplicate type A is redundant in @@WHP_CORPUS@@/stop_type_alias_dup.php on line 4
+Stack trace:
+#0 {main}

@@ -7,7 +7,7 @@ class A
 class B extends A
 {
     public
-    function // refused here
+    function
     m(
         $a,
         $b

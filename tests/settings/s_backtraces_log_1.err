@@ -1,0 +1,8 @@
+PHP Deprecated:  Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in @@WHP_CORPUS@@/s_backtraces_log_1.php on line 4
+PHP Fatal error:  a <b> & "q" in @@WHP_CORPUS@@/s_backtraces_log_1.php on line 4
+Stack trace:
+#0 @@WHP_CORPUS@@/s_backtraces_log_1.php(4): trigger_error('a <b> & "q"', 256)
+#1 @@WHP_CORPUS@@/s_backtraces_log_1.php(5): C::s(Array, '<i>&amp;</i>')
+#2 @@WHP_CORPUS@@/s_backtraces_log_1.php(7): C->i(2.5)
+#3 @@WHP_CORPUS@@/s_backtraces_log_1.php(8): g()
+#4 {main}

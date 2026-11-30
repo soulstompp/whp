@@ -1,0 +1,4 @@
+
+Fatal error: '\Parent' is an invalid class name in @@WHP_CORPUS@@/stop_type_parent_invalid.php on line 5
+Stack trace:
+#0 {main}

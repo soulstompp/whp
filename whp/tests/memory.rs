@@ -4,8 +4,10 @@
 //! whp's count of PHP's memory is never below PHP's own: each page of `tests/settings/refuse/`
 //! named `mem_count_*` prints a label and `memory_get_usage()` on each line, and run with
 //! `memory_get_usage()` answering whp's count, every line gives a number no smaller than the one
-//! PHP gave on that line, as `<page>.out` holds it. Without `count` whp has no such function, and
-//! the settings corpus finds each page refused at its first call of it.
+//! PHP gave on that line, as `<page>.out` holds it; and the count follows PHP's down as well as
+//! up: a line labelled `kept by each …` gives what each of a thousand repeated steps left in the
+//! count, no more than PHP's. Without `count` whp has no such function, and the settings corpus
+//! finds each page refused at its first call of it.
 
 #![cfg(feature = "count")]
 
@@ -62,9 +64,18 @@ fn counted(page: &Path) -> String {
 }
 
 /// A line's label and the number after it.
-fn reading(line: &str) -> (&str, u64) {
+fn reading(line: &str) -> (&str, i64) {
     let (label, n) = line.rsplit_once(' ').expect("a label and a number");
     (label, n.parse().expect("a number"))
+}
+
+/// Whether whp's number on a line stands against PHP's: what each of a page's repeated steps
+/// keeps (a line labelled `kept by each …`) never more than PHP's, the count never below.
+fn stands(label: &str, ours: i64, theirs: i64) -> bool {
+    match label.starts_with("kept by each ") {
+        true => ours <= theirs,
+        false => ours >= theirs,
+    }
 }
 
 #[test]
@@ -86,7 +97,7 @@ fn the_count_is_never_below_phps() {
         }
         for (o, t) in ours.iter().zip(&theirs) {
             let ((ol, on), (tl, tn)) = (reading(o), reading(t));
-            if ol != tl || on < tn {
+            if ol != tl || !stands(ol, on, tn) {
                 wrong.push(format!("{name}: {o:?}, where PHP gave {t:?}"));
             }
         }

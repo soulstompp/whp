@@ -1,0 +1,42 @@
+#0 @@WHP_CORPUS@@/trace_sensitive.php(4): hash_equals(Object(SensitiveParameterValue), Object(SensitiveParameterValue))
+#1 {main}
+array(2) {
+  [0]=>
+  object(SensitiveParameterValue)#2 (0) {
+  }
+  [1]=>
+  object(SensitiveParameterValue)#3 (0) {
+  }
+}
+Array
+(
+    [0] => SensitiveParameterValue Object
+        (
+        )
+
+    [1] => SensitiveParameterValue Object
+        (
+        )
+
+)
+#0 @@WHP_CORPUS@@/trace_sensitive.php(9): password_hash(Object(SensitiveParameterValue), 'nope')
+#1 {main}
+object(SensitiveParameterValue)#5 (0) {
+}
+array(0) {
+}
+array(0) {
+}
+string(2) "{}"
+bool(true)
+string(23) "SensitiveParameterValue"
+\SensitiveParameterValue::__set_state(array(
+))
+Cannot create dynamic property SensitiveParameterValue::$x
+object(SensitiveParameterValue)#4 (0) {
+}
+#0 @@WHP_CORPUS@@/trace_sensitive.php(19): hash_hmac('nope', 'data', Object(SensitiveParameterValue))
+#1 {main}
+#0 @@WHP_CORPUS@@/trace_sensitive.php(20): hash_equals(Object(SensitiveParameterValue), Object(SensitiveParameterValue))
+#1 @@WHP_CORPUS@@/trace_sensitive.php(21): f('x')
+#2 {main}

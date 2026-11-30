@@ -542,15 +542,18 @@ impl Randomizer {
                 "{m}(): Argument #2 ($num) must be between 1 and the number of elements in argument #1 ($array)"
             )));
         }
-        if num == 1 && call.removed(0)? {
-            return Err(Refusal::at(
-                "Random\\Randomizer::pickArrayKeys() of one key from an array an element was \
-                 removed from, whose draw PHP makes over the empty places",
-                0,
-            )
-            .into());
-        }
-        let picked = draw(call, r::Ask::PickKeys(array.len(), num as usize))?.places();
+        // One key is drawn over the places PHP holds the elements in, the empty ones among them.
+        let places = match num == 1 && call.removed(0)? {
+            true => call.places(0)?.ok_or_else(|| {
+                Refusal::at(
+                    "Random\\Randomizer::pickArrayKeys() of one key from an array an element was \
+                     removed from, whose empty places whp does not hold as PHP does",
+                    0,
+                )
+            })?,
+            false => vec![true; array.len()],
+        };
+        let picked = draw(call, r::Ask::PickKeys(places, num as usize))?.places();
         let keys = picked
             .into_iter()
             .map(|i| match &array[i].0 {
@@ -567,22 +570,30 @@ impl Randomizer {
         Ok(Data::List(vec![props]).into())
     }
 
+    /// `__unserialize($data)`, on a randomizer whose engine is set, as every one a page holds is:
+    /// `$data` one array keyed 0, its properties set in order, the first failing over the
+    /// exception PHP throws.
     fn unserialize(&mut self, args: &Args, _: &mut Call<'_>) -> Ran {
-        // On a randomizer whose engine is set, as every one a page holds is.
-        match args.array(0) {
-            [] => Err(invalid(RANDOMIZER)),
-            [(Key::Int(0), Data::Map(props))] if props.is_empty() => Ok(Data::Null.into()),
-            [(Key::Int(0), Data::Map(props))]
-                if props.len() == 1 && props[0].0 == Key::Bytes(b"engine".to_vec()) =>
-            {
-                Err(invalid(RANDOMIZER))
+        let first = match args.array(0) {
+            [(Key::Int(0), Data::Map(props))] => props.first().map(|(k, _)| k.clone()),
+            [(Key::Int(0), Data::List(props))] => (!props.is_empty()).then_some(Key::Int(0)),
+            _ => return Err(invalid(RANDOMIZER)),
+        };
+        let mut set = b"Cannot create dynamic property Random\\Randomizer::$".to_vec();
+        match first {
+            None => return Ok(Data::Null.into()),
+            Some(Key::Bytes(name)) if name == b"engine" => {
+                set = b"Cannot modify readonly property Random\\Randomizer::$engine".to_vec();
             }
-            _ => Err(Refusal::at(
-                "Random\\Randomizer::__unserialize() given what PHP answers by its own order of checks",
-                0,
-            )
-            .into()),
+            Some(Key::Bytes(name)) => set.extend(name),
+            Some(Key::Int(n)) => set.extend(n.to_string().into_bytes()),
         }
+        Err(Throw::new(
+            "Exception",
+            format!("Invalid serialization data for {RANDOMIZER} object"),
+        )
+        .after(Throw::new("Error", set))
+        .into())
     }
 }
 

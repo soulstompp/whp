@@ -41,6 +41,17 @@ pub(super) fn member(class: &[u8], sep: &[u8], name: &[u8]) -> Vec<u8> {
     m
 }
 
+/// A member as a warning, a notice or a deprecation writes it, each name up to its first NUL
+/// byte.
+pub(super) fn shown_member(class: &[u8], sep: &[u8], name: &[u8]) -> Vec<u8> {
+    member(c_text(class), sep, c_text(name))
+}
+
+/// A name as a warning, a notice or a deprecation writes it: up to its first NUL byte.
+pub(super) fn c_text(b: &[u8]) -> &[u8] {
+    b.split(|&c| c == 0).next().unwrap_or(b)
+}
+
 impl<S: Store + ?Sized> Machine<'_, S> {
     /// The class a lowercased name names, where the request declared it or it is `stdClass`.
     pub(super) fn declared_class(&self, key: &[u8]) -> Option<&'static Class> {
@@ -116,7 +127,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// The slot of property `name` of object `o` as the running code reaches it: one its class
     /// declares, or one made on the object. Where `quiet`, one the code may not reach is none, as
-    /// `isset` finds it; otherwise PHP throws for it.
+    /// `isset` finds it; otherwise PHP throws for it. A static property's name reaches one made
+    /// on the object, with PHP's notice unless `quiet`; on a class with `__get` or `__set` it is
+    /// refused.
     pub(super) fn prop_place(
         &self,
         o: ObjRef,
@@ -133,17 +146,56 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         match family::find_prop(&find, self.scope_class(), class, self.blocks.bytes(name)) {
             Prop::Declared(i) => Ok(Some(At::Declared(o, i as u32))),
             Prop::Made => Ok(Some(At::Prop(o, name))),
-            Prop::Hidden(_) | Prop::Static if quiet => Ok(None),
+            Prop::Hidden(_) if quiet => Ok(None),
             Prop::Hidden(private) => Err(hidden(
                 b"property",
                 private,
                 &member(&class.name, b"::$", self.blocks.bytes(name)),
                 line,
             )),
-            Prop::Static => Err(Refusal::at(
-                "a static property reached as an object's, a notice PHP prints",
-                line,
-            )),
+            Prop::Static if [&b"__get"[..], b"__set", b"__isset", b"__unset"]
+                .iter()
+                .any(|k| class.method(k).is_some()) =>
+            {
+                Err(Refusal::at(
+                    "a static property reached as an object's on a class with __get, __set, __isset or __unset",
+                    line,
+                ))
+            }
+            Prop::Static => {
+                let bytes = self.blocks.bytes(name);
+                let (decl, i) = family::static_of(&find, class, bytes).expect("a static property");
+                let vis = decl.statics[i].vis;
+                let mut root = decl;
+                while let Some(p) = family::parent_of(&find, root)
+                    && let Some((up, j)) = family::static_of(&find, p, bytes)
+                    && up.statics[j].vis != Visibility::Private
+                {
+                    root = up;
+                }
+                if !family::reaches(&find, self.scope_class(), vis, &decl.key, &root.key) {
+                    // A parent's private one is none of the object's: the name is any other's.
+                    if vis == Visibility::Private && decl.key != class.key {
+                        return Ok(Some(At::Prop(o, name)));
+                    }
+                    return match quiet {
+                        true => Ok(None),
+                        false => Err(hidden(
+                            b"property",
+                            vis == Visibility::Private,
+                            &member(&class.name, b"::$", bytes),
+                            line,
+                        )),
+                    };
+                }
+                if !quiet {
+                    let mut m = b"Accessing static property ".to_vec();
+                    m.extend_from_slice(&shown_member(&class.name, b"::$", self.blocks.bytes(name)));
+                    m.extend_from_slice(b" as non static");
+                    self.blocks.note(errors::E_NOTICE, m, line);
+                }
+                Ok(Some(At::Prop(o, name)))
+            }
         }
     }
 
@@ -165,15 +217,21 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// What PHP throws calling method `m`, which the running code may not reach, by the name
-    /// `spelled`; a constructor by its own name.
+    /// `spelled`.
     pub(super) fn hidden_method(&self, m: &MethodEntry, spelled: &[u8], line: u32) -> Refusal {
+        self.hidden_call(m, Some(spelled), line)
+    }
+
+    /// What PHP throws for a call the running code may not reach: of method `m` by the name
+    /// `spelled`, or by `new` of the constructor `m`, by its own name, where there is none.
+    fn hidden_call(&self, m: &MethodEntry, spelled: Option<&[u8]>, line: u32) -> Refusal {
         let owner = self.declared_class(&m.owner).map_or(&m.owner, |c| &c.name);
         let private = m.vis == Visibility::Private;
         let mut s = b"Call to ".to_vec();
         s.extend_from_slice(vis_word(private));
-        let name = match &*m.key {
-            b"__construct" => &m.name[..],
-            _ => {
+        let name = match spelled {
+            None => &m.name[..],
+            Some(spelled) => {
                 s.extend_from_slice(b" method");
                 spelled
             }
@@ -228,7 +286,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if class.ctor.is_none() {
             return Ok(Callee::NoCtor);
         }
-        self.instance_method(class, b"__construct", Str::Page(b"__construct"), line)
+        let find = |k: &[u8]| self.declared_class(k);
+        match family::find_method(&find, self.scope_class(), class, b"__construct") {
+            Method::Hidden(m) => Err(self.hidden_call(m, None, line)),
+            _ => self.instance_method(class, b"__construct", Str::Page(b"__construct"), line),
+        }
     }
 
     /// The method lowercased `key` names on `class`, called through `::` in frame `f` as `spec`
@@ -259,6 +321,32 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 return Err(Refusal::throws(ERROR, s, line));
             }
             Method::Found(m) => m,
+            Method::Hidden(m) if *m.key == *b"__construct" => {
+                let this = match self.blocks.var(f.scope, b"this") {
+                    Some(Value::Object(o)) if f.class.is_some() => Some(o),
+                    _ => None,
+                };
+                // A constructor called by `::` out of reach: a private one with an object
+                // running, which PHP refuses as private; with none, or a protected one, it is
+                // called statically unless the object running is of its class.
+                return Err(match this {
+                    Some(_) if m.vis == Visibility::Private => {
+                        let mut s = b"Cannot call private ".to_vec();
+                        s.extend_from_slice(&self.declared_name(m));
+                        s.extend_from_slice(b"()");
+                        Refusal::throws(ERROR, s, line)
+                    }
+                    Some(o) if family::is_a(&find, self.blocks.class_of(o), &class.key) => {
+                        self.hidden_method(m, spelled, line)
+                    }
+                    _ => {
+                        let mut s = b"Non-static method ".to_vec();
+                        s.extend_from_slice(&self.declared_name(m));
+                        s.extend_from_slice(b"() cannot be called statically");
+                        Refusal::throws(ERROR, s, line)
+                    }
+                });
+            }
             Method::Hidden(m) => return Err(self.hidden_method(m, spelled, line)),
             Method::Missing => return Err(self.undefined_method(class, spelled, line)),
         };
@@ -346,6 +434,37 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         let arr = self.statics_of(decl, line)?;
         Ok(Some(At::Elem(arr, Key::Str(Str::Page(&s.name)))))
+    }
+
+    /// What PHP computes as the first object of `class` is made: the constants of the class, of
+    /// each class above it and of the interfaces it implements, then the static properties of
+    /// the class and of each class above it. An enum's cases, and a plugin's constant marked
+    /// deprecated, are left to their first use.
+    pub(super) fn class_ready(&mut self, class: &'static Class, line: u32) -> Result<(), Refusal> {
+        let find = |k: &[u8]| self.declared_class(k);
+        let mut line_of = Vec::new();
+        let mut at = Some(class);
+        while let Some(k) = at {
+            line_of.push(k);
+            at = family::parent_of(&find, k);
+        }
+        let interfaces: Vec<&'static Class> =
+            class.kin.interfaces.iter().filter_map(|(key, _)| find(key)).collect();
+        for k in line_of.iter().chain(&interfaces) {
+            for c in &k.consts {
+                if matches!(c.value, CExpr::Case(_)) || c.deprecated.is_some() {
+                    continue;
+                }
+                let v = self.class_const(k, &c.name, Some(k), line)?;
+                self.blocks.release_temp(v);
+            }
+        }
+        for k in line_of {
+            if !k.statics.is_empty() {
+                self.statics_of(k, line)?;
+            }
+        }
+        Ok(())
     }
 
     /// The array of `class`'s own static properties, made at its first use, each at its default,

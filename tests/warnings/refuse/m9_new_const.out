@@ -1,0 +1,7 @@
+1
+
+Fatal error: Uncaught Error: Undefined constant "DOES_NOT_EXIST" in @@WHP_CORPUS@@/m9_new_const.php:5
+Stack trace:
+#0 @@WHP_CORPUS@@/m9_new_const.php(9): [constant expression]()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/m9_new_const.php on line 5

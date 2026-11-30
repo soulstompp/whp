@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use "a\b\string" as a type name as it is reserved in @@WHP_CORPUS@@/stop_type_reserved.php on line 3
+Stack trace:
+#0 {main}

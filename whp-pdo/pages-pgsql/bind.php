@@ -45,7 +45,7 @@ foreach ([['select ?::int + 1', '41'], ['select ?::int + 1', 41], ['select ?::in
           ['select ?::smallint', '40000'], ['select ?::bool', true], ['select ?::bool', false], ['select ?::bool', 'yes'],
           ['select ?::numeric', '1.50'], ['select ?::numeric', 0.1 + 0.2], ['select ?::numeric', 'x'], ['select ?::float8', '0.3'],
           ['select ?::float8', 1e100], ['select ?::float8', 'NaN'], ['select ?::float8', '1e400'], ['select ?::real', '0.1'],
-          ['select ?::date', '2026-11-28'], ['select ?::date', '2026-13-45'], ['select ?::date', 'today'] , ['select ?::uuid', 'x'],
+          ['select ?::date', '2026-11-28'], ['select ?::date', '2026-13-45'], ['select ?::date', 'epoch'] , ['select ?::uuid', 'x'],
           ['select ?::uuid', 'A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11'], ['select ?::int[]', '{1,2,3}'], ['select ?::int[]', '{1,x}'],
           ['select ?::jsonb', '{"b": 2, "a": 1}'], ['select ?::jsonb', '{bad'], ['select ?::json', '{bad'], ['select ?::inet', '10.0.0.1'],
           ['select ?::interval', '1 day 2 hours'], ['select ?::time', '25:00'], ['select ?::text', "a\0b"], ['select ?::int', "\xff"],

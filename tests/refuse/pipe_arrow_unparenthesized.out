@@ -1,0 +1,4 @@
+
+Fatal error: Arrow functions on the right hand side of |> must be parenthesized in @@WHP_CORPUS@@/pipe_arrow_unparenthesized.php on line 1
+Stack trace:
+#0 {main}

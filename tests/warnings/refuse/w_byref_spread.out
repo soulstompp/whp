@@ -1,0 +1,3 @@
+
+Warning: inc(): Argument #1 ($x) must be passed by reference, value given in @@WHP_CORPUS@@/w_byref_spread.php on line 4
+int(2)

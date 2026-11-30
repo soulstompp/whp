@@ -504,6 +504,18 @@ pub(super) fn str_split(
         ));
     }
     let n = usize::try_from(n).unwrap_or(usize::MAX);
+    // PHP makes room for every piece before it cuts any; each piece is a string of its own.
+    let subject = matches!(args[0], Value::Str(Str::Made(_))).then_some(s.len());
+    let count = s.len().div_ceil(n) as u64;
+    let lens = || s.chunks(n).map(<[u8]>::len);
+    let how = (subject, false, crate::block::Made::AtItsSize(count));
+    b.pieces_made_fit_now("str_split", lens, how, args)
+        .map_err(|o| o.refusal(line))?;
+    let whole = (s.len() / n) as u64;
+    let strings = Blocks::piece_bytes(n.min(s.len()), false)
+        .saturating_mul(whole)
+        .saturating_add(Blocks::piece_bytes(s.len() % n, false));
+    b.pieces_fit_now(count, strings, None, args, line)?;
     let pieces = s.chunks(n).map(|p| (None, p.to_vec())).collect();
     listed(b, pieces, line)
 }

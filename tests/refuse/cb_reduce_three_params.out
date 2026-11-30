@@ -1,0 +1,8 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: Too few arguments to function {closure:@@WHP_CORPUS@@/cb_reduce_three_params.php:1}(), 2 passed and exactly 3 expected in @@WHP_CORPUS@@/cb_reduce_three_params.php:1
+Stack trace:
+#0 [internal function]: {closure:@@WHP_CORPUS@@/cb_reduce_three_params.php:1}(0, 1)
+#1 @@WHP_CORPUS@@/cb_reduce_three_params.php(1): array_reduce(Array, Object(Closure), 0)
+#2 {main}
+  thrown in @@WHP_CORPUS@@/cb_reduce_three_params.php on line 1

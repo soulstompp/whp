@@ -6,6 +6,6 @@ interface I
 }
 class C implements I
 {
-    function m($a, $b) {} // refused here
+    function m($a, $b) {}
 }
 echo "after\n";

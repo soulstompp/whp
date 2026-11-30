@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 
 use crate::Refusal;
-use crate::block::Blocks;
+use crate::block::{Blocks, E_DEPRECATED, E_WARNING};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Value {
@@ -177,13 +177,27 @@ pub fn byte(b: u8) -> Str {
 // ---------------------------------------------------------------------------------------------
 // Conversions
 
-/// A value as a condition. PHP 8.5 warns on NAN, so whp refuses it.
+/// What PHP 8.5 warns of NAN taken as a bool and as a string.
+const NAN_BOOL: &str = "unexpected NAN value was coerced to bool";
+const NAN_STRING: &str = "unexpected NAN value was coerced to string";
+
+/// What PHP warns of an array taken as a string.
+pub const ARRAY_TO_STRING: &str = "Array to string conversion";
+
+/// A value as a condition. NAN is true, with PHP 8.5's warning.
 pub fn truthy(b: &Blocks, v: Value, line: u32) -> Result<bool, Refusal> {
-    Ok(match v {
+    if matches!(v, Value::Float(x) if x.is_nan()) {
+        b.note(E_WARNING, NAN_BOOL, line);
+    }
+    Ok(truth(b, v))
+}
+
+/// A value as a bool, as a comparison takes it, with no word.
+fn truth(b: &Blocks, v: Value) -> bool {
+    match v {
         Value::Null => false,
         Value::Bool(x) => x,
         Value::Int(i) => i != 0,
-        Value::Float(x) if x.is_nan() => return Err(nan_as("a bool", line)),
         Value::Float(x) => x != 0.0,
         Value::Str(s) => {
             let s = b.bytes(s);
@@ -191,7 +205,7 @@ pub fn truthy(b: &Blocks, v: Value, line: u32) -> Result<bool, Refusal> {
         }
         Value::Array(a) => b.len(a) > 0,
         Value::Object(_) => true,
-    })
+    }
 }
 
 fn nan_as(what: &str, line: u32) -> Refusal {
@@ -223,17 +237,25 @@ pub fn stringable(b: &Blocks, o: ObjRef) -> bool {
         .any(|(k, _)| **k == *b"stringable")
 }
 
-/// A value as text: what `echo` prints. An object with `__toString` is refused here; the machine
-/// calls it where it can before.
+/// A value as text: what `echo` prints, NAN and an array with PHP's warning. An object with
+/// `__toString` is refused here; the machine calls it where it can before.
 pub fn text_piece(b: &Blocks, v: Value, line: u32) -> Result<Piece, Refusal> {
     match v {
         Value::Object(o) if stringable(b, o) => Err(Refusal::at(UNCALLED_TO_STRING, line)),
+        Value::Float(x) if x.is_nan() => {
+            b.note(E_WARNING, NAN_STRING, line);
+            Ok(Piece::Str(Str::Page(b"NAN")))
+        }
+        Value::Array(_) => {
+            b.note(E_WARNING, ARRAY_TO_STRING, line);
+            Ok(Piece::Str(Str::Page(b"Array")))
+        }
         v => piece(v, b.precision, line),
     }
 }
 
 /// A value as text, as [`text_piece`] writes it, for a value that is no object of a class with
-/// `__toString`, a float at `precision`.
+/// `__toString`, NAN or an array, a float at `precision`.
 fn piece(v: Value, precision: i64, line: u32) -> Result<Piece, Refusal> {
     Ok(match v {
         Value::Null | Value::Bool(false) => Piece::Str(Str::Page(b"")),
@@ -317,6 +339,15 @@ pub fn numeric(s: &[u8]) -> Numeric {
     }
 }
 
+/// The int a string starts with where other text follows it: none where it starts with no
+/// number, or with one written as a float or past the int range.
+pub fn leading_int(s: &[u8]) -> Option<i64> {
+    match (numeric(s), leading(s)) {
+        (Numeric::Leading, Some((Num::Int(i), _))) => Some(i),
+        _ => None,
+    }
+}
+
 /// A number, as arithmetic takes it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Num {
@@ -350,7 +381,10 @@ pub fn to_number(b: &Blocks, v: Value, line: u32) -> Result<Num, Refusal> {
         Value::Str(s) => match numeric(b.bytes(s)) {
             Numeric::Int(i) => Ok(Num::Int(i)),
             Numeric::Float(x) => Ok(Num::Float(x)),
-            Numeric::Leading => Err(Refusal::at("a string that only starts with a number", line)),
+            Numeric::Leading => {
+                b.note(E_WARNING, NON_NUMERIC, line);
+                Ok(leading(b.bytes(s)).expect("a leading number").0)
+            }
             Numeric::No => Err(Refusal::at("arithmetic on a non-numeric string", line)),
         },
         Value::Array(_) => Err(Refusal::at("arithmetic on an array", line)),
@@ -381,12 +415,104 @@ pub fn whole(x: f64, line: u32) -> Result<i64, Refusal> {
     }
 }
 
-/// A value as an int operand: of `%`, of the bitwise operators, of a function's int parameter.
-pub fn to_int_operand(b: &Blocks, v: Value, line: u32) -> Result<i64, Refusal> {
-    match to_number(b, v, line)? {
-        Num::Int(i) => Ok(i),
-        Num::Float(x) => whole(x, line),
+/// What PHP warns of a string that only starts with a number, taken as one.
+pub const NON_NUMERIC: &str = "A non-numeric value encountered";
+
+/// A float as PHP's messages write it: the fewest digits that read back.
+fn float_shown(x: f64) -> Vec<u8> {
+    let mut out = Vec::new();
+    crate::print::shortest(x, &mut out);
+    out
+}
+
+/// The int PHP casts a float to that is no int: its whole part wrapped into the int range, 0
+/// for NAN and the infinities.
+fn wrapped(x: f64) -> i64 {
+    if !x.is_finite() {
+        return 0;
     }
+    let span = 18_446_744_073_709_551_616.0_f64;
+    let mut m = x.trunc() % span;
+    if m < 0.0 {
+        m += span;
+    }
+    (m as u64) as i64
+}
+
+/// The warning PHP raises for a float that is no int, cast to one.
+fn not_representable(x: f64) -> Vec<u8> {
+    [&b"The float "[..], &float_shown(x), b" is not representable as an int, cast occurred"].concat()
+}
+
+/// `x` as an int where PHP converts it implicitly, an operand of `%` or a bitwise operator, an
+/// array key or a function's int parameter: a whole number in range as it is; one with a
+/// fraction truncated, with PHP's deprecation; one out of range wrapped, with its warning; NAN
+/// 0, with both.
+pub fn implicit_int(b: &Blocks, x: f64, line: u32) -> i64 {
+    if x.is_finite() && INT_RANGE.contains(&x) {
+        if x.fract() != 0.0 {
+            let text = [
+                &b"Implicit conversion from float "[..],
+                &float_shown(x),
+                b" to int loses precision",
+            ]
+            .concat();
+            b.note(E_DEPRECATED, text, line);
+        }
+        return x as i64;
+    }
+    b.note(E_WARNING, not_representable(x), line);
+    if x.is_nan() {
+        b.note(
+            E_DEPRECATED,
+            "Implicit conversion from float NAN to int loses precision",
+            line,
+        );
+    }
+    wrapped(x)
+}
+
+/// A numeric string `s` that reads as the float `x`, as an int where PHP converts it
+/// implicitly: a whole number in range as it is, any other truncated to the int range, with
+/// PHP's deprecation naming the string.
+pub fn implicit_int_of_text(b: &Blocks, s: &[u8], x: f64, line: u32) -> i64 {
+    if !(x.is_finite() && x.fract() == 0.0 && INT_RANGE.contains(&x)) {
+        let text = [
+            &b"Implicit conversion from float-string \""[..],
+            s,
+            b"\" to int loses precision",
+        ]
+        .concat();
+        b.note(E_DEPRECATED, text, line);
+    }
+    x as i64
+}
+
+/// A float, or the numeric string `text` that reads as it, as a function's int parameter takes
+/// it: one in the int range as [`implicit_int`] and [`implicit_int_of_text`] take it; any other
+/// refused, as PHP throws for it.
+pub fn int_param(b: &Blocks, x: f64, text: Option<&[u8]>, line: u32) -> Result<i64, Refusal> {
+    if !(x.is_finite() && INT_RANGE.contains(&x)) {
+        return whole(x, line);
+    }
+    Ok(match text {
+        Some(s) => implicit_int_of_text(b, s, x, line),
+        None => implicit_int(b, x, line),
+    })
+}
+
+/// A value as an int operand: of `%`, of the bitwise operators. A string that only starts with
+/// a number is taken as that number, with PHP's warning.
+pub fn to_int_operand(b: &Blocks, v: Value, line: u32) -> Result<i64, Refusal> {
+    let text = match v {
+        Value::Str(s) => Some(b.bytes(s)),
+        _ => None,
+    };
+    Ok(match (to_number(b, v, line)?, text) {
+        (Num::Int(i), _) => i,
+        (Num::Float(x), Some(s)) => implicit_int_of_text(b, s, x, line),
+        (Num::Float(x), None) => implicit_int(b, x, line),
+    })
 }
 
 /// `(int)`: a float truncated, a string's leading number, saturating, or 0 where it reads as an
@@ -396,7 +522,7 @@ pub fn to_int(b: &Blocks, v: Value, line: u32) -> Result<i64, Refusal> {
         Value::Null => 0,
         Value::Bool(x) => x as i64,
         Value::Int(i) => i,
-        Value::Float(x) => float_to_int(x, line)?,
+        Value::Float(x) => float_to_int(b, x, line),
         Value::Str(s) => match leading(b.bytes(s)) {
             None => 0,
             Some((Num::Int(i), _)) => i,
@@ -404,24 +530,26 @@ pub fn to_int(b: &Blocks, v: Value, line: u32) -> Result<i64, Refusal> {
             Some((Num::Float(x), _)) => x as i64,
         },
         Value::Array(a) => (b.len(a) > 0) as i64,
-        Value::Object(_) => return Err(object_as("an int", "a warning PHP prints", line)),
+        Value::Object(o) => {
+            b.note(crate::block::E_WARNING, not_converted(b, o, "int"), line);
+            1
+        }
     })
 }
 
-/// A float truncated to an int. Out of range, NAN or INF, PHP 8.5 warns, so whp refuses.
-pub fn float_to_int(x: f64, line: u32) -> Result<i64, Refusal> {
+/// A float cast to an int: truncated; out of range wrapped, NAN and the infinities 0, each with
+/// PHP 8.5's warning.
+pub fn float_to_int(b: &Blocks, x: f64, line: u32) -> i64 {
     if x.is_finite() && INT_RANGE.contains(&x) {
-        Ok(x as i64)
+        x as i64
     } else {
-        Err(Refusal::at(
-            "a float that is no int, cast to an int, which PHP warns about",
-            line,
-        ))
+        b.note(E_WARNING, not_representable(x), line);
+        wrapped(x)
     }
 }
 
 /// `(float)`: a string's leading number, a zero written with a minus as -0.0, anything else as
-/// PHP casts it. An object PHP warns about, so whp refuses.
+/// PHP casts it: an object as 1, with PHP's warning.
 pub fn to_float(b: &Blocks, v: Value, line: u32) -> Result<f64, Refusal> {
     Ok(match v {
         Value::Null => 0.0,
@@ -437,7 +565,10 @@ pub fn to_float(b: &Blocks, v: Value, line: u32) -> Result<f64, Refusal> {
             }
         }
         Value::Array(a) => (b.len(a) > 0) as i64 as f64,
-        Value::Object(_) => return Err(object_as("a float", "a warning PHP prints", line)),
+        Value::Object(o) => {
+            b.note(crate::block::E_WARNING, not_converted(b, o, "float"), line);
+            1.0
+        }
     })
 }
 
@@ -446,27 +577,34 @@ pub fn object_as(to: &str, how: &str, line: u32) -> Refusal {
     Refusal::at(format!("an object converted to {to}, {how}"), line)
 }
 
-/// A value used as an array key.
+/// What PHP 8.5 deprecates of null as an array key.
+pub const NULL_KEY: &str = "Using null as an array offset is deprecated, use an empty string instead";
+
+/// What PHP says of object `o` taken as an `int` or a `float`, which it has no conversion to.
+pub fn not_converted(b: &Blocks, o: ObjRef, to: &str) -> Vec<u8> {
+    let class = &b.class_of(o).name;
+    let mut m = b"Object of class ".to_vec();
+    m.extend_from_slice(class.split(|&c| c == 0).next().unwrap_or(class));
+    m.extend_from_slice(b" could not be converted to ");
+    m.extend_from_slice(to.as_bytes());
+    m
+}
+
+/// A value used as an array key: a float as an int, null as the empty string, each with what
+/// PHP raises on the way.
 pub fn to_key(b: &Blocks, v: Value, line: u32) -> Result<Key, Refusal> {
     match v {
         Value::Int(i) => Ok(Key::Int(i)),
         Value::Bool(x) => Ok(Key::Int(x as i64)),
-        Value::Float(x) => match whole(x, line) {
-            Ok(i) => Ok(Key::Int(i)),
-            Err(_) if x.is_finite() && x.fract() != 0.0 => Err(Refusal::at(
-                "a float with a fraction as an array key, which PHP deprecates",
-                line,
-            )),
-            Err(_) => Err(Refusal::at(
-                "a float that is no int as an array key, which PHP warns about",
-                line,
-            )),
-        },
+        Value::Float(x) => Ok(Key::Int(implicit_int(b, x, line))),
         Value::Str(s) => Ok(match int_key(b.bytes(s)) {
             Some(n) => Key::Int(n),
             None => Key::Str(s),
         }),
-        Value::Null => Err(Refusal::at("null as an array key", line)),
+        Value::Null => {
+            b.note(E_DEPRECATED, NULL_KEY, line);
+            Ok(Key::Str(Str::Page(b"")))
+        }
         Value::Array(_) => Err(Refusal::at("an array as an array key", line)),
         Value::Object(_) => Err(Refusal::at(
             "an object as an array key, an error PHP throws",
@@ -523,6 +661,9 @@ fn number_and_string(b: &Blocks, n: Num, s: &[u8], line: u32) -> Result<Option<O
 pub fn holds_itself(what: &str, line: u32) -> Refusal {
     Refusal::at(format!("an array that holds itself, {what}"), line)
 }
+
+/// The level of the notice PHP raises comparing an object with a number.
+const E_NOTICE: i64 = 8;
 
 /// What a comparison nested deeper than PHP compares meets: PHP throws its error for running out
 /// of stack there.
@@ -691,17 +832,24 @@ fn compare_on(
         // give no order.
         (Object(p), Object(q)) if answers(p) || answers(q) => (p == q).then_some(std::cmp::Ordering::Equal),
         (Object(o), w) | (w, Object(o)) if answers(o) && !matches!(w, Bool(_) | Null) => None,
-        (Object(_), Int(_) | Float(_)) | (Int(_) | Float(_), Object(_)) => {
-            return Err(Refusal::at(
-                "an object compared with a number, a notice PHP prints",
-                line,
-            ));
+        // Any other object compares with a number as 1 of the number's kind, with PHP's notice.
+        (Object(o), w @ (Int(_) | Float(_))) | (w @ (Int(_) | Float(_)), Object(o)) => {
+            let (one, to) = match w {
+                Int(_) => (Num::Int(1), "int"),
+                _ => (Num::Float(1.0), "float"),
+            };
+            b.note(E_NOTICE, not_converted(b, o, to), line);
+            let n = number(w).expect("a number");
+            match x {
+                Object(_) => number_order(one, n),
+                _ => number_order(n, one),
+            }
         }
         (Object(p), Object(q)) => return compare_objects(b, p, q, line, path, inside),
         (Null, Str(s)) => compare_strings(b"", b.bytes(s)),
         (Str(s), Null) => compare_strings(b.bytes(s), b""),
         (Bool(_) | Null, _) | (_, Bool(_) | Null) => {
-            Some(truthy(b, x, line)?.cmp(&truthy(b, y, line)?))
+            Some(truth(b, x).cmp(&truth(b, y)))
         }
         // An object with `__toString` compares with a string as its string, which the machine
         // calls for where it can before.
@@ -747,6 +895,13 @@ fn compare_objects(
     }
     if b.class_of(p).key != b.class_of(q).key {
         return Ok(Some(None));
+    }
+    // Two values a trace hid PHP compares by the values, which whp does not keep.
+    if *b.class_of(p).key == *b"sensitiveparametervalue" {
+        return Err(Refusal::at(
+            "a comparison of two SensitiveParameterValue objects, whose values whp does not keep",
+            line,
+        ));
     }
     // Two closures have no order; two first-class callables of the same function, bound alike,
     // are equal.

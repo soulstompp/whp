@@ -1,0 +1,97 @@
+echo: Array
+Array
+joined: Array
+interpolated: Array
+compound: xArray
+(string): Array
+strval: Array
+implode: Array,2
+sprintf: Array-3
+settype: Array
+name read: named
+name written: written
+offset null: NULL
+offset int: NULL
+offset true: NULL
+offset false: NULL
+offset float nested: NULL
+offset quiet: string(1) "d"
+bool(false)
+bool(true)
+nested: NULL
+unset variable's offset: NULL
+foreach null:
+foreach int:
+foreach string:
+foreach float by reference:
+foreach false by reference:
+foreach unset by reference:
+bool(false)
+array(2) {
+  ["k"]=>
+  int(5)
+  ["m"]=>
+  NULL
+}
+foreach temporary by reference:
+replaced: int(7)
+list in foreach:
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+int(1)
+NULL
+NULL
+array(1) {
+  [0]=>
+  int(1)
+}
+array(1) {
+  ["k"]=>
+  array(1) {
+    ["j"]=>
+    int(1)
+  }
+}
+array(1) {
+  ["k"]=>
+  string(1) "x"
+}
+array(1) {
+  [0]=>
+  &NULL
+}
+bool(false)
+array(1) {
+  ["a"]=>
+  bool(false)
+}
+array(1) {
+  [""]=>
+  int(1)
+}
+bool(true)
+int(1)
+int(1)
+array(1) {
+  [""]=>
+  int(2)
+}
+int(3)
+array(0) {
+}
+array_fill_keys: array(2) {
+  ["Array"]=>
+  int(0)
+  ["a"]=>
+  int(0)
+}
+array_combine: array(1) {
+  ["Array"]=>
+  int(5)
+}
+end

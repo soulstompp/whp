@@ -1,0 +1,8 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: strlen() expects exactly 1 argument, 2 given in @@WHP_CORPUS@@/cb_map_builtin_strict_arity.php:1
+Stack trace:
+#0 [internal function]: strlen('a', 'b')
+#1 @@WHP_CORPUS@@/cb_map_builtin_strict_arity.php(1): array_map('strlen', Array, Array)
+#2 {main}
+  thrown in @@WHP_CORPUS@@/cb_map_builtin_strict_arity.php on line 1

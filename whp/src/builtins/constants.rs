@@ -105,11 +105,33 @@ fn refused(e: &Entry, served: bool) -> Option<String> {
             e.name
         ));
     }
-    if e.deprecated {
+    if e.deprecated && php_deprecation(e.name.as_bytes()).is_none() {
         return Some(format!("the constant {}, which PHP 8.5 deprecates", e.name));
     }
     let v = if served { &e.server } else { &e.cli };
     (*v == Some(PhpValue::Resource)).then(|| format!("the constant {}, a resource", e.name))
+}
+
+/// The deprecation PHP raises reading the constant `name`, where whp raises it.
+pub fn php_deprecation(name: &[u8]) -> Option<&'static str> {
+    Some(match name {
+        b"ASSERT_ACTIVE" => {
+            "Constant ASSERT_ACTIVE is deprecated since 8.3, as assert_options() is deprecated"
+        }
+        b"ASSERT_CALLBACK" => {
+            "Constant ASSERT_CALLBACK is deprecated since 8.3, as assert_options() is deprecated"
+        }
+        b"ASSERT_BAIL" => {
+            "Constant ASSERT_BAIL is deprecated since 8.3, as assert_options() is deprecated"
+        }
+        b"ASSERT_WARNING" => {
+            "Constant ASSERT_WARNING is deprecated since 8.3, as assert_options() is deprecated"
+        }
+        b"ASSERT_EXCEPTION" => {
+            "Constant ASSERT_EXCEPTION is deprecated since 8.3, as assert_options() is deprecated"
+        }
+        _ => return None,
+    })
 }
 
 /// The constant PHP has by exactly `name`, on its server where `served`, else on its command
@@ -156,7 +178,8 @@ pub fn php_refuses(name: &[u8]) -> Option<String> {
 /// line and on its server and whp reads it: what a page may be compiled with.
 pub fn php_folds(name: &[u8]) -> Option<&'static PhpValue> {
     let e = TABLE.get(name)?;
-    if refused(e, false).is_some() || refused(e, true).is_some() {
+    // A deprecated constant is read where it runs, which raises its deprecation.
+    if e.deprecated || refused(e, false).is_some() || refused(e, true).is_some() {
         return None;
     }
     match (&e.cli, &e.server) {

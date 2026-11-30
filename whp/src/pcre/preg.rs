@@ -63,11 +63,21 @@ impl<'a> Matches<'a> {
     }
 }
 
-/// Every match `preg_match_all` takes from `offset`.
-pub(crate) fn match_all(re: &Regex, s: &[u8], offset: usize) -> Result<Vec<Captures>, Stop> {
+/// Every match `preg_match_all` takes from `offset`: refused, as `past` words it for the count
+/// reached, once there are more than `most`.
+pub(crate) fn match_all(
+    re: &Regex,
+    s: &[u8],
+    offset: usize,
+    most: usize,
+    past: &dyn Fn(usize) -> String,
+) -> Result<Vec<Captures>, Stop> {
     let mut out = Vec::new();
     let mut m = Matches::new(re, s, offset);
     while let Some(c) = m.next_match()? {
+        if out.len() >= most {
+            return Err(Stop::Refused(past(out.len() + 1)));
+        }
         out.push(c);
     }
     Ok(out)
@@ -85,26 +95,19 @@ pub(crate) fn shown_groups(m: &Captures, all: bool) -> &[Option<(usize, usize)>]
 
 /// The keys of one match as PHP's array holds them, each with its group: group 0, then each
 /// group's name (where it has one) before its number. A name met twice keeps its first place
-/// and takes the later group, except past the last group set, where a name already given keeps
-/// its group.
+/// and takes the last of its groups that is set, or its first where none is.
 pub(crate) fn keys(re: &Regex, groups: &[Option<(usize, usize)>]) -> Vec<(Key, usize)> {
-    let mut keys: Vec<(Key, usize)> = Vec::new();
-    let put = |keys: &mut Vec<(Key, usize)>, k: Key, g: usize| {
-        match keys.iter_mut().find(|(n, _)| *n == k) {
-            Some(slot) => slot.1 = g,
-            None => keys.push((k, g)),
-        }
-    };
-    put(&mut keys, Key::Group(0), 0);
-    let set = groups.iter().rposition(Option::is_some).map_or(0, |i| i + 1);
-    for k in 1..groups.len() {
+    let mut keys: Vec<(Key, usize)> = vec![(Key::Group(0), 0)];
+    for (k, g) in groups.iter().enumerate().skip(1) {
         if let Some(n) = name_of(re, k) {
             let named = Key::Name(n);
-            if k < set || !keys.iter().any(|(n, _)| *n == named) {
-                put(&mut keys, named, k);
+            match keys.iter_mut().find(|(key, _)| *key == named) {
+                Some(slot) if g.is_some() => slot.1 = k,
+                Some(_) => {}
+                None => keys.push((named, k)),
             }
         }
-        put(&mut keys, Key::Group(k), k);
+        keys.push((Key::Group(k), k));
     }
     keys
 }
@@ -245,12 +248,14 @@ pub(crate) struct Cut {
 /// `limit` pieces cut by matches where `limit` is more than 0 (-1 and 0 for no limit), each
 /// match's groups after the piece before it where `cut.delim`, empty ones left out where
 /// `cut.no_empty`. The subject is checked first, as PHP's PCRE checks it, unless no cut is
-/// wanted.
+/// wanted. Cut short once there are more than `most`, so that a list longer than `most` holds
+/// only the first pieces.
 pub(crate) fn split(
     re: &Regex,
     s: &[u8],
     limit: i64,
     cut: Cut,
+    most: usize,
 ) -> Result<Vec<Option<(usize, usize)>>, Stop> {
     let unlimited = limit == -1 || limit == 0;
     let mut left = limit;
@@ -283,6 +288,9 @@ pub(crate) fn split(
                 }
             }
             last = b;
+            if out.len() > most {
+                return Ok(out);
+            }
         }
     }
     if !(cut.no_empty && last >= s.len()) {

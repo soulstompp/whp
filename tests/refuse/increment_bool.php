@@ -1,4 +1,4 @@
 <?php
 $b = true;
-$b++; // refused here
+$b++;
 echo "ok\n";

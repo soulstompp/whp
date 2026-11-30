@@ -933,6 +933,9 @@ impl Blocks {
                 let obj = self.object_mut(o);
                 let props = std::mem::take(&mut obj.props);
                 let dynamic = obj.dynamic.take();
+                if dynamic.is_some() {
+                    self.properties_gone(o);
+                }
                 self.prop_bytes -= props.capacity() * size_of::<Option<Slot>>();
                 let after = self.table_bytes();
                 self.resized(Home::REQUEST, before, after);
@@ -942,6 +945,7 @@ impl Blocks {
                         out.push(Slot::Val(Value::Array(d)));
                     } else {
                         self.array_mut(d).refs = 0;
+                        self.array_gone(d);
                         out.extend(self.array(d).entries.iter().flatten().map(|&(_, s)| s));
                     }
                 }
@@ -949,6 +953,7 @@ impl Blocks {
             }
             Node::Arr(r) => {
                 self.array_mut(r).refs = 0;
+                self.array_gone(r);
                 self.array(r)
                     .entries
                     .iter()

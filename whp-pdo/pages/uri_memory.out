@@ -1,0 +1,7 @@
+array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+}
+SQLSTATE[HY000]: General error: 1 no such table: t

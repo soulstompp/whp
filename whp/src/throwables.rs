@@ -12,7 +12,8 @@ use std::sync::LazyLock;
 use crate::compile::{Class, Page, compile_prelude};
 
 /// The page of PHP's throwables, and of PHP's own classes that hold nothing of whp's beside them:
-/// the random extension's throwables and enum, and `RoundingMode`.
+/// the random extension's throwables and enum, `RoundingMode`, and `SensitiveParameterValue`,
+/// which stands in a trace for an argument PHP hides and shows nothing of it.
 const SOURCE: &str = r#"<?php
 namespace {
 interface Throwable extends Stringable {}
@@ -131,6 +132,7 @@ class ValueError extends Error {}
 class ArithmeticError extends Error {}
 class DivisionByZeroError extends ArithmeticError {}
 class UnhandledMatchError extends Error {}
+class AssertionError extends Error {}
 enum RoundingMode {
     case HalfAwayFromZero;
     case HalfTowardsZero;
@@ -140,6 +142,10 @@ enum RoundingMode {
     case AwayFromZero;
     case NegativeInfinity;
     case PositiveInfinity;
+}
+final readonly class SensitiveParameterValue {
+    public function __construct($value = null) { __whp_hidden(); }
+    public function getValue() { return __whp_hidden(); }
 }
 }
 namespace Random {
@@ -177,6 +183,8 @@ pub enum Intrinsic {
     Message,
     /// How many arguments the call running was given.
     Argc,
+    /// The value a `SensitiveParameterValue` hides, which whp does not keep: refused.
+    Hidden,
     /// The previous throwable of the running method's object set: one of the root's own
     /// properties, which a class below it cannot reach.
     SetPrevious,
@@ -195,6 +203,7 @@ impl Intrinsic {
             b"__whp_text" => Intrinsic::Text,
             b"__whp_message" => Intrinsic::Message,
             b"__whp_argc" => Intrinsic::Argc,
+            b"__whp_hidden" => Intrinsic::Hidden,
             b"__whp_set_previous" => Intrinsic::SetPrevious,
             _ => return None,
         })
@@ -203,7 +212,11 @@ impl Intrinsic {
     /// How many arguments it takes.
     pub fn argc(self) -> usize {
         match self {
-            Intrinsic::TraceText | Intrinsic::Text | Intrinsic::Message | Intrinsic::Argc => 0,
+            Intrinsic::TraceText
+            | Intrinsic::Text
+            | Intrinsic::Message
+            | Intrinsic::Argc
+            | Intrinsic::Hidden => 0,
             Intrinsic::SetPrevious => 1,
             _ => 2,
         }
@@ -232,6 +245,25 @@ pub fn class_at(key: &[u8]) -> Option<usize> {
 /// Whether `class` is one of the page of throwables' own.
 pub fn is_own(class: &Class) -> bool {
     page().classes.iter().any(|c| std::ptr::eq(c, class))
+}
+
+/// The parameters PHP hides in a trace, as `sensitive.txt` lists them: the function or
+/// `class::method` lowercased, and the parameter's position.
+static SENSITIVE: LazyLock<Vec<(&'static [u8], usize)>> = LazyLock::new(|| {
+    include_str!("sensitive.txt")
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .map(|l| {
+            let (name, at) = l.split_once('\t').expect("a name and a position");
+            (name.as_bytes(), at.parse().expect("a position"))
+        })
+        .collect()
+});
+
+/// Whether PHP hides the argument at position `at` of a call to its function or method `name`,
+/// lowercased (`class::method` for a method), showing a `SensitiveParameterValue` in its place.
+pub fn sensitive(name: &[u8], at: usize) -> bool {
+    SENSITIVE.iter().any(|&(n, p)| n == name && p == at)
 }
 
 /// Whether objects of `class` are throwables.

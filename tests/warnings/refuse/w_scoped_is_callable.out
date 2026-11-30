@@ -1,0 +1,3 @@
+
+Deprecated: Use of "parent" in callables is deprecated in @@WHP_CORPUS@@/w_scoped_is_callable.php on line 3
+bool(true)

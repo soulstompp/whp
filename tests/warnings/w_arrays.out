@@ -1,0 +1,209 @@
+echo: 
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 5
+Array
+
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 6
+Array
+
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 7
+joined: Array
+
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 8
+interpolated: Array
+
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 9
+compound: xArray
+(string): 
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 10
+Array
+strval: 
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 11
+Array
+implode: 
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 12
+Array,2
+sprintf: 
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 13
+Array-3
+
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 14
+settype: Array
+name read: 
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 15
+named
+
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 16
+name written: written
+offset null: 
+Warning: Trying to access array offset on null in @@WHP_CORPUS@@/inc/arrays.php on line 17
+NULL
+offset int: 
+Warning: Trying to access array offset on int in @@WHP_CORPUS@@/inc/arrays.php on line 18
+NULL
+offset true: 
+Warning: Trying to access array offset on true in @@WHP_CORPUS@@/inc/arrays.php on line 19
+NULL
+offset false: 
+Warning: Trying to access array offset on false in @@WHP_CORPUS@@/inc/arrays.php on line 20
+NULL
+offset float nested: 
+Warning: Trying to access array offset on float in @@WHP_CORPUS@@/inc/arrays.php on line 21
+
+Warning: Trying to access array offset on null in @@WHP_CORPUS@@/inc/arrays.php on line 21
+NULL
+offset quiet: string(1) "d"
+bool(false)
+bool(true)
+nested: 
+Warning: Undefined array key "x" in @@WHP_CORPUS@@/inc/arrays.php on line 23
+
+Warning: Trying to access array offset on null in @@WHP_CORPUS@@/inc/arrays.php on line 23
+NULL
+unset variable's offset: 
+Warning: Undefined variable $undef in @@WHP_CORPUS@@/inc/arrays.php on line 24
+
+Warning: Trying to access array offset on null in @@WHP_CORPUS@@/inc/arrays.php on line 24
+NULL
+foreach null:
+
+Warning: foreach() argument must be of type array|object, null given in @@WHP_CORPUS@@/inc/arrays.php on line 25
+foreach int:
+
+Warning: foreach() argument must be of type array|object, int given in @@WHP_CORPUS@@/inc/arrays.php on line 26
+foreach string:
+
+Warning: foreach() argument must be of type array|object, string given in @@WHP_CORPUS@@/inc/arrays.php on line 27
+foreach float by reference:
+
+Warning: foreach() argument must be of type array|object, float given in @@WHP_CORPUS@@/inc/arrays.php on line 28
+foreach false by reference:
+
+Warning: foreach() argument must be of type array|object, false given in @@WHP_CORPUS@@/inc/arrays.php on line 29
+foreach unset by reference:
+
+Warning: Undefined variable $nope in @@WHP_CORPUS@@/inc/arrays.php on line 30
+
+Warning: foreach() argument must be of type array|object, null given in @@WHP_CORPUS@@/inc/arrays.php on line 30
+bool(false)
+
+Warning: foreach() argument must be of type array|object, int given in @@WHP_CORPUS@@/inc/arrays.php on line 32
+
+Warning: foreach() argument must be of type array|object, null given in @@WHP_CORPUS@@/inc/arrays.php on line 32
+array(2) {
+  ["k"]=>
+  int(5)
+  ["m"]=>
+  NULL
+}
+foreach temporary by reference:
+
+Warning: foreach() argument must be of type array|object, int given in @@WHP_CORPUS@@/inc/arrays.php on line 33
+
+Warning: foreach() argument must be of type array|object, int given in @@WHP_CORPUS@@/inc/arrays.php on line 35
+replaced: int(7)
+list in foreach:
+
+Warning: Cannot use int as array in @@WHP_CORPUS@@/inc/arrays.php on line 36
+NULL
+NULL
+
+Warning: Cannot use string as array in @@WHP_CORPUS@@/inc/arrays.php on line 36
+NULL
+
+Warning: Cannot use int as array in @@WHP_CORPUS@@/inc/arrays.php on line 37
+
+Warning: Cannot use int as array in @@WHP_CORPUS@@/inc/arrays.php on line 37
+NULL
+NULL
+
+Warning: Cannot use bool as array in @@WHP_CORPUS@@/inc/arrays.php on line 38
+NULL
+
+Warning: Cannot use string as array in @@WHP_CORPUS@@/inc/arrays.php on line 39
+NULL
+
+Warning: Cannot use int as array in @@WHP_CORPUS@@/inc/arrays.php on line 40
+int(1)
+NULL
+
+Warning: Cannot use float as array in @@WHP_CORPUS@@/inc/arrays.php on line 41
+NULL
+
+Deprecated: Automatic conversion of false to array is deprecated in @@WHP_CORPUS@@/inc/arrays.php on line 42
+array(1) {
+  [0]=>
+  int(1)
+}
+
+Deprecated: Automatic conversion of false to array is deprecated in @@WHP_CORPUS@@/inc/arrays.php on line 43
+array(1) {
+  ["k"]=>
+  array(1) {
+    ["j"]=>
+    int(1)
+  }
+}
+
+Deprecated: Automatic conversion of false to array is deprecated in @@WHP_CORPUS@@/inc/arrays.php on line 44
+
+Warning: Undefined array key "k" in @@WHP_CORPUS@@/inc/arrays.php on line 44
+array(1) {
+  ["k"]=>
+  string(1) "x"
+}
+
+Deprecated: Automatic conversion of false to array is deprecated in @@WHP_CORPUS@@/inc/arrays.php on line 45
+array(1) {
+  [0]=>
+  &NULL
+}
+
+Deprecated: Automatic conversion of false to array is deprecated in @@WHP_CORPUS@@/inc/arrays.php on line 46
+bool(false)
+
+Deprecated: Automatic conversion of false to array is deprecated in @@WHP_CORPUS@@/inc/arrays.php on line 47
+array(1) {
+  ["a"]=>
+  bool(false)
+}
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/inc/arrays.php on line 48
+array(1) {
+  [""]=>
+  int(1)
+}
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/inc/arrays.php on line 49
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/inc/arrays.php on line 49
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/inc/arrays.php on line 49
+bool(true)
+int(1)
+int(1)
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/inc/arrays.php on line 50
+array(1) {
+  [""]=>
+  int(2)
+}
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/inc/arrays.php on line 51
+int(3)
+array(0) {
+}
+array_fill_keys: 
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 53
+array(2) {
+  ["Array"]=>
+  int(0)
+  ["a"]=>
+  int(0)
+}
+array_combine: 
+Warning: Array to string conversion in @@WHP_CORPUS@@/inc/arrays.php on line 54
+array(1) {
+  ["Array"]=>
+  int(5)
+}
+end

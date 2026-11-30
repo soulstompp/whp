@@ -1,0 +1,4 @@
+
+Fatal error: C::__unset(): Parameter #1 ($n) must be of type string when declared in @@WHP_CORPUS@@/stop_magic_unset_type.php on line 5
+Stack trace:
+#0 {main}

@@ -1,0 +1,13 @@
+g1
+h strlen(): Passing null to parameter #1 ($string) of type string is deprecated 6
+int(0)
+g2
+h strtoupper(): Passing null to parameter #1 ($string) of type string is deprecated 6
+string(0) ""
+in gen t: strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+int(7)
+#0 [internal function]: ht(8192, 'str_contains():...', '@@WHP_CORPUS:15@@...', 12)
+#1 @@WHP_CORPUS@@/h_null_generators.php(12): str_contains(NULL, 'a')
+#2 @@WHP_CORPUS@@/h_null_generators.php(13): gen3()
+#3 {main}
+end

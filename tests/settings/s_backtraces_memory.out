@@ -1,0 +1,3 @@
+backtraces 0
+
+Fatal error: Allowed memory size of 33554432 bytes exhausted (tried to allocate 41947136 bytes) in @@WHP_CORPUS@@/s_backtraces_memory.php on line 3

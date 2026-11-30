@@ -1,0 +1,48 @@
+check this priv: ok
+check this prot: ok
+check other priv: ok
+check C::spriv: ok
+check [C, spriv]: ok
+check C::sprot: ok
+check C::i: ok
+check [C, i]: ok
+check this ppriv: C::check(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_scope.php on line 36
+check this pprot: ok
+check P::pprot: ok
+check [P, pm]: ok
+check nothing: C::check(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_scope.php on line 36
+scheck this priv: ok
+scheck this prot: ok
+scheck other priv: ok
+scheck C::spriv: ok
+scheck [C, spriv]: ok
+scheck C::sprot: ok
+scheck C::i: C::scheck(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_scope.php on line 36
+scheck [C, i]: C::scheck(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_scope.php on line 36
+scheck this ppriv: C::scheck(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_scope.php on line 36
+scheck this pprot: ok
+scheck P::pprot: C::scheck(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_scope.php on line 36
+scheck [P, pm]: C::scheck(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_scope.php on line 36
+scheck nothing: C::scheck(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_scope.php on line 36
+pm this priv: P::pm(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_scope.php on line 36
+pm this prot: ok
+pm other priv: P::pm(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_scope.php on line 36
+pm C::spriv: P::pm(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_scope.php on line 36
+pm [C, spriv]: P::pm(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_scope.php on line 36
+pm C::sprot: ok
+pm C::i: P::pm(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_scope.php on line 36
+pm [C, i]: P::pm(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_scope.php on line 36
+pm this ppriv: ok
+pm this pprot: ok
+pm P::pprot: ok
+pm [P, pm]: ok
+pm nothing: P::pm(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_scope.php on line 36
+E check C priv: ok
+E check C prot: ok
+E check C::sprot: ok
+outside scheck C::spriv: ok
+outside check C::spriv: ok
+outside scheck C::i: C::scheck(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_scope.php on line 54
+outside check C::i: ok
+outside scheck [o priv]: ok
+outside check [o priv]: ok

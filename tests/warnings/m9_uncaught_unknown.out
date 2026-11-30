@@ -1,0 +1,7 @@
+string(0) ""
+int(0)
+
+Fatal error: Uncaught A in :0
+Stack trace:
+#0 {main}
+  thrown in Unknown on line 0

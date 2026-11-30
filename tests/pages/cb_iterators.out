@@ -1,0 +1,6 @@
+#0 [internal function]: It->current()
+#1 @@WHP_CORPUS@@/cb_iterators.php(3): iterator_to_array(Object(It), false)
+#2 {main}
+#0 [internal function]: Ag->getIterator()
+#1 @@WHP_CORPUS@@/cb_iterators.php(6): iterator_to_array(Object(Ag))
+#2 {main}

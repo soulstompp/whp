@@ -1,0 +1,4 @@
+
+Fatal error: Declaration of C::__construct(int $x) must be compatible with A::__construct(int $x, string $more = 'm') in @@WHP_CORPUS@@/stop_link_ctor_root.php on line 10
+Stack trace:
+#0 {main}

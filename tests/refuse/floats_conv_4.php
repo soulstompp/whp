@@ -1,2 +1,2 @@
 <?php
-var_dump((int) 1e30); // refused here
+var_dump((int) 1e30);

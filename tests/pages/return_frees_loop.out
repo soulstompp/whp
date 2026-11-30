@@ -1,0 +1,38 @@
+thr gone
+#0 @@WHP_CORPUS@@/return_frees_loop.php(9): thr->__destruct()
+#1 @@WHP_CORPUS@@/return_frees_loop.php(12): f()
+#2 {main}
+thr gone
+#0 @@WHP_CORPUS@@/return_frees_loop.php(17): thr->__destruct()
+#1 {main}
+thr gone
+#0 @@WHP_CORPUS@@/return_frees_loop.php(18): thr->__destruct()
+#1 {main}
+thr gone
+#0 @@WHP_CORPUS@@/return_frees_loop.php(19): thr->__destruct()
+#1 {main}
+finally in k
+thr gone
+caught outside k: d
+#0 @@WHP_CORPUS@@/return_frees_loop.php(22): thr->__destruct()
+#1 @@WHP_CORPUS@@/return_frees_loop.php(25): k()
+#2 {main}
+thr gone
+caught in m
+NULL
+thr gone
+finally in n
+caught outside n
+bar gone
+finally in p
+int(1)
+finally in q
+bar gone
+int(1)
+thr gone
+caught in r
+finally in r
+int(2)
+bar gone
+int(1)
+done

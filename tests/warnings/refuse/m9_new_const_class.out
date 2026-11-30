@@ -1,0 +1,7 @@
+2
+
+Fatal error: Uncaught Error: Class "D" not found in @@WHP_CORPUS@@/m9_new_const_class.php:6
+Stack trace:
+#0 @@WHP_CORPUS@@/m9_new_const_class.php(10): [constant expression]()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/m9_new_const_class.php on line 6

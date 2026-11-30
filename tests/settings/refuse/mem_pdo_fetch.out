@@ -1,0 +1,10 @@
+start 471504
+made 471880
+kept by each FETCH_NUM fetch 0
+kept by each FETCH_LAZY fetch 0
+kept by each FETCH_COLUMN fetch 0
+kept by each FETCH_BOUND fetch 0
+kept by each fetchColumn 0
+kept by each execute and fetch 0
+kept by each row of foreach 0
+end 471944

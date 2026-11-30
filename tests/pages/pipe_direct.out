@@ -1,0 +1,13 @@
+int(2)
+int(2)
+int(2)
+int(2)
+[L][R]
+#0 @@WHP_CORPUS@@/pipe_direct.php(13): Q->m('a')
+#1 {main}
+#0 @@WHP_CORPUS@@/pipe_direct.php(14): t('a')
+#1 {main}
+#0 @@WHP_CORPUS@@/pipe_direct.php(15): t('a')
+#1 {main}
+#0 @@WHP_CORPUS@@/pipe_direct.php(16): Q->m('a')
+#1 {main}

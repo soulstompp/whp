@@ -1,3 +1,3 @@
 <?php
-$s = 'abc'; $s[-5] ??= 'x'; var_dump($s); // refused here
+$s = 'abc'; $s[-5] ??= 'x'; var_dump($s);
 echo "after\n";

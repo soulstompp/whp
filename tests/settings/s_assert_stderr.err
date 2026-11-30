@@ -1,0 +1,2 @@
+Deprecated: PHP Startup: assert.exception INI setting is deprecated in Unknown on line 0
+Warning: assert(): on stderr failed in @@WHP_CORPUS@@/s_assert_stderr.php on line 5

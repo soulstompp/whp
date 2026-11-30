@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught Exception: d in @@WHP_CORPUS@@/uncaught_return_loop.php:8
+Stack trace:
+#0 @@WHP_CORPUS@@/uncaught_return_loop.php(13): bar->__destruct()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/uncaught_return_loop.php on line 8

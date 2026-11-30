@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught TypeError: strlen(): Argument #1 ($string) must be of type string, array given in @@WHP_CORPUS@@/pipe_type_error_builtin.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/pipe_type_error_builtin.php on line 1

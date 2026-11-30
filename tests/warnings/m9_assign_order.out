@@ -1,0 +1,55 @@
+
+Warning: Undefined variable $v in @@WHP_CORPUS@@/m9_assign_order.php on line 5
+
+Warning: Undefined variable $p in @@WHP_CORPUS@@/m9_assign_order.php on line 5
+
+Warning: Undefined variable $v1 in @@WHP_CORPUS@@/m9_assign_order.php on line 14
+
+Warning: Undefined variable $p1 in @@WHP_CORPUS@@/m9_assign_order.php on line 14
+
+Warning: Undefined variable $v2 in @@WHP_CORPUS@@/m9_assign_order.php on line 15
+
+Warning: Undefined variable $p2 in @@WHP_CORPUS@@/m9_assign_order.php on line 15
+
+Warning: Undefined variable $v3 in @@WHP_CORPUS@@/m9_assign_order.php on line 16
+id
+
+Warning: Undefined variable $p3 in @@WHP_CORPUS@@/m9_assign_order.php on line 16
+
+Warning: Undefined variable $v4 in @@WHP_CORPUS@@/m9_assign_order.php on line 18
+
+Warning: Undefined variable $p4 in @@WHP_CORPUS@@/m9_assign_order.php on line 18
+
+Warning: Undefined variable $v7 in @@WHP_CORPUS@@/m9_assign_order.php on line 19
+
+Warning: Undefined variable $p6 in @@WHP_CORPUS@@/m9_assign_order.php on line 19
+
+Warning: Undefined variable $p5 in @@WHP_CORPUS@@/m9_assign_order.php on line 19
+
+Warning: Undefined variable $v8 in @@WHP_CORPUS@@/m9_assign_order.php on line 21
+
+Warning: Undefined variable $k8 in @@WHP_CORPUS@@/m9_assign_order.php on line 21
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/m9_assign_order.php on line 21
+
+Warning: Undefined variable $k9 in @@WHP_CORPUS@@/m9_assign_order.php on line 22
+
+Warning: Undefined variable $v9 in @@WHP_CORPUS@@/m9_assign_order.php on line 22
+array(2) {
+  [""]=>
+  NULL
+  ["b"]=>
+  string(1) "b"
+}
+object(stdClass)#2 (3) {
+  [""]=>
+  NULL
+  ["x"]=>
+  object(stdClass)#3 (1) {
+    [""]=>
+    NULL
+  }
+  ["c"]=>
+  string(1) "c"
+}
+Done

@@ -1,0 +1,17 @@
+bool(false)
+
+Warning: Constant __COMPILER_HALT_OFFSET__ already defined, this will be an error in PHP 9 in @@WHP_CORPUS@@/m9_halt_define.php on line 3
+bool(false)
+bool(true)
+bool(true)
+int(3)
+string(81) "Constant __COMPILER_HALT_OFFSET__ already defined, this will be an error in PHP 9"
+
+Warning: Constant __COMPILER_HALT_OFFSET__ already defined, this will be an error in PHP 9 in @@WHP_CORPUS@@/m9_halt_define.php on line 8
+after const
+Error: Undefined constant "__COMPILER_HALT_OFFSET__"
+
+Fatal error: Uncaught Error: Undefined constant "__COMPILER_HALT_OFFSET__" in @@WHP_CORPUS@@/m9_halt_define.php:15
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/m9_halt_define.php on line 15

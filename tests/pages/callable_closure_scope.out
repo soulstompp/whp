@@ -1,0 +1,23 @@
+f this priv: ok
+g this priv: ok
+s this priv: ok
+check this priv: ok
+pm this priv: P::pm(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_closure_scope.php on line 19
+f C::i: ok
+g C::i: ok
+s C::i: C::{closure:C::run():11}(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_closure_scope.php on line 14
+check C::i: ok
+pm C::i: P::pm(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_closure_scope.php on line 19
+f E::ei: C::{closure:C::run():9}(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_closure_scope.php on line 14
+g E::ei: C::{closure:C::run():10}(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_closure_scope.php on line 14
+s E::ei: C::{closure:C::run():11}(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_closure_scope.php on line 14
+check E::ei: C::check(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_closure_scope.php on line 17
+pm E::ei: P::pm(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_closure_scope.php on line 19
+f C::priv: ok
+g C::priv: ok
+s C::priv: C::{closure:C::run():11}(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_closure_scope.php on line 14
+check C::priv: ok
+pm C::priv: P::pm(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_closure_scope.php on line 19
+X C::i: X::check(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_closure_scope.php on line 27
+outer priv: {closure:@@WHP_CORPUS@@/callable_closure_scope.php:29}(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_closure_scope.php on line 30
+bound priv: ok

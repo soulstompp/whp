@@ -93,8 +93,8 @@ pub enum Ask {
     GetBytesFromString(Vec<u8>, usize),
     /// The order a shuffle puts this many items in, as their places before it.
     Shuffle(usize),
-    /// `pick_keys` over an array of this many elements, none removed.
-    PickKeys(usize, usize),
+    /// `pick_keys` over an array's places, each holding an element (`true`) or empty.
+    PickKeys(Vec<bool>, usize),
 }
 
 /// What a draw gives.
@@ -337,7 +337,10 @@ impl<S: Source> Draws<S> {
     async fn pick_keys(&mut self, slots: &[bool], num: usize) -> Result<Vec<usize>, Failure> {
         let n = slots.iter().filter(|s| **s).count();
         if num == 1 {
-            if slots.len() == n {
+            // Where fewer than half the places hold an element, the draw counts the elements;
+            // otherwise it draws a place until one holds one.
+            let used = slots.len();
+            if used == n || n < used - used / 2 {
                 return Ok(vec![self.range((n - 1) as u64).await? as usize]);
             }
             loop {
@@ -438,7 +441,7 @@ impl<S: Source> Draws<S> {
                 self.shuffle(&mut places).await?;
                 Drawn::Places(places)
             }
-            Ask::PickKeys(n, num) => Drawn::Places(self.pick_keys(&vec![true; n], num).await?),
+            Ask::PickKeys(places, num) => Drawn::Places(self.pick_keys(&places, num).await?),
         })
     }
 }

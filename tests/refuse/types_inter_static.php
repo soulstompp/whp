@@ -1,3 +1,3 @@
 <?php
-class A { function f(): static&I { return $this; } } // refused here
+class A { function f(): static&I { return $this; } }
 echo "ran\n";

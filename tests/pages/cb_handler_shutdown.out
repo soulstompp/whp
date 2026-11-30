@@ -1,0 +1,7 @@
+h:main
+#0 [internal function]: {closure:@@WHP_CORPUS@@/cb_handler_shutdown.php:2}(Object(Exception))
+#1 {main}
+h:sd1
+#0 [internal function]: {closure:@@WHP_CORPUS@@/cb_handler_shutdown.php:2}(Object(Exception))
+#1 {main}
+sd2

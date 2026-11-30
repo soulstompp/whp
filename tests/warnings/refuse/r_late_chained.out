@@ -1,0 +1,3 @@
+a
+TypeError: count(): Argument #1 ($value) must be of type Countable|array, null given
+under: Exception

@@ -1,2 +1,2 @@
 <?php
-echo strlen(null), "\n"; // refused here
+echo strlen(null), "\n";

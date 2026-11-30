@@ -349,10 +349,10 @@ fn str_shuffle(
     Ok(made(b, s))
 }
 
-/// What a draw of one key meets on an array an element was removed from, whose empty place PHP
-/// may hold and its draw counts.
+/// What a draw of one key meets on an array an element was removed from, whose empty places
+/// PHP's draw counts and whp does not hold as PHP does.
 const RAND_OVER_EMPTY_PLACES: &str =
-    "array_rand() of one key from an array an element was removed from, whose empty place PHP's draw may count";
+    "array_rand() of one key from an array an element was removed from, whose empty places whp does not hold as PHP does";
 
 /// `array_rand($array, $num)`: one key, or `$num` keys in the array's order, drawn by the
 /// request's Mt19937.
@@ -378,12 +378,14 @@ fn array_rand(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Res
             line,
         ));
     }
-    if num == 1 && b.removed(a) {
-        return Err(Refusal::at(RAND_OVER_EMPTY_PLACES, line));
-    }
+    // One key is drawn over the places PHP holds the elements in, the empty ones among them.
+    let places = match num == 1 && b.removed(a) {
+        true => b.places(a).ok_or_else(|| Refusal::at(RAND_OVER_EMPTY_PLACES, line))?,
+        false => vec![true; n],
+    };
     let picked = b
         .random()
-        .pick_keys(&vec![true; n], num as usize)
+        .pick_keys(&places, num as usize)
         .map_err(|f| failed(f, line))?;
     let keys: Vec<Key> = b.slots(a).into_iter().map(|(k, _)| k).collect();
     if num == 1 {

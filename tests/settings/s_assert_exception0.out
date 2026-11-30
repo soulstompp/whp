@@ -1,0 +1,26 @@
+
+Deprecated: PHP Startup: assert.exception INI setting is deprecated in Unknown on line 0
+f(0)
+
+Warning: assert(): assert(f(0)) failed in @@WHP_CORPUS@@/s_assert_exception0.php on line 12
+bool(false)
+f(1)
+bool(true)
+
+Warning: assert(): desc failed in @@WHP_CORPUS@@/s_assert_exception0.php on line 14
+bool(false)
+
+Warning: assert(): Assertion failed in @@WHP_CORPUS@@/s_assert_exception0.php on line 15
+bool(false)
+
+Warning: assert(): 7 failed in @@WHP_CORPUS@@/s_assert_exception0.php on line 16
+bool(false)
+RuntimeException: r
+TypeError: assert(): Argument #2 ($description) must be of type Throwable|string|null, array given
+bool(false)
+string(30) "assert(): assert(false) failed"
+string(1) "0"
+string(1) "0"
+f(0)
+AssertionError: assert(f(0))
+end

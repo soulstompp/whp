@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: array_map(): Argument #3 must be of type array, int given in @@WHP_CORPUS@@/cb_map_second_not_array.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/cb_map_second_not_array.php(1): array_map(Object(Closure), Array, 5)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/cb_map_second_not_array.php on line 1

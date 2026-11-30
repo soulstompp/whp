@@ -1,0 +1,141 @@
+take closure: ok
+take arrow: ok
+take fcc builtin: ok
+take fcc method: ok
+take fcc static: ok
+take name: ok
+take builtin name: ok
+take C::m: ok
+take [C, m]: ok
+take [o, i]: ok
+take invoke: ok
+take [o, priv]: TypeError: take(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+take [o, prot]: TypeError: take(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+take C::spriv: TypeError: take(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+take nothing: TypeError: take(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+take int: TypeError: take(): Argument #1 ($c) must be of type callable, int given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+take null: TypeError: take(): Argument #1 ($c) must be of type callable, null given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+take D obj: TypeError: take(): Argument #1 ($c) must be of type callable, D given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+take [C, i]: TypeError: take(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+take C::i: TypeError: take(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+take [o, nope]: TypeError: take(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+take array3: TypeError: take(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+ntake closure: ok
+ntake arrow: ok
+ntake fcc builtin: ok
+ntake fcc method: ok
+ntake fcc static: ok
+ntake name: ok
+ntake builtin name: ok
+ntake C::m: ok
+ntake [C, m]: ok
+ntake [o, i]: ok
+ntake invoke: ok
+ntake [o, priv]: TypeError: ntake(): Argument #1 ($c) must be of type ?callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+ntake [o, prot]: TypeError: ntake(): Argument #1 ($c) must be of type ?callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+ntake C::spriv: TypeError: ntake(): Argument #1 ($c) must be of type ?callable, string given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+ntake nothing: TypeError: ntake(): Argument #1 ($c) must be of type ?callable, string given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+ntake int: TypeError: ntake(): Argument #1 ($c) must be of type ?callable, int given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+ntake null: ok
+ntake D obj: TypeError: ntake(): Argument #1 ($c) must be of type ?callable, D given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+ntake [C, i]: TypeError: ntake(): Argument #1 ($c) must be of type ?callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+ntake C::i: TypeError: ntake(): Argument #1 ($c) must be of type ?callable, string given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+ntake [o, nope]: TypeError: ntake(): Argument #1 ($c) must be of type ?callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+ntake array3: TypeError: ntake(): Argument #1 ($c) must be of type ?callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+utake closure: ok object
+utake arrow: ok object
+utake fcc builtin: ok object
+utake fcc method: ok object
+utake fcc static: ok object
+utake name: ok string
+utake builtin name: ok string
+utake C::m: ok string
+utake [C, m]: ok array
+utake [o, i]: ok array
+utake invoke: ok object
+utake [o, priv]: TypeError: utake(): Argument #1 ($c) must be of type callable|string, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+utake [o, prot]: TypeError: utake(): Argument #1 ($c) must be of type callable|string, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+utake C::spriv: ok string
+utake nothing: ok string
+utake int: ok string
+utake null: TypeError: utake(): Argument #1 ($c) must be of type callable|string, null given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+utake D obj: TypeError: utake(): Argument #1 ($c) must be of type callable|string, D given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+utake [C, i]: TypeError: utake(): Argument #1 ($c) must be of type callable|string, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+utake C::i: ok string
+utake [o, nope]: TypeError: utake(): Argument #1 ($c) must be of type callable|string, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+utake array3: TypeError: utake(): Argument #1 ($c) must be of type callable|string, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+dtake closure: ok
+dtake arrow: ok
+dtake fcc builtin: ok
+dtake fcc method: ok
+dtake fcc static: ok
+dtake name: ok
+dtake builtin name: ok
+dtake C::m: ok
+dtake [C, m]: ok
+dtake [o, i]: ok
+dtake invoke: ok
+dtake [o, priv]: TypeError: dtake(): Argument #1 ($c) must be of type ?callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+dtake [o, prot]: TypeError: dtake(): Argument #1 ($c) must be of type ?callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+dtake C::spriv: TypeError: dtake(): Argument #1 ($c) must be of type ?callable, string given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+dtake nothing: TypeError: dtake(): Argument #1 ($c) must be of type ?callable, string given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+dtake int: TypeError: dtake(): Argument #1 ($c) must be of type ?callable, int given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+dtake null: ok
+dtake D obj: TypeError: dtake(): Argument #1 ($c) must be of type ?callable, D given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+dtake [C, i]: TypeError: dtake(): Argument #1 ($c) must be of type ?callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+dtake C::i: TypeError: dtake(): Argument #1 ($c) must be of type ?callable, string given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+dtake [o, nope]: TypeError: dtake(): Argument #1 ($c) must be of type ?callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+dtake array3: TypeError: dtake(): Argument #1 ($c) must be of type ?callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+vtake closure: ok 1
+vtake arrow: ok 1
+vtake fcc builtin: ok 1
+vtake fcc method: ok 1
+vtake fcc static: ok 1
+vtake name: ok 1
+vtake builtin name: ok 1
+vtake C::m: ok 1
+vtake [C, m]: ok 1
+vtake [o, i]: ok 1
+vtake invoke: ok 1
+vtake [o, priv]: TypeError: vtake(): Argument #1 must be of type callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+vtake [o, prot]: TypeError: vtake(): Argument #1 must be of type callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+vtake C::spriv: TypeError: vtake(): Argument #1 must be of type callable, string given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+vtake nothing: TypeError: vtake(): Argument #1 must be of type callable, string given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+vtake int: TypeError: vtake(): Argument #1 must be of type callable, int given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+vtake null: TypeError: vtake(): Argument #1 must be of type callable, null given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+vtake D obj: TypeError: vtake(): Argument #1 must be of type callable, D given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+vtake [C, i]: TypeError: vtake(): Argument #1 must be of type callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+vtake C::i: TypeError: vtake(): Argument #1 must be of type callable, string given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+vtake [o, nope]: TypeError: vtake(): Argument #1 must be of type callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+vtake array3: TypeError: vtake(): Argument #1 must be of type callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+rtake closure: ok
+rtake arrow: ok
+rtake fcc builtin: ok
+rtake fcc method: ok
+rtake fcc static: ok
+rtake name: ok
+rtake builtin name: ok
+rtake C::m: ok
+rtake [C, m]: ok
+rtake [o, i]: ok
+rtake invoke: ok
+rtake [o, priv]: TypeError: rtake(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+rtake [o, prot]: TypeError: rtake(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+rtake C::spriv: TypeError: rtake(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+rtake nothing: TypeError: rtake(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+rtake int: TypeError: rtake(): Argument #1 ($c) must be of type callable, int given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+rtake null: TypeError: rtake(): Argument #1 ($c) must be of type callable, null given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+rtake D obj: TypeError: rtake(): Argument #1 ($c) must be of type callable, D given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+rtake [C, i]: TypeError: rtake(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+rtake C::i: TypeError: rtake(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+rtake [o, nope]: TypeError: rtake(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+rtake array3: TypeError: rtake(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 54
+Array
+(
+    [0] => 0 take(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 13
+    [1] => 1 take(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 13
+    [2] => 2 take(): Argument #1 ($c) must be of type callable, string given, called in @@WHP_CORPUS@@/callable_params.php on line 13
+    [3] => 3 take(): Argument #1 ($c) must be of type callable, array given, called in @@WHP_CORPUS@@/callable_params.php on line 13
+    [4] => 4 ok
+)
+m ok

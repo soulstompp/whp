@@ -1,0 +1,4 @@
+a
+
+Warning: The float NAN is not representable as an int, cast occurred in @@WHP_CORPUS@@/cb_usort_float_nan.php on line 1
+[2,1]

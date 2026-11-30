@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught TypeError: set_exception_handler(): Argument #1 ($callback) must be a valid callback or null, function "nope" not found or invalid function name in @@WHP_CORPUS@@/cb_handler_invalid.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/cb_handler_invalid.php(2): set_exception_handler('nope')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/cb_handler_invalid.php on line 2

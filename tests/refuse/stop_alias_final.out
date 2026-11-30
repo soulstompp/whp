@@ -1,0 +1,5 @@
+before
+
+Fatal error: Cannot override final method A::m() in @@WHP_CORPUS@@/stop_alias_final.php on line 6
+Stack trace:
+#0 {main}

@@ -1,0 +1,2 @@
+
+Fatal error: __HALT_COMPILER() can only be used from the outermost scope in @@WHP_CORPUS@@/stop_halt_nested.php on line 4

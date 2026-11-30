@@ -21,6 +21,7 @@ pub(crate) enum Cell {
     Bool(bool),
     Real(f64),
     Text(Vec<u8>),
+    #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
     Blob(Vec<u8>),
 }
 

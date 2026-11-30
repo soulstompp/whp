@@ -64,6 +64,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod assertion;
 mod base;
 mod block;
 mod builtins;
@@ -89,6 +90,8 @@ mod print;
 // classes from every engine.
 mod random;
 mod run;
+mod said;
+mod stops;
 mod store;
 mod strings;
 mod text;
@@ -140,6 +143,48 @@ pub(crate) struct Fatal {
     /// Whether the trace shows every call in progress: PHP's for running out of memory shows the
     /// built-in call it ran out in, and `{main}`.
     pub calls: bool,
+    /// Whether PHP's server throws away what its output buffer holds before printing it, as it
+    /// does for running out of memory.
+    pub discards: bool,
+    /// Where PHP raises it as it reads or compiles a page rather than as the page runs: how it
+    /// prints it.
+    pub compiled: Option<Compiled>,
+    /// Whether the page raised it, at `E_USER_ERROR`: reported at that level, and its trace
+    /// shown in the HTML form too, where PHP's own fatal errors show none.
+    pub user: bool,
+}
+
+/// How PHP prints an error it raises as it reads or compiles a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Compiled {
+    /// `Fatal error`, with the trace of the calls in progress.
+    Traced,
+    /// `Fatal error` at `E_ERROR`, with the trace of the calls in progress: what PHP raises as
+    /// it links a class that leaves abstract methods unimplemented.
+    Linked,
+    /// `Fatal error`, with no trace: what PHP rejects as it reads the page's grammar.
+    Untraced,
+    /// `Parse error`, with no trace.
+    Parse,
+}
+
+impl Compiled {
+    /// The error's level, as `error_reporting` and `error_get_last` read it.
+    pub(crate) fn level(self) -> i64 {
+        match self {
+            Compiled::Parse => 4,
+            Compiled::Linked => 1,
+            _ => 64,
+        }
+    }
+
+    /// What PHP prints before its message.
+    pub(crate) fn kind(self) -> &'static [u8] {
+        match self {
+            Compiled::Parse => b"Parse error",
+            _ => b"Fatal error",
+        }
+    }
 }
 
 /// A throwable PHP's own code throws: its class, by its name, its message and its code.
@@ -178,8 +223,31 @@ impl Refusal {
                 message,
                 at: None,
                 calls: true,
+                discards: false,
+                compiled: None,
+                user: false,
             })),
         }
+    }
+
+    /// The error PHP raises on `line` as it reads or compiles a page, with `message`, printed as
+    /// `how` says: the page gives it before anything of it runs.
+    pub(crate) fn compiled(how: Compiled, message: impl Into<Vec<u8>>, line: u32) -> Self {
+        let mut r = Refusal::fatal(message, line);
+        r.what = format!(
+            "the {} PHP raises as it compiles the page: {}",
+            String::from_utf8_lossy(how.kind()).to_lowercase(),
+            r.fatal.as_ref().map_or(String::new(), |f| String::from_utf8_lossy(&f.message).into_owned())
+        );
+        if let Some(f) = r.fatal.as_mut() {
+            f.compiled = Some(how);
+        }
+        r
+    }
+
+    /// How PHP prints it, where it is an error PHP raises as it reads or compiles a page.
+    pub(crate) fn compiled_how(&self) -> Option<Compiled> {
+        self.fatal.as_ref().and_then(|f| f.compiled)
     }
 
     /// What PHP throws on `line`: an object of the throwable class `class` names, with

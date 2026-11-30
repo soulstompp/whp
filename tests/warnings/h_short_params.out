@@ -1,0 +1,26 @@
+#0 @@WHP_CORPUS@@/h_short_params.php(8): h2(2, 'Undefined varia...', '@@WHP_CORPUS:15@@...', 8)
+#1 @@WHP_CORPUS@@/h_short_params.php(9): f()
+#2 {main}
+#0 @@WHP_CORPUS@@/h_short_params.php(11): {closure:@@WHP_CORPUS@@/h_short_params.php:10}(2, 'Undefined varia...', '@@WHP_CORPUS:15@@...', 11)
+#1 {main}
+#0 @@WHP_CORPUS@@/h_short_params.php(13): {closure:@@WHP_CORPUS@@/h_short_params.php:12}(2, 'Undefined varia...', '@@WHP_CORPUS:15@@...', 13)
+#1 {main}
+#0 @@WHP_CORPUS@@/h_short_params.php(16): K::h(2, 'Undefined varia...', '@@WHP_CORPUS:15@@...', 16)
+#1 {main}
+#0 @@WHP_CORPUS@@/h_short_params.php(18): K->m(2, 'Undefined array...', '@@WHP_CORPUS:15@@...', 18)
+#1 {main}
+#0 @@WHP_CORPUS@@/h_short_params.php(21): g(1, Array, 'three', Object(D))
+#1 {main}
+gone arg
+in quiet
+gone first
+gone second
+gone third
+after quiet
+3
+
+Fatal error: Uncaught Exception: Undefined variable $u5 in @@WHP_CORPUS@@/h_short_params.php:6
+Stack trace:
+#0 @@WHP_CORPUS@@/h_short_params.php(29): h2(2, 'Undefined varia...', '@@WHP_CORPUS:15@@...', 29)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/h_short_params.php on line 6

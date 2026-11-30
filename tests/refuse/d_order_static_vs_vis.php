@@ -6,6 +6,6 @@ class A
 }
 class B extends A
 {
-    protected function m() {} // refused here
+    protected function m() {}
 }
 echo "after\n";

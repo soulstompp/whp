@@ -1,0 +1,4 @@
+
+Fatal error: Cannot assign reference to non referenceable value in @@WHP_CORPUS@@/stop_list_ref_const.php on line 4
+Stack trace:
+#0 {main}
