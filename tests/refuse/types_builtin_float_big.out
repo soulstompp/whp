@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: str_repeat(): Argument #2 ($times) must be of type int, float given in @@WHP_CORPUS@@/types_builtin_float_big.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/types_builtin_float_big.php(3): str_repeat('a', 1.0E+20)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_builtin_float_big.php on line 3

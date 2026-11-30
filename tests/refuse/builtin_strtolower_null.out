@@ -1,0 +1,5 @@
+a
+
+Deprecated: strtolower(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/builtin_strtolower_null.php on line 1
+string(0) ""
+b

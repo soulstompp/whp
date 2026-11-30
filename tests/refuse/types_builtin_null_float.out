@@ -1,0 +1,5 @@
+a
+
+Deprecated: sqrt(): Passing null to parameter #1 ($num) of type float is deprecated in @@WHP_CORPUS@@/types_builtin_null_float.php on line 3
+float(0)
+b

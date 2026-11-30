@@ -1,0 +1,68 @@
+1: HeartsRed
+2: enum(Suit::Hearts)
+3: bool(true)
+bool(false)
+bool(true)
+bool(true)
+bool(true)
+bool(false)
+4: 2Spades
+5: array(3) {
+  [0]=>
+  enum(Num::One)
+  [1]=>
+  enum(Num::Two)
+  [2]=>
+  enum(Num::Ten)
+}
+6: TwonullTen
+7: ValueError: 3 is not a valid backing value for enum Num
+8: "z" is not a valid backing value for enum Str
+9: b10
+10: enum(Str::A)
+11: Suit Enum
+(
+    [name] => Hearts
+)
+|Num Enum:int
+(
+    [name] => One
+    [value] => 1
+)
+
+12: \Num::One|\Suit::Spades
+13: SpadesHearts
+15: bool(false)
+bool(false)
+bool(true)
+16: h
+17: objectSuit
+18: y1
+19: Cannot instantiate enum Suit
+20: Trying to clone an uncloneable object of class Suit
+21: Cannot create dynamic property Suit::$x
+22: Spades
+23: array(2) {
+  ["name"]=>
+  string(3) "Two"
+  ["value"]=>
+  int(2)
+}
+24: bool(false)
+bool(false)
+bool(false)
+25: yy
+27: NULL
+enum(Str::A)
+28: UnitEnum,BackedEnum|UnitEnum
+29: int(2)
+30: bool(true)
+31: Cannot modify readonly property Suit::$name
+32: bool(true)
+bool(false)
+bool(true)
+38: bool(true)
+bool(true)
+39: array(0) {
+}
+40: One

@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use A\B as self because 'self' is a special class name in @@WHP_CORPUS@@/ns_use_alias_self.php on line 1
+Stack trace:
+#0 {main}

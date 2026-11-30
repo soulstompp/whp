@@ -1,0 +1,5 @@
+
+Deprecated: g(): Implicitly marking parameter $x as nullable is deprecated, the explicit nullable type must be used instead in @@WHP_CORPUS@@/types_implicit_nullable.php on line 3
+a
+NULL
+b

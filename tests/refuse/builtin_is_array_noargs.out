@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: is_array() expects exactly 1 argument, 0 given in @@WHP_CORPUS@@/builtin_is_array_noargs.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_is_array_noargs.php(1): is_array()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/builtin_is_array_noargs.php on line 1

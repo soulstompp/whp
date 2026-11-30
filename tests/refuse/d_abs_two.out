@@ -1,0 +1,4 @@
+
+Fatal error: Class C contains 2 abstract methods and must therefore be declared abstract or implement the remaining methods (A::m, A::n) in @@WHP_CORPUS@@/d_abs_two.php on line 8
+Stack trace:
+#0 {main}

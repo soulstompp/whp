@@ -1,0 +1,129 @@
+TypeError: Unsupported operand types: string - string @7
+TypeError: Unsupported operand types: array - string @8
+TypeError: Unsupported operand types: string % int @9
+TypeError: Unsupported operand types: array % int @10
+DivisionByZeroError: Modulo by zero @11
+TypeError: Unsupported operand types: string << int @12
+string(3) "qzc"
+TypeError: Unsupported operand types: string ** string @14
+string(3) "žœ"
+int(-2)
+TypeError: Unsupported operand types: A * int @17
+TypeError: Unsupported operand types: int + A @18
+TypeError: Unsupported operand types: int - A @19
+TypeError: Unsupported operand types: A | int @20
+TypeError: Unsupported operand types: A & int @21
+TypeError: Unsupported operand types: A ^ int @22
+TypeError: Unsupported operand types: array * int @23
+TypeError: Unsupported operand types: int + array @24
+TypeError: Unsupported operand types: string * int @25
+TypeError: Unsupported operand types: int + string @26
+TypeError: Unsupported operand types: string | int @27
+TypeError: Unsupported operand types: int * A @28
+TypeError: Unsupported operand types: int + array @29
+TypeError: Unsupported operand types: int * string @30
+TypeError: Unsupported operand types: int * string @31
+TypeError: Unsupported operand types: int * string @32
+TypeError: Unsupported operand types: string * int @33
+TypeError: Unsupported operand types: A * int @34
+TypeError: Unsupported operand types: A * array @35
+TypeError: Unsupported operand types: A * null @36
+TypeError: Unsupported operand types: A * float @37
+TypeError: Unsupported operand types: A * string @38
+TypeError: Unsupported operand types: array + A @39
+TypeError: Unsupported operand types: A * array @40
+TypeError: Unsupported operand types: string * int @41
+TypeError: Unsupported operand types: A * int @42
+TypeError: Unsupported operand types: int * A @43
+TypeError: Unsupported operand types: int + array @44
+TypeError: Unsupported operand types: int + array @45
+TypeError: Unsupported operand types: A * int @46
+TypeError: Unsupported operand types: array * int @47
+TypeError: Unsupported operand types: bool + array @48
+TypeError: Unsupported operand types: array - bool @49
+TypeError: Unsupported operand types: bool * array @50
+TypeError: Unsupported operand types: float / array @51
+TypeError: Unsupported operand types: array ** int @52
+TypeError: Unsupported operand types: array % int @53
+TypeError: Unsupported operand types: int % array @54
+TypeError: Unsupported operand types: array | int @55
+TypeError: Unsupported operand types: array & int @56
+TypeError: Unsupported operand types: array ^ int @57
+TypeError: Unsupported operand types: array << int @58
+TypeError: Unsupported operand types: int >> array @59
+TypeError: Unsupported operand types: A - int @60
+TypeError: Unsupported operand types: A * int @61
+TypeError: Unsupported operand types: stdClass + A @62
+TypeError: Unsupported operand types: string - int @63
+TypeError: Unsupported operand types: string * string @64
+TypeError: Unsupported operand types: string % int @65
+TypeError: Unsupported operand types: int % string @66
+TypeError: Unsupported operand types: string << int @67
+TypeError: Unsupported operand types: string & int @68
+TypeError: Unsupported operand types: string + int @69
+TypeError: Unsupported operand types: string + int @70
+TypeError: Unsupported operand types: array * int @71
+TypeError: Unsupported operand types: array * int @72
+TypeError: Unsupported operand types: string * int @73
+TypeError: Unsupported operand types: string * int @74
+TypeError: Unsupported operand types: A * int @75
+TypeError: Cannot perform bitwise not on false @76
+TypeError: Cannot perform bitwise not on A @77
+DivisionByZeroError: Division by zero @78
+DivisionByZeroError: Division by zero @79
+DivisionByZeroError: Division by zero @80
+DivisionByZeroError: Modulo by zero @81
+int(0)
+ArithmeticError: Bit shift by negative number @83
+ArithmeticError: Bit shift by negative number @84
+int(0)
+DivisionByZeroError: Division by zero @86
+ArithmeticError: Division of PHP_INT_MIN by -1 is not an integer @87
+int(-9223372036854775808)
+float(NAN)
+TypeError: Unsupported operand types: null + array @90
+TypeError: Unsupported operand types: array + null @91
+TypeError: Unsupported operand types: int ** array @92
+TypeError: Unsupported operand types: string ** int @93
+TypeError: Unsupported operand types: string / int @94
+TypeError: Unsupported operand types: int / string @95
+TypeError: Unsupported operand types: array / int @96
+TypeError: Unsupported operand types: int / array @97
+DivisionByZeroError: Modulo by zero @98
+[Unhandled match case 3] @99
+[Unhandled match case -7] @99
+[Unhandled match case -9223372036854775808] @99
+[Unhandled match case 1.5] @99
+[Unhandled match case -0.0] @99
+[Unhandled match case 1.0E+100] @99
+[Unhandled match case 0.3] @99
+[Unhandled match case NAN] @99
+[Unhandled match case INF] @99
+[Unhandled match case 1.0] @99
+[Unhandled match case 1.0E+15] @99
+[Unhandled match case true] @99
+[Unhandled match case false] @99
+[Unhandled match case NULL] @99
+[Unhandled match case 'abc'] @99
+[Unhandled match case ''] @99
+[Unhandled match case 'it's'] @99
+[Unhandled match case 'back\\slash'] @99
+[Unhandled match case 'new\nline'] @99
+[Unhandled match case '\x00nul'] @99
+[Unhandled match case '\x7F\xFF'] @99
+[Unhandled match case 'aaaaaaaaaaaaaaa'] @99
+[Unhandled match case 'aaaaaaaaaaaaaaa...'] @99
+[Unhandled match case of type array] @99
+[Unhandled match case of type array] @99
+[Unhandled match case of type A] @99
+[Unhandled match case E::X] @99
+[Unhandled match case '\xC3\xA9'] @99
+UnhandledMatchError: Unhandled match case 1 @103
+DivisionByZeroError: Division by zero @107
+#0 @@WHP_CORPUS@@/throws_operators.php(107): intdiv(7, 0)
+#1 {main}
+ArithmeticError: Division of PHP_INT_MIN by -1 is not an integer @108
+#0 @@WHP_CORPUS@@/throws_operators.php(108): intdiv(-9223372036854775808, -1)
+#1 @@WHP_CORPUS@@/throws_operators.php(109): div(-1)
+#2 {main}
+end

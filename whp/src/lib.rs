@@ -23,10 +23,10 @@
 //! struct One(&'static Page);
 //!
 //! impl Store for One {
-//!     fn kept(&self, _path: &[u8], _from_dir: &[u8]) -> Option<&'static Page> {
+//!     fn kept(&self, _path: &[u8], _from_dir: &[u8], _cwd: &[u8]) -> Option<&'static Page> {
 //!         Some(self.0)
 //!     }
-//!     fn load(&self, _path: &[u8], _from_dir: &[u8]) -> Result<&'static Page, Refusal> {
+//!     fn load(&self, _path: &[u8], _from_dir: &[u8], _cwd: &[u8]) -> Result<&'static Page, Refusal> {
 //!         Ok(self.0)
 //!     }
 //! }
@@ -40,31 +40,59 @@
 //!     match request.resume(&mut out).unwrap() {
 //!         Step::Done(_) => break,
 //!         Step::Wait(Wait::Sleep(time)) => std::thread::sleep(time),
-//!         Step::Wait(Wait::Page { path, from_dir }) => {
-//!             let loaded = store.load(&path, &from_dir).map_err(|r| request.failed(r));
+//!         Step::Wait(Wait::Page { path, from_dir, cwd }) => {
+//!             let loaded = store.load(&path, &from_dir, &cwd).map_err(|r| request.failed(r));
 //!             request.loaded(loaded.unwrap());
 //!         }
+//!         // A plugin's wait: a host with a runtime polls it and hands back its answer.
+//!         Step::Wait(Wait::Later(later)) => panic!("{} waits on a runtime", later.function()),
 //!     }
 //! }
 //! assert_eq!(out, b"<p>Hello, world</p>\n");
 //! ```
 //!
+//! Plugins are Rust crates compiled into a host with whp, through [`plugin`], the one part of
+//! whp a plugin uses: their functions and classes a page calls as it calls PHP's own.
+//!
 //! The `whp-tokio` crate is the host on the tokio stack, the `whp` command: `whp run` runs a page
-//! from the command line, and `whp serve` serves a directory's pages over HTTP.
+//! from the command line, and `whp serve` serves a directory's pages over HTTP. Its library
+//! builds the same command with plugins compiled in.
 
+#![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod block;
 mod builtins;
 mod compile;
+mod extensions;
+mod family;
+mod http;
+mod interfaces;
+mod json;
 pub mod lex;
+mod math;
+mod names;
+mod number;
+mod opcache;
 mod parse;
+pub mod plugin;
+mod print;
 mod run;
 mod store;
+mod strings;
+mod text;
+mod throwables;
+mod tree;
+mod types;
 mod value;
 
 pub use compile::{Page, compile_page};
-pub use run::{Outcome, Request, Step, Wait, run};
+pub use http::{BodyForm, Form, HttpRequest, POST_MAX_SIZE, Upload, body_form, read_form};
+pub use run::{CommandLine, Outcome, Request, Step, Wait, run};
 pub use store::Store;
+
+#[cfg(feature = "count")]
+pub use block::{EndedCells, live_block_bytes, live_cells, live_objects, take_ended_cells};
 
 use std::fmt;
 
@@ -78,6 +106,17 @@ pub struct Refusal {
     pub file: String,
     /// The line it was met on.
     pub line: u32,
+    /// Where PHP throws there: the throwable it throws, which the machine throws in the refusal's
+    /// place wherever it can.
+    pub(crate) thrown: Option<Box<Throw>>,
+}
+
+/// A throwable PHP's own code throws: its class, by its name, its message and its code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Throw {
+    pub class: &'static [u8],
+    pub message: Vec<u8>,
+    pub code: i64,
 }
 
 impl Refusal {
@@ -87,7 +126,36 @@ impl Refusal {
             what: what.into(),
             file: String::new(),
             line,
+            thrown: None,
         }
+    }
+
+    /// What PHP throws on `line`: an object of the throwable class `class` names, with
+    /// `message`. Where whp cannot throw it, it refuses it by its class and message.
+    pub(crate) fn throws(class: &'static [u8], message: impl Into<Vec<u8>>, line: u32) -> Self {
+        let message = message.into();
+        Refusal {
+            what: format!(
+                "the throwable PHP throws there, {}: {}",
+                String::from_utf8_lossy(class),
+                String::from_utf8_lossy(&message)
+            ),
+            file: String::new(),
+            line,
+            thrown: Some(Box::new(Throw {
+                class,
+                message,
+                code: 0,
+            })),
+        }
+    }
+
+    /// The throwable with `code` as its code.
+    pub(crate) fn with_code(mut self, code: i64) -> Self {
+        if let Some(t) = self.thrown.as_mut() {
+            t.code = code;
+        }
+        self
     }
 
     /// Names the page the refusal was met in, unless it already names one.
@@ -99,6 +167,14 @@ impl Refusal {
             }
         } else {
             self
+        }
+    }
+
+    /// The refusal alone, met where whp does not throw what PHP throws.
+    pub(crate) fn unthrown(self) -> Self {
+        Refusal {
+            thrown: None,
+            ..self
         }
     }
 }

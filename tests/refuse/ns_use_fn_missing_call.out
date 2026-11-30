@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Call to undefined function A\nope() in @@WHP_CORPUS@@/ns_use_fn_missing_call.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/ns_use_fn_missing_call.php on line 1

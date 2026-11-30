@@ -1,0 +1,4 @@
+mixed sort SORT_REGULAR 0: BAD order 0 2 len=3 in=[0=>10, 1=>'1a', 2=>2] out=[0=>10, 1=>'1a', 2=>2]
+mixed sort SORT_REGULAR 1: BAD order 0 2 len=3 in=[0=>2, 1=>10, 2=>'1a'] out=[0=>2, 1=>10, 2=>'1a']
+mixed sort SORT_REGULAR 2: BAD order 0 2 len=3 in=[0=>'1a', 1=>2, 2=>10] out=[0=>'1a', 1=>2, 2=>10]
+mixed total 3 bad 3

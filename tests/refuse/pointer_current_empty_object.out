@@ -1,0 +1,8 @@
+a
+
+Deprecated: current(): Calling current() on an object is deprecated in @@WHP_CORPUS@@/pointer_current_empty_object.php on line 1
+bool(false)
+
+Deprecated: key(): Calling key() on an object is deprecated in @@WHP_CORPUS@@/pointer_current_empty_object.php on line 1
+NULL
+b

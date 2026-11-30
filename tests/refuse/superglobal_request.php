@@ -1,2 +1,2 @@
 <?php
-echo empty($_REQUEST) ? "empty" : "full", "\n"; // refused here
+echo empty($_REQUEST) ? "empty" : "full", "\n";

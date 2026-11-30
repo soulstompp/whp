@@ -1,0 +1,6 @@
+before
+
+Fatal error: Uncaught Error: Class "Missing" not found in @@WHP_CORPUS@@/e_class_extends_missing.php:3
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/e_class_extends_missing.php on line 3

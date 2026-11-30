@@ -1,0 +1,5 @@
+before
+
+Fatal error: Class B cannot extend final class A in @@WHP_CORPUS@@/d_final_class_in_if.php on line 5
+Stack trace:
+#0 {main}

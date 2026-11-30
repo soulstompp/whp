@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: trim(): Argument #1 ($string) must be of type string, array given in @@WHP_CORPUS@@/builtin_trim_array.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_trim_array.php(1): trim(Array)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/builtin_trim_array.php on line 1

@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: Too few arguments to function g(), 1 passed in @@WHP_CORPUS@@/types_too_few.php on line 4 and exactly 2 expected in @@WHP_CORPUS@@/types_too_few.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/types_too_few.php(4): g(1)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_too_few.php on line 2

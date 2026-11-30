@@ -1,4 +1,4 @@
 
-Fatal error: Cannot redeclare function F() (previously declared in /w/declare_twice.php:2) in /w/declare_twice.php on line 3
+Fatal error: Cannot redeclare function F() (previously declared in @@WHP_CORPUS@@/declare_twice.php:2) in @@WHP_CORPUS@@/declare_twice.php on line 3
 Stack trace:
 #0 {main}

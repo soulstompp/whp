@@ -1,0 +1,5 @@
+a
+
+Warning: array_sum(): Addition is not supported on type string in @@WHP_CORPUS@@/builtin_array_sum_empty_string.php on line 1
+int(1)
+b

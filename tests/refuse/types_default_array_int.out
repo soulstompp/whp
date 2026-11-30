@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use int as default value for parameter $x of type array in @@WHP_CORPUS@@/types_default_array_int.php on line 2
+Stack trace:
+#0 {main}

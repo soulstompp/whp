@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught ValueError: define(): Argument #1 ($constant_name) cannot be a class constant in @@WHP_CORPUS@@/ns_define_class_const.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/ns_define_class_const.php(1): define('A\\C::K', 1)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/ns_define_class_const.php on line 1

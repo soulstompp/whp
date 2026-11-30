@@ -1,0 +1,4 @@
+
+Fatal error: Declaration of B::__construct($a, $b) must be compatible with A::__construct($a) in @@WHP_CORPUS@@/d_sig_abstract_ctor.php on line 9
+Stack trace:
+#0 {main}

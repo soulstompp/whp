@@ -1,0 +1,4 @@
+
+Fatal error: The (unset) cast is no longer supported in @@WHP_CORPUS@@/floats_casts_unset.php on line 2
+Stack trace:
+#0 {main}

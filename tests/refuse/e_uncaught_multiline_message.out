@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught Exception: line one
+line two in @@WHP_CORPUS@@/e_uncaught_multiline_message.php:2
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/e_uncaught_multiline_message.php on line 2

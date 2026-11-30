@@ -1,0 +1,6 @@
+before
+
+Fatal error: Uncaught Error: Object of class A could not be converted to string in @@WHP_CORPUS@@/e_object_to_string.php:4
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/e_object_to_string.php on line 4

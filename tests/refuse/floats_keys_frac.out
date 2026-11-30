@@ -1,0 +1,6 @@
+
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/floats_keys_frac.php on line 2
+array(1) {
+  [1]=>
+  string(1) "x"
+}

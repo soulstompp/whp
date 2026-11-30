@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: n(): Argument #1 ($x) must be of type null, int given, called in @@WHP_CORPUS@@/types_null_type_zero.php on line 4 and defined in @@WHP_CORPUS@@/types_null_type_zero.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/types_null_type_zero.php(4): n(0)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_null_type_zero.php on line 2

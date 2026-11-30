@@ -1,0 +1,5 @@
+before
+
+Fatal error: A precedence rule was defined for T1::nope but this method does not exist in @@WHP_CORPUS@@/d_trait_insteadof_missing_method.php on line 5
+Stack trace:
+#0 {main}

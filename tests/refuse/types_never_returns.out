@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: n(): never-returning function must not implicitly return in @@WHP_CORPUS@@/types_never_returns.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/types_never_returns.php(4): n()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_never_returns.php on line 2

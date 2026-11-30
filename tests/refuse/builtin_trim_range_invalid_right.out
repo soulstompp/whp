@@ -1,0 +1,5 @@
+a
+
+Warning: trim(): Invalid '..'-range, no character to the right of '..' in @@WHP_CORPUS@@/builtin_trim_range_invalid_right.php on line 1
+string(2) "bc"
+b

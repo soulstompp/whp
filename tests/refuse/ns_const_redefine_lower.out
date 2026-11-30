@@ -1,0 +1,4 @@
+
+Warning: Constant a\K already defined, this will be an error in PHP 9 in @@WHP_CORPUS@@/ns_const_redefine_lower.php on line 1
+
+Warning: Constant a\b\K already defined, this will be an error in PHP 9 in @@WHP_CORPUS@@/ns_const_redefine_lower.php on line 2

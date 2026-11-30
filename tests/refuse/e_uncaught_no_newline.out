@@ -1,0 +1,5 @@
+no newline before
+Fatal error: Uncaught Exception: boom in @@WHP_CORPUS@@/e_uncaught_no_newline.php:3
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/e_uncaught_no_newline.php on line 3

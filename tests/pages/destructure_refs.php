@@ -1,0 +1,31 @@
+<?php
+function j($v) { return var_export($v, true); }
+echo "1: "; $arr = [1, 2]; [&$a, $b] = $arr; $a = 9; echo j($arr), "\n";
+echo "2: "; $arr = ['k' => 1]; ['k' => &$x] = $arr; $x = 5; echo j($arr), "\n";
+echo "3: "; $arr = []; [&$a] = $arr; echo j($arr), j($a), "\n";
+echo "4: "; $arr = []; ['k' => &$x] = $arr; echo j($arr), "\n";
+echo "5: "; $arr = [1, [2, 3]]; [$a, [&$b, $c]] = $arr; $b = 9; echo j($arr), "\n";
+echo "6: "; $arr = [1, 2]; [&$a, &$b] = $arr; [$a, $b] = [$b, $a]; echo j($arr), "\n";
+echo "7: "; $arr = [1, 2]; [&$a, $b] = $arr; $b = 7; echo j($arr), "\n";
+echo "8: "; $orig = [1, 2]; $arr = &$orig; [$a, $b] = $arr; $a = 9; echo j($orig), $a, $b, "\n";
+echo "9: "; $orig = [1, 2]; $arr = &$orig; [&$a] = $arr; $a = 9; echo j($orig), "\n";
+echo "10: "; $x = 1; $arr = [&$x, 2]; [$a, $b] = $arr; $a = 5; echo $x, "\n";
+echo "11: "; $arr = []; [[&$b]] = $arr; echo j($arr), "\n";
+echo "12: "; $arr = []; ['a' => ['b' => &$x]] = $arr; $x = 1; echo j($arr), "\n";
+echo "13: "; $arr = [1]; [&$a] = $arr; $c = $arr; $c[0] = 9; echo $a, j($arr), "\n";
+echo "14: "; $arr = [1, 2]; $r = ([&$a, $b] = $arr); $a = 9; echo j($r), j($arr), "\n";
+echo "15: "; $arr = [1, 2]; $p = []; [&$p[0], &$p[1]] = $arr; $p[0] = 8; echo j($arr), "\n";
+echo "16: "; $arr = [1, 2]; [, &$b] = $arr; $b = 3; echo j($arr), "\n";
+echo "17: "; $arr = [5]; [&$a] = $arr; unset($a); $a = 6; echo j($arr), "\n";
+echo "18: "; $arr = [5]; [&$a] = $arr; $arr[0] = 4; echo $a, "\n";
+echo "19: "; $arr = [5]; [&$a] = $arr; $arr = [0]; echo $a, j($arr), "\n";
+echo "20: "; $arr = [1, 2]; [&$a, &$a] = $arr; $a = 9; echo j($arr), "\n";
+echo "21: "; $arr = [3 => 'x']; [3 => &$a, 4 => &$b] = $arr; echo j($arr), "\n";
+echo "22: "; $arr = [[1]]; [[&$a]] = $arr; $a = 2; echo j($arr), "\n";
+echo "23: "; function f23(&$z) { [&$a] = $z; $a = 'f'; } $arr = [1]; f23($arr); echo j($arr), "\n";
+echo "24: "; $arr = [1, 2]; [&$arr, $b] = $arr; echo j($arr), j($b), "\n";
+echo "25: "; $arr = ['x' => [1]]; ['x' => &$a] = $arr; $a[] = 2; echo j($arr), "\n";
+echo "26: "; $u = null; [&$a] = $u; echo j($u), "\n";
+echo "27: "; [&$a] = $undef27; echo j($undef27), "\n";
+echo "29: "; $arr = [1]; [$a] = $arr; [&$b] = $arr; $b = 2; echo $a, j($arr), "\n";
+echo "30: "; $arr = [0 => 1]; $r = &$arr[0]; [$a] = $arr; $a = 9; echo j($arr), "\n";

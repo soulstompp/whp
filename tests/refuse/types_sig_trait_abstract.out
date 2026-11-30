@@ -1,0 +1,4 @@
+
+Fatal error: Declaration of B::m(string $x): int must be compatible with T::m(int $x): int in @@WHP_CORPUS@@/types_sig_trait_abstract.php on line 3
+Stack trace:
+#0 {main}

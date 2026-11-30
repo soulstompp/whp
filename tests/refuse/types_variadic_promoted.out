@@ -1,0 +1,4 @@
+
+Fatal error: Cannot declare variadic promoted property in @@WHP_CORPUS@@/types_variadic_promoted.php on line 2
+Stack trace:
+#0 {main}

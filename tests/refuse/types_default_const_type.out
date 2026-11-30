@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: g(): Argument #1 ($x) must be of type int, string given, called in @@WHP_CORPUS@@/types_default_const_type.php on line 5 and defined in @@WHP_CORPUS@@/types_default_const_type.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/types_default_const_type.php(5): g()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_default_const_type.php on line 3

@@ -1,0 +1,5 @@
+
+Deprecated: Implicit conversion from float 1.7 to int loses precision in @@WHP_CORPUS@@/pointer_key_float_offset.php on line 1
+a
+int(1)
+b

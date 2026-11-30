@@ -1,0 +1,14 @@
+1: main [A]
+  ns_b: [B] B\Z
+2: B\BC B\bf B\BK
+  plain: [] Z
+3: plain_fn plain_fn PLAIN_K PLAIN_K (a plain included file declares global names; fallback finds them)
+  ns_a: [A] A\f A\Z (same namespace as main, own use list)
+4: A\af
+5: R|@@WHP_CORPUS@@/inc/returns.php
+6: P\pf braced_global
+  in_fn: [] local=1
+7: from_inside (included inside a namespaced function: still global)
+8: [A] (after the includes, main's namespace)
+  uses_alias: B\BC
+9: B\BC (each file has its own use; same alias in both)

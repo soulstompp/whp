@@ -1,0 +1,11 @@
+a
+int(2)
+int(2)
+
+Notice: Only variables should be passed by reference in @@WHP_CORPUS@@/pointer_end_this_prop.php on line 1
+
+Fatal error: Uncaught TypeError: end(): Argument #1 ($array) must be of type array, int given in @@WHP_CORPUS@@/pointer_end_this_prop.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/pointer_end_this_prop.php(1): end(2)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/pointer_end_this_prop.php on line 1

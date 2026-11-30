@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: explode() expects at least 2 arguments, 1 given in @@WHP_CORPUS@@/builtin_explode_onearg.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_explode_onearg.php(1): explode(',')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/builtin_explode_onearg.php on line 1

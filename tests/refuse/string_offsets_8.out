@@ -1,0 +1,6 @@
+
+Warning: Array to string conversion in @@WHP_CORPUS@@/string_offsets_8.php on line 2
+
+Warning: Only the first byte will be assigned to the string offset in @@WHP_CORPUS@@/string_offsets_8.php on line 2
+string(3) "aAc"
+after

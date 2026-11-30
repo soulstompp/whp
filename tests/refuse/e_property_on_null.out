@@ -1,0 +1,12 @@
+
+Warning: Attempt to read property "a" on null in @@WHP_CORPUS@@/e_property_on_null.php on line 3
+NULL
+
+Warning: Attempt to read property "a" on string in @@WHP_CORPUS@@/e_property_on_null.php on line 5
+NULL
+
+Warning: Attempt to read property "a" on int in @@WHP_CORPUS@@/e_property_on_null.php on line 7
+
+Warning: Attempt to read property "b" on null in @@WHP_CORPUS@@/e_property_on_null.php on line 7
+NULL
+after

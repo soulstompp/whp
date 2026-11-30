@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Typed property T::$n must not be accessed before initialization in @@WHP_CORPUS@@/types_prop_uninit.php:5
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/types_prop_uninit.php on line 5

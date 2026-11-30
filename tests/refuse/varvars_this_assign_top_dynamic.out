@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Cannot re-assign $this in @@WHP_CORPUS@@/varvars_this_assign_top_dynamic.php:4
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/varvars_this_assign_top_dynamic.php on line 4

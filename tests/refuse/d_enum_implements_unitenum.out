@@ -1,0 +1,5 @@
+before
+
+Fatal error: Non-enum class C cannot implement interface UnitEnum in @@WHP_CORPUS@@/d_enum_implements_unitenum.php on line 3
+Stack trace:
+#0 {main}

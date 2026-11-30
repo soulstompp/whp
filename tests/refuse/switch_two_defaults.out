@@ -1,0 +1,4 @@
+
+Fatal error: Switch statements may only contain one default clause in @@WHP_CORPUS@@/switch_two_defaults.php on line 2
+Stack trace:
+#0 {main}

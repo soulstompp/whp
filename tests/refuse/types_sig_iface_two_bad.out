@@ -1,0 +1,4 @@
+
+Fatal error: Declaration of B::m(int $x) must be compatible with J::m(string $x) in @@WHP_CORPUS@@/types_sig_iface_two_bad.php on line 3
+Stack trace:
+#0 {main}

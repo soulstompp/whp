@@ -1,0 +1,22 @@
+1: f37
+2: Error: Cannot instantiate abstract class AB
+3: abc111
+4: yy
+5: I2,I3,I1|I2,I3,I1
+6: Cannot instantiate interface I1
+7: ae
+9: 11
+11: yn
+12: n
+13: yStringable
+14: static-on-abstract
+15: concrete
+16: 4
+17: both
+18: ci
+19: 7
+20: [set 'k'][set NULL][get k]1[exists k][exists k][get k]bool(true)
+bool(false)
+[unset k]
+22: [rew][valid][cur][key](0=0)[next][valid][cur][key](1=10)[next][valid]
+23: [rew][valid][cur](0)[next][valid][cur](10)[next][valid]

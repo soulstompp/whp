@@ -1,0 +1,6 @@
+x
+Fatal error: Uncaught ArgumentCountError: str_repeat(): Argument #1 ($string) not passed in @@WHP_CORPUS@@/types_named_builtin_not_passed.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/types_named_builtin_not_passed.php(3): str_repeat(NULL, 2)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_named_builtin_not_passed.php on line 3

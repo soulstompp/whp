@@ -1,0 +1,36 @@
+TypeError: Exception::__construct(): Argument #1 ($message) must be of type string, array given @4 @@WHP_CORPUS@@/exc_throwable_ctor.php
+#0 @@WHP_CORPUS@@/exc_throwable_ctor.php(4): Exception->__construct(Array)
+#1 {main}
+TypeError: Exception::__construct(): Argument #2 ($code) must be of type int, array given @5 @@WHP_CORPUS@@/exc_throwable_ctor.php
+#0 @@WHP_CORPUS@@/exc_throwable_ctor.php(5): Exception->__construct('a', Array)
+#1 {main}
+TypeError: Exception::__construct(): Argument #1 ($message) must be of type string, array given @7 @@WHP_CORPUS@@/exc_throwable_ctor.php
+#0 @@WHP_CORPUS@@/exc_throwable_ctor.php(7): Exception->__construct(Array)
+#1 {main}
+TypeError: Error::__construct(): Argument #1 ($message) must be of type string, stdClass given @8 @@WHP_CORPUS@@/exc_throwable_ctor.php
+#0 @@WHP_CORPUS@@/exc_throwable_ctor.php(8): Error->__construct(Object(stdClass))
+#1 {main}
+TypeError: ErrorException::__construct(): Argument #3 ($severity) must be of type int, array given @9 @@WHP_CORPUS@@/exc_throwable_ctor.php
+#0 @@WHP_CORPUS@@/exc_throwable_ctor.php(9): ErrorException->__construct('a', 0, Array)
+#1 {main}
+TypeError: ErrorException::__construct(): Argument #4 ($filename) must be of type ?string, array given @10 @@WHP_CORPUS@@/exc_throwable_ctor.php
+#0 @@WHP_CORPUS@@/exc_throwable_ctor.php(10): ErrorException->__construct('a', 0, 1, Array)
+#1 {main}
+TypeError: Exception::__construct(): Argument #2 ($code) must be of type int, array given @11 @@WHP_CORPUS@@/exc_throwable_ctor.php
+#0 @@WHP_CORPUS@@/exc_throwable_ctor.php(11): Exception->__construct('5', Array)
+#1 {main}
+TypeError: Exception::__construct(): Argument #3 ($previous) must be of type ?Throwable, string given @12 @@WHP_CORPUS@@/exc_throwable_ctor.php
+#0 @@WHP_CORPUS@@/exc_throwable_ctor.php(12): Exception->__construct('a', 1, 'p')
+#1 {main}
+TypeError: Error::__construct(): Argument #2 ($code) must be of type int, string given @13 @@WHP_CORPUS@@/exc_throwable_ctor.php
+#0 @@WHP_CORPUS@@/exc_throwable_ctor.php(13): Error->__construct('a', 'x')
+#1 {main}
+TypeError: Exception::__construct(): Argument #2 ($code) must be of type int, float given @14 @@WHP_CORPUS@@/exc_throwable_ctor.php
+#0 @@WHP_CORPUS@@/exc_throwable_ctor.php(14): Exception->__construct('m', 1.5E+30)
+#1 @@WHP_CORPUS@@/exc_throwable_ctor.php(15): mk()
+#2 {main}
+TypeError: Exception::__construct(): Argument #1 ($message) must be of type string, array given @16 @@WHP_CORPUS@@/exc_throwable_ctor.php
+#0 @@WHP_CORPUS@@/exc_throwable_ctor.php(16): Exception->__construct(Array)
+#1 @@WHP_CORPUS@@/exc_throwable_ctor.php(17): E2->__construct(Array)
+#2 {main}
+end

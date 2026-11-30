@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: reset(): Argument #1 ($array) must be of type array, string given in @@WHP_CORPUS@@/pointer_reset_string_var.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/pointer_reset_string_var.php(1): reset('abc')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/pointer_reset_string_var.php on line 1

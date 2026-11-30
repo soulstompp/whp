@@ -1,0 +1,5 @@
+x
+Fatal error: Uncaught TypeError: Only arrays and Traversables can be unpacked, int given in @@WHP_CORPUS@@/types_spread_int.php:4
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/types_spread_int.php on line 4

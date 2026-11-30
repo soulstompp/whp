@@ -1,0 +1,8 @@
+a
+
+Deprecated: next(): Calling next() on an object is deprecated in @@WHP_CORPUS@@/pointer_next_object.php on line 1
+int(2)
+
+Deprecated: current(): Calling current() on an object is deprecated in @@WHP_CORPUS@@/pointer_next_object.php on line 1
+int(2)
+b

@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: pi() expects exactly 0 arguments, 1 given in @@WHP_CORPUS@@/builtin_pi_arg.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_pi_arg.php(1): pi(1)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/builtin_pi_arg.php on line 1

@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Cannot unset string offsets in @@WHP_CORPUS@@/string_offsets_23.php:2
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/string_offsets_23.php on line 2

@@ -1,0 +1,4 @@
+
+Fatal error: Property A::$c cannot have type callable in @@WHP_CORPUS@@/types_callable_prop.php on line 2
+Stack trace:
+#0 {main}

@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Class "A\Exception" not found in @@WHP_CORPUS@@/ns_class_no_fallback.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/ns_class_no_fallback.php on line 1

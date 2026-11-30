@@ -1,0 +1,23 @@
+0: a
+1: b
+2: c
+aa ab ac ba bb bc ca cb cc 
+a
+Array
+(
+    [0] => a
+    [1] => b
+    [2] => c
+)
+3
+string(19) "WhpTest\BagIterator"
+bool(true)
+bool(true)
+0=a
+1=b
+2=c
+bool(false)
+NULL
+NULL
+0
+end

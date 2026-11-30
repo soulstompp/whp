@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Trait "A\B" not found in @@WHP_CORPUS@@/ns_use_in_class.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/ns_use_in_class.php on line 1

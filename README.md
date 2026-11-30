@@ -138,7 +138,8 @@ compiles pages and runs requests, and does no I/O of its own:
 - for a `Wait::Sleep`, you sleep, with any timer; for a `Wait::Page`, you load the page, with any
   loader, hand it over with `Request::loaded`, and resume; a page that cannot be loaded is refused
   at the include that asked for it, by `Request::failed`;
-- `Step::Done` carries an `Outcome`: the bytes of the page, of its blocks, and its calls; a page
+- `Step::Done` carries an `Outcome`: the bytes of the page, of its blocks at their peak and at its
+  end, and its calls; a page
   whp will not run gives a `Refusal`, with what whp met, the page and the line;
 - the request owns everything it made, so it moves between threads whole while it waits.
 
@@ -223,10 +224,11 @@ a wrong argument, or a directory it cannot serve.
 - **`round`** counts what each request does. `whp run` gains `--repeat N` (N requests, one after
   another), `--concurrent N` (then N at once, each giving the same page) and `--workers W` (the
   stack's worker threads); `whp serve` gains `--workers W`; and both take `--round <file.jsonl>`,
-  one JSON line a request: how often the stack polled it, its waits, the files it read, its heap
-  at the peak, the bytes of its blocks, its calls, and its page's bytes.
-- **`poison`** overwrites the memory of a call that has returned, and of a string that has moved,
-  and keeps it, so a page that read either one afterwards would come out wrong. It is for testing.
+  one JSON line a request: how often the stack polled it and how often it resumed on another
+  thread, its waits, the files it read, the bytes of its blocks at the peak and at its end, the
+  process's block bytes and resident memory once it had gone, its calls, and its page's bytes.
+- **`count`**, a feature of the `whp` library that `round` turns on, keeps the bytes every block
+  of the process holds, read by `whp::live_block_bytes()`: 0 once every request has ended.
 
 ### Tests
 

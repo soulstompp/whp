@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: sort(): Argument #1 ($array) could not be passed by reference in @@WHP_CORPUS@@/globals_ref_pass.php:3
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/globals_ref_pass.php on line 3

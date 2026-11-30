@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: strtoupper(): Argument #1 ($string) must be of type string, array given in @@WHP_CORPUS@@/builtin_strtoupper_array.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_strtoupper_array.php(1): strtoupper(Array)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/builtin_strtoupper_array.php on line 1

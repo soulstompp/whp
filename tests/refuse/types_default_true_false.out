@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use bool as default value for parameter $x of type false in @@WHP_CORPUS@@/types_default_true_false.php on line 2
+Stack trace:
+#0 {main}

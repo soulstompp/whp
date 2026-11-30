@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught TypeError: Cannot assign string to property T::$n of type int in @@WHP_CORPUS@@/types_prop_int_string.php:5
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/types_prop_int_string.php on line 5

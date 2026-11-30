@@ -1,0 +1,4 @@
+
+Fatal error: Cannot redeclare function mb_strlen() in @@WHP_CORPUS@@/ext_declare.php on line 3
+Stack trace:
+#0 {main}

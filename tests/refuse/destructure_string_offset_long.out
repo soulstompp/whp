@@ -1,0 +1,5 @@
+a
+
+Warning: Only the first byte will be assigned to the string offset in @@WHP_CORPUS@@/destructure_string_offset_long.php on line 4
+string(3) "xbc"
+b

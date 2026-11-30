@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Cannot assign an empty string to a string offset in @@WHP_CORPUS@@/string_offsets_5.php:2
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/string_offsets_5.php on line 2

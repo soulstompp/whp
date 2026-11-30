@@ -1,0 +1,93 @@
+Error: f(): Argument #1 ($x) could not be passed by reference @11
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @12
+#0 {main}
+int(3)
+Error: f(): Argument #1 ($x) could not be passed by reference @13
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @14
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @15
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @16
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @17
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @18
+#0 {main}
+eval first
+Error: g(): Argument #2 ($x) could not be passed by reference @19
+#0 {main}
+Error: sort(): Argument #1 ($array) could not be passed by reference @20
+#0 {main}
+Error: settype(): Argument #1 ($var) could not be passed by reference @21
+#0 {main}
+Error: end(): Argument #1 ($array) could not be passed by reference @22
+#0 {main}
+Error: array_push(): Argument #1 ($array) could not be passed by reference @23
+#0 {main}
+Error: later(): Argument #1 ($z) could not be passed by reference @24
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @26
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @27
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @28
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @29
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @30
+#0 {main}
+in f
+ok paren
+Error: f(): Argument #1 ($x) could not be passed by reference @32
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @33
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @35
+#0 {main}
+int(2)
+Error: f(): Argument #1 ($x) could not be passed by reference @36
+#0 {main}
+int(3)
+Error: f(): Argument #1 ($x) could not be passed by reference @37
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @38
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @39
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @40
+#0 {main}
+printed Error: f(): Argument #1 ($x) could not be passed by reference @41
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @42
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @43
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @44
+#0 {main}
+string(2) "xy"
+Error: f(): Argument #1 ($x) could not be passed by reference @45
+#0 {main}
+int(1)
+Error: f(): Argument #1 ($x) could not be passed by reference @46
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @47
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @48
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @49
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @50
+#0 {main}
+Error: f(): Argument #1 ($x) could not be passed by reference @51
+#0 {main}
+Error: g(): Argument #2 ($x) could not be passed by reference @52
+#0 {main}
+Error: reset(): Argument #1 ($array) could not be passed by reference @53
+#0 {main}
+Error: array_pop(): Argument #1 ($array) could not be passed by reference @54
+#0 {main}
+Error: ksort(): Argument #1 ($array) could not be passed by reference @55
+#0 {main}
+end

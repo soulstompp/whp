@@ -1,0 +1,22 @@
+0: "a\ufffdb" "a�b" "ab" false 5
+1: "a\ufffdb" "a�b" "ab" false 5
+2: "a\ufffd\ufffdb" "a��b" "ab" false 5
+3: "a\ufffdb" "a�b" "ab" false 5
+4: "a\ufffdb" "a�b" "ab" false 5
+5: "a\ufffdb" "a�b" "ab" false 5
+6: "a\ufffd\u0080b" "a�b" "a\u0080b" false 5
+7: "a\ufffdb" "a�b" "ab" false 5
+8: "a\ufffdb" "a�b" "ab" false 5
+9: "a\ufffdb" "a�b" "ab" false 5
+10: "a\ufffdb" "a�b" "ab" false 5
+11: "a\ufffd\ufffd\ufffd\ufffd\ufffdb" "a�����b" "ab" false 5
+12: "a\ufffd\u00bfb" "a�¿b" "a\u00bfb" false 5
+13: "a\ufffd\u00bfb" "a�¿b" "a\u00bfb" false 5
+14: "a\ufffd\ufffdb" "a��b" "ab" false 5
+k1: false 5 {"":1} 5
+k2: {"a\ufffdb":1,"ok":2} {"a\u0080":{"0":1}}
+e1: false 5 [0,null] 5
+e2: [null,0] 7 Inf and NaN cannot be JSON encoded
+e3: [[[1]],null] 5 Malformed UTF-8 characters, possibly incorrectly encoded
+e4: false 1 Maximum stack depth exceeded
+e5: 5 Malformed UTF-8 characters, possibly incorrectly encoded

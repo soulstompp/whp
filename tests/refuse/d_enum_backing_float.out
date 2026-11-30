@@ -1,0 +1,4 @@
+
+Fatal error: Enum backing type must be int or string, float given in @@WHP_CORPUS@@/d_enum_backing_float.php on line 3
+Stack trace:
+#0 {main}

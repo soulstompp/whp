@@ -1,0 +1,4 @@
+
+Fatal error: No code may exist outside of namespace {} in @@WHP_CORPUS@@/ns_use_braced_after_close.php on line 1
+Stack trace:
+#0 {main}

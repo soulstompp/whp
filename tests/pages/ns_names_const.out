@@ -1,0 +1,20 @@
+1: A\K
+2: A\B\K
+3: \K A\K
+4: A\K A\B\K
+5: \ONLY_G (unqualified constant falls back to global)
+6: 8 30719 3.1415926535898
+7: A\K A\B\K (namespace part case-insensitive)
+bool(true)
+bool(true)
+NULL
+NULL
+8 above
+10: \K (C\K missing: global K)
+11: [D eol]
+12: D\INF INF
+13: 2
+14: A\K+\K
+15: \K,1
+16: \K (class constant expression resolves in namespace)
+17: \K (default value resolves in namespace)

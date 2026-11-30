@@ -1,0 +1,4 @@
+
+Fatal error: Cannot mix keyed and unkeyed array entries in assignments in @@WHP_CORPUS@@/destructure_mixed_keyed.php on line 3
+Stack trace:
+#0 {main}

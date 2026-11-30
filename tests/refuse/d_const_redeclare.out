@@ -1,0 +1,4 @@
+
+Fatal error: Cannot redefine class constant A::X in @@WHP_CORPUS@@/d_const_redeclare.php on line 6
+Stack trace:
+#0 {main}

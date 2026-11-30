@@ -1,0 +1,4 @@
+
+Fatal error: Cannot mix bracketed namespace declarations with unbracketed namespace declarations in @@WHP_CORPUS@@/ns_decl_mix_unbraced_braced.php on line 1
+Stack trace:
+#0 {main}

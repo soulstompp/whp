@@ -1,0 +1,10 @@
+
+Notice: Object of class H could not be converted to int in @@WHP_CORPUS@@/e_object_compare_number.php on line 3
+bool(true)
+
+Notice: Object of class H could not be converted to float in @@WHP_CORPUS@@/e_object_compare_number.php on line 4
+bool(false)
+
+Notice: Object of class H could not be converted to int in @@WHP_CORPUS@@/e_object_compare_number.php on line 5
+bool(true)
+bool(false)

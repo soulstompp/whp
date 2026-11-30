@@ -1,0 +1,8 @@
+a
+
+Deprecated: Automatic conversion of false to array is deprecated in @@WHP_CORPUS@@/destructure_false_autoviv.php on line 4
+array(1) {
+  [0]=>
+  int(1)
+}
+b

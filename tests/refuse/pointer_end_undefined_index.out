@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: end(): Argument #1 ($array) must be of type array, null given in @@WHP_CORPUS@@/pointer_end_undefined_index.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/pointer_end_undefined_index.php(1): end(NULL)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/pointer_end_undefined_index.php on line 1

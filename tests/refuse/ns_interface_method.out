@@ -1,0 +1,4 @@
+
+Fatal error: Class A\C contains 1 abstract method and must therefore be declared abstract or implement the remaining method (A\I::m) in @@WHP_CORPUS@@/ns_interface_method.php on line 1
+Stack trace:
+#0 {main}

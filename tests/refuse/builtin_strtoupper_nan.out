@@ -1,0 +1,5 @@
+a
+
+Warning: unexpected NAN value was coerced to string in @@WHP_CORPUS@@/builtin_strtoupper_nan.php on line 1
+string(3) "NAN"
+b

@@ -1,0 +1,3 @@
+
+Deprecated: A\f(): Implicitly marking parameter $x as nullable is deprecated, the explicit nullable type must be used instead in @@WHP_CORPUS@@/ns_ns_fn_nullable_implicit.php on line 1
+x

@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught Error: Cannot call abstract method A::f() in @@WHP_CORPUS@@/e_abstract_parent_call.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/e_abstract_parent_call.php(4): B->f()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/e_abstract_parent_call.php on line 3

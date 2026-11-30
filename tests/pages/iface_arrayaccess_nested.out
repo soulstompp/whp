@@ -1,0 +1,23 @@
+[set 'arr'][set 'nul'][set 'zero']1: [get 'arr']1
+2: [exists 'arr'][get 'arr']bool(true)
+3: [exists 'arr'][get 'arr']bool(false)
+4: [exists 'nope']bool(false)
+5: [exists 'arr'][get 'arr']bool(false)
+6: [exists 'arr'][get 'arr']int(1)
+7: [exists 'nope']string(1) "d"
+8: [exists 'nul']bool(false)
+9: [exists 'nul']bool(true)
+10: [exists 'nul']string(1) "d"
+12: [exists 'zero'][get 'zero']bool(true)
+13: [set 'in']
+15: [get 'in'][get 'deep']
+16: [exists 'in'][get 'in'][exists 'deep']bool(false)
+18: [unset 'nope']
+19: [get 'zero']0
+20: [set 'w']
+21: [exists 'w']bool(true)
+22: [get 'zero']0
+23: bool(true)
+24: [get 'zero']0
+25: bool(true)
+26: 5

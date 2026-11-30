@@ -1,0 +1,4 @@
+
+Fatal error: Class C cannot extend final class Closure in @@WHP_CORPUS@@/d_final_internal.php on line 3
+Stack trace:
+#0 {main}

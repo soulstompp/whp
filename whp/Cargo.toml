@@ -12,10 +12,12 @@ repository.workspace = true
 readme.workspace = true
 exclude = ["tests/"]
 
+[lints]
+workspace = true
+
 [features]
-poison = []
+count = []
 
 [dependencies]
-bumpalo = { version = "3.20", features = ["collections", "allocator-api2"] }
 hashbrown = "0.16"
 winnow = "1.0"

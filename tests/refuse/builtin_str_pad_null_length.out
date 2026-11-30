@@ -1,0 +1,5 @@
+a
+
+Deprecated: str_pad(): Passing null to parameter #2 ($length) of type int is deprecated in @@WHP_CORPUS@@/builtin_str_pad_null_length.php on line 1
+string(1) "a"
+b

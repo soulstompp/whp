@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Class "Missing" not found in @@WHP_CORPUS@@/e_class_not_found.php:2
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/e_class_not_found.php on line 2

@@ -1,0 +1,5 @@
+before
+
+Fatal error: An alias was defined for T::nope but this method does not exist in @@WHP_CORPUS@@/d_trait_alias_qualified_missing.php on line 4
+Stack trace:
+#0 {main}

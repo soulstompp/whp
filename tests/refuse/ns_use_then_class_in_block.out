@@ -1,0 +1,4 @@
+
+Fatal error: Cannot redeclare class X\C (previously declared as local import) in @@WHP_CORPUS@@/ns_use_then_class_in_block.php on line 1
+Stack trace:
+#0 {main}

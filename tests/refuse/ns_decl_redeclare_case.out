@@ -1,0 +1,4 @@
+
+Fatal error: Cannot redeclare function A\f() (previously declared in @@WHP_CORPUS@@/ns_decl_redeclare_case.php:1) in @@WHP_CORPUS@@/ns_decl_redeclare_case.php on line 1
+Stack trace:
+#0 {main}

@@ -67,6 +67,12 @@ pub enum Kind {
     AmpNotVar,
     Char(u8),
     BadCharacter,
+    /// `enum` where it starts an enum's declaration: before a name.
+    Enum,
+    /// `private(set)`, `protected(set)` and `public(set)`, each one token.
+    PrivateSet,
+    ProtectedSet,
+    PublicSet,
 }
 
 macro_rules! names {
@@ -274,6 +280,10 @@ impl fmt::Display for NameOf {
             Kind::Op(o) => o.name(),
             Kind::Cast(c) => c.name(),
             Kind::BadCharacter => "T_BAD_CHARACTER",
+            Kind::Enum => "T_ENUM",
+            Kind::PrivateSet => "T_PRIVATE_SET",
+            Kind::ProtectedSet => "T_PROTECTED_SET",
+            Kind::PublicSet => "T_PUBLIC_SET",
             Kind::AmpVar => "T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG",
             Kind::AmpNotVar => "T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG",
             Kind::Char(c) => return write!(f, "{}", c as char),
@@ -338,6 +348,32 @@ fn ident(s: &[u8]) -> usize {
 /// The length of a run of spaces and tabs.
 fn blanks(s: &[u8]) -> usize {
     s.iter().take_while(|&&b| b == b' ' || b == b'\t').count()
+}
+
+/// Whether `enum` followed by `s` starts an enum's declaration: past whitespace and comments, a
+/// name, but not one that starts `extends` or `implements`.
+fn names_enum(s: &[u8]) -> bool {
+    let mut i = 0;
+    loop {
+        match s.get(i..) {
+            Some([b' ' | b'\t' | b'\n' | b'\r', ..]) => i += 1,
+            Some([b'/', b'*', ..]) => match s[i + 2..].windows(2).position(|w| w == b"*/") {
+                Some(p) => i += p + 4,
+                None => return false,
+            },
+            // A line comment, `//` or `#` but not an attribute's `#[`.
+            Some([b'/', b'/', ..] | [b'#', ..]) if s.get(i..i + 2) != Some(b"#[") => {
+                match s[i..].iter().position(|&b| b == b'\n') {
+                    Some(p) => i += p + 1,
+                    None => return false,
+                }
+            }
+            _ => break,
+        }
+    }
+    let rest = &s[i..];
+    let starts = |w: &[u8]| rest.get(..w.len()).is_some_and(|t| t.eq_ignore_ascii_case(w));
+    rest.first().is_some_and(|&b| ident_start(b)) && !starts(b"extends") && !starts(b"implements")
 }
 
 /// Lexes a whole page.
@@ -554,6 +590,17 @@ impl<'s> Lexer<'s> {
             } else {
                 word_kind(word)
             };
+            // `enum` before a name, and a visibility with `(set)` after it, are tokens of their own.
+            let set = rest.get(n..n + 5).is_some_and(|t| t.eq_ignore_ascii_case(b"(set)"));
+            let (kind, n) = match kind {
+                Kind::String if word.eq_ignore_ascii_case(b"enum") && names_enum(&rest[n..]) => {
+                    (Kind::Enum, n)
+                }
+                Kind::Keyword(Kw::Private) if set => (Kind::PrivateSet, n + 5),
+                Kind::Keyword(Kw::Protected) if set => (Kind::ProtectedSet, n + 5),
+                Kind::Keyword(Kw::Public) if set => (Kind::PublicSet, n + 5),
+                k => (k, n),
+            };
             self.emit(kind, n);
             return Ok(());
         }
@@ -597,9 +644,7 @@ impl<'s> Lexer<'s> {
         if b == b'&' {
             let after = &rest[1..];
             let after = &after[after.iter().take_while(|&&b| is_ws(b)).count()..];
-            let var = (after.first() == Some(&b'$')
-                && after.get(1).is_some_and(|&c| ident_start(c)))
-                || after.starts_with(b"...");
+            let var = after.first() == Some(&b'$') || after.starts_with(b"...");
             self.emit(if var { Kind::AmpVar } else { Kind::AmpNotVar }, 1);
             return Ok(());
         }
@@ -611,7 +656,7 @@ impl<'s> Lexer<'s> {
         Ok(())
     }
 
-    /// A keyword after `->`, `?->` or `::` is a name.
+    /// A keyword after `->` or `?->` is a name; after `::` it stays a keyword, as PHP lexes it.
     fn after_member_operator(&self) -> bool {
         let last = self
             .out
@@ -620,7 +665,7 @@ impl<'s> Lexer<'s> {
             .find(|t| !matches!(t.kind, Kind::Whitespace | Kind::Comment | Kind::DocComment));
         matches!(
             last.map(|t| t.kind),
-            Some(Kind::Op(Op::Arrow | Op::NullsafeArrow | Op::DoubleColon))
+            Some(Kind::Op(Op::Arrow | Op::NullsafeArrow))
         )
     }
 

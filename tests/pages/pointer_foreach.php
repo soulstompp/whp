@@ -1,0 +1,33 @@
+<?php
+function v($x) { return var_export($x, true); }
+echo "1: "; $a = [1, 2, 3]; foreach ($a as $x) {} echo v(current($a)), " ", v(key($a)), "\n";
+echo "2: "; $a = [1, 2, 3]; next($a); foreach ($a as $x) {} echo v(current($a)), "\n";
+echo "3: "; $a = [1, 2, 3]; end($a); next($a); foreach ($a as $x) {} echo v(current($a)), "\n";
+echo "4: "; $a = [1, 2, 3]; foreach ($a as &$x) {} unset($x); echo v(current($a)), " ", v(key($a)), "\n";
+echo "5: "; $a = [1, 2, 3]; next($a); foreach ($a as &$x) {} unset($x); echo v(current($a)), "\n";
+echo "6: "; $a = [1, 2, 3]; end($a); next($a); foreach ($a as &$x) {} unset($x); echo v(current($a)), "\n";
+echo "7: "; $a = [1, 2, 3]; $s = ""; foreach ($a as $x) { $s .= v(current($a)); } echo $s, "\n";
+echo "8: "; $a = [1, 2, 3]; $s = ""; foreach ($a as &$x) { $s .= v(current($a)); } unset($x); echo $s, "\n";
+echo "9: "; $a = [1, 2, 3]; $s = ""; foreach ($a as $x) { $s .= $x; next($a); } echo $s, " ", v(current($a)), "\n";
+echo "10: "; $a = [1, 2, 3]; $s = ""; foreach ($a as &$x) { $s .= $x; next($a); } unset($x); echo $s, " ", v(current($a)), "\n";
+echo "11: "; $a = [1, 2, 3]; $s = ""; foreach ($a as $x) { $s .= $x; end($a); } echo $s, " ", v(current($a)), "\n";
+echo "12: "; $a = [1, 2, 3]; $s = ""; foreach ($a as &$x) { $s .= $x; end($a); } unset($x); echo $s, " ", v(current($a)), "\n";
+echo "13: "; $a = [1, 2, 3]; $s = ""; foreach ($a as $k => $x) { $s .= $x; if ($k == 0) { $a[] = 4; } } echo $s, " ", v(current($a)), "\n";
+echo "14: "; $a = [1, 2, 3]; $s = ""; foreach ($a as $k => &$x) { $s .= $x; if ($k == 0) { $a[] = 4; } } unset($x); echo $s, " ", v(current($a)), "\n";
+echo "15: "; $a = [1, 2, 3]; $s = ""; foreach ($a as $k => &$x) { $s .= $x; if ($k == 0) { unset($a[1]); } } unset($x); echo $s, " ", v(current($a)), "\n";
+echo "16: "; $a = [1, 2, 3]; $s = ""; foreach ($a as $k => $x) { $s .= $x; if ($k == 0) { unset($a[1]); } } echo $s, " ", v(current($a)), "\n";
+echo "17: "; $a = [1, 2, 3]; next($a); $s = ""; foreach ($a as $x) { $s .= v(key($a)); } echo $s, "\n";
+echo "18: "; $a = [1, 2, 3]; next($a); $s = ""; foreach ($a as &$x) { $s .= v(key($a)); } unset($x); echo $s, "\n";
+echo "19: "; $a = [1, 2, 3]; $s = ""; foreach ($a as $x) { foreach ($a as $y) { $s .= $y; } } echo $s, " ", v(current($a)), "\n";
+echo "20: "; $a = [1, 2, 3]; $s = ""; foreach ($a as $x) { $s .= $x; reset($a); } echo $s, " ", v(current($a)), "\n";
+echo "21: "; $a = [1, 2, 3]; $s = ""; foreach ($a as $x) { $s .= $x; if ($x == 2) break; } echo $s, " ", v(current($a)), "\n";
+echo "22: "; $a = [1, 2, 3]; $s = ""; foreach ($a as &$x) { $s .= $x; if ($x == 2) break; } unset($x); echo $s, " ", v(current($a)), "\n";
+echo "23: "; $a = [1, 2, 3]; $s = ""; foreach ($a as $x) { $s .= $x; array_pop($a); } echo $s, " ", v(current($a)), " ", count($a), "\n";
+echo "24: "; $a = [1, 2, 3]; $s = ""; foreach ($a as &$x) { $s .= $x; array_pop($a); } unset($x); echo $s, " ", v(current($a)), " ", count($a), "\n";
+echo "28: "; $a = [3, 1, 2]; $s = ""; foreach ($a as $x) { $s .= $x; if ($x == 3) sort($a); } echo $s, " ", implode(",", $a), "\n";
+echo "29: "; $a = [1, 2, 3]; $s = ""; foreach ($a as &$x) { $s .= $x; if ($x == 2) { $a = [7, 8, 9]; } } unset($x); echo $s, "\n";
+echo "30: "; $a = [1, 2, 3]; $s = ""; foreach ($a as $x) { $s .= $x; if ($x == 2) { $a = [7, 8, 9]; } } echo $s, "\n";
+echo "31: "; $a = [1, 2, 3]; $s = ""; while (list(, $x) = [key($a), current($a)]) { if ($x === false) break; $s .= $x; next($a); } echo $s, "\n";
+echo "32: "; $a = [1, 2]; $s = ""; foreach ($a as &$x) { $s .= $x; if ($x == 2) { $a[] = 3; } } unset($x); echo $s, "\n";
+echo "33: "; $a = [1, 2]; $s = ""; foreach ($a as $x) { $s .= $x; if ($x == 2) { $a[] = 3; } } echo $s, "\n";
+echo "34: "; $a = [1, 2, 3]; $b = &$a; $s = ""; foreach ($a as $x) { $s .= v(current($b)); next($b); } echo $s, "\n";

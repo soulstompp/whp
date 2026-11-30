@@ -1,2 +1,2 @@
 <?php
-echo NOPE, "\n"; // refused here
+echo NOPE, "\n";

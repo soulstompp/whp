@@ -1,0 +1,6 @@
+x
+Fatal error: Uncaught TypeError: str_repeat(): Argument #2 ($times) must be of type int, string given in @@WHP_CORPUS@@/types_named_builtin_trace.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/types_named_builtin_trace.php(3): str_repeat('a', 'x')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_named_builtin_trace.php on line 3

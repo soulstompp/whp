@@ -1,0 +1,44 @@
+1: [set foo]
+2: [get foo]5
+3: [isset foo]bool(true)
+4: [isset bar]bool(false)
+5: [unset foo]
+6: [isset foo]bool(true)
+7: [set e][isset e][get e]bool(true)
+8: real
+9: [get data]n
+10: call doIt(1,2)
+11: static stat(3)
+13: Mg! xMg! Mg! 3
+14: Mg!Mg!
+15: bool(true)
+bool(true)
+bool(false)
+18: [set cnt][get cnt][set cnt]
+19: [set s][get s][set s][get s]ab
+20: call dynamic()
+22: instinstinststat
+23: y
+24: Mg!Mg!
+25: 1|magic p
+26: set:a set:a 
+27: [isset q][set q]
+28: [isset q][get q]bool(false)
+29: "Mg!"
+30: inst
+31: via-get:hidden
+32: h
+33: [get list]2[get list]2
+34: [isset x][isset x][get x][isset x][get x]bool(true)
+bool(true)
+string(4) "dflt"
+35: FooBar3
+36: Mg!|  Mg!
+37: Mg!,Mg!
+38: 1
+40: bool(true)
+41: [get k][set k=7]
+42: [set k=9]|9
+43: [set other]
+44: p1
+45: Mg!

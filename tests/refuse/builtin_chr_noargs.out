@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: chr() expects exactly 1 argument, 0 given in @@WHP_CORPUS@@/builtin_chr_noargs.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_chr_noargs.php(1): chr()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/builtin_chr_noargs.php on line 1

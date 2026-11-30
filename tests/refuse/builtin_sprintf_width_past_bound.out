@@ -1,0 +1,7 @@
+before
+
+Fatal error: Uncaught ValueError: Width must be between 0 and 2147483647 in @@WHP_CORPUS@@/builtin_sprintf_width_past_bound.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_sprintf_width_past_bound.php(3): sprintf('%99999999999d', 1)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/builtin_sprintf_width_past_bound.php on line 3

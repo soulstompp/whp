@@ -1,0 +1,5 @@
+
+Deprecated: g(): Optional parameter $a declared before required parameter $b is implicitly treated as a required parameter in @@WHP_CORPUS@@/types_optional_before_required.php on line 3
+a
+int(2)
+b

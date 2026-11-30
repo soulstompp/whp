@@ -1,0 +1,5 @@
+before
+
+Fatal error: Enum E cannot include magic method __get in @@WHP_CORPUS@@/d_enum_magic_get.php on line 3
+Stack trace:
+#0 {main}

@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use "Mixed" as a class name as it is reserved in @@WHP_CORPUS@@/ns_kw_class_mixed.php on line 1
+Stack trace:
+#0 {main}

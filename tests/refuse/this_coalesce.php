@@ -1,2 +1,2 @@
 <?php
-echo $this ?? 'none', "\n"; // refused here
+echo $this ?? 'none', "\n";

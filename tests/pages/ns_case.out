@@ -1,0 +1,12 @@
+1: aB\Fu|aB aB\Fu|aB (declared spellings print)
+2: AB\g|AB (each block prints its own spelling of the namespace)
+3: aB\Cl|aB\Cl::m aB\Cl AB\CL
+4: aB\Kk aB\Kk yn (constant: namespace part folds, last part does not)
+5: aB\Cl aB\Cl aB\Cl|aB\Cl::m
+6: aB\Fu|aB aB\Fu|aB
+7: aB\Kk
+8: aB\Kk (KK and kk are two const aliases)
+9: eol n y
+10: TTT NULL
+11: Tnull (true/null in a namespace, any case)
+12: ab ab (magic constants are case-insensitive)

@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught TypeError: Cannot perform bitwise not on null in @@WHP_CORPUS@@/bitwise_e_7f8913.php:2
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/bitwise_e_7f8913.php on line 2

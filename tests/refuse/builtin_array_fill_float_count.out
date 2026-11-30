@@ -1,0 +1,8 @@
+a
+
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/builtin_array_fill_float_count.php on line 1
+array(1) {
+  [0]=>
+  int(1)
+}
+b

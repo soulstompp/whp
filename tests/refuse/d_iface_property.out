@@ -1,0 +1,4 @@
+
+Fatal error: Interfaces may only include hooked properties in @@WHP_CORPUS@@/d_iface_property.php on line 5
+Stack trace:
+#0 {main}

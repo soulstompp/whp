@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Unknown named parameter $str in @@WHP_CORPUS@@/types_unknown_named_builtin.php:3
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/types_unknown_named_builtin.php on line 3

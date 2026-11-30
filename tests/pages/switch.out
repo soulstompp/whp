@@ -1,0 +1,26 @@
+1 => int1
+'1' => int1
+1.0 => int1
+'1.0' => int1
+'01' => int1
+1.5 => 1.5
+'1.5' => 1.5
+'abc' => abc
+0 => null
+'' => null
+NULL => null
+false => null
+true => int1
+'0' => default
+array (
+) => null
+INF => default
+c1 c2 two
+subj hi
+empty
+5
+0
+13
+b
+null
+block

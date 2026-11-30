@@ -1,0 +1,9 @@
+8: ArgumentCountError: strlen() expects exactly 1 argument, 0 given
+9: ArgumentCountError: strlen() expects exactly 1 argument, 2 given
+10: ArgumentCountError: str_repeat() expects exactly 2 arguments, 1 given
+11: ArgumentCountError: substr() expects at least 2 arguments, 0 given
+12: ArgumentCountError: substr() expects at least 2 arguments, 1 given
+13: ArgumentCountError: substr() expects at most 3 arguments, 4 given
+14: ArgumentCountError: max() expects at least 1 argument, 0 given
+15: ArgumentCountError: array_push() expects at least 1 argument, 0 given
+16: ArgumentCountError: pi() expects exactly 0 arguments, 1 given

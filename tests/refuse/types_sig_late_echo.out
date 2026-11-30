@@ -1,0 +1,5 @@
+before
+
+Fatal error: Declaration of B::m(string $x) must be compatible with A::m(int $x) in @@WHP_CORPUS@@/types_sig_late_echo.php on line 3
+Stack trace:
+#0 {main}

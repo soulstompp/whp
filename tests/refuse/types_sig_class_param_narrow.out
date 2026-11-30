@@ -1,0 +1,4 @@
+
+Fatal error: Declaration of B::m(Q $x) must be compatible with A::m(P $x) in @@WHP_CORPUS@@/types_sig_class_param_narrow.php on line 3
+Stack trace:
+#0 {main}

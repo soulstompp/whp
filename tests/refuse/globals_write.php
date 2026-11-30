@@ -1,3 +1,3 @@
 <?php
-$GLOBALS['x'] = 1; // refused here
+$GLOBALS['x'] = 1;
 echo isset($x) ? 'y' : 'n', "\n";

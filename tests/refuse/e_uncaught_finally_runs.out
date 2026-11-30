@@ -1,0 +1,7 @@
+finally ran
+
+Fatal error: Uncaught Exception: escapes in @@WHP_CORPUS@@/e_uncaught_finally_runs.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/e_uncaught_finally_runs.php(3): f()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/e_uncaught_finally_runs.php on line 2

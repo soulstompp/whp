@@ -1,0 +1,4 @@
+
+Fatal error: strict_types declaration must be the very first statement in the script in @@WHP_CORPUS@@/ns_decl_strict_in_braced.php on line 1
+Stack trace:
+#0 {main}

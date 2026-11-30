@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Call to private method A::__clone() from global scope in @@WHP_CORPUS@@/e_clone_private.php:3
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/e_clone_private.php on line 3

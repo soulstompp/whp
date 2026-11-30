@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Cannot modify readonly property E::$name in @@WHP_CORPUS@@/e_enum_prop_write.php:4
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/e_enum_prop_write.php on line 4

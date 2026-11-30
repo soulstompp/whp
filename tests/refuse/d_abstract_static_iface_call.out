@@ -1,0 +1,6 @@
+before
+
+Fatal error: Uncaught Error: Cannot call abstract method I::m() in @@WHP_CORPUS@@/d_abstract_static_iface_call.php:7
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/d_abstract_static_iface_call.php on line 7

@@ -1,0 +1,6 @@
+x
+Fatal error: Uncaught TypeError: g(): Argument #1 ($a) must be of type int, string given, called in @@WHP_CORPUS@@/types_named_reordered_trace.php on line 4 and defined in @@WHP_CORPUS@@/types_named_reordered_trace.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/types_named_reordered_trace.php(4): g('q', 1)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_named_reordered_trace.php on line 2

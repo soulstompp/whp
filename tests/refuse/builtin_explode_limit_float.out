@@ -1,0 +1,8 @@
+a
+
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/builtin_explode_limit_float.php on line 1
+array(1) {
+  [0]=>
+  string(5) "a,b,c"
+}
+b

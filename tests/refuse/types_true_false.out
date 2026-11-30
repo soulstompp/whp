@@ -1,0 +1,4 @@
+
+Fatal error: Type contains both true and false, bool must be used instead in @@WHP_CORPUS@@/types_true_false.php on line 2
+Stack trace:
+#0 {main}

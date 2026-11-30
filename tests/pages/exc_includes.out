@@ -1,0 +1,8 @@
+#0 @@WHP_CORPUS@@/inc/exc_inc_two.php:3 g(Array )
+#1 @@WHP_CORPUS@@/inc/exc_inc_one.php:3 include(@@WHP_CORPUS@@/inc/exc_inc_two.php )
+#2 @@WHP_CORPUS@@/exc_includes.php:10 include(@@WHP_CORPUS@@/inc/exc_inc_one.php )
+#3 @@WHP_CORPUS@@/exc_includes.php:11 f(1 )
+deep at @@WHP_CORPUS@@/inc/exc_inc_two.php:2
+#0 @@WHP_CORPUS@@/exc_includes.php:12 include()
+top at @@WHP_CORPUS@@/inc/exc_inc_top.php:2
+end

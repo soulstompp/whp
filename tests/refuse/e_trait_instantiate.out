@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Cannot instantiate trait T in @@WHP_CORPUS@@/e_trait_instantiate.php:3
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/e_trait_instantiate.php on line 3

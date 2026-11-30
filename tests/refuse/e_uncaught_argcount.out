@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught ArgumentCountError: Too few arguments to function two(), 1 passed in @@WHP_CORPUS@@/e_uncaught_argcount.php on line 3 and exactly 2 expected in @@WHP_CORPUS@@/e_uncaught_argcount.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/e_uncaught_argcount.php(3): two(1)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/e_uncaught_argcount.php on line 2

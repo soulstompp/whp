@@ -1,0 +1,7336 @@
+500 at -3: float(1000)
+float(0)
+float(0)
+float(1000)
+500 at -3: float(1000)
+float(1000)
+float(1000)
+float(1000)
+500 at -3: float(0)
+float(0)
+float(0)
+float(0)
+-500 at -3: float(-1000)
+float(-0)
+float(-0)
+float(-1000)
+1500 at -3: float(2000)
+float(1000)
+float(2000)
+float(1000)
+1500 at -3: float(2000)
+float(2000)
+float(2000)
+float(2000)
+1500 at -3: float(1000)
+float(1000)
+float(1000)
+float(1000)
+-1500 at -3: float(-2000)
+float(-1000)
+float(-2000)
+float(-1000)
+2500 at -3: float(3000)
+float(2000)
+float(2000)
+float(3000)
+2500 at -3: float(3000)
+float(3000)
+float(3000)
+float(3000)
+2500 at -3: float(2000)
+float(2000)
+float(2000)
+float(2000)
+-2500 at -3: float(-3000)
+float(-2000)
+float(-2000)
+float(-3000)
+3500 at -3: float(4000)
+float(3000)
+float(4000)
+float(3000)
+3500 at -3: float(4000)
+float(4000)
+float(4000)
+float(4000)
+3500 at -3: float(3000)
+float(3000)
+float(3000)
+float(3000)
+-3500 at -3: float(-4000)
+float(-3000)
+float(-4000)
+float(-3000)
+7500 at -3: float(8000)
+float(7000)
+float(8000)
+float(7000)
+7500 at -3: float(8000)
+float(8000)
+float(8000)
+float(8000)
+7500 at -3: float(7000)
+float(7000)
+float(7000)
+float(7000)
+-7500 at -3: float(-8000)
+float(-7000)
+float(-8000)
+float(-7000)
+12500 at -3: float(13000)
+float(12000)
+float(12000)
+float(13000)
+12500 at -3: float(13000)
+float(13000)
+float(13000)
+float(13000)
+12500 at -3: float(12000)
+float(12000)
+float(12000)
+float(12000)
+-12500 at -3: float(-13000)
+float(-12000)
+float(-12000)
+float(-13000)
+99500 at -3: float(100000)
+float(99000)
+float(100000)
+float(99000)
+99500 at -3: float(100000)
+float(100000)
+float(100000)
+float(100000)
+99500 at -3: float(99000)
+float(99000)
+float(99000)
+float(99000)
+-99500 at -3: float(-100000)
+float(-99000)
+float(-100000)
+float(-99000)
+123500 at -3: float(124000)
+float(123000)
+float(124000)
+float(123000)
+123500 at -3: float(124000)
+float(124000)
+float(124000)
+float(124000)
+123500 at -3: float(123000)
+float(123000)
+float(123000)
+float(123000)
+-123500 at -3: float(-124000)
+float(-123000)
+float(-124000)
+float(-123000)
+4567500 at -3: float(4568000)
+float(4567000)
+float(4568000)
+float(4567000)
+4567500 at -3: float(4568000)
+float(4568000)
+float(4568000)
+float(4568000)
+4567500 at -3: float(4567000)
+float(4567000)
+float(4567000)
+float(4567000)
+-4567500 at -3: float(-4568000)
+float(-4567000)
+float(-4568000)
+float(-4567000)
+89012500 at -3: float(89013000)
+float(89012000)
+float(89012000)
+float(89013000)
+89012500 at -3: float(89013000)
+float(89013000)
+float(89013000)
+float(89013000)
+89012500 at -3: float(89012000)
+float(89012000)
+float(89012000)
+float(89012000)
+-89012500 at -3: float(-89013000)
+float(-89012000)
+float(-89012000)
+float(-89013000)
+314159500 at -3: float(314160000)
+float(314159000)
+float(314160000)
+float(314159000)
+314159500 at -3: float(314160000)
+float(314160000)
+float(314160000)
+float(314160000)
+314159500 at -3: float(314159000)
+float(314159000)
+float(314159000)
+float(314159000)
+-314159500 at -3: float(-314160000)
+float(-314159000)
+float(-314160000)
+float(-314159000)
+637.47878416066 at -3: float(1000)
+float(1000)
+float(1000)
+float(1000)
+-637.47878416066 at -3: float(-1000)
+float(-1000)
+float(-1000)
+float(-1000)
+848.50992787088 at -3: float(1000)
+float(1000)
+float(1000)
+float(1000)
+-848.50992787088 at -3: float(-1000)
+float(-1000)
+float(-1000)
+float(-1000)
+527.80295769197 at -3: float(1000)
+float(1000)
+float(1000)
+float(1000)
+-527.80295769197 at -3: float(-1000)
+float(-1000)
+float(-1000)
+float(-1000)
+308.19887183904 at -3: float(0)
+float(0)
+float(0)
+float(0)
+-308.19887183904 at -3: float(-0)
+float(-0)
+float(-0)
+float(-0)
+698.70754061159 at -3: float(1000)
+float(1000)
+float(1000)
+float(1000)
+-698.70754061159 at -3: float(-1000)
+float(-1000)
+float(-1000)
+float(-1000)
+499.75452339726 at -3: float(0)
+float(0)
+float(0)
+float(0)
+-499.75452339726 at -3: float(-0)
+float(-0)
+float(-0)
+float(-0)
+60.065366603867 at -3: float(0)
+float(0)
+float(0)
+float(0)
+-60.065366603867 at -3: float(-0)
+float(-0)
+float(-0)
+float(-0)
+553.60243164368 at -3: float(1000)
+float(1000)
+float(1000)
+float(1000)
+-553.60243164368 at -3: float(-1000)
+float(-1000)
+float(-1000)
+float(-1000)
+12.231174575153 at -3: float(0)
+float(0)
+float(0)
+float(0)
+-12.231174575153 at -3: float(-0)
+float(-0)
+float(-0)
+float(-0)
+452.64036630272 at -3: float(0)
+float(0)
+float(0)
+float(0)
+-452.64036630272 at -3: float(-0)
+float(-0)
+float(-0)
+float(-0)
+910.56488313249 at -3: float(1000)
+float(1000)
+float(1000)
+float(1000)
+-910.56488313249 at -3: float(-1000)
+float(-1000)
+float(-1000)
+float(-1000)
+81.676467411167 at -3: float(0)
+float(0)
+float(0)
+float(0)
+-81.676467411167 at -3: float(-0)
+float(-0)
+float(-0)
+float(-0)
+50 at -2: float(100)
+float(0)
+float(0)
+float(100)
+50 at -2: float(100)
+float(100)
+float(100)
+float(100)
+50 at -2: float(0)
+float(0)
+float(0)
+float(0)
+-50 at -2: float(-100)
+float(-0)
+float(-0)
+float(-100)
+150 at -2: float(200)
+float(100)
+float(200)
+float(100)
+150 at -2: float(200)
+float(200)
+float(200)
+float(200)
+150 at -2: float(100)
+float(100)
+float(100)
+float(100)
+-150 at -2: float(-200)
+float(-100)
+float(-200)
+float(-100)
+250 at -2: float(300)
+float(200)
+float(200)
+float(300)
+250 at -2: float(300)
+float(300)
+float(300)
+float(300)
+250 at -2: float(200)
+float(200)
+float(200)
+float(200)
+-250 at -2: float(-300)
+float(-200)
+float(-200)
+float(-300)
+350 at -2: float(400)
+float(300)
+float(400)
+float(300)
+350 at -2: float(400)
+float(400)
+float(400)
+float(400)
+350 at -2: float(300)
+float(300)
+float(300)
+float(300)
+-350 at -2: float(-400)
+float(-300)
+float(-400)
+float(-300)
+750 at -2: float(800)
+float(700)
+float(800)
+float(700)
+750 at -2: float(800)
+float(800)
+float(800)
+float(800)
+750 at -2: float(700)
+float(700)
+float(700)
+float(700)
+-750 at -2: float(-800)
+float(-700)
+float(-800)
+float(-700)
+1250 at -2: float(1300)
+float(1200)
+float(1200)
+float(1300)
+1250 at -2: float(1300)
+float(1300)
+float(1300)
+float(1300)
+1250 at -2: float(1200)
+float(1200)
+float(1200)
+float(1200)
+-1250 at -2: float(-1300)
+float(-1200)
+float(-1200)
+float(-1300)
+9950 at -2: float(10000)
+float(9900)
+float(10000)
+float(9900)
+9950 at -2: float(10000)
+float(10000)
+float(10000)
+float(10000)
+9950 at -2: float(9900)
+float(9900)
+float(9900)
+float(9900)
+-9950 at -2: float(-10000)
+float(-9900)
+float(-10000)
+float(-9900)
+12350 at -2: float(12400)
+float(12300)
+float(12400)
+float(12300)
+12350 at -2: float(12400)
+float(12400)
+float(12400)
+float(12400)
+12350 at -2: float(12300)
+float(12300)
+float(12300)
+float(12300)
+-12350 at -2: float(-12400)
+float(-12300)
+float(-12400)
+float(-12300)
+456750 at -2: float(456800)
+float(456700)
+float(456800)
+float(456700)
+456750 at -2: float(456800)
+float(456800)
+float(456800)
+float(456800)
+456750 at -2: float(456700)
+float(456700)
+float(456700)
+float(456700)
+-456750 at -2: float(-456800)
+float(-456700)
+float(-456800)
+float(-456700)
+8901250 at -2: float(8901300)
+float(8901200)
+float(8901200)
+float(8901300)
+8901250 at -2: float(8901300)
+float(8901300)
+float(8901300)
+float(8901300)
+8901250 at -2: float(8901200)
+float(8901200)
+float(8901200)
+float(8901200)
+-8901250 at -2: float(-8901300)
+float(-8901200)
+float(-8901200)
+float(-8901300)
+31415950 at -2: float(31416000)
+float(31415900)
+float(31416000)
+float(31415900)
+31415950 at -2: float(31416000)
+float(31416000)
+float(31416000)
+float(31416000)
+31415950 at -2: float(31415900)
+float(31415900)
+float(31415900)
+float(31415900)
+-31415950 at -2: float(-31416000)
+float(-31415900)
+float(-31416000)
+float(-31415900)
+505.2250690037 at -2: float(500)
+float(500)
+float(500)
+float(500)
+-505.2250690037 at -2: float(-500)
+float(-500)
+float(-500)
+float(-500)
+939.09937012745 at -2: float(900)
+float(900)
+float(900)
+float(900)
+-939.09937012745 at -2: float(-900)
+float(-900)
+float(-900)
+float(-900)
+610.07808499101 at -2: float(600)
+float(600)
+float(600)
+float(600)
+-610.07808499101 at -2: float(-600)
+float(-600)
+float(-600)
+float(-600)
+1.8730520942252 at -2: float(0)
+float(0)
+float(0)
+float(0)
+-1.8730520942252 at -2: float(-0)
+float(-0)
+float(-0)
+float(-0)
+239.59311512999 at -2: float(200)
+float(200)
+float(200)
+float(200)
+-239.59311512999 at -2: float(-200)
+float(-200)
+float(-200)
+float(-200)
+211.71668700056 at -2: float(200)
+float(200)
+float(200)
+float(200)
+-211.71668700056 at -2: float(-200)
+float(-200)
+float(-200)
+float(-200)
+440.63860227883 at -2: float(400)
+float(400)
+float(400)
+float(400)
+-440.63860227883 at -2: float(-400)
+float(-400)
+float(-400)
+float(-400)
+27.655357612392 at -2: float(0)
+float(0)
+float(0)
+float(0)
+-27.655357612392 at -2: float(-0)
+float(-0)
+float(-0)
+float(-0)
+288.04430121001 at -2: float(300)
+float(300)
+float(300)
+float(300)
+-288.04430121001 at -2: float(-300)
+float(-300)
+float(-300)
+float(-300)
+954.41034737611 at -2: float(1000)
+float(1000)
+float(1000)
+float(1000)
+-954.41034737611 at -2: float(-1000)
+float(-1000)
+float(-1000)
+float(-1000)
+246.21579661307 at -2: float(200)
+float(200)
+float(200)
+float(200)
+-246.21579661307 at -2: float(-200)
+float(-200)
+float(-200)
+float(-200)
+186.8061601544 at -2: float(200)
+float(200)
+float(200)
+float(200)
+-186.8061601544 at -2: float(-200)
+float(-200)
+float(-200)
+float(-200)
+5 at -1: float(10)
+float(0)
+float(0)
+float(10)
+5 at -1: float(10)
+float(10)
+float(10)
+float(10)
+5 at -1: float(0)
+float(0)
+float(0)
+float(0)
+-5 at -1: float(-10)
+float(-0)
+float(-0)
+float(-10)
+15 at -1: float(20)
+float(10)
+float(20)
+float(10)
+15 at -1: float(20)
+float(20)
+float(20)
+float(20)
+15 at -1: float(10)
+float(10)
+float(10)
+float(10)
+-15 at -1: float(-20)
+float(-10)
+float(-20)
+float(-10)
+25 at -1: float(30)
+float(20)
+float(20)
+float(30)
+25 at -1: float(30)
+float(30)
+float(30)
+float(30)
+25 at -1: float(20)
+float(20)
+float(20)
+float(20)
+-25 at -1: float(-30)
+float(-20)
+float(-20)
+float(-30)
+35 at -1: float(40)
+float(30)
+float(40)
+float(30)
+35 at -1: float(40)
+float(40)
+float(40)
+float(40)
+35 at -1: float(30)
+float(30)
+float(30)
+float(30)
+-35 at -1: float(-40)
+float(-30)
+float(-40)
+float(-30)
+75 at -1: float(80)
+float(70)
+float(80)
+float(70)
+75 at -1: float(80)
+float(80)
+float(80)
+float(80)
+75 at -1: float(70)
+float(70)
+float(70)
+float(70)
+-75 at -1: float(-80)
+float(-70)
+float(-80)
+float(-70)
+125 at -1: float(130)
+float(120)
+float(120)
+float(130)
+125 at -1: float(130)
+float(130)
+float(130)
+float(130)
+125 at -1: float(120)
+float(120)
+float(120)
+float(120)
+-125 at -1: float(-130)
+float(-120)
+float(-120)
+float(-130)
+995 at -1: float(1000)
+float(990)
+float(1000)
+float(990)
+995 at -1: float(1000)
+float(1000)
+float(1000)
+float(1000)
+995 at -1: float(990)
+float(990)
+float(990)
+float(990)
+-995 at -1: float(-1000)
+float(-990)
+float(-1000)
+float(-990)
+1235 at -1: float(1240)
+float(1230)
+float(1240)
+float(1230)
+1235 at -1: float(1240)
+float(1240)
+float(1240)
+float(1240)
+1235 at -1: float(1230)
+float(1230)
+float(1230)
+float(1230)
+-1235 at -1: float(-1240)
+float(-1230)
+float(-1240)
+float(-1230)
+45675 at -1: float(45680)
+float(45670)
+float(45680)
+float(45670)
+45675 at -1: float(45680)
+float(45680)
+float(45680)
+float(45680)
+45675 at -1: float(45670)
+float(45670)
+float(45670)
+float(45670)
+-45675 at -1: float(-45680)
+float(-45670)
+float(-45680)
+float(-45670)
+890125 at -1: float(890130)
+float(890120)
+float(890120)
+float(890130)
+890125 at -1: float(890130)
+float(890130)
+float(890130)
+float(890130)
+890125 at -1: float(890120)
+float(890120)
+float(890120)
+float(890120)
+-890125 at -1: float(-890130)
+float(-890120)
+float(-890120)
+float(-890130)
+3141595 at -1: float(3141600)
+float(3141590)
+float(3141600)
+float(3141590)
+3141595 at -1: float(3141600)
+float(3141600)
+float(3141600)
+float(3141600)
+3141595 at -1: float(3141590)
+float(3141590)
+float(3141590)
+float(3141590)
+-3141595 at -1: float(-3141600)
+float(-3141590)
+float(-3141600)
+float(-3141590)
+733.60381039584 at -1: float(730)
+float(730)
+float(730)
+float(730)
+-733.60381039584 at -1: float(-730)
+float(-730)
+float(-730)
+float(-730)
+582.07989990709 at -1: float(580)
+float(580)
+float(580)
+float(580)
+-582.07989990709 at -1: float(-580)
+float(-580)
+float(-580)
+float(-580)
+466.83698369238 at -1: float(470)
+float(470)
+float(470)
+float(470)
+-466.83698369238 at -1: float(-470)
+float(-470)
+float(-470)
+float(-470)
+463.62188415627 at -1: float(460)
+float(460)
+float(460)
+float(460)
+-463.62188415627 at -1: float(-460)
+float(-460)
+float(-460)
+float(-460)
+547.15035259196 at -1: float(550)
+float(550)
+float(550)
+float(550)
+-547.15035259196 at -1: float(-550)
+float(-550)
+float(-550)
+float(-550)
+92.04856939206 at -1: float(90)
+float(90)
+float(90)
+float(90)
+-92.04856939206 at -1: float(-90)
+float(-90)
+float(-90)
+float(-90)
+619.30567710015 at -1: float(620)
+float(620)
+float(620)
+float(620)
+-619.30567710015 at -1: float(-620)
+float(-620)
+float(-620)
+float(-620)
+689.93983864463 at -1: float(690)
+float(690)
+float(690)
+float(690)
+-689.93983864463 at -1: float(-690)
+float(-690)
+float(-690)
+float(-690)
+14.13667065477 at -1: float(10)
+float(10)
+float(10)
+float(10)
+-14.13667065477 at -1: float(-10)
+float(-10)
+float(-10)
+float(-10)
+166.48643779879 at -1: float(170)
+float(170)
+float(170)
+float(170)
+-166.48643779879 at -1: float(-170)
+float(-170)
+float(-170)
+float(-170)
+515.02823946366 at -1: float(520)
+float(520)
+float(520)
+float(520)
+-515.02823946366 at -1: float(-520)
+float(-520)
+float(-520)
+float(-520)
+222.01765503979 at -1: float(220)
+float(220)
+float(220)
+float(220)
+-222.01765503979 at -1: float(-220)
+float(-220)
+float(-220)
+float(-220)
+0.5 at 0: float(1)
+float(0)
+float(0)
+float(1)
+0.5 at 0: float(1)
+float(1)
+float(1)
+float(1)
+0.5 at 0: float(0)
+float(0)
+float(0)
+float(0)
+-0.5 at 0: float(-1)
+float(-0)
+float(-0)
+float(-1)
+1.5 at 0: float(2)
+float(1)
+float(2)
+float(1)
+1.5 at 0: float(2)
+float(2)
+float(2)
+float(2)
+1.5 at 0: float(1)
+float(1)
+float(1)
+float(1)
+-1.5 at 0: float(-2)
+float(-1)
+float(-2)
+float(-1)
+2.5 at 0: float(3)
+float(2)
+float(2)
+float(3)
+2.5 at 0: float(3)
+float(3)
+float(3)
+float(3)
+2.5 at 0: float(2)
+float(2)
+float(2)
+float(2)
+-2.5 at 0: float(-3)
+float(-2)
+float(-2)
+float(-3)
+3.5 at 0: float(4)
+float(3)
+float(4)
+float(3)
+3.5 at 0: float(4)
+float(4)
+float(4)
+float(4)
+3.5 at 0: float(3)
+float(3)
+float(3)
+float(3)
+-3.5 at 0: float(-4)
+float(-3)
+float(-4)
+float(-3)
+7.5 at 0: float(8)
+float(7)
+float(8)
+float(7)
+7.5 at 0: float(8)
+float(8)
+float(8)
+float(8)
+7.5 at 0: float(7)
+float(7)
+float(7)
+float(7)
+-7.5 at 0: float(-8)
+float(-7)
+float(-8)
+float(-7)
+12.5 at 0: float(13)
+float(12)
+float(12)
+float(13)
+12.5 at 0: float(13)
+float(13)
+float(13)
+float(13)
+12.5 at 0: float(12)
+float(12)
+float(12)
+float(12)
+-12.5 at 0: float(-13)
+float(-12)
+float(-12)
+float(-13)
+99.5 at 0: float(100)
+float(99)
+float(100)
+float(99)
+99.5 at 0: float(100)
+float(100)
+float(100)
+float(100)
+99.5 at 0: float(99)
+float(99)
+float(99)
+float(99)
+-99.5 at 0: float(-100)
+float(-99)
+float(-100)
+float(-99)
+123.5 at 0: float(124)
+float(123)
+float(124)
+float(123)
+123.5 at 0: float(124)
+float(124)
+float(124)
+float(124)
+123.5 at 0: float(123)
+float(123)
+float(123)
+float(123)
+-123.5 at 0: float(-124)
+float(-123)
+float(-124)
+float(-123)
+4567.5 at 0: float(4568)
+float(4567)
+float(4568)
+float(4567)
+4567.5 at 0: float(4568)
+float(4568)
+float(4568)
+float(4568)
+4567.5 at 0: float(4567)
+float(4567)
+float(4567)
+float(4567)
+-4567.5 at 0: float(-4568)
+float(-4567)
+float(-4568)
+float(-4567)
+89012.5 at 0: float(89013)
+float(89012)
+float(89012)
+float(89013)
+89012.5 at 0: float(89013)
+float(89013)
+float(89013)
+float(89013)
+89012.5 at 0: float(89012)
+float(89012)
+float(89012)
+float(89012)
+-89012.5 at 0: float(-89013)
+float(-89012)
+float(-89012)
+float(-89013)
+314159.5 at 0: float(314160)
+float(314159)
+float(314160)
+float(314159)
+314159.5 at 0: float(314160)
+float(314160)
+float(314160)
+float(314160)
+314159.5 at 0: float(314159)
+float(314159)
+float(314159)
+float(314159)
+-314159.5 at 0: float(-314160)
+float(-314159)
+float(-314160)
+float(-314159)
+893.56034214723 at 0: float(894)
+float(894)
+float(894)
+float(894)
+-893.56034214723 at 0: float(-894)
+float(-894)
+float(-894)
+float(-894)
+464.59185669672 at 0: float(465)
+float(465)
+float(465)
+float(465)
+-464.59185669672 at 0: float(-465)
+float(-465)
+float(-465)
+float(-465)
+457.94479839388 at 0: float(458)
+float(458)
+float(458)
+float(458)
+-457.94479839388 at 0: float(-458)
+float(-458)
+float(-458)
+float(-458)
+781.57719928567 at 0: float(782)
+float(782)
+float(782)
+float(782)
+-781.57719928567 at 0: float(-782)
+float(-782)
+float(-782)
+float(-782)
+262.36856576324 at 0: float(262)
+float(262)
+float(262)
+float(262)
+-262.36856576324 at 0: float(-262)
+float(-262)
+float(-262)
+float(-262)
+899.2202081596 at 0: float(899)
+float(899)
+float(899)
+float(899)
+-899.2202081596 at 0: float(-899)
+float(-899)
+float(-899)
+float(-899)
+923.51520323568 at 0: float(924)
+float(924)
+float(924)
+float(924)
+-923.51520323568 at 0: float(-924)
+float(-924)
+float(-924)
+float(-924)
+490.76103532001 at 0: float(491)
+float(491)
+float(491)
+float(491)
+-490.76103532001 at 0: float(-491)
+float(-491)
+float(-491)
+float(-491)
+994.14006723995 at 0: float(994)
+float(994)
+float(994)
+float(994)
+-994.14006723995 at 0: float(-994)
+float(-994)
+float(-994)
+float(-994)
+13.426665765221 at 0: float(13)
+float(13)
+float(13)
+float(13)
+-13.426665765221 at 0: float(-13)
+float(-13)
+float(-13)
+float(-13)
+909.90904673567 at 0: float(910)
+float(910)
+float(910)
+float(910)
+-909.90904673567 at 0: float(-910)
+float(-910)
+float(-910)
+float(-910)
+92.972440946518 at 0: float(93)
+float(93)
+float(93)
+float(93)
+-92.972440946518 at 0: float(-93)
+float(-93)
+float(-93)
+float(-93)
+0.5 at 0: float(0)
+float(0)
+float(0)
+float(0)
+0.5 at 0: float(1)
+float(0)
+float(0)
+float(1)
+0.5 at 0: float(0)
+float(0)
+float(0)
+float(0)
+-0.5 at 0: float(-0)
+float(-0)
+float(-0)
+float(-0)
+0.05 at 1: float(0.1)
+float(0)
+float(0)
+float(0.1)
+0.05 at 1: float(0.1)
+float(0.1)
+float(0.1)
+float(0.1)
+0.05 at 1: float(0)
+float(0)
+float(0)
+float(0)
+-0.05 at 1: float(-0.1)
+float(-0)
+float(-0)
+float(-0.1)
+0.15 at 1: float(0.2)
+float(0.1)
+float(0.2)
+float(0.1)
+0.15 at 1: float(0.2)
+float(0.2)
+float(0.2)
+float(0.2)
+0.15 at 1: float(0.1)
+float(0.1)
+float(0.1)
+float(0.1)
+-0.15 at 1: float(-0.2)
+float(-0.1)
+float(-0.2)
+float(-0.1)
+0.25 at 1: float(0.3)
+float(0.2)
+float(0.2)
+float(0.3)
+0.25 at 1: float(0.3)
+float(0.3)
+float(0.3)
+float(0.3)
+0.25 at 1: float(0.2)
+float(0.2)
+float(0.2)
+float(0.2)
+-0.25 at 1: float(-0.3)
+float(-0.2)
+float(-0.2)
+float(-0.3)
+0.35 at 1: float(0.4)
+float(0.3)
+float(0.4)
+float(0.3)
+0.35 at 1: float(0.4)
+float(0.4)
+float(0.4)
+float(0.4)
+0.35 at 1: float(0.3)
+float(0.3)
+float(0.3)
+float(0.3)
+-0.35 at 1: float(-0.4)
+float(-0.3)
+float(-0.4)
+float(-0.3)
+0.75 at 1: float(0.8)
+float(0.7)
+float(0.8)
+float(0.7)
+0.75 at 1: float(0.8)
+float(0.8)
+float(0.8)
+float(0.8)
+0.75 at 1: float(0.7)
+float(0.7)
+float(0.7)
+float(0.7)
+-0.75 at 1: float(-0.8)
+float(-0.7)
+float(-0.8)
+float(-0.7)
+1.25 at 1: float(1.3)
+float(1.2)
+float(1.2)
+float(1.3)
+1.25 at 1: float(1.3)
+float(1.3)
+float(1.3)
+float(1.3)
+1.25 at 1: float(1.2)
+float(1.2)
+float(1.2)
+float(1.2)
+-1.25 at 1: float(-1.3)
+float(-1.2)
+float(-1.2)
+float(-1.3)
+9.95 at 1: float(10)
+float(9.9)
+float(10)
+float(9.9)
+9.95 at 1: float(10)
+float(10)
+float(10)
+float(10)
+9.95 at 1: float(9.9)
+float(9.9)
+float(9.9)
+float(9.9)
+-9.95 at 1: float(-10)
+float(-9.9)
+float(-10)
+float(-9.9)
+12.35 at 1: float(12.4)
+float(12.3)
+float(12.4)
+float(12.3)
+12.35 at 1: float(12.4)
+float(12.4)
+float(12.4)
+float(12.4)
+12.35 at 1: float(12.3)
+float(12.3)
+float(12.3)
+float(12.3)
+-12.35 at 1: float(-12.4)
+float(-12.3)
+float(-12.4)
+float(-12.3)
+456.75 at 1: float(456.8)
+float(456.7)
+float(456.8)
+float(456.7)
+456.75 at 1: float(456.8)
+float(456.8)
+float(456.8)
+float(456.8)
+456.75 at 1: float(456.7)
+float(456.7)
+float(456.7)
+float(456.7)
+-456.75 at 1: float(-456.8)
+float(-456.7)
+float(-456.8)
+float(-456.7)
+8901.25 at 1: float(8901.3)
+float(8901.2)
+float(8901.2)
+float(8901.3)
+8901.25 at 1: float(8901.3)
+float(8901.3)
+float(8901.3)
+float(8901.3)
+8901.25 at 1: float(8901.2)
+float(8901.2)
+float(8901.2)
+float(8901.2)
+-8901.25 at 1: float(-8901.3)
+float(-8901.2)
+float(-8901.2)
+float(-8901.3)
+31415.95 at 1: float(31416)
+float(31415.9)
+float(31416)
+float(31415.9)
+31415.95 at 1: float(31416)
+float(31416)
+float(31416)
+float(31416)
+31415.95 at 1: float(31415.9)
+float(31415.9)
+float(31415.9)
+float(31415.9)
+-31415.95 at 1: float(-31416)
+float(-31415.9)
+float(-31416)
+float(-31415.9)
+759.11064605064 at 1: float(759.1)
+float(759.1)
+float(759.1)
+float(759.1)
+-759.11064605064 at 1: float(-759.1)
+float(-759.1)
+float(-759.1)
+float(-759.1)
+577.81894976612 at 1: float(577.8)
+float(577.8)
+float(577.8)
+float(577.8)
+-577.81894976612 at 1: float(-577.8)
+float(-577.8)
+float(-577.8)
+float(-577.8)
+30.477035342861 at 1: float(30.5)
+float(30.5)
+float(30.5)
+float(30.5)
+-30.477035342861 at 1: float(-30.5)
+float(-30.5)
+float(-30.5)
+float(-30.5)
+708.58932576454 at 1: float(708.6)
+float(708.6)
+float(708.6)
+float(708.6)
+-708.58932576454 at 1: float(-708.6)
+float(-708.6)
+float(-708.6)
+float(-708.6)
+838.89777556104 at 1: float(838.9)
+float(838.9)
+float(838.9)
+float(838.9)
+-838.89777556104 at 1: float(-838.9)
+float(-838.9)
+float(-838.9)
+float(-838.9)
+279.78515497112 at 1: float(279.8)
+float(279.8)
+float(279.8)
+float(279.8)
+-279.78515497112 at 1: float(-279.8)
+float(-279.8)
+float(-279.8)
+float(-279.8)
+269.99375396697 at 1: float(270)
+float(270)
+float(270)
+float(270)
+-269.99375396697 at 1: float(-270)
+float(-270)
+float(-270)
+float(-270)
+619.04729770107 at 1: float(619)
+float(619)
+float(619)
+float(619)
+-619.04729770107 at 1: float(-619)
+float(-619)
+float(-619)
+float(-619)
+591.13129819506 at 1: float(591.1)
+float(591.1)
+float(591.1)
+float(591.1)
+-591.13129819506 at 1: float(-591.1)
+float(-591.1)
+float(-591.1)
+float(-591.1)
+274.25995572273 at 1: float(274.3)
+float(274.3)
+float(274.3)
+float(274.3)
+-274.25995572273 at 1: float(-274.3)
+float(-274.3)
+float(-274.3)
+float(-274.3)
+154.84196408074 at 1: float(154.8)
+float(154.8)
+float(154.8)
+float(154.8)
+-154.84196408074 at 1: float(-154.8)
+float(-154.8)
+float(-154.8)
+float(-154.8)
+362.67498563072 at 1: float(362.7)
+float(362.7)
+float(362.7)
+float(362.7)
+-362.67498563072 at 1: float(-362.7)
+float(-362.7)
+float(-362.7)
+float(-362.7)
+0.005 at 2: float(0.01)
+float(0)
+float(0)
+float(0.01)
+0.005 at 2: float(0.01)
+float(0.01)
+float(0.01)
+float(0.01)
+0.005 at 2: float(0)
+float(0)
+float(0)
+float(0)
+-0.005 at 2: float(-0.01)
+float(-0)
+float(-0)
+float(-0.01)
+0.015 at 2: float(0.02)
+float(0.01)
+float(0.02)
+float(0.01)
+0.015 at 2: float(0.02)
+float(0.02)
+float(0.02)
+float(0.02)
+0.015 at 2: float(0.01)
+float(0.01)
+float(0.01)
+float(0.01)
+-0.015 at 2: float(-0.02)
+float(-0.01)
+float(-0.02)
+float(-0.01)
+0.025 at 2: float(0.03)
+float(0.02)
+float(0.02)
+float(0.03)
+0.025 at 2: float(0.03)
+float(0.03)
+float(0.03)
+float(0.03)
+0.025 at 2: float(0.02)
+float(0.02)
+float(0.02)
+float(0.02)
+-0.025 at 2: float(-0.03)
+float(-0.02)
+float(-0.02)
+float(-0.03)
+0.035 at 2: float(0.04)
+float(0.03)
+float(0.04)
+float(0.03)
+0.035 at 2: float(0.04)
+float(0.04)
+float(0.04)
+float(0.04)
+0.035 at 2: float(0.03)
+float(0.03)
+float(0.03)
+float(0.03)
+-0.035 at 2: float(-0.04)
+float(-0.03)
+float(-0.04)
+float(-0.03)
+0.075 at 2: float(0.08)
+float(0.07)
+float(0.08)
+float(0.07)
+0.075 at 2: float(0.08)
+float(0.08)
+float(0.08)
+float(0.08)
+0.075 at 2: float(0.07)
+float(0.07)
+float(0.07)
+float(0.07)
+-0.075 at 2: float(-0.08)
+float(-0.07)
+float(-0.08)
+float(-0.07)
+0.125 at 2: float(0.13)
+float(0.12)
+float(0.12)
+float(0.13)
+0.125 at 2: float(0.13)
+float(0.13)
+float(0.13)
+float(0.13)
+0.125 at 2: float(0.12)
+float(0.12)
+float(0.12)
+float(0.12)
+-0.125 at 2: float(-0.13)
+float(-0.12)
+float(-0.12)
+float(-0.13)
+0.995 at 2: float(1)
+float(0.99)
+float(1)
+float(0.99)
+0.995 at 2: float(1)
+float(1)
+float(1)
+float(1)
+0.995 at 2: float(0.99)
+float(0.99)
+float(0.99)
+float(0.99)
+-0.995 at 2: float(-1)
+float(-0.99)
+float(-1)
+float(-0.99)
+1.235 at 2: float(1.24)
+float(1.23)
+float(1.24)
+float(1.23)
+1.235 at 2: float(1.24)
+float(1.24)
+float(1.24)
+float(1.24)
+1.235 at 2: float(1.23)
+float(1.23)
+float(1.23)
+float(1.23)
+-1.235 at 2: float(-1.24)
+float(-1.23)
+float(-1.24)
+float(-1.23)
+45.675 at 2: float(45.68)
+float(45.67)
+float(45.68)
+float(45.67)
+45.675 at 2: float(45.68)
+float(45.68)
+float(45.68)
+float(45.68)
+45.675 at 2: float(45.67)
+float(45.67)
+float(45.67)
+float(45.67)
+-45.675 at 2: float(-45.68)
+float(-45.67)
+float(-45.68)
+float(-45.67)
+890.125 at 2: float(890.13)
+float(890.12)
+float(890.12)
+float(890.13)
+890.125 at 2: float(890.13)
+float(890.13)
+float(890.13)
+float(890.13)
+890.125 at 2: float(890.12)
+float(890.12)
+float(890.12)
+float(890.12)
+-890.125 at 2: float(-890.13)
+float(-890.12)
+float(-890.12)
+float(-890.13)
+3141.595 at 2: float(3141.6)
+float(3141.59)
+float(3141.6)
+float(3141.59)
+3141.595 at 2: float(3141.6)
+float(3141.6)
+float(3141.6)
+float(3141.6)
+3141.595 at 2: float(3141.59)
+float(3141.59)
+float(3141.59)
+float(3141.59)
+-3141.595 at 2: float(-3141.6)
+float(-3141.59)
+float(-3141.6)
+float(-3141.59)
+233.5967424759 at 2: float(233.6)
+float(233.6)
+float(233.6)
+float(233.6)
+-233.5967424759 at 2: float(-233.6)
+float(-233.6)
+float(-233.6)
+float(-233.6)
+714.15272245901 at 2: float(714.15)
+float(714.15)
+float(714.15)
+float(714.15)
+-714.15272245901 at 2: float(-714.15)
+float(-714.15)
+float(-714.15)
+float(-714.15)
+550.1055245911 at 2: float(550.11)
+float(550.11)
+float(550.11)
+float(550.11)
+-550.1055245911 at 2: float(-550.11)
+float(-550.11)
+float(-550.11)
+float(-550.11)
+889.94717263452 at 2: float(889.95)
+float(889.95)
+float(889.95)
+float(889.95)
+-889.94717263452 at 2: float(-889.95)
+float(-889.95)
+float(-889.95)
+float(-889.95)
+819.77021729948 at 2: float(819.77)
+float(819.77)
+float(819.77)
+float(819.77)
+-819.77021729948 at 2: float(-819.77)
+float(-819.77)
+float(-819.77)
+float(-819.77)
+763.27049105035 at 2: float(763.27)
+float(763.27)
+float(763.27)
+float(763.27)
+-763.27049105035 at 2: float(-763.27)
+float(-763.27)
+float(-763.27)
+float(-763.27)
+390.87956264411 at 2: float(390.88)
+float(390.88)
+float(390.88)
+float(390.88)
+-390.87956264411 at 2: float(-390.88)
+float(-390.88)
+float(-390.88)
+float(-390.88)
+628.69657423447 at 2: float(628.7)
+float(628.7)
+float(628.7)
+float(628.7)
+-628.69657423447 at 2: float(-628.7)
+float(-628.7)
+float(-628.7)
+float(-628.7)
+997.15402197851 at 2: float(997.15)
+float(997.15)
+float(997.15)
+float(997.15)
+-997.15402197851 at 2: float(-997.15)
+float(-997.15)
+float(-997.15)
+float(-997.15)
+905.00004731194 at 2: float(905)
+float(905)
+float(905)
+float(905)
+-905.00004731194 at 2: float(-905)
+float(-905)
+float(-905)
+float(-905)
+262.30354155733 at 2: float(262.3)
+float(262.3)
+float(262.3)
+float(262.3)
+-262.30354155733 at 2: float(-262.3)
+float(-262.3)
+float(-262.3)
+float(-262.3)
+922.33106419386 at 2: float(922.33)
+float(922.33)
+float(922.33)
+float(922.33)
+-922.33106419386 at 2: float(-922.33)
+float(-922.33)
+float(-922.33)
+float(-922.33)
+1.005 at 2: float(1.01)
+float(1)
+float(1)
+float(1.01)
+1.005 at 2: float(1.01)
+float(1.01)
+float(1.01)
+float(1.01)
+1.005 at 2: float(1)
+float(1)
+float(1)
+float(1)
+-1.005 at 2: float(-1.01)
+float(-1)
+float(-1)
+float(-1.01)
+0.285 at 2: float(0.29)
+float(0.28)
+float(0.28)
+float(0.29)
+0.285 at 2: float(0.29)
+float(0.29)
+float(0.29)
+float(0.29)
+0.285 at 2: float(0.28)
+float(0.28)
+float(0.28)
+float(0.28)
+-0.285 at 2: float(-0.29)
+float(-0.28)
+float(-0.28)
+float(-0.29)
+2.675 at 2: float(2.68)
+float(2.67)
+float(2.68)
+float(2.67)
+2.675 at 2: float(2.68)
+float(2.68)
+float(2.68)
+float(2.68)
+2.675 at 2: float(2.67)
+float(2.67)
+float(2.67)
+float(2.67)
+-2.675 at 2: float(-2.68)
+float(-2.67)
+float(-2.68)
+float(-2.67)
+5.015 at 2: float(5.02)
+float(5.01)
+float(5.02)
+float(5.01)
+5.015 at 2: float(5.02)
+float(5.02)
+float(5.02)
+float(5.02)
+5.015 at 2: float(5.01)
+float(5.01)
+float(5.01)
+float(5.01)
+-5.015 at 2: float(-5.02)
+float(-5.01)
+float(-5.02)
+float(-5.01)
+1.005 at 2: float(1)
+float(1)
+float(1)
+float(1)
+1.005 at 2: float(1)
+float(1)
+float(1)
+float(1)
+1.005 at 2: float(1)
+float(1)
+float(1)
+float(1)
+-1.005 at 2: float(-1)
+float(-1)
+float(-1)
+float(-1)
+0.0005 at 3: float(0.001)
+float(0)
+float(0)
+float(0.001)
+0.0005 at 3: float(0.001)
+float(0.001)
+float(0.001)
+float(0.001)
+0.0005 at 3: float(0)
+float(0)
+float(0)
+float(0)
+-0.0005 at 3: float(-0.001)
+float(-0)
+float(-0)
+float(-0.001)
+0.0015 at 3: float(0.002)
+float(0.001)
+float(0.002)
+float(0.001)
+0.0015 at 3: float(0.002)
+float(0.002)
+float(0.002)
+float(0.002)
+0.0015 at 3: float(0.001)
+float(0.001)
+float(0.001)
+float(0.001)
+-0.0015 at 3: float(-0.002)
+float(-0.001)
+float(-0.002)
+float(-0.001)
+0.0025 at 3: float(0.003)
+float(0.002)
+float(0.002)
+float(0.003)
+0.0025 at 3: float(0.003)
+float(0.003)
+float(0.003)
+float(0.003)
+0.0025 at 3: float(0.002)
+float(0.002)
+float(0.002)
+float(0.002)
+-0.0025 at 3: float(-0.003)
+float(-0.002)
+float(-0.002)
+float(-0.003)
+0.0035 at 3: float(0.004)
+float(0.003)
+float(0.004)
+float(0.003)
+0.0035 at 3: float(0.004)
+float(0.004)
+float(0.004)
+float(0.004)
+0.0035 at 3: float(0.003)
+float(0.003)
+float(0.003)
+float(0.003)
+-0.0035 at 3: float(-0.004)
+float(-0.003)
+float(-0.004)
+float(-0.003)
+0.0075 at 3: float(0.008)
+float(0.007)
+float(0.008)
+float(0.007)
+0.0075 at 3: float(0.008)
+float(0.008)
+float(0.008)
+float(0.008)
+0.0075 at 3: float(0.007)
+float(0.007)
+float(0.007)
+float(0.007)
+-0.0075 at 3: float(-0.008)
+float(-0.007)
+float(-0.008)
+float(-0.007)
+0.0125 at 3: float(0.013)
+float(0.012)
+float(0.012)
+float(0.013)
+0.0125 at 3: float(0.013)
+float(0.013)
+float(0.013)
+float(0.013)
+0.0125 at 3: float(0.012)
+float(0.012)
+float(0.012)
+float(0.012)
+-0.0125 at 3: float(-0.013)
+float(-0.012)
+float(-0.012)
+float(-0.013)
+0.0995 at 3: float(0.1)
+float(0.099)
+float(0.1)
+float(0.099)
+0.0995 at 3: float(0.1)
+float(0.1)
+float(0.1)
+float(0.1)
+0.0995 at 3: float(0.099)
+float(0.099)
+float(0.099)
+float(0.099)
+-0.0995 at 3: float(-0.1)
+float(-0.099)
+float(-0.1)
+float(-0.099)
+0.1235 at 3: float(0.124)
+float(0.123)
+float(0.124)
+float(0.123)
+0.1235 at 3: float(0.124)
+float(0.124)
+float(0.124)
+float(0.124)
+0.1235 at 3: float(0.123)
+float(0.123)
+float(0.123)
+float(0.123)
+-0.1235 at 3: float(-0.124)
+float(-0.123)
+float(-0.124)
+float(-0.123)
+4.5675 at 3: float(4.568)
+float(4.567)
+float(4.568)
+float(4.567)
+4.5675 at 3: float(4.568)
+float(4.568)
+float(4.568)
+float(4.568)
+4.5675 at 3: float(4.567)
+float(4.567)
+float(4.567)
+float(4.567)
+-4.5675 at 3: float(-4.568)
+float(-4.567)
+float(-4.568)
+float(-4.567)
+89.0125 at 3: float(89.013)
+float(89.012)
+float(89.012)
+float(89.013)
+89.0125 at 3: float(89.013)
+float(89.013)
+float(89.013)
+float(89.013)
+89.0125 at 3: float(89.012)
+float(89.012)
+float(89.012)
+float(89.012)
+-89.0125 at 3: float(-89.013)
+float(-89.012)
+float(-89.012)
+float(-89.013)
+314.1595 at 3: float(314.16)
+float(314.159)
+float(314.16)
+float(314.159)
+314.1595 at 3: float(314.16)
+float(314.16)
+float(314.16)
+float(314.16)
+314.1595 at 3: float(314.159)
+float(314.159)
+float(314.159)
+float(314.159)
+-314.1595 at 3: float(-314.16)
+float(-314.159)
+float(-314.16)
+float(-314.159)
+956.27483015791 at 3: float(956.275)
+float(956.275)
+float(956.275)
+float(956.275)
+-956.27483015791 at 3: float(-956.275)
+float(-956.275)
+float(-956.275)
+float(-956.275)
+501.25315704449 at 3: float(501.253)
+float(501.253)
+float(501.253)
+float(501.253)
+-501.25315704449 at 3: float(-501.253)
+float(-501.253)
+float(-501.253)
+float(-501.253)
+660.6131675232 at 3: float(660.613)
+float(660.613)
+float(660.613)
+float(660.613)
+-660.6131675232 at 3: float(-660.613)
+float(-660.613)
+float(-660.613)
+float(-660.613)
+423.38988560764 at 3: float(423.39)
+float(423.39)
+float(423.39)
+float(423.39)
+-423.38988560764 at 3: float(-423.39)
+float(-423.39)
+float(-423.39)
+float(-423.39)
+10.004859646387 at 3: float(10.005)
+float(10.005)
+float(10.005)
+float(10.005)
+-10.004859646387 at 3: float(-10.005)
+float(-10.005)
+float(-10.005)
+float(-10.005)
+434.95427712914 at 3: float(434.954)
+float(434.954)
+float(434.954)
+float(434.954)
+-434.95427712914 at 3: float(-434.954)
+float(-434.954)
+float(-434.954)
+float(-434.954)
+33.408148503282 at 3: float(33.408)
+float(33.408)
+float(33.408)
+float(33.408)
+-33.408148503282 at 3: float(-33.408)
+float(-33.408)
+float(-33.408)
+float(-33.408)
+421.6584930432 at 3: float(421.658)
+float(421.658)
+float(421.658)
+float(421.658)
+-421.6584930432 at 3: float(-421.658)
+float(-421.658)
+float(-421.658)
+float(-421.658)
+887.81230227155 at 3: float(887.812)
+float(887.812)
+float(887.812)
+float(887.812)
+-887.81230227155 at 3: float(-887.812)
+float(-887.812)
+float(-887.812)
+float(-887.812)
+798.28043588865 at 3: float(798.28)
+float(798.28)
+float(798.28)
+float(798.28)
+-798.28043588865 at 3: float(-798.28)
+float(-798.28)
+float(-798.28)
+float(-798.28)
+466.49908976087 at 3: float(466.499)
+float(466.499)
+float(466.499)
+float(466.499)
+-466.49908976087 at 3: float(-466.499)
+float(-466.499)
+float(-466.499)
+float(-466.499)
+952.16334488839 at 3: float(952.163)
+float(952.163)
+float(952.163)
+float(952.163)
+-952.16334488839 at 3: float(-952.163)
+float(-952.163)
+float(-952.163)
+float(-952.163)
+5.0E-5 at 4: float(0.0001)
+float(0)
+float(0)
+float(0.0001)
+5.0E-5 at 4: float(0.0001)
+float(0.0001)
+float(0.0001)
+float(0.0001)
+5.0E-5 at 4: float(0)
+float(0)
+float(0)
+float(0)
+-5.0E-5 at 4: float(-0.0001)
+float(-0)
+float(-0)
+float(-0.0001)
+0.00015 at 4: float(0.0002)
+float(0.0001)
+float(0.0002)
+float(0.0001)
+0.00015 at 4: float(0.0002)
+float(0.0002)
+float(0.0002)
+float(0.0002)
+0.00015 at 4: float(0.0001)
+float(0.0001)
+float(0.0001)
+float(0.0001)
+-0.00015 at 4: float(-0.0002)
+float(-0.0001)
+float(-0.0002)
+float(-0.0001)
+0.00025 at 4: float(0.0003)
+float(0.0002)
+float(0.0002)
+float(0.0003)
+0.00025 at 4: float(0.0003)
+float(0.0003)
+float(0.0003)
+float(0.0003)
+0.00025 at 4: float(0.0002)
+float(0.0002)
+float(0.0002)
+float(0.0002)
+-0.00025 at 4: float(-0.0003)
+float(-0.0002)
+float(-0.0002)
+float(-0.0003)
+0.00035 at 4: float(0.0004)
+float(0.0003)
+float(0.0004)
+float(0.0003)
+0.00035 at 4: float(0.0004)
+float(0.0004)
+float(0.0004)
+float(0.0004)
+0.00035 at 4: float(0.0003)
+float(0.0003)
+float(0.0003)
+float(0.0003)
+-0.00035 at 4: float(-0.0004)
+float(-0.0003)
+float(-0.0004)
+float(-0.0003)
+0.00075 at 4: float(0.0008)
+float(0.0007)
+float(0.0008)
+float(0.0007)
+0.00075 at 4: float(0.0008)
+float(0.0008)
+float(0.0008)
+float(0.0008)
+0.00075 at 4: float(0.0007)
+float(0.0007)
+float(0.0007)
+float(0.0007)
+-0.00075 at 4: float(-0.0008)
+float(-0.0007)
+float(-0.0008)
+float(-0.0007)
+0.00125 at 4: float(0.0013)
+float(0.0012)
+float(0.0012)
+float(0.0013)
+0.00125 at 4: float(0.0013)
+float(0.0013)
+float(0.0013)
+float(0.0013)
+0.00125 at 4: float(0.0012)
+float(0.0012)
+float(0.0012)
+float(0.0012)
+-0.00125 at 4: float(-0.0013)
+float(-0.0012)
+float(-0.0012)
+float(-0.0013)
+0.00995 at 4: float(0.01)
+float(0.0099)
+float(0.01)
+float(0.0099)
+0.00995 at 4: float(0.01)
+float(0.01)
+float(0.01)
+float(0.01)
+0.00995 at 4: float(0.0099)
+float(0.0099)
+float(0.0099)
+float(0.0099)
+-0.00995 at 4: float(-0.01)
+float(-0.0099)
+float(-0.01)
+float(-0.0099)
+0.01235 at 4: float(0.0124)
+float(0.0123)
+float(0.0124)
+float(0.0123)
+0.01235 at 4: float(0.0124)
+float(0.0124)
+float(0.0124)
+float(0.0124)
+0.01235 at 4: float(0.0123)
+float(0.0123)
+float(0.0123)
+float(0.0123)
+-0.01235 at 4: float(-0.0124)
+float(-0.0123)
+float(-0.0124)
+float(-0.0123)
+0.45675 at 4: float(0.4568)
+float(0.4567)
+float(0.4568)
+float(0.4567)
+0.45675 at 4: float(0.4568)
+float(0.4568)
+float(0.4568)
+float(0.4568)
+0.45675 at 4: float(0.4567)
+float(0.4567)
+float(0.4567)
+float(0.4567)
+-0.45675 at 4: float(-0.4568)
+float(-0.4567)
+float(-0.4568)
+float(-0.4567)
+8.90125 at 4: float(8.9013)
+float(8.9012)
+float(8.9012)
+float(8.9013)
+8.90125 at 4: float(8.9013)
+float(8.9013)
+float(8.9013)
+float(8.9013)
+8.90125 at 4: float(8.9012)
+float(8.9012)
+float(8.9012)
+float(8.9012)
+-8.90125 at 4: float(-8.9013)
+float(-8.9012)
+float(-8.9012)
+float(-8.9013)
+31.41595 at 4: float(31.416)
+float(31.4159)
+float(31.416)
+float(31.4159)
+31.41595 at 4: float(31.416)
+float(31.416)
+float(31.416)
+float(31.416)
+31.41595 at 4: float(31.4159)
+float(31.4159)
+float(31.4159)
+float(31.4159)
+-31.41595 at 4: float(-31.416)
+float(-31.4159)
+float(-31.416)
+float(-31.4159)
+595.5886927249 at 4: float(595.5887)
+float(595.5887)
+float(595.5887)
+float(595.5887)
+-595.5886927249 at 4: float(-595.5887)
+float(-595.5887)
+float(-595.5887)
+float(-595.5887)
+669.28882296353 at 4: float(669.2888)
+float(669.2888)
+float(669.2888)
+float(669.2888)
+-669.28882296353 at 4: float(-669.2888)
+float(-669.2888)
+float(-669.2888)
+float(-669.2888)
+828.10153698891 at 4: float(828.1015)
+float(828.1015)
+float(828.1015)
+float(828.1015)
+-828.10153698891 at 4: float(-828.1015)
+float(-828.1015)
+float(-828.1015)
+float(-828.1015)
+334.71485796681 at 4: float(334.7149)
+float(334.7149)
+float(334.7149)
+float(334.7149)
+-334.71485796681 at 4: float(-334.7149)
+float(-334.7149)
+float(-334.7149)
+float(-334.7149)
+403.98316212165 at 4: float(403.9832)
+float(403.9832)
+float(403.9832)
+float(403.9832)
+-403.98316212165 at 4: float(-403.9832)
+float(-403.9832)
+float(-403.9832)
+float(-403.9832)
+128.93211810367 at 4: float(128.9321)
+float(128.9321)
+float(128.9321)
+float(128.9321)
+-128.93211810367 at 4: float(-128.9321)
+float(-128.9321)
+float(-128.9321)
+float(-128.9321)
+323.03238533118 at 4: float(323.0324)
+float(323.0324)
+float(323.0324)
+float(323.0324)
+-323.03238533118 at 4: float(-323.0324)
+float(-323.0324)
+float(-323.0324)
+float(-323.0324)
+466.34371887064 at 4: float(466.3437)
+float(466.3437)
+float(466.3437)
+float(466.3437)
+-466.34371887064 at 4: float(-466.3437)
+float(-466.3437)
+float(-466.3437)
+float(-466.3437)
+276.62892845804 at 4: float(276.6289)
+float(276.6289)
+float(276.6289)
+float(276.6289)
+-276.62892845804 at 4: float(-276.6289)
+float(-276.6289)
+float(-276.6289)
+float(-276.6289)
+195.8470677766 at 4: float(195.8471)
+float(195.8471)
+float(195.8471)
+float(195.8471)
+-195.8470677766 at 4: float(-195.8471)
+float(-195.8471)
+float(-195.8471)
+float(-195.8471)
+526.24062208144 at 4: float(526.2406)
+float(526.2406)
+float(526.2406)
+float(526.2406)
+-526.24062208144 at 4: float(-526.2406)
+float(-526.2406)
+float(-526.2406)
+float(-526.2406)
+825.95459971172 at 4: float(825.9546)
+float(825.9546)
+float(825.9546)
+float(825.9546)
+-825.95459971172 at 4: float(-825.9546)
+float(-825.9546)
+float(-825.9546)
+float(-825.9546)
+5.0E-6 at 5: float(1.0E-5)
+float(0)
+float(0)
+float(1.0E-5)
+5.0E-6 at 5: float(1.0E-5)
+float(1.0E-5)
+float(1.0E-5)
+float(1.0E-5)
+5.0E-6 at 5: float(0)
+float(0)
+float(0)
+float(0)
+-5.0E-6 at 5: float(-1.0E-5)
+float(-0)
+float(-0)
+float(-1.0E-5)
+1.5E-5 at 5: float(2.0E-5)
+float(1.0E-5)
+float(2.0E-5)
+float(1.0E-5)
+1.5E-5 at 5: float(2.0E-5)
+float(2.0E-5)
+float(2.0E-5)
+float(2.0E-5)
+1.5E-5 at 5: float(1.0E-5)
+float(1.0E-5)
+float(1.0E-5)
+float(1.0E-5)
+-1.5E-5 at 5: float(-2.0E-5)
+float(-1.0E-5)
+float(-2.0E-5)
+float(-1.0E-5)
+2.5E-5 at 5: float(3.0E-5)
+float(2.0E-5)
+float(2.0E-5)
+float(3.0E-5)
+2.5E-5 at 5: float(3.0E-5)
+float(3.0E-5)
+float(3.0E-5)
+float(3.0E-5)
+2.5E-5 at 5: float(2.0E-5)
+float(2.0E-5)
+float(2.0E-5)
+float(2.0E-5)
+-2.5E-5 at 5: float(-3.0E-5)
+float(-2.0E-5)
+float(-2.0E-5)
+float(-3.0E-5)
+3.5E-5 at 5: float(4.0E-5)
+float(3.0E-5)
+float(4.0E-5)
+float(3.0E-5)
+3.5E-5 at 5: float(4.0E-5)
+float(4.0E-5)
+float(4.0E-5)
+float(4.0E-5)
+3.5E-5 at 5: float(3.0E-5)
+float(3.0E-5)
+float(3.0E-5)
+float(3.0E-5)
+-3.5E-5 at 5: float(-4.0E-5)
+float(-3.0E-5)
+float(-4.0E-5)
+float(-3.0E-5)
+7.5E-5 at 5: float(8.0E-5)
+float(7.0E-5)
+float(8.0E-5)
+float(7.0E-5)
+7.5E-5 at 5: float(8.0E-5)
+float(8.0E-5)
+float(8.0E-5)
+float(8.0E-5)
+7.5E-5 at 5: float(7.0E-5)
+float(7.0E-5)
+float(7.0E-5)
+float(7.0E-5)
+-7.5E-5 at 5: float(-8.0E-5)
+float(-7.0E-5)
+float(-8.0E-5)
+float(-7.0E-5)
+0.000125 at 5: float(0.00013)
+float(0.00012)
+float(0.00012)
+float(0.00013)
+0.000125 at 5: float(0.00013)
+float(0.00013)
+float(0.00013)
+float(0.00013)
+0.000125 at 5: float(0.00012)
+float(0.00012)
+float(0.00012)
+float(0.00012)
+-0.000125 at 5: float(-0.00013)
+float(-0.00012)
+float(-0.00012)
+float(-0.00013)
+0.000995 at 5: float(0.001)
+float(0.00099)
+float(0.001)
+float(0.00099)
+0.000995 at 5: float(0.001)
+float(0.001)
+float(0.001)
+float(0.001)
+0.000995 at 5: float(0.00099)
+float(0.00099)
+float(0.00099)
+float(0.00099)
+-0.000995 at 5: float(-0.001)
+float(-0.00099)
+float(-0.001)
+float(-0.00099)
+0.001235 at 5: float(0.00124)
+float(0.00123)
+float(0.00124)
+float(0.00123)
+0.001235 at 5: float(0.00124)
+float(0.00124)
+float(0.00124)
+float(0.00124)
+0.001235 at 5: float(0.00123)
+float(0.00123)
+float(0.00123)
+float(0.00123)
+-0.001235 at 5: float(-0.00124)
+float(-0.00123)
+float(-0.00124)
+float(-0.00123)
+0.045675 at 5: float(0.04568)
+float(0.04567)
+float(0.04568)
+float(0.04567)
+0.045675 at 5: float(0.04568)
+float(0.04568)
+float(0.04568)
+float(0.04568)
+0.045675 at 5: float(0.04567)
+float(0.04567)
+float(0.04567)
+float(0.04567)
+-0.045675 at 5: float(-0.04568)
+float(-0.04567)
+float(-0.04568)
+float(-0.04567)
+0.890125 at 5: float(0.89013)
+float(0.89012)
+float(0.89012)
+float(0.89013)
+0.890125 at 5: float(0.89013)
+float(0.89013)
+float(0.89013)
+float(0.89013)
+0.890125 at 5: float(0.89012)
+float(0.89012)
+float(0.89012)
+float(0.89012)
+-0.890125 at 5: float(-0.89013)
+float(-0.89012)
+float(-0.89012)
+float(-0.89013)
+3.141595 at 5: float(3.1416)
+float(3.14159)
+float(3.1416)
+float(3.14159)
+3.141595 at 5: float(3.1416)
+float(3.1416)
+float(3.1416)
+float(3.1416)
+3.141595 at 5: float(3.14159)
+float(3.14159)
+float(3.14159)
+float(3.14159)
+-3.141595 at 5: float(-3.1416)
+float(-3.14159)
+float(-3.1416)
+float(-3.14159)
+569.50739634739 at 5: float(569.5074)
+float(569.5074)
+float(569.5074)
+float(569.5074)
+-569.50739634739 at 5: float(-569.5074)
+float(-569.5074)
+float(-569.5074)
+float(-569.5074)
+581.34773424521 at 5: float(581.34773)
+float(581.34773)
+float(581.34773)
+float(581.34773)
+-581.34773424521 at 5: float(-581.34773)
+float(-581.34773)
+float(-581.34773)
+float(-581.34773)
+120.16867113491 at 5: float(120.16867)
+float(120.16867)
+float(120.16867)
+float(120.16867)
+-120.16867113491 at 5: float(-120.16867)
+float(-120.16867)
+float(-120.16867)
+float(-120.16867)
+964.47144233007 at 5: float(964.47144)
+float(964.47144)
+float(964.47144)
+float(964.47144)
+-964.47144233007 at 5: float(-964.47144)
+float(-964.47144)
+float(-964.47144)
+float(-964.47144)
+588.43295597027 at 5: float(588.43296)
+float(588.43296)
+float(588.43296)
+float(588.43296)
+-588.43295597027 at 5: float(-588.43296)
+float(-588.43296)
+float(-588.43296)
+float(-588.43296)
+435.10851968985 at 5: float(435.10852)
+float(435.10852)
+float(435.10852)
+float(435.10852)
+-435.10851968985 at 5: float(-435.10852)
+float(-435.10852)
+float(-435.10852)
+float(-435.10852)
+55.365282764998 at 5: float(55.36528)
+float(55.36528)
+float(55.36528)
+float(55.36528)
+-55.365282764998 at 5: float(-55.36528)
+float(-55.36528)
+float(-55.36528)
+float(-55.36528)
+940.2406233787 at 5: float(940.24062)
+float(940.24062)
+float(940.24062)
+float(940.24062)
+-940.2406233787 at 5: float(-940.24062)
+float(-940.24062)
+float(-940.24062)
+float(-940.24062)
+662.97708088478 at 5: float(662.97708)
+float(662.97708)
+float(662.97708)
+float(662.97708)
+-662.97708088478 at 5: float(-662.97708)
+float(-662.97708)
+float(-662.97708)
+float(-662.97708)
+893.9989739952 at 5: float(893.99897)
+float(893.99897)
+float(893.99897)
+float(893.99897)
+-893.9989739952 at 5: float(-893.99897)
+float(-893.99897)
+float(-893.99897)
+float(-893.99897)
+823.78874110214 at 5: float(823.78874)
+float(823.78874)
+float(823.78874)
+float(823.78874)
+-823.78874110214 at 5: float(-823.78874)
+float(-823.78874)
+float(-823.78874)
+float(-823.78874)
+920.60053357508 at 5: float(920.60053)
+float(920.60053)
+float(920.60053)
+float(920.60053)
+-920.60053357508 at 5: float(-920.60053)
+float(-920.60053)
+float(-920.60053)
+float(-920.60053)
+5.0E-7 at 6: float(1.0E-6)
+float(0)
+float(0)
+float(1.0E-6)
+5.0E-7 at 6: float(1.0E-6)
+float(1.0E-6)
+float(1.0E-6)
+float(1.0E-6)
+5.0E-7 at 6: float(0)
+float(0)
+float(0)
+float(0)
+-5.0E-7 at 6: float(-1.0E-6)
+float(-0)
+float(-0)
+float(-1.0E-6)
+1.5E-6 at 6: float(2.0E-6)
+float(1.0E-6)
+float(2.0E-6)
+float(1.0E-6)
+1.5E-6 at 6: float(2.0E-6)
+float(2.0E-6)
+float(2.0E-6)
+float(2.0E-6)
+1.5E-6 at 6: float(1.0E-6)
+float(1.0E-6)
+float(1.0E-6)
+float(1.0E-6)
+-1.5E-6 at 6: float(-2.0E-6)
+float(-1.0E-6)
+float(-2.0E-6)
+float(-1.0E-6)
+2.5E-6 at 6: float(3.0E-6)
+float(2.0E-6)
+float(2.0E-6)
+float(3.0E-6)
+2.5E-6 at 6: float(3.0E-6)
+float(3.0E-6)
+float(3.0E-6)
+float(3.0E-6)
+2.5E-6 at 6: float(2.0E-6)
+float(2.0E-6)
+float(2.0E-6)
+float(2.0E-6)
+-2.5E-6 at 6: float(-3.0E-6)
+float(-2.0E-6)
+float(-2.0E-6)
+float(-3.0E-6)
+3.5E-6 at 6: float(4.0E-6)
+float(3.0E-6)
+float(4.0E-6)
+float(3.0E-6)
+3.5E-6 at 6: float(4.0E-6)
+float(4.0E-6)
+float(4.0E-6)
+float(4.0E-6)
+3.5E-6 at 6: float(3.0E-6)
+float(3.0E-6)
+float(3.0E-6)
+float(3.0E-6)
+-3.5E-6 at 6: float(-4.0E-6)
+float(-3.0E-6)
+float(-4.0E-6)
+float(-3.0E-6)
+7.5E-6 at 6: float(8.0E-6)
+float(7.0E-6)
+float(8.0E-6)
+float(7.0E-6)
+7.5E-6 at 6: float(8.0E-6)
+float(8.0E-6)
+float(8.0E-6)
+float(8.0E-6)
+7.5E-6 at 6: float(7.0E-6)
+float(7.0E-6)
+float(7.0E-6)
+float(7.0E-6)
+-7.5E-6 at 6: float(-8.0E-6)
+float(-7.0E-6)
+float(-8.0E-6)
+float(-7.0E-6)
+1.25E-5 at 6: float(1.3E-5)
+float(1.2E-5)
+float(1.2E-5)
+float(1.3E-5)
+1.25E-5 at 6: float(1.3E-5)
+float(1.3E-5)
+float(1.3E-5)
+float(1.3E-5)
+1.25E-5 at 6: float(1.2E-5)
+float(1.2E-5)
+float(1.2E-5)
+float(1.2E-5)
+-1.25E-5 at 6: float(-1.3E-5)
+float(-1.2E-5)
+float(-1.2E-5)
+float(-1.3E-5)
+9.95E-5 at 6: float(0.0001)
+float(9.9E-5)
+float(0.0001)
+float(9.9E-5)
+9.95E-5 at 6: float(0.0001)
+float(0.0001)
+float(0.0001)
+float(0.0001)
+9.95E-5 at 6: float(9.9E-5)
+float(9.9E-5)
+float(9.9E-5)
+float(9.9E-5)
+-9.95E-5 at 6: float(-0.0001)
+float(-9.9E-5)
+float(-0.0001)
+float(-9.9E-5)
+0.0001235 at 6: float(0.000124)
+float(0.000123)
+float(0.000124)
+float(0.000123)
+0.0001235 at 6: float(0.000124)
+float(0.000124)
+float(0.000124)
+float(0.000124)
+0.0001235 at 6: float(0.000123)
+float(0.000123)
+float(0.000123)
+float(0.000123)
+-0.0001235 at 6: float(-0.000124)
+float(-0.000123)
+float(-0.000124)
+float(-0.000123)
+0.0045675 at 6: float(0.004568)
+float(0.004567)
+float(0.004568)
+float(0.004567)
+0.0045675 at 6: float(0.004568)
+float(0.004568)
+float(0.004568)
+float(0.004568)
+0.0045675 at 6: float(0.004567)
+float(0.004567)
+float(0.004567)
+float(0.004567)
+-0.0045675 at 6: float(-0.004568)
+float(-0.004567)
+float(-0.004568)
+float(-0.004567)
+0.0890125 at 6: float(0.089013)
+float(0.089012)
+float(0.089012)
+float(0.089013)
+0.0890125 at 6: float(0.089013)
+float(0.089013)
+float(0.089013)
+float(0.089013)
+0.0890125 at 6: float(0.089012)
+float(0.089012)
+float(0.089012)
+float(0.089012)
+-0.0890125 at 6: float(-0.089013)
+float(-0.089012)
+float(-0.089012)
+float(-0.089013)
+0.3141595 at 6: float(0.31416)
+float(0.314159)
+float(0.31416)
+float(0.314159)
+0.3141595 at 6: float(0.31416)
+float(0.31416)
+float(0.31416)
+float(0.31416)
+0.3141595 at 6: float(0.314159)
+float(0.314159)
+float(0.314159)
+float(0.314159)
+-0.3141595 at 6: float(-0.31416)
+float(-0.314159)
+float(-0.31416)
+float(-0.314159)
+341.87693458697 at 6: float(341.876935)
+float(341.876935)
+float(341.876935)
+float(341.876935)
+-341.87693458697 at 6: float(-341.876935)
+float(-341.876935)
+float(-341.876935)
+float(-341.876935)
+977.58743013569 at 6: float(977.58743)
+float(977.58743)
+float(977.58743)
+float(977.58743)
+-977.58743013569 at 6: float(-977.58743)
+float(-977.58743)
+float(-977.58743)
+float(-977.58743)
+626.09959555743 at 6: float(626.099596)
+float(626.099596)
+float(626.099596)
+float(626.099596)
+-626.09959555743 at 6: float(-626.099596)
+float(-626.099596)
+float(-626.099596)
+float(-626.099596)
+666.6957959081 at 6: float(666.695796)
+float(666.695796)
+float(666.695796)
+float(666.695796)
+-666.6957959081 at 6: float(-666.695796)
+float(-666.695796)
+float(-666.695796)
+float(-666.695796)
+525.4877441163 at 6: float(525.487744)
+float(525.487744)
+float(525.487744)
+float(525.487744)
+-525.4877441163 at 6: float(-525.487744)
+float(-525.487744)
+float(-525.487744)
+float(-525.487744)
+628.56690484213 at 6: float(628.566905)
+float(628.566905)
+float(628.566905)
+float(628.566905)
+-628.56690484213 at 6: float(-628.566905)
+float(-628.566905)
+float(-628.566905)
+float(-628.566905)
+232.0349012801 at 6: float(232.034901)
+float(232.034901)
+float(232.034901)
+float(232.034901)
+-232.0349012801 at 6: float(-232.034901)
+float(-232.034901)
+float(-232.034901)
+float(-232.034901)
+553.57560561523 at 6: float(553.575606)
+float(553.575606)
+float(553.575606)
+float(553.575606)
+-553.57560561523 at 6: float(-553.575606)
+float(-553.575606)
+float(-553.575606)
+float(-553.575606)
+957.38029390339 at 6: float(957.380294)
+float(957.380294)
+float(957.380294)
+float(957.380294)
+-957.38029390339 at 6: float(-957.380294)
+float(-957.380294)
+float(-957.380294)
+float(-957.380294)
+387.92406457626 at 6: float(387.924065)
+float(387.924065)
+float(387.924065)
+float(387.924065)
+-387.92406457626 at 6: float(-387.924065)
+float(-387.924065)
+float(-387.924065)
+float(-387.924065)
+443.42192717894 at 6: float(443.421927)
+float(443.421927)
+float(443.421927)
+float(443.421927)
+-443.42192717894 at 6: float(-443.421927)
+float(-443.421927)
+float(-443.421927)
+float(-443.421927)
+452.93594946524 at 6: float(452.935949)
+float(452.935949)
+float(452.935949)
+float(452.935949)
+-452.93594946524 at 6: float(-452.935949)
+float(-452.935949)
+float(-452.935949)
+float(-452.935949)
+5.0E-8 at 7: float(1.0E-7)
+float(0)
+float(0)
+float(1.0E-7)
+5.0E-8 at 7: float(1.0E-7)
+float(1.0E-7)
+float(1.0E-7)
+float(1.0E-7)
+5.0E-8 at 7: float(0)
+float(0)
+float(0)
+float(0)
+-5.0E-8 at 7: float(-1.0E-7)
+float(-0)
+float(-0)
+float(-1.0E-7)
+1.5E-7 at 7: float(2.0E-7)
+float(1.0E-7)
+float(2.0E-7)
+float(1.0E-7)
+1.5E-7 at 7: float(2.0E-7)
+float(2.0E-7)
+float(2.0E-7)
+float(2.0E-7)
+1.5E-7 at 7: float(1.0E-7)
+float(1.0E-7)
+float(1.0E-7)
+float(1.0E-7)
+-1.5E-7 at 7: float(-2.0E-7)
+float(-1.0E-7)
+float(-2.0E-7)
+float(-1.0E-7)
+2.5E-7 at 7: float(3.0E-7)
+float(2.0E-7)
+float(2.0E-7)
+float(3.0E-7)
+2.5E-7 at 7: float(3.0E-7)
+float(3.0E-7)
+float(3.0E-7)
+float(3.0E-7)
+2.5E-7 at 7: float(2.0E-7)
+float(2.0E-7)
+float(2.0E-7)
+float(2.0E-7)
+-2.5E-7 at 7: float(-3.0E-7)
+float(-2.0E-7)
+float(-2.0E-7)
+float(-3.0E-7)
+3.5E-7 at 7: float(4.0E-7)
+float(3.0E-7)
+float(4.0E-7)
+float(3.0E-7)
+3.5E-7 at 7: float(4.0E-7)
+float(4.0E-7)
+float(4.0E-7)
+float(4.0E-7)
+3.5E-7 at 7: float(3.0E-7)
+float(3.0E-7)
+float(3.0E-7)
+float(3.0E-7)
+-3.5E-7 at 7: float(-4.0E-7)
+float(-3.0E-7)
+float(-4.0E-7)
+float(-3.0E-7)
+7.5E-7 at 7: float(8.0E-7)
+float(7.0E-7)
+float(8.0E-7)
+float(7.0E-7)
+7.5E-7 at 7: float(8.0E-7)
+float(8.0E-7)
+float(8.0E-7)
+float(8.0E-7)
+7.5E-7 at 7: float(7.0E-7)
+float(7.0E-7)
+float(7.0E-7)
+float(7.0E-7)
+-7.5E-7 at 7: float(-8.0E-7)
+float(-7.0E-7)
+float(-8.0E-7)
+float(-7.0E-7)
+1.25E-6 at 7: float(1.3E-6)
+float(1.2E-6)
+float(1.2E-6)
+float(1.3E-6)
+1.25E-6 at 7: float(1.3E-6)
+float(1.3E-6)
+float(1.3E-6)
+float(1.3E-6)
+1.25E-6 at 7: float(1.2E-6)
+float(1.2E-6)
+float(1.2E-6)
+float(1.2E-6)
+-1.25E-6 at 7: float(-1.3E-6)
+float(-1.2E-6)
+float(-1.2E-6)
+float(-1.3E-6)
+9.95E-6 at 7: float(1.0E-5)
+float(9.9E-6)
+float(1.0E-5)
+float(9.9E-6)
+9.95E-6 at 7: float(1.0E-5)
+float(1.0E-5)
+float(1.0E-5)
+float(1.0E-5)
+9.95E-6 at 7: float(9.9E-6)
+float(9.9E-6)
+float(9.9E-6)
+float(9.9E-6)
+-9.95E-6 at 7: float(-1.0E-5)
+float(-9.9E-6)
+float(-1.0E-5)
+float(-9.9E-6)
+1.235E-5 at 7: float(1.24E-5)
+float(1.23E-5)
+float(1.24E-5)
+float(1.23E-5)
+1.235E-5 at 7: float(1.24E-5)
+float(1.24E-5)
+float(1.24E-5)
+float(1.24E-5)
+1.235E-5 at 7: float(1.23E-5)
+float(1.23E-5)
+float(1.23E-5)
+float(1.23E-5)
+-1.235E-5 at 7: float(-1.24E-5)
+float(-1.23E-5)
+float(-1.24E-5)
+float(-1.23E-5)
+0.00045675 at 7: float(0.0004568)
+float(0.0004567)
+float(0.0004568)
+float(0.0004567)
+0.00045675 at 7: float(0.0004568)
+float(0.0004568)
+float(0.0004568)
+float(0.0004568)
+0.00045675 at 7: float(0.0004567)
+float(0.0004567)
+float(0.0004567)
+float(0.0004567)
+-0.00045675 at 7: float(-0.0004568)
+float(-0.0004567)
+float(-0.0004568)
+float(-0.0004567)
+0.00890125 at 7: float(0.0089013)
+float(0.0089012)
+float(0.0089012)
+float(0.0089013)
+0.00890125 at 7: float(0.0089013)
+float(0.0089013)
+float(0.0089013)
+float(0.0089013)
+0.00890125 at 7: float(0.0089012)
+float(0.0089012)
+float(0.0089012)
+float(0.0089012)
+-0.00890125 at 7: float(-0.0089013)
+float(-0.0089012)
+float(-0.0089012)
+float(-0.0089013)
+0.03141595 at 7: float(0.031416)
+float(0.0314159)
+float(0.031416)
+float(0.0314159)
+0.03141595 at 7: float(0.031416)
+float(0.031416)
+float(0.031416)
+float(0.031416)
+0.03141595 at 7: float(0.0314159)
+float(0.0314159)
+float(0.0314159)
+float(0.0314159)
+-0.03141595 at 7: float(-0.031416)
+float(-0.0314159)
+float(-0.031416)
+float(-0.0314159)
+768.92539323167 at 7: float(768.9253932)
+float(768.9253932)
+float(768.9253932)
+float(768.9253932)
+-768.92539323167 at 7: float(-768.9253932)
+float(-768.9253932)
+float(-768.9253932)
+float(-768.9253932)
+648.73015457369 at 7: float(648.7301546)
+float(648.7301546)
+float(648.7301546)
+float(648.7301546)
+-648.73015457369 at 7: float(-648.7301546)
+float(-648.7301546)
+float(-648.7301546)
+float(-648.7301546)
+110.56375844737 at 7: float(110.5637584)
+float(110.5637584)
+float(110.5637584)
+float(110.5637584)
+-110.56375844737 at 7: float(-110.5637584)
+float(-110.5637584)
+float(-110.5637584)
+float(-110.5637584)
+872.17059312578 at 7: float(872.1705931)
+float(872.1705931)
+float(872.1705931)
+float(872.1705931)
+-872.17059312578 at 7: float(-872.1705931)
+float(-872.1705931)
+float(-872.1705931)
+float(-872.1705931)
+973.93371587027 at 7: float(973.9337159)
+float(973.9337159)
+float(973.9337159)
+float(973.9337159)
+-973.93371587027 at 7: float(-973.9337159)
+float(-973.9337159)
+float(-973.9337159)
+float(-973.9337159)
+762.58260605429 at 7: float(762.5826061)
+float(762.5826061)
+float(762.5826061)
+float(762.5826061)
+-762.58260605429 at 7: float(-762.5826061)
+float(-762.5826061)
+float(-762.5826061)
+float(-762.5826061)
+292.98810814008 at 7: float(292.9881081)
+float(292.9881081)
+float(292.9881081)
+float(292.9881081)
+-292.98810814008 at 7: float(-292.9881081)
+float(-292.9881081)
+float(-292.9881081)
+float(-292.9881081)
+516.62741946251 at 7: float(516.6274195)
+float(516.6274195)
+float(516.6274195)
+float(516.6274195)
+-516.62741946251 at 7: float(-516.6274195)
+float(-516.6274195)
+float(-516.6274195)
+float(-516.6274195)
+853.20931512691 at 7: float(853.2093151)
+float(853.2093151)
+float(853.2093151)
+float(853.2093151)
+-853.20931512691 at 7: float(-853.2093151)
+float(-853.2093151)
+float(-853.2093151)
+float(-853.2093151)
+229.63468372844 at 7: float(229.6346837)
+float(229.6346837)
+float(229.6346837)
+float(229.6346837)
+-229.63468372844 at 7: float(-229.6346837)
+float(-229.6346837)
+float(-229.6346837)
+float(-229.6346837)
+103.25482486772 at 7: float(103.2548249)
+float(103.2548249)
+float(103.2548249)
+float(103.2548249)
+-103.25482486772 at 7: float(-103.2548249)
+float(-103.2548249)
+float(-103.2548249)
+float(-103.2548249)
+543.43151099013 at 7: float(543.431511)
+float(543.431511)
+float(543.431511)
+float(543.431511)
+-543.43151099013 at 7: float(-543.431511)
+float(-543.431511)
+float(-543.431511)
+float(-543.431511)
+5.0E-9 at 8: float(1.0E-8)
+float(0)
+float(0)
+float(1.0E-8)
+5.0E-9 at 8: float(1.0E-8)
+float(1.0E-8)
+float(1.0E-8)
+float(1.0E-8)
+5.0E-9 at 8: float(0)
+float(0)
+float(0)
+float(0)
+-5.0E-9 at 8: float(-1.0E-8)
+float(-0)
+float(-0)
+float(-1.0E-8)
+1.5E-8 at 8: float(2.0E-8)
+float(1.0E-8)
+float(2.0E-8)
+float(1.0E-8)
+1.5E-8 at 8: float(2.0E-8)
+float(2.0E-8)
+float(2.0E-8)
+float(2.0E-8)
+1.5E-8 at 8: float(1.0E-8)
+float(1.0E-8)
+float(1.0E-8)
+float(1.0E-8)
+-1.5E-8 at 8: float(-2.0E-8)
+float(-1.0E-8)
+float(-2.0E-8)
+float(-1.0E-8)
+2.5E-8 at 8: float(3.0E-8)
+float(2.0E-8)
+float(2.0E-8)
+float(3.0E-8)
+2.5E-8 at 8: float(3.0E-8)
+float(3.0E-8)
+float(3.0E-8)
+float(3.0E-8)
+2.5E-8 at 8: float(2.0E-8)
+float(2.0E-8)
+float(2.0E-8)
+float(2.0E-8)
+-2.5E-8 at 8: float(-3.0E-8)
+float(-2.0E-8)
+float(-2.0E-8)
+float(-3.0E-8)
+3.5E-8 at 8: float(4.0E-8)
+float(3.0E-8)
+float(4.0E-8)
+float(3.0E-8)
+3.5E-8 at 8: float(4.0E-8)
+float(4.0E-8)
+float(4.0E-8)
+float(4.0E-8)
+3.5E-8 at 8: float(3.0E-8)
+float(3.0E-8)
+float(3.0E-8)
+float(3.0E-8)
+-3.5E-8 at 8: float(-4.0E-8)
+float(-3.0E-8)
+float(-4.0E-8)
+float(-3.0E-8)
+7.5E-8 at 8: float(8.0E-8)
+float(7.0E-8)
+float(8.0E-8)
+float(7.0E-8)
+7.5E-8 at 8: float(8.0E-8)
+float(8.0E-8)
+float(8.0E-8)
+float(8.0E-8)
+7.5E-8 at 8: float(7.0E-8)
+float(7.0E-8)
+float(7.0E-8)
+float(7.0E-8)
+-7.5E-8 at 8: float(-8.0E-8)
+float(-7.0E-8)
+float(-8.0E-8)
+float(-7.0E-8)
+1.25E-7 at 8: float(1.3E-7)
+float(1.2E-7)
+float(1.2E-7)
+float(1.3E-7)
+1.25E-7 at 8: float(1.3E-7)
+float(1.3E-7)
+float(1.3E-7)
+float(1.3E-7)
+1.25E-7 at 8: float(1.2E-7)
+float(1.2E-7)
+float(1.2E-7)
+float(1.2E-7)
+-1.25E-7 at 8: float(-1.3E-7)
+float(-1.2E-7)
+float(-1.2E-7)
+float(-1.3E-7)
+9.95E-7 at 8: float(1.0E-6)
+float(9.9E-7)
+float(1.0E-6)
+float(9.9E-7)
+9.95E-7 at 8: float(1.0E-6)
+float(1.0E-6)
+float(1.0E-6)
+float(1.0E-6)
+9.95E-7 at 8: float(9.9E-7)
+float(9.9E-7)
+float(9.9E-7)
+float(9.9E-7)
+-9.95E-7 at 8: float(-1.0E-6)
+float(-9.9E-7)
+float(-1.0E-6)
+float(-9.9E-7)
+1.235E-6 at 8: float(1.24E-6)
+float(1.23E-6)
+float(1.24E-6)
+float(1.23E-6)
+1.235E-6 at 8: float(1.24E-6)
+float(1.24E-6)
+float(1.24E-6)
+float(1.24E-6)
+1.235E-6 at 8: float(1.23E-6)
+float(1.23E-6)
+float(1.23E-6)
+float(1.23E-6)
+-1.235E-6 at 8: float(-1.24E-6)
+float(-1.23E-6)
+float(-1.24E-6)
+float(-1.23E-6)
+4.5675E-5 at 8: float(4.568E-5)
+float(4.567E-5)
+float(4.568E-5)
+float(4.567E-5)
+4.5675E-5 at 8: float(4.568E-5)
+float(4.568E-5)
+float(4.568E-5)
+float(4.568E-5)
+4.5675E-5 at 8: float(4.567E-5)
+float(4.567E-5)
+float(4.567E-5)
+float(4.567E-5)
+-4.5675E-5 at 8: float(-4.568E-5)
+float(-4.567E-5)
+float(-4.568E-5)
+float(-4.567E-5)
+0.000890125 at 8: float(0.00089013)
+float(0.00089012)
+float(0.00089012)
+float(0.00089013)
+0.000890125 at 8: float(0.00089013)
+float(0.00089013)
+float(0.00089013)
+float(0.00089013)
+0.000890125 at 8: float(0.00089012)
+float(0.00089012)
+float(0.00089012)
+float(0.00089012)
+-0.000890125 at 8: float(-0.00089013)
+float(-0.00089012)
+float(-0.00089012)
+float(-0.00089013)
+0.003141595 at 8: float(0.0031416)
+float(0.00314159)
+float(0.0031416)
+float(0.00314159)
+0.003141595 at 8: float(0.0031416)
+float(0.0031416)
+float(0.0031416)
+float(0.0031416)
+0.003141595 at 8: float(0.00314159)
+float(0.00314159)
+float(0.00314159)
+float(0.00314159)
+-0.003141595 at 8: float(-0.0031416)
+float(-0.00314159)
+float(-0.0031416)
+float(-0.00314159)
+925.76044060305 at 8: float(925.7604406)
+float(925.7604406)
+float(925.7604406)
+float(925.7604406)
+-925.76044060305 at 8: float(-925.7604406)
+float(-925.7604406)
+float(-925.7604406)
+float(-925.7604406)
+545.22156700579 at 8: float(545.22156701)
+float(545.22156701)
+float(545.22156701)
+float(545.22156701)
+-545.22156700579 at 8: float(-545.22156701)
+float(-545.22156701)
+float(-545.22156701)
+float(-545.22156701)
+939.57562295792 at 8: float(939.57562296)
+float(939.57562296)
+float(939.57562296)
+float(939.57562296)
+-939.57562295792 at 8: float(-939.57562296)
+float(-939.57562296)
+float(-939.57562296)
+float(-939.57562296)
+494.86024416133 at 8: float(494.86024416)
+float(494.86024416)
+float(494.86024416)
+float(494.86024416)
+-494.86024416133 at 8: float(-494.86024416)
+float(-494.86024416)
+float(-494.86024416)
+float(-494.86024416)
+243.66938534329 at 8: float(243.66938534)
+float(243.66938534)
+float(243.66938534)
+float(243.66938534)
+-243.66938534329 at 8: float(-243.66938534)
+float(-243.66938534)
+float(-243.66938534)
+float(-243.66938534)
+975.15696413303 at 8: float(975.15696413)
+float(975.15696413)
+float(975.15696413)
+float(975.15696413)
+-975.15696413303 at 8: float(-975.15696413)
+float(-975.15696413)
+float(-975.15696413)
+float(-975.15696413)
+288.79430965972 at 8: float(288.79430966)
+float(288.79430966)
+float(288.79430966)
+float(288.79430966)
+-288.79430965972 at 8: float(-288.79430966)
+float(-288.79430966)
+float(-288.79430966)
+float(-288.79430966)
+572.0831198496 at 8: float(572.08311985)
+float(572.08311985)
+float(572.08311985)
+float(572.08311985)
+-572.0831198496 at 8: float(-572.08311985)
+float(-572.08311985)
+float(-572.08311985)
+float(-572.08311985)
+268.95049573631 at 8: float(268.95049574)
+float(268.95049574)
+float(268.95049574)
+float(268.95049574)
+-268.95049573631 at 8: float(-268.95049574)
+float(-268.95049574)
+float(-268.95049574)
+float(-268.95049574)
+642.91159128813 at 8: float(642.91159129)
+float(642.91159129)
+float(642.91159129)
+float(642.91159129)
+-642.91159128813 at 8: float(-642.91159129)
+float(-642.91159129)
+float(-642.91159129)
+float(-642.91159129)
+176.52496987726 at 8: float(176.52496988)
+float(176.52496988)
+float(176.52496988)
+float(176.52496988)
+-176.52496987726 at 8: float(-176.52496988)
+float(-176.52496988)
+float(-176.52496988)
+float(-176.52496988)
+736.68104913024 at 8: float(736.68104913)
+float(736.68104913)
+float(736.68104913)
+float(736.68104913)
+-736.68104913024 at 8: float(-736.68104913)
+float(-736.68104913)
+float(-736.68104913)
+float(-736.68104913)
+5.0E-10 at 9: float(1.0E-9)
+float(0)
+float(0)
+float(1.0E-9)
+5.0E-10 at 9: float(1.0E-9)
+float(1.0E-9)
+float(1.0E-9)
+float(1.0E-9)
+5.0E-10 at 9: float(0)
+float(0)
+float(0)
+float(0)
+-5.0E-10 at 9: float(-1.0E-9)
+float(-0)
+float(-0)
+float(-1.0E-9)
+1.5E-9 at 9: float(2.0E-9)
+float(1.0E-9)
+float(2.0E-9)
+float(1.0E-9)
+1.5E-9 at 9: float(2.0E-9)
+float(2.0E-9)
+float(2.0E-9)
+float(2.0E-9)
+1.5E-9 at 9: float(1.0E-9)
+float(1.0E-9)
+float(1.0E-9)
+float(1.0E-9)
+-1.5E-9 at 9: float(-2.0E-9)
+float(-1.0E-9)
+float(-2.0E-9)
+float(-1.0E-9)
+2.5E-9 at 9: float(3.0E-9)
+float(2.0E-9)
+float(2.0E-9)
+float(3.0E-9)
+2.5E-9 at 9: float(3.0E-9)
+float(3.0E-9)
+float(3.0E-9)
+float(3.0E-9)
+2.5E-9 at 9: float(2.0E-9)
+float(2.0E-9)
+float(2.0E-9)
+float(2.0E-9)
+-2.5E-9 at 9: float(-3.0E-9)
+float(-2.0E-9)
+float(-2.0E-9)
+float(-3.0E-9)
+3.5E-9 at 9: float(4.0E-9)
+float(3.0E-9)
+float(4.0E-9)
+float(3.0E-9)
+3.5E-9 at 9: float(4.0E-9)
+float(4.0E-9)
+float(4.0E-9)
+float(4.0E-9)
+3.5E-9 at 9: float(3.0E-9)
+float(3.0E-9)
+float(3.0E-9)
+float(3.0E-9)
+-3.5E-9 at 9: float(-4.0E-9)
+float(-3.0E-9)
+float(-4.0E-9)
+float(-3.0E-9)
+7.5E-9 at 9: float(8.0E-9)
+float(7.0E-9)
+float(8.0E-9)
+float(7.0E-9)
+7.5E-9 at 9: float(8.0E-9)
+float(8.0E-9)
+float(8.0E-9)
+float(8.0E-9)
+7.5E-9 at 9: float(7.0E-9)
+float(7.0E-9)
+float(7.0E-9)
+float(7.0E-9)
+-7.5E-9 at 9: float(-8.0E-9)
+float(-7.0E-9)
+float(-8.0E-9)
+float(-7.0E-9)
+1.25E-8 at 9: float(1.3E-8)
+float(1.2E-8)
+float(1.2E-8)
+float(1.3E-8)
+1.25E-8 at 9: float(1.3E-8)
+float(1.3E-8)
+float(1.3E-8)
+float(1.3E-8)
+1.25E-8 at 9: float(1.2E-8)
+float(1.2E-8)
+float(1.2E-8)
+float(1.2E-8)
+-1.25E-8 at 9: float(-1.3E-8)
+float(-1.2E-8)
+float(-1.2E-8)
+float(-1.3E-8)
+9.95E-8 at 9: float(1.0E-7)
+float(9.9E-8)
+float(1.0E-7)
+float(9.9E-8)
+9.95E-8 at 9: float(1.0E-7)
+float(1.0E-7)
+float(1.0E-7)
+float(1.0E-7)
+9.95E-8 at 9: float(9.9E-8)
+float(9.9E-8)
+float(9.9E-8)
+float(9.9E-8)
+-9.95E-8 at 9: float(-1.0E-7)
+float(-9.9E-8)
+float(-1.0E-7)
+float(-9.9E-8)
+1.235E-7 at 9: float(1.24E-7)
+float(1.23E-7)
+float(1.24E-7)
+float(1.23E-7)
+1.235E-7 at 9: float(1.24E-7)
+float(1.24E-7)
+float(1.24E-7)
+float(1.24E-7)
+1.235E-7 at 9: float(1.23E-7)
+float(1.23E-7)
+float(1.23E-7)
+float(1.23E-7)
+-1.235E-7 at 9: float(-1.24E-7)
+float(-1.23E-7)
+float(-1.24E-7)
+float(-1.23E-7)
+4.5675E-6 at 9: float(4.568E-6)
+float(4.567E-6)
+float(4.568E-6)
+float(4.567E-6)
+4.5675E-6 at 9: float(4.568E-6)
+float(4.568E-6)
+float(4.568E-6)
+float(4.568E-6)
+4.5675E-6 at 9: float(4.567E-6)
+float(4.567E-6)
+float(4.567E-6)
+float(4.567E-6)
+-4.5675E-6 at 9: float(-4.568E-6)
+float(-4.567E-6)
+float(-4.568E-6)
+float(-4.567E-6)
+8.90125E-5 at 9: float(8.9013E-5)
+float(8.9012E-5)
+float(8.9012E-5)
+float(8.9013E-5)
+8.90125E-5 at 9: float(8.9013E-5)
+float(8.9013E-5)
+float(8.9013E-5)
+float(8.9013E-5)
+8.90125E-5 at 9: float(8.9012E-5)
+float(8.9012E-5)
+float(8.9012E-5)
+float(8.9012E-5)
+-8.90125E-5 at 9: float(-8.9013E-5)
+float(-8.9012E-5)
+float(-8.9012E-5)
+float(-8.9013E-5)
+0.0003141595 at 9: float(0.00031416)
+float(0.000314159)
+float(0.00031416)
+float(0.000314159)
+0.0003141595 at 9: float(0.00031416)
+float(0.00031416)
+float(0.00031416)
+float(0.00031416)
+0.0003141595 at 9: float(0.000314159)
+float(0.000314159)
+float(0.000314159)
+float(0.000314159)
+-0.0003141595 at 9: float(-0.00031416)
+float(-0.000314159)
+float(-0.00031416)
+float(-0.000314159)
+688.17783608951 at 9: float(688.17783609)
+float(688.17783609)
+float(688.17783609)
+float(688.17783609)
+-688.17783608951 at 9: float(-688.17783609)
+float(-688.17783609)
+float(-688.17783609)
+float(-688.17783609)
+102.08094710445 at 9: float(102.080947104)
+float(102.080947104)
+float(102.080947104)
+float(102.080947104)
+-102.08094710445 at 9: float(-102.080947104)
+float(-102.080947104)
+float(-102.080947104)
+float(-102.080947104)
+14.491828545292 at 9: float(14.491828545)
+float(14.491828545)
+float(14.491828545)
+float(14.491828545)
+-14.491828545292 at 9: float(-14.491828545)
+float(-14.491828545)
+float(-14.491828545)
+float(-14.491828545)
+259.43936125824 at 9: float(259.439361258)
+float(259.439361258)
+float(259.439361258)
+float(259.439361258)
+-259.43936125824 at 9: float(-259.439361258)
+float(-259.439361258)
+float(-259.439361258)
+float(-259.439361258)
+498.87000038145 at 9: float(498.870000381)
+float(498.870000381)
+float(498.870000381)
+float(498.870000381)
+-498.87000038145 at 9: float(-498.870000381)
+float(-498.870000381)
+float(-498.870000381)
+float(-498.870000381)
+513.5701862992 at 9: float(513.570186299)
+float(513.570186299)
+float(513.570186299)
+float(513.570186299)
+-513.5701862992 at 9: float(-513.570186299)
+float(-513.570186299)
+float(-513.570186299)
+float(-513.570186299)
+477.66511522564 at 9: float(477.665115226)
+float(477.665115226)
+float(477.665115226)
+float(477.665115226)
+-477.66511522564 at 9: float(-477.665115226)
+float(-477.665115226)
+float(-477.665115226)
+float(-477.665115226)
+689.01841339569 at 9: float(689.018413396)
+float(689.018413396)
+float(689.018413396)
+float(689.018413396)
+-689.01841339569 at 9: float(-689.018413396)
+float(-689.018413396)
+float(-689.018413396)
+float(-689.018413396)
+966.40155686979 at 9: float(966.40155687)
+float(966.40155687)
+float(966.40155687)
+float(966.40155687)
+-966.40155686979 at 9: float(-966.40155687)
+float(-966.40155687)
+float(-966.40155687)
+float(-966.40155687)
+78.357830484969 at 9: float(78.357830485)
+float(78.357830485)
+float(78.357830485)
+float(78.357830485)
+-78.357830484969 at 9: float(-78.357830485)
+float(-78.357830485)
+float(-78.357830485)
+float(-78.357830485)
+232.04885833461 at 9: float(232.048858335)
+float(232.048858335)
+float(232.048858335)
+float(232.048858335)
+-232.04885833461 at 9: float(-232.048858335)
+float(-232.048858335)
+float(-232.048858335)
+float(-232.048858335)
+359.01568445618 at 9: float(359.015684456)
+float(359.015684456)
+float(359.015684456)
+float(359.015684456)
+-359.01568445618 at 9: float(-359.015684456)
+float(-359.015684456)
+float(-359.015684456)
+float(-359.015684456)
+5.0E-11 at 10: float(1.0E-10)
+float(0)
+float(0)
+float(1.0E-10)
+5.0E-11 at 10: float(1.0E-10)
+float(1.0E-10)
+float(1.0E-10)
+float(1.0E-10)
+5.0E-11 at 10: float(0)
+float(0)
+float(0)
+float(0)
+-5.0E-11 at 10: float(-1.0E-10)
+float(-0)
+float(-0)
+float(-1.0E-10)
+1.5E-10 at 10: float(2.0E-10)
+float(1.0E-10)
+float(2.0E-10)
+float(1.0E-10)
+1.5E-10 at 10: float(2.0E-10)
+float(2.0E-10)
+float(2.0E-10)
+float(2.0E-10)
+1.5E-10 at 10: float(1.0E-10)
+float(1.0E-10)
+float(1.0E-10)
+float(1.0E-10)
+-1.5E-10 at 10: float(-2.0E-10)
+float(-1.0E-10)
+float(-2.0E-10)
+float(-1.0E-10)
+2.5E-10 at 10: float(3.0E-10)
+float(2.0E-10)
+float(2.0E-10)
+float(3.0E-10)
+2.5E-10 at 10: float(3.0E-10)
+float(3.0E-10)
+float(3.0E-10)
+float(3.0E-10)
+2.5E-10 at 10: float(2.0E-10)
+float(2.0E-10)
+float(2.0E-10)
+float(2.0E-10)
+-2.5E-10 at 10: float(-3.0E-10)
+float(-2.0E-10)
+float(-2.0E-10)
+float(-3.0E-10)
+3.5E-10 at 10: float(4.0E-10)
+float(3.0E-10)
+float(4.0E-10)
+float(3.0E-10)
+3.5E-10 at 10: float(4.0E-10)
+float(4.0E-10)
+float(4.0E-10)
+float(4.0E-10)
+3.5E-10 at 10: float(3.0E-10)
+float(3.0E-10)
+float(3.0E-10)
+float(3.0E-10)
+-3.5E-10 at 10: float(-4.0E-10)
+float(-3.0E-10)
+float(-4.0E-10)
+float(-3.0E-10)
+7.5E-10 at 10: float(8.0E-10)
+float(7.0E-10)
+float(8.0E-10)
+float(7.0E-10)
+7.5E-10 at 10: float(8.0E-10)
+float(8.0E-10)
+float(8.0E-10)
+float(8.0E-10)
+7.5E-10 at 10: float(7.0E-10)
+float(7.0E-10)
+float(7.0E-10)
+float(7.0E-10)
+-7.5E-10 at 10: float(-8.0E-10)
+float(-7.0E-10)
+float(-8.0E-10)
+float(-7.0E-10)
+1.25E-9 at 10: float(1.3E-9)
+float(1.2E-9)
+float(1.2E-9)
+float(1.3E-9)
+1.25E-9 at 10: float(1.3E-9)
+float(1.3E-9)
+float(1.3E-9)
+float(1.3E-9)
+1.25E-9 at 10: float(1.2E-9)
+float(1.2E-9)
+float(1.2E-9)
+float(1.2E-9)
+-1.25E-9 at 10: float(-1.3E-9)
+float(-1.2E-9)
+float(-1.2E-9)
+float(-1.3E-9)
+9.95E-9 at 10: float(1.0E-8)
+float(9.9E-9)
+float(1.0E-8)
+float(9.9E-9)
+9.95E-9 at 10: float(1.0E-8)
+float(1.0E-8)
+float(1.0E-8)
+float(1.0E-8)
+9.95E-9 at 10: float(9.9E-9)
+float(9.9E-9)
+float(9.9E-9)
+float(9.9E-9)
+-9.95E-9 at 10: float(-1.0E-8)
+float(-9.9E-9)
+float(-1.0E-8)
+float(-9.9E-9)
+1.235E-8 at 10: float(1.24E-8)
+float(1.23E-8)
+float(1.24E-8)
+float(1.23E-8)
+1.235E-8 at 10: float(1.24E-8)
+float(1.24E-8)
+float(1.24E-8)
+float(1.24E-8)
+1.235E-8 at 10: float(1.23E-8)
+float(1.23E-8)
+float(1.23E-8)
+float(1.23E-8)
+-1.235E-8 at 10: float(-1.24E-8)
+float(-1.23E-8)
+float(-1.24E-8)
+float(-1.23E-8)
+4.5675E-7 at 10: float(4.568E-7)
+float(4.567E-7)
+float(4.568E-7)
+float(4.567E-7)
+4.5675E-7 at 10: float(4.568E-7)
+float(4.568E-7)
+float(4.568E-7)
+float(4.568E-7)
+4.5675E-7 at 10: float(4.567E-7)
+float(4.567E-7)
+float(4.567E-7)
+float(4.567E-7)
+-4.5675E-7 at 10: float(-4.568E-7)
+float(-4.567E-7)
+float(-4.568E-7)
+float(-4.567E-7)
+8.90125E-6 at 10: float(8.9013E-6)
+float(8.9012E-6)
+float(8.9012E-6)
+float(8.9013E-6)
+8.90125E-6 at 10: float(8.9013E-6)
+float(8.9013E-6)
+float(8.9013E-6)
+float(8.9013E-6)
+8.90125E-6 at 10: float(8.9012E-6)
+float(8.9012E-6)
+float(8.9012E-6)
+float(8.9012E-6)
+-8.90125E-6 at 10: float(-8.9013E-6)
+float(-8.9012E-6)
+float(-8.9012E-6)
+float(-8.9013E-6)
+3.141595E-5 at 10: float(3.1416E-5)
+float(3.14159E-5)
+float(3.1416E-5)
+float(3.14159E-5)
+3.141595E-5 at 10: float(3.1416E-5)
+float(3.1416E-5)
+float(3.1416E-5)
+float(3.1416E-5)
+3.141595E-5 at 10: float(3.14159E-5)
+float(3.14159E-5)
+float(3.14159E-5)
+float(3.14159E-5)
+-3.141595E-5 at 10: float(-3.1416E-5)
+float(-3.14159E-5)
+float(-3.1416E-5)
+float(-3.14159E-5)
+193.86980179809 at 10: float(193.8698017981)
+float(193.8698017981)
+float(193.8698017981)
+float(193.8698017981)
+-193.86980179809 at 10: float(-193.8698017981)
+float(-193.8698017981)
+float(-193.8698017981)
+float(-193.8698017981)
+755.78630567178 at 10: float(755.7863056718)
+float(755.7863056718)
+float(755.7863056718)
+float(755.7863056718)
+-755.78630567178 at 10: float(-755.7863056718)
+float(-755.7863056718)
+float(-755.7863056718)
+float(-755.7863056718)
+321.25525287518 at 10: float(321.2552528752)
+float(321.2552528752)
+float(321.2552528752)
+float(321.2552528752)
+-321.25525287518 at 10: float(-321.2552528752)
+float(-321.2552528752)
+float(-321.2552528752)
+float(-321.2552528752)
+183.81502526204 at 10: float(183.815025262)
+float(183.815025262)
+float(183.815025262)
+float(183.815025262)
+-183.81502526204 at 10: float(-183.815025262)
+float(-183.815025262)
+float(-183.815025262)
+float(-183.815025262)
+69.994494478102 at 10: float(69.9944944781)
+float(69.9944944781)
+float(69.9944944781)
+float(69.9944944781)
+-69.994494478102 at 10: float(-69.9944944781)
+float(-69.9944944781)
+float(-69.9944944781)
+float(-69.9944944781)
+792.78602931589 at 10: float(792.7860293159)
+float(792.7860293159)
+float(792.7860293159)
+float(792.7860293159)
+-792.78602931589 at 10: float(-792.7860293159)
+float(-792.7860293159)
+float(-792.7860293159)
+float(-792.7860293159)
+392.96237653825 at 10: float(392.9623765382)
+float(392.9623765382)
+float(392.9623765382)
+float(392.9623765382)
+-392.96237653825 at 10: float(-392.9623765382)
+float(-392.9623765382)
+float(-392.9623765382)
+float(-392.9623765382)
+347.83204441415 at 10: float(347.8320444141)
+float(347.8320444141)
+float(347.8320444141)
+float(347.8320444141)
+-347.83204441415 at 10: float(-347.8320444141)
+float(-347.8320444141)
+float(-347.8320444141)
+float(-347.8320444141)
+547.57878470483 at 10: float(547.5787847048)
+float(547.5787847048)
+float(547.5787847048)
+float(547.5787847048)
+-547.57878470483 at 10: float(-547.5787847048)
+float(-547.5787847048)
+float(-547.5787847048)
+float(-547.5787847048)
+117.16240886132 at 10: float(117.1624088613)
+float(117.1624088613)
+float(117.1624088613)
+float(117.1624088613)
+-117.16240886132 at 10: float(-117.1624088613)
+float(-117.1624088613)
+float(-117.1624088613)
+float(-117.1624088613)
+574.46574197815 at 10: float(574.4657419781)
+float(574.4657419781)
+float(574.4657419781)
+float(574.4657419781)
+-574.46574197815 at 10: float(-574.4657419781)
+float(-574.4657419781)
+float(-574.4657419781)
+float(-574.4657419781)
+251.6628260981 at 10: float(251.6628260981)
+float(251.6628260981)
+float(251.6628260981)
+float(251.6628260981)
+-251.6628260981 at 10: float(-251.6628260981)
+float(-251.6628260981)
+float(-251.6628260981)
+float(-251.6628260981)
+5.0E-12 at 11: float(1.0E-11)
+float(0)
+float(0)
+float(1.0E-11)
+5.0E-12 at 11: float(1.0E-11)
+float(1.0E-11)
+float(1.0E-11)
+float(1.0E-11)
+5.0E-12 at 11: float(0)
+float(0)
+float(0)
+float(0)
+-5.0E-12 at 11: float(-1.0E-11)
+float(-0)
+float(-0)
+float(-1.0E-11)
+1.5E-11 at 11: float(2.0E-11)
+float(1.0E-11)
+float(2.0E-11)
+float(1.0E-11)
+1.5E-11 at 11: float(2.0E-11)
+float(2.0E-11)
+float(2.0E-11)
+float(2.0E-11)
+1.5E-11 at 11: float(1.0E-11)
+float(1.0E-11)
+float(1.0E-11)
+float(1.0E-11)
+-1.5E-11 at 11: float(-2.0E-11)
+float(-1.0E-11)
+float(-2.0E-11)
+float(-1.0E-11)
+2.5E-11 at 11: float(3.0E-11)
+float(2.0E-11)
+float(2.0E-11)
+float(3.0E-11)
+2.5E-11 at 11: float(3.0E-11)
+float(3.0E-11)
+float(3.0E-11)
+float(3.0E-11)
+2.5E-11 at 11: float(2.0E-11)
+float(2.0E-11)
+float(2.0E-11)
+float(2.0E-11)
+-2.5E-11 at 11: float(-3.0E-11)
+float(-2.0E-11)
+float(-2.0E-11)
+float(-3.0E-11)
+3.5E-11 at 11: float(4.0E-11)
+float(3.0E-11)
+float(4.0E-11)
+float(3.0E-11)
+3.5E-11 at 11: float(4.0E-11)
+float(4.0E-11)
+float(4.0E-11)
+float(4.0E-11)
+3.5E-11 at 11: float(3.0E-11)
+float(3.0E-11)
+float(3.0E-11)
+float(3.0E-11)
+-3.5E-11 at 11: float(-4.0E-11)
+float(-3.0E-11)
+float(-4.0E-11)
+float(-3.0E-11)
+7.5E-11 at 11: float(8.0E-11)
+float(7.0E-11)
+float(8.0E-11)
+float(7.0E-11)
+7.5E-11 at 11: float(8.0E-11)
+float(8.0E-11)
+float(8.0E-11)
+float(8.0E-11)
+7.5E-11 at 11: float(7.0E-11)
+float(7.0E-11)
+float(7.0E-11)
+float(7.0E-11)
+-7.5E-11 at 11: float(-8.0E-11)
+float(-7.0E-11)
+float(-8.0E-11)
+float(-7.0E-11)
+1.25E-10 at 11: float(1.3E-10)
+float(1.2E-10)
+float(1.2E-10)
+float(1.3E-10)
+1.25E-10 at 11: float(1.3E-10)
+float(1.3E-10)
+float(1.3E-10)
+float(1.3E-10)
+1.25E-10 at 11: float(1.2E-10)
+float(1.2E-10)
+float(1.2E-10)
+float(1.2E-10)
+-1.25E-10 at 11: float(-1.3E-10)
+float(-1.2E-10)
+float(-1.2E-10)
+float(-1.3E-10)
+9.95E-10 at 11: float(1.0E-9)
+float(9.9E-10)
+float(1.0E-9)
+float(9.9E-10)
+9.95E-10 at 11: float(1.0E-9)
+float(1.0E-9)
+float(1.0E-9)
+float(1.0E-9)
+9.95E-10 at 11: float(9.9E-10)
+float(9.9E-10)
+float(9.9E-10)
+float(9.9E-10)
+-9.95E-10 at 11: float(-1.0E-9)
+float(-9.9E-10)
+float(-1.0E-9)
+float(-9.9E-10)
+1.235E-9 at 11: float(1.24E-9)
+float(1.23E-9)
+float(1.24E-9)
+float(1.23E-9)
+1.235E-9 at 11: float(1.24E-9)
+float(1.24E-9)
+float(1.24E-9)
+float(1.24E-9)
+1.235E-9 at 11: float(1.23E-9)
+float(1.23E-9)
+float(1.23E-9)
+float(1.23E-9)
+-1.235E-9 at 11: float(-1.24E-9)
+float(-1.23E-9)
+float(-1.24E-9)
+float(-1.23E-9)
+4.5675E-8 at 11: float(4.568E-8)
+float(4.567E-8)
+float(4.568E-8)
+float(4.567E-8)
+4.5675E-8 at 11: float(4.568E-8)
+float(4.568E-8)
+float(4.568E-8)
+float(4.568E-8)
+4.5675E-8 at 11: float(4.567E-8)
+float(4.567E-8)
+float(4.567E-8)
+float(4.567E-8)
+-4.5675E-8 at 11: float(-4.568E-8)
+float(-4.567E-8)
+float(-4.568E-8)
+float(-4.567E-8)
+8.90125E-7 at 11: float(8.9013E-7)
+float(8.9012E-7)
+float(8.9012E-7)
+float(8.9013E-7)
+8.90125E-7 at 11: float(8.9013E-7)
+float(8.9013E-7)
+float(8.9013E-7)
+float(8.9013E-7)
+8.90125E-7 at 11: float(8.9012E-7)
+float(8.9012E-7)
+float(8.9012E-7)
+float(8.9012E-7)
+-8.90125E-7 at 11: float(-8.9013E-7)
+float(-8.9012E-7)
+float(-8.9012E-7)
+float(-8.9013E-7)
+3.141595E-6 at 11: float(3.1416E-6)
+float(3.14159E-6)
+float(3.1416E-6)
+float(3.14159E-6)
+3.141595E-6 at 11: float(3.1416E-6)
+float(3.1416E-6)
+float(3.1416E-6)
+float(3.1416E-6)
+3.141595E-6 at 11: float(3.14159E-6)
+float(3.14159E-6)
+float(3.14159E-6)
+float(3.14159E-6)
+-3.141595E-6 at 11: float(-3.1416E-6)
+float(-3.14159E-6)
+float(-3.1416E-6)
+float(-3.14159E-6)
+11.898205184543 at 11: float(11.89820518454)
+float(11.89820518454)
+float(11.89820518454)
+float(11.89820518454)
+-11.898205184543 at 11: float(-11.89820518454)
+float(-11.89820518454)
+float(-11.89820518454)
+float(-11.89820518454)
+317.14866380892 at 11: float(317.14866380892)
+float(317.14866380892)
+float(317.14866380892)
+float(317.14866380892)
+-317.14866380892 at 11: float(-317.14866380892)
+float(-317.14866380892)
+float(-317.14866380892)
+float(-317.14866380892)
+5.9374523537203 at 11: float(5.93745235372)
+float(5.93745235372)
+float(5.93745235372)
+float(5.93745235372)
+-5.9374523537203 at 11: float(-5.93745235372)
+float(-5.93745235372)
+float(-5.93745235372)
+float(-5.93745235372)
+669.43581389216 at 11: float(669.43581389216)
+float(669.43581389216)
+float(669.43581389216)
+float(669.43581389216)
+-669.43581389216 at 11: float(-669.43581389216)
+float(-669.43581389216)
+float(-669.43581389216)
+float(-669.43581389216)
+862.9943249267 at 11: float(862.9943249267)
+float(862.9943249267)
+float(862.9943249267)
+float(862.9943249267)
+-862.9943249267 at 11: float(-862.9943249267)
+float(-862.9943249267)
+float(-862.9943249267)
+float(-862.9943249267)
+447.59478879534 at 11: float(447.59478879534)
+float(447.59478879534)
+float(447.59478879534)
+float(447.59478879534)
+-447.59478879534 at 11: float(-447.59478879534)
+float(-447.59478879534)
+float(-447.59478879534)
+float(-447.59478879534)
+396.37190669493 at 11: float(396.37190669493)
+float(396.37190669493)
+float(396.37190669493)
+float(396.37190669493)
+-396.37190669493 at 11: float(-396.37190669493)
+float(-396.37190669493)
+float(-396.37190669493)
+float(-396.37190669493)
+917.00303274075 at 11: float(917.00303274075)
+float(917.00303274075)
+float(917.00303274075)
+float(917.00303274075)
+-917.00303274075 at 11: float(-917.00303274075)
+float(-917.00303274075)
+float(-917.00303274075)
+float(-917.00303274075)
+282.25986915461 at 11: float(282.25986915461)
+float(282.25986915461)
+float(282.25986915461)
+float(282.25986915461)
+-282.25986915461 at 11: float(-282.25986915461)
+float(-282.25986915461)
+float(-282.25986915461)
+float(-282.25986915461)
+561.44607475459 at 11: float(561.44607475459)
+float(561.44607475459)
+float(561.44607475459)
+float(561.44607475459)
+-561.44607475459 at 11: float(-561.44607475459)
+float(-561.44607475459)
+float(-561.44607475459)
+float(-561.44607475459)
+955.28719158529 at 11: float(955.28719158529)
+float(955.28719158529)
+float(955.28719158529)
+float(955.28719158529)
+-955.28719158529 at 11: float(-955.28719158529)
+float(-955.28719158529)
+float(-955.28719158529)
+float(-955.28719158529)
+997.16980927206 at 11: float(997.16980927206)
+float(997.16980927206)
+float(997.16980927206)
+float(997.16980927206)
+-997.16980927206 at 11: float(-997.16980927206)
+float(-997.16980927206)
+float(-997.16980927206)
+float(-997.16980927206)
+5.0E-13 at 12: float(1.0E-12)
+float(0)
+float(0)
+float(1.0E-12)
+5.0E-13 at 12: float(1.0E-12)
+float(1.0E-12)
+float(1.0E-12)
+float(1.0E-12)
+5.0E-13 at 12: float(0)
+float(0)
+float(0)
+float(0)
+-5.0E-13 at 12: float(-1.0E-12)
+float(-0)
+float(-0)
+float(-1.0E-12)
+1.5E-12 at 12: float(2.0E-12)
+float(1.0E-12)
+float(2.0E-12)
+float(1.0E-12)
+1.5E-12 at 12: float(2.0E-12)
+float(2.0E-12)
+float(2.0E-12)
+float(2.0E-12)
+1.5E-12 at 12: float(1.0E-12)
+float(1.0E-12)
+float(1.0E-12)
+float(1.0E-12)
+-1.5E-12 at 12: float(-2.0E-12)
+float(-1.0E-12)
+float(-2.0E-12)
+float(-1.0E-12)
+2.5E-12 at 12: float(3.0E-12)
+float(2.0E-12)
+float(2.0E-12)
+float(3.0E-12)
+2.5E-12 at 12: float(3.0E-12)
+float(3.0E-12)
+float(3.0E-12)
+float(3.0E-12)
+2.5E-12 at 12: float(2.0E-12)
+float(2.0E-12)
+float(2.0E-12)
+float(2.0E-12)
+-2.5E-12 at 12: float(-3.0E-12)
+float(-2.0E-12)
+float(-2.0E-12)
+float(-3.0E-12)
+3.5E-12 at 12: float(4.0E-12)
+float(3.0E-12)
+float(4.0E-12)
+float(3.0E-12)
+3.5E-12 at 12: float(4.0E-12)
+float(4.0E-12)
+float(4.0E-12)
+float(4.0E-12)
+3.5E-12 at 12: float(3.0E-12)
+float(3.0E-12)
+float(3.0E-12)
+float(3.0E-12)
+-3.5E-12 at 12: float(-4.0E-12)
+float(-3.0E-12)
+float(-4.0E-12)
+float(-3.0E-12)
+7.5E-12 at 12: float(8.0E-12)
+float(7.0E-12)
+float(8.0E-12)
+float(7.0E-12)
+7.5E-12 at 12: float(8.0E-12)
+float(8.0E-12)
+float(8.0E-12)
+float(8.0E-12)
+7.5E-12 at 12: float(7.0E-12)
+float(7.0E-12)
+float(7.0E-12)
+float(7.0E-12)
+-7.5E-12 at 12: float(-8.0E-12)
+float(-7.0E-12)
+float(-8.0E-12)
+float(-7.0E-12)
+1.25E-11 at 12: float(1.3E-11)
+float(1.2E-11)
+float(1.2E-11)
+float(1.3E-11)
+1.25E-11 at 12: float(1.3E-11)
+float(1.3E-11)
+float(1.3E-11)
+float(1.3E-11)
+1.25E-11 at 12: float(1.2E-11)
+float(1.2E-11)
+float(1.2E-11)
+float(1.2E-11)
+-1.25E-11 at 12: float(-1.3E-11)
+float(-1.2E-11)
+float(-1.2E-11)
+float(-1.3E-11)
+9.95E-11 at 12: float(1.0E-10)
+float(9.9E-11)
+float(1.0E-10)
+float(9.9E-11)
+9.95E-11 at 12: float(1.0E-10)
+float(1.0E-10)
+float(1.0E-10)
+float(1.0E-10)
+9.95E-11 at 12: float(9.9E-11)
+float(9.9E-11)
+float(9.9E-11)
+float(9.9E-11)
+-9.95E-11 at 12: float(-1.0E-10)
+float(-9.9E-11)
+float(-1.0E-10)
+float(-9.9E-11)
+1.235E-10 at 12: float(1.24E-10)
+float(1.23E-10)
+float(1.24E-10)
+float(1.23E-10)
+1.235E-10 at 12: float(1.24E-10)
+float(1.24E-10)
+float(1.24E-10)
+float(1.24E-10)
+1.235E-10 at 12: float(1.23E-10)
+float(1.23E-10)
+float(1.23E-10)
+float(1.23E-10)
+-1.235E-10 at 12: float(-1.24E-10)
+float(-1.23E-10)
+float(-1.24E-10)
+float(-1.23E-10)
+4.5675E-9 at 12: float(4.568E-9)
+float(4.567E-9)
+float(4.568E-9)
+float(4.567E-9)
+4.5675E-9 at 12: float(4.568E-9)
+float(4.568E-9)
+float(4.568E-9)
+float(4.568E-9)
+4.5675E-9 at 12: float(4.567E-9)
+float(4.567E-9)
+float(4.567E-9)
+float(4.567E-9)
+-4.5675E-9 at 12: float(-4.568E-9)
+float(-4.567E-9)
+float(-4.568E-9)
+float(-4.567E-9)
+8.90125E-8 at 12: float(8.9013E-8)
+float(8.9012E-8)
+float(8.9012E-8)
+float(8.9013E-8)
+8.90125E-8 at 12: float(8.9013E-8)
+float(8.9013E-8)
+float(8.9013E-8)
+float(8.9013E-8)
+8.90125E-8 at 12: float(8.9012E-8)
+float(8.9012E-8)
+float(8.9012E-8)
+float(8.9012E-8)
+-8.90125E-8 at 12: float(-8.9013E-8)
+float(-8.9012E-8)
+float(-8.9012E-8)
+float(-8.9013E-8)
+3.141595E-7 at 12: float(3.1416E-7)
+float(3.14159E-7)
+float(3.1416E-7)
+float(3.14159E-7)
+3.141595E-7 at 12: float(3.1416E-7)
+float(3.1416E-7)
+float(3.1416E-7)
+float(3.1416E-7)
+3.141595E-7 at 12: float(3.14159E-7)
+float(3.14159E-7)
+float(3.14159E-7)
+float(3.14159E-7)
+-3.141595E-7 at 12: float(-3.1416E-7)
+float(-3.14159E-7)
+float(-3.1416E-7)
+float(-3.14159E-7)
+413.27527225145 at 12: float(413.275272251447)
+float(413.275272251447)
+float(413.275272251447)
+float(413.275272251447)
+-413.27527225145 at 12: float(-413.275272251447)
+float(-413.275272251447)
+float(-413.275272251447)
+float(-413.275272251447)
+837.00124765502 at 12: float(837.001247655021)
+float(837.001247655021)
+float(837.001247655021)
+float(837.001247655021)
+-837.00124765502 at 12: float(-837.001247655021)
+float(-837.001247655021)
+float(-837.001247655021)
+float(-837.001247655021)
+293.9890168 at 12: float(293.989016799997)
+float(293.989016799997)
+float(293.989016799997)
+float(293.989016799997)
+-293.9890168 at 12: float(-293.989016799997)
+float(-293.989016799997)
+float(-293.989016799997)
+float(-293.989016799997)
+520.18662765345 at 12: float(520.186627653452)
+float(520.186627653452)
+float(520.186627653452)
+float(520.186627653452)
+-520.18662765345 at 12: float(-520.186627653452)
+float(-520.186627653452)
+float(-520.186627653452)
+float(-520.186627653452)
+500.9440400754 at 12: float(500.944040075405)
+float(500.944040075405)
+float(500.944040075405)
+float(500.944040075405)
+-500.9440400754 at 12: float(-500.944040075405)
+float(-500.944040075405)
+float(-500.944040075405)
+float(-500.944040075405)
+127.31216628031 at 12: float(127.312166280306)
+float(127.312166280306)
+float(127.312166280306)
+float(127.312166280306)
+-127.31216628031 at 12: float(-127.312166280306)
+float(-127.312166280306)
+float(-127.312166280306)
+float(-127.312166280306)
+839.19738970523 at 12: float(839.197389705232)
+float(839.197389705232)
+float(839.197389705232)
+float(839.197389705232)
+-839.19738970523 at 12: float(-839.197389705232)
+float(-839.197389705232)
+float(-839.197389705232)
+float(-839.197389705232)
+912.98105059418 at 12: float(912.98105059418)
+float(912.98105059418)
+float(912.98105059418)
+float(912.98105059418)
+-912.98105059418 at 12: float(-912.98105059418)
+float(-912.98105059418)
+float(-912.98105059418)
+float(-912.98105059418)
+875.79892963936 at 12: float(875.79892963936)
+float(875.79892963936)
+float(875.79892963936)
+float(875.79892963936)
+-875.79892963936 at 12: float(-875.79892963936)
+float(-875.79892963936)
+float(-875.79892963936)
+float(-875.79892963936)
+312.23981010651 at 12: float(312.239810106513)
+float(312.239810106513)
+float(312.239810106513)
+float(312.239810106513)
+-312.23981010651 at 12: float(-312.239810106513)
+float(-312.239810106513)
+float(-312.239810106513)
+float(-312.239810106513)
+366.43281084213 at 12: float(366.43281084213)
+float(366.43281084213)
+float(366.43281084213)
+float(366.43281084213)
+-366.43281084213 at 12: float(-366.43281084213)
+float(-366.43281084213)
+float(-366.43281084213)
+float(-366.43281084213)
+297.00259595027 at 12: float(297.002595950268)
+float(297.002595950268)
+float(297.002595950268)
+float(297.002595950268)
+-297.00259595027 at 12: float(-297.002595950268)
+float(-297.002595950268)
+float(-297.002595950268)
+float(-297.002595950268)
+5.0E-14 at 13: float(1.0E-13)
+float(0)
+float(0)
+float(1.0E-13)
+5.0E-14 at 13: float(1.0E-13)
+float(1.0E-13)
+float(1.0E-13)
+float(1.0E-13)
+5.0E-14 at 13: float(0)
+float(0)
+float(0)
+float(0)
+-5.0E-14 at 13: float(-1.0E-13)
+float(-0)
+float(-0)
+float(-1.0E-13)
+1.5E-13 at 13: float(2.0E-13)
+float(1.0E-13)
+float(2.0E-13)
+float(1.0E-13)
+1.5E-13 at 13: float(2.0E-13)
+float(2.0E-13)
+float(2.0E-13)
+float(2.0E-13)
+1.5E-13 at 13: float(1.0E-13)
+float(1.0E-13)
+float(1.0E-13)
+float(1.0E-13)
+-1.5E-13 at 13: float(-2.0E-13)
+float(-1.0E-13)
+float(-2.0E-13)
+float(-1.0E-13)
+2.5E-13 at 13: float(3.0E-13)
+float(2.0E-13)
+float(2.0E-13)
+float(3.0E-13)
+2.5E-13 at 13: float(3.0E-13)
+float(3.0E-13)
+float(3.0E-13)
+float(3.0E-13)
+2.5E-13 at 13: float(2.0E-13)
+float(2.0E-13)
+float(2.0E-13)
+float(2.0E-13)
+-2.5E-13 at 13: float(-3.0E-13)
+float(-2.0E-13)
+float(-2.0E-13)
+float(-3.0E-13)
+3.5E-13 at 13: float(4.0E-13)
+float(3.0E-13)
+float(4.0E-13)
+float(3.0E-13)
+3.5E-13 at 13: float(4.0E-13)
+float(4.0E-13)
+float(4.0E-13)
+float(4.0E-13)
+3.5E-13 at 13: float(3.0E-13)
+float(3.0E-13)
+float(3.0E-13)
+float(3.0E-13)
+-3.5E-13 at 13: float(-4.0E-13)
+float(-3.0E-13)
+float(-4.0E-13)
+float(-3.0E-13)
+7.5E-13 at 13: float(8.0E-13)
+float(7.0E-13)
+float(8.0E-13)
+float(7.0E-13)
+7.5E-13 at 13: float(8.0E-13)
+float(8.0E-13)
+float(8.0E-13)
+float(8.0E-13)
+7.5E-13 at 13: float(7.0E-13)
+float(7.0E-13)
+float(7.0E-13)
+float(7.0E-13)
+-7.5E-13 at 13: float(-8.0E-13)
+float(-7.0E-13)
+float(-8.0E-13)
+float(-7.0E-13)
+1.25E-12 at 13: float(1.3E-12)
+float(1.2E-12)
+float(1.2E-12)
+float(1.3E-12)
+1.25E-12 at 13: float(1.3E-12)
+float(1.3E-12)
+float(1.3E-12)
+float(1.3E-12)
+1.25E-12 at 13: float(1.2E-12)
+float(1.2E-12)
+float(1.2E-12)
+float(1.2E-12)
+-1.25E-12 at 13: float(-1.3E-12)
+float(-1.2E-12)
+float(-1.2E-12)
+float(-1.3E-12)
+9.95E-12 at 13: float(1.0E-11)
+float(9.9E-12)
+float(1.0E-11)
+float(9.9E-12)
+9.95E-12 at 13: float(1.0E-11)
+float(1.0E-11)
+float(1.0E-11)
+float(1.0E-11)
+9.95E-12 at 13: float(9.9E-12)
+float(9.9E-12)
+float(9.9E-12)
+float(9.9E-12)
+-9.95E-12 at 13: float(-1.0E-11)
+float(-9.9E-12)
+float(-1.0E-11)
+float(-9.9E-12)
+1.235E-11 at 13: float(1.24E-11)
+float(1.23E-11)
+float(1.24E-11)
+float(1.23E-11)
+1.235E-11 at 13: float(1.24E-11)
+float(1.24E-11)
+float(1.24E-11)
+float(1.24E-11)
+1.235E-11 at 13: float(1.23E-11)
+float(1.23E-11)
+float(1.23E-11)
+float(1.23E-11)
+-1.235E-11 at 13: float(-1.24E-11)
+float(-1.23E-11)
+float(-1.24E-11)
+float(-1.23E-11)
+4.5675E-10 at 13: float(4.568E-10)
+float(4.567E-10)
+float(4.568E-10)
+float(4.567E-10)
+4.5675E-10 at 13: float(4.568E-10)
+float(4.568E-10)
+float(4.568E-10)
+float(4.568E-10)
+4.5675E-10 at 13: float(4.567E-10)
+float(4.567E-10)
+float(4.567E-10)
+float(4.567E-10)
+-4.5675E-10 at 13: float(-4.568E-10)
+float(-4.567E-10)
+float(-4.568E-10)
+float(-4.567E-10)
+8.90125E-9 at 13: float(8.9013E-9)
+float(8.9012E-9)
+float(8.9012E-9)
+float(8.9013E-9)
+8.90125E-9 at 13: float(8.9013E-9)
+float(8.9013E-9)
+float(8.9013E-9)
+float(8.9013E-9)
+8.90125E-9 at 13: float(8.9012E-9)
+float(8.9012E-9)
+float(8.9012E-9)
+float(8.9012E-9)
+-8.90125E-9 at 13: float(-8.9013E-9)
+float(-8.9012E-9)
+float(-8.9012E-9)
+float(-8.9013E-9)
+3.141595E-8 at 13: float(3.1416E-8)
+float(3.14159E-8)
+float(3.1416E-8)
+float(3.14159E-8)
+3.141595E-8 at 13: float(3.1416E-8)
+float(3.1416E-8)
+float(3.1416E-8)
+float(3.1416E-8)
+3.141595E-8 at 13: float(3.14159E-8)
+float(3.14159E-8)
+float(3.14159E-8)
+float(3.14159E-8)
+-3.141595E-8 at 13: float(-3.1416E-8)
+float(-3.14159E-8)
+float(-3.1416E-8)
+float(-3.14159E-8)
+105.16359584965 at 13: float(105.1635958496516)
+float(105.1635958496516)
+float(105.1635958496516)
+float(105.1635958496516)
+-105.16359584965 at 13: float(-105.1635958496516)
+float(-105.1635958496516)
+float(-105.1635958496516)
+float(-105.1635958496516)
+38.331636456315 at 13: float(38.3316364563145)
+float(38.3316364563145)
+float(38.3316364563145)
+float(38.3316364563145)
+-38.331636456315 at 13: float(-38.3316364563145)
+float(-38.3316364563145)
+float(-38.3316364563145)
+float(-38.3316364563145)
+5.0E-15 at 14: float(1.0E-14)
+float(0)
+float(0)
+float(1.0E-14)
+5.0E-15 at 14: float(1.0E-14)
+float(1.0E-14)
+float(1.0E-14)
+float(1.0E-14)
+5.0E-15 at 14: float(0)
+float(0)
+float(0)
+float(0)
+-5.0E-15 at 14: float(-1.0E-14)
+float(-0)
+float(-0)
+float(-1.0E-14)
+1.5E-14 at 14: float(2.0E-14)
+float(1.0E-14)
+float(2.0E-14)
+float(1.0E-14)
+1.5E-14 at 14: float(2.0E-14)
+float(2.0E-14)
+float(2.0E-14)
+float(2.0E-14)
+1.5E-14 at 14: float(1.0E-14)
+float(1.0E-14)
+float(1.0E-14)
+float(1.0E-14)
+-1.5E-14 at 14: float(-2.0E-14)
+float(-1.0E-14)
+float(-2.0E-14)
+float(-1.0E-14)
+2.5E-14 at 14: float(3.0E-14)
+float(2.0E-14)
+float(2.0E-14)
+float(3.0E-14)
+2.5E-14 at 14: float(3.0E-14)
+float(3.0E-14)
+float(3.0E-14)
+float(3.0E-14)
+2.5E-14 at 14: float(2.0E-14)
+float(2.0E-14)
+float(2.0E-14)
+float(2.0E-14)
+-2.5E-14 at 14: float(-3.0E-14)
+float(-2.0E-14)
+float(-2.0E-14)
+float(-3.0E-14)
+3.5E-14 at 14: float(4.0E-14)
+float(3.0E-14)
+float(4.0E-14)
+float(3.0E-14)
+3.5E-14 at 14: float(4.0E-14)
+float(4.0E-14)
+float(4.0E-14)
+float(4.0E-14)
+3.5E-14 at 14: float(3.0E-14)
+float(3.0E-14)
+float(3.0E-14)
+float(3.0E-14)
+-3.5E-14 at 14: float(-4.0E-14)
+float(-3.0E-14)
+float(-4.0E-14)
+float(-3.0E-14)
+7.5E-14 at 14: float(8.0E-14)
+float(7.0E-14)
+float(8.0E-14)
+float(7.0E-14)
+7.5E-14 at 14: float(8.0E-14)
+float(8.0E-14)
+float(8.0E-14)
+float(8.0E-14)
+7.5E-14 at 14: float(7.0E-14)
+float(7.0E-14)
+float(7.0E-14)
+float(7.0E-14)
+-7.5E-14 at 14: float(-8.0E-14)
+float(-7.0E-14)
+float(-8.0E-14)
+float(-7.0E-14)
+1.25E-13 at 14: float(1.3E-13)
+float(1.2E-13)
+float(1.2E-13)
+float(1.3E-13)
+1.25E-13 at 14: float(1.3E-13)
+float(1.3E-13)
+float(1.3E-13)
+float(1.3E-13)
+1.25E-13 at 14: float(1.2E-13)
+float(1.2E-13)
+float(1.2E-13)
+float(1.2E-13)
+-1.25E-13 at 14: float(-1.3E-13)
+float(-1.2E-13)
+float(-1.2E-13)
+float(-1.3E-13)
+9.95E-13 at 14: float(1.0E-12)
+float(9.9E-13)
+float(1.0E-12)
+float(9.9E-13)
+9.95E-13 at 14: float(1.0E-12)
+float(1.0E-12)
+float(1.0E-12)
+float(1.0E-12)
+9.95E-13 at 14: float(9.9E-13)
+float(9.9E-13)
+float(9.9E-13)
+float(9.9E-13)
+-9.95E-13 at 14: float(-1.0E-12)
+float(-9.9E-13)
+float(-1.0E-12)
+float(-9.9E-13)
+1.235E-12 at 14: float(1.24E-12)
+float(1.23E-12)
+float(1.24E-12)
+float(1.23E-12)
+1.235E-12 at 14: float(1.24E-12)
+float(1.24E-12)
+float(1.24E-12)
+float(1.24E-12)
+1.235E-12 at 14: float(1.23E-12)
+float(1.23E-12)
+float(1.23E-12)
+float(1.23E-12)
+-1.235E-12 at 14: float(-1.24E-12)
+float(-1.23E-12)
+float(-1.24E-12)
+float(-1.23E-12)
+4.5675E-11 at 14: float(4.568E-11)
+float(4.567E-11)
+float(4.568E-11)
+float(4.567E-11)
+4.5675E-11 at 14: float(4.568E-11)
+float(4.568E-11)
+float(4.568E-11)
+float(4.568E-11)
+4.5675E-11 at 14: float(4.567E-11)
+float(4.567E-11)
+float(4.567E-11)
+float(4.567E-11)
+-4.5675E-11 at 14: float(-4.568E-11)
+float(-4.567E-11)
+float(-4.568E-11)
+float(-4.567E-11)
+8.90125E-10 at 14: float(8.9013E-10)
+float(8.9012E-10)
+float(8.9012E-10)
+float(8.9013E-10)
+8.90125E-10 at 14: float(8.9013E-10)
+float(8.9013E-10)
+float(8.9013E-10)
+float(8.9013E-10)
+8.90125E-10 at 14: float(8.9012E-10)
+float(8.9012E-10)
+float(8.9012E-10)
+float(8.9012E-10)
+-8.90125E-10 at 14: float(-8.9013E-10)
+float(-8.9012E-10)
+float(-8.9012E-10)
+float(-8.9013E-10)
+3.141595E-9 at 14: float(3.1416E-9)
+float(3.14159E-9)
+float(3.1416E-9)
+float(3.14159E-9)
+3.141595E-9 at 14: float(3.1416E-9)
+float(3.1416E-9)
+float(3.1416E-9)
+float(3.1416E-9)
+3.141595E-9 at 14: float(3.14159E-9)
+float(3.14159E-9)
+float(3.14159E-9)
+float(3.14159E-9)
+-3.141595E-9 at 14: float(-3.1416E-9)
+float(-3.14159E-9)
+float(-3.1416E-9)
+float(-3.14159E-9)
+12.39695840539 at 14: float(12.39695840538957)
+float(12.39695840538957)
+float(12.39695840538957)
+float(12.39695840538957)
+-12.39695840539 at 14: float(-12.39695840538957)
+float(-12.39695840538957)
+float(-12.39695840538957)
+float(-12.39695840538957)
+5.0E-16 at 15: float(1.0E-15)
+float(0)
+float(0)
+float(1.0E-15)
+5.0E-16 at 15: float(1.0E-15)
+float(1.0E-15)
+float(1.0E-15)
+float(1.0E-15)
+5.0E-16 at 15: float(0)
+float(0)
+float(0)
+float(0)
+-5.0E-16 at 15: float(-1.0E-15)
+float(-0)
+float(-0)
+float(-1.0E-15)
+1.5E-15 at 15: float(2.0E-15)
+float(1.0E-15)
+float(2.0E-15)
+float(1.0E-15)
+1.5E-15 at 15: float(2.0E-15)
+float(2.0E-15)
+float(2.0E-15)
+float(2.0E-15)
+1.5E-15 at 15: float(1.0E-15)
+float(1.0E-15)
+float(1.0E-15)
+float(1.0E-15)
+-1.5E-15 at 15: float(-2.0E-15)
+float(-1.0E-15)
+float(-2.0E-15)
+float(-1.0E-15)
+2.5E-15 at 15: float(3.0E-15)
+float(2.0E-15)
+float(2.0E-15)
+float(3.0E-15)
+2.5E-15 at 15: float(3.0E-15)
+float(3.0E-15)
+float(3.0E-15)
+float(3.0E-15)
+2.5E-15 at 15: float(2.0E-15)
+float(2.0E-15)
+float(2.0E-15)
+float(2.0E-15)
+-2.5E-15 at 15: float(-3.0E-15)
+float(-2.0E-15)
+float(-2.0E-15)
+float(-3.0E-15)
+3.5E-15 at 15: float(4.0E-15)
+float(3.0E-15)
+float(4.0E-15)
+float(3.0E-15)
+3.5E-15 at 15: float(4.0E-15)
+float(4.0E-15)
+float(4.0E-15)
+float(4.0E-15)
+3.5E-15 at 15: float(3.0E-15)
+float(3.0E-15)
+float(3.0E-15)
+float(3.0E-15)
+-3.5E-15 at 15: float(-4.0E-15)
+float(-3.0E-15)
+float(-4.0E-15)
+float(-3.0E-15)
+7.5E-15 at 15: float(8.0E-15)
+float(7.0E-15)
+float(8.0E-15)
+float(7.0E-15)
+7.5E-15 at 15: float(8.0E-15)
+float(8.0E-15)
+float(8.0E-15)
+float(8.0E-15)
+7.5E-15 at 15: float(7.0E-15)
+float(7.0E-15)
+float(7.0E-15)
+float(7.0E-15)
+-7.5E-15 at 15: float(-8.0E-15)
+float(-7.0E-15)
+float(-8.0E-15)
+float(-7.0E-15)
+1.25E-14 at 15: float(1.3E-14)
+float(1.2E-14)
+float(1.2E-14)
+float(1.3E-14)
+1.25E-14 at 15: float(1.3E-14)
+float(1.3E-14)
+float(1.3E-14)
+float(1.3E-14)
+1.25E-14 at 15: float(1.2E-14)
+float(1.2E-14)
+float(1.2E-14)
+float(1.2E-14)
+-1.25E-14 at 15: float(-1.3E-14)
+float(-1.2E-14)
+float(-1.2E-14)
+float(-1.3E-14)
+9.95E-14 at 15: float(1.0E-13)
+float(9.9E-14)
+float(1.0E-13)
+float(9.9E-14)
+9.95E-14 at 15: float(1.0E-13)
+float(1.0E-13)
+float(1.0E-13)
+float(1.0E-13)
+9.95E-14 at 15: float(9.9E-14)
+float(9.9E-14)
+float(9.9E-14)
+float(9.9E-14)
+-9.95E-14 at 15: float(-1.0E-13)
+float(-9.9E-14)
+float(-1.0E-13)
+float(-9.9E-14)
+1.235E-13 at 15: float(1.24E-13)
+float(1.23E-13)
+float(1.24E-13)
+float(1.23E-13)
+1.235E-13 at 15: float(1.24E-13)
+float(1.24E-13)
+float(1.24E-13)
+float(1.24E-13)
+1.235E-13 at 15: float(1.23E-13)
+float(1.23E-13)
+float(1.23E-13)
+float(1.23E-13)
+-1.235E-13 at 15: float(-1.24E-13)
+float(-1.23E-13)
+float(-1.24E-13)
+float(-1.23E-13)
+4.5675E-12 at 15: float(4.568E-12)
+float(4.567E-12)
+float(4.568E-12)
+float(4.567E-12)
+4.5675E-12 at 15: float(4.568E-12)
+float(4.568E-12)
+float(4.568E-12)
+float(4.568E-12)
+4.5675E-12 at 15: float(4.567E-12)
+float(4.567E-12)
+float(4.567E-12)
+float(4.567E-12)
+-4.5675E-12 at 15: float(-4.568E-12)
+float(-4.567E-12)
+float(-4.568E-12)
+float(-4.567E-12)
+8.90125E-11 at 15: float(8.9013E-11)
+float(8.9012E-11)
+float(8.9012E-11)
+float(8.9013E-11)
+8.90125E-11 at 15: float(8.9013E-11)
+float(8.9013E-11)
+float(8.9013E-11)
+float(8.9013E-11)
+8.90125E-11 at 15: float(8.9012E-11)
+float(8.9012E-11)
+float(8.9012E-11)
+float(8.9012E-11)
+-8.90125E-11 at 15: float(-8.9013E-11)
+float(-8.9012E-11)
+float(-8.9012E-11)
+float(-8.9013E-11)
+3.141595E-10 at 15: float(3.1416E-10)
+float(3.14159E-10)
+float(3.1416E-10)
+float(3.14159E-10)
+3.141595E-10 at 15: float(3.1416E-10)
+float(3.1416E-10)
+float(3.1416E-10)
+float(3.1416E-10)
+3.141595E-10 at 15: float(3.14159E-10)
+float(3.14159E-10)
+float(3.14159E-10)
+float(3.14159E-10)
+-3.141595E-10 at 15: float(-3.1416E-10)
+float(-3.14159E-10)
+float(-3.1416E-10)
+float(-3.14159E-10)
+5.0E-17 at 16: float(1.0E-16)
+float(0)
+float(0)
+float(1.0E-16)
+5.0E-17 at 16: float(1.0E-16)
+float(1.0E-16)
+float(1.0E-16)
+float(1.0E-16)
+5.0E-17 at 16: float(0)
+float(0)
+float(0)
+float(0)
+-5.0E-17 at 16: float(-1.0E-16)
+float(-0)
+float(-0)
+float(-1.0E-16)
+1.5E-16 at 16: float(2.0E-16)
+float(1.0E-16)
+float(2.0E-16)
+float(1.0E-16)
+1.5E-16 at 16: float(2.0E-16)
+float(2.0E-16)
+float(2.0E-16)
+float(2.0E-16)
+1.5E-16 at 16: float(1.0E-16)
+float(1.0E-16)
+float(1.0E-16)
+float(1.0E-16)
+-1.5E-16 at 16: float(-2.0E-16)
+float(-1.0E-16)
+float(-2.0E-16)
+float(-1.0E-16)
+2.5E-16 at 16: float(3.0E-16)
+float(2.0E-16)
+float(2.0E-16)
+float(3.0E-16)
+2.5E-16 at 16: float(3.0E-16)
+float(3.0E-16)
+float(3.0E-16)
+float(3.0E-16)
+2.5E-16 at 16: float(2.0E-16)
+float(2.0E-16)
+float(2.0E-16)
+float(2.0E-16)
+-2.5E-16 at 16: float(-3.0E-16)
+float(-2.0E-16)
+float(-2.0E-16)
+float(-3.0E-16)
+3.5E-16 at 16: float(4.0E-16)
+float(3.0E-16)
+float(4.0E-16)
+float(3.0E-16)
+3.5E-16 at 16: float(4.0E-16)
+float(4.0E-16)
+float(4.0E-16)
+float(4.0E-16)
+3.5E-16 at 16: float(3.0E-16)
+float(3.0E-16)
+float(3.0E-16)
+float(3.0E-16)
+-3.5E-16 at 16: float(-4.0E-16)
+float(-3.0E-16)
+float(-4.0E-16)
+float(-3.0E-16)
+7.5E-16 at 16: float(8.0E-16)
+float(7.0E-16)
+float(8.0E-16)
+float(7.0E-16)
+7.5E-16 at 16: float(8.0E-16)
+float(8.0E-16)
+float(8.0E-16)
+float(8.0E-16)
+7.5E-16 at 16: float(7.0E-16)
+float(7.0E-16)
+float(7.0E-16)
+float(7.0E-16)
+-7.5E-16 at 16: float(-8.0E-16)
+float(-7.0E-16)
+float(-8.0E-16)
+float(-7.0E-16)
+1.25E-15 at 16: float(1.3E-15)
+float(1.2E-15)
+float(1.2E-15)
+float(1.3E-15)
+1.25E-15 at 16: float(1.3E-15)
+float(1.3E-15)
+float(1.3E-15)
+float(1.3E-15)
+1.25E-15 at 16: float(1.2E-15)
+float(1.2E-15)
+float(1.2E-15)
+float(1.2E-15)
+-1.25E-15 at 16: float(-1.3E-15)
+float(-1.2E-15)
+float(-1.2E-15)
+float(-1.3E-15)
+9.95E-15 at 16: float(1.0E-14)
+float(9.9E-15)
+float(1.0E-14)
+float(9.9E-15)
+9.95E-15 at 16: float(1.0E-14)
+float(1.0E-14)
+float(1.0E-14)
+float(1.0E-14)
+9.95E-15 at 16: float(9.9E-15)
+float(9.9E-15)
+float(9.9E-15)
+float(9.9E-15)
+-9.95E-15 at 16: float(-1.0E-14)
+float(-9.9E-15)
+float(-1.0E-14)
+float(-9.9E-15)
+1.235E-14 at 16: float(1.24E-14)
+float(1.23E-14)
+float(1.24E-14)
+float(1.23E-14)
+1.235E-14 at 16: float(1.24E-14)
+float(1.24E-14)
+float(1.24E-14)
+float(1.24E-14)
+1.235E-14 at 16: float(1.23E-14)
+float(1.23E-14)
+float(1.23E-14)
+float(1.23E-14)
+-1.235E-14 at 16: float(-1.24E-14)
+float(-1.23E-14)
+float(-1.24E-14)
+float(-1.23E-14)
+4.5675E-13 at 16: float(4.568E-13)
+float(4.567E-13)
+float(4.568E-13)
+float(4.567E-13)
+4.5675E-13 at 16: float(4.568E-13)
+float(4.568E-13)
+float(4.568E-13)
+float(4.568E-13)
+4.5675E-13 at 16: float(4.567E-13)
+float(4.567E-13)
+float(4.567E-13)
+float(4.567E-13)
+-4.5675E-13 at 16: float(-4.568E-13)
+float(-4.567E-13)
+float(-4.568E-13)
+float(-4.567E-13)
+8.90125E-12 at 16: float(8.9013E-12)
+float(8.9012E-12)
+float(8.9012E-12)
+float(8.9013E-12)
+8.90125E-12 at 16: float(8.9013E-12)
+float(8.9013E-12)
+float(8.9013E-12)
+float(8.9013E-12)
+8.90125E-12 at 16: float(8.9012E-12)
+float(8.9012E-12)
+float(8.9012E-12)
+float(8.9012E-12)
+-8.90125E-12 at 16: float(-8.9013E-12)
+float(-8.9012E-12)
+float(-8.9012E-12)
+float(-8.9013E-12)
+3.141595E-11 at 16: float(3.1416E-11)
+float(3.14159E-11)
+float(3.1416E-11)
+float(3.14159E-11)
+3.141595E-11 at 16: float(3.1416E-11)
+float(3.1416E-11)
+float(3.1416E-11)
+float(3.1416E-11)
+3.141595E-11 at 16: float(3.14159E-11)
+float(3.14159E-11)
+float(3.14159E-11)
+float(3.14159E-11)
+-3.141595E-11 at 16: float(-3.1416E-11)
+float(-3.14159E-11)
+float(-3.1416E-11)
+float(-3.14159E-11)
+1 at -3: float(0)
+float(0)
+1 at -2: float(0)
+float(0)
+1 at -1: float(0)
+float(0)
+1 at 0: float(1)
+float(1)
+1 at 2: float(1)
+float(1)
+15 at -3: float(0)
+float(0)
+15 at -2: float(0)
+float(0)
+15 at -1: float(20)
+float(20)
+15 at 0: float(15)
+float(15)
+15 at 2: float(15)
+float(15)
+25 at -3: float(0)
+float(0)
+25 at -2: float(0)
+float(0)
+25 at -1: float(30)
+float(20)
+25 at 0: float(25)
+float(25)
+25 at 2: float(25)
+float(25)
+1234 at -3: float(1000)
+float(1000)
+1234 at -2: float(1200)
+float(1200)
+1234 at -1: float(1230)
+float(1230)
+1234 at 0: float(1234)
+float(1234)
+1234 at 2: float(1234)
+float(1234)
+1250 at -3: float(1000)
+float(1000)
+1250 at -2: float(1300)
+float(1200)
+1250 at -1: float(1250)
+float(1250)
+1250 at 0: float(1250)
+float(1250)
+1250 at 2: float(1250)
+float(1250)
+-1250 at -3: float(-1000)
+float(-1000)
+-1250 at -2: float(-1300)
+float(-1200)
+-1250 at -1: float(-1250)
+float(-1250)
+-1250 at 0: float(-1250)
+float(-1250)
+-1250 at 2: float(-1250)
+float(-1250)
+99999 at -3: float(100000)
+float(100000)
+99999 at -2: float(100000)
+float(100000)
+99999 at -1: float(100000)
+float(100000)
+99999 at 0: float(99999)
+float(99999)
+99999 at 2: float(99999)
+float(99999)
+123456789 at -3: float(123457000)
+float(123457000)
+123456789 at -2: float(123456800)
+float(123456800)
+123456789 at -1: float(123456790)
+float(123456790)
+123456789 at 0: float(123456789)
+float(123456789)
+123456789 at 2: float(123456789)
+float(123456789)
+500: float(500)
+float(500)
+500 500
+500 500
+500 500
+500.0 500,0
+500.00 500,00
+500.0000 500,0000
+500|5e+2|5.0e+2|5.0E+2
+500.0|5.0e+2|5.0e+2|5.0E+2
+500.00|5.00e+2|5.0e+2|5.0E+2
+500.000000|5.000000e+2|500|500
+500.0000000000|5.0000000000e+2|500|500
+-500: float(-500)
+float(-500)
+-500 -500
+-500 -500
+-500 -500
+-500.0 -500,0
+-500.00 -500,00
+-500.0000 -500,0000
+-500|-5e+2|-5.0e+2|-5.0E+2
+-500.0|-5.0e+2|-5.0e+2|-5.0E+2
+-500.00|-5.00e+2|-5.0e+2|-5.0E+2
+-500.000000|-5.000000e+2|-500|-500
+-500.0000000000|-5.0000000000e+2|-500|-500
+1500: float(1499)
+float(1500)
+1,500 1.500
+1,500 1.500
+1,500 1.500
+1,500.0 1.500,0
+1,500.00 1.500,00
+1,500.0000 1.500,0000
+1500|1e+3|1.0e+3|1.0E+3
+1500.0|1.5e+3|1.0e+3|1.0E+3
+1500.00|1.50e+3|1.5e+3|1.5E+3
+1500.000000|1.500000e+3|1500|1500
+1500.0000000000|1.5000000000e+3|1500|1500
+2500: float(2500)
+float(2501)
+2,500 2.500
+2,500 2.500
+2,500 2.500
+2,500.0 2.500,0
+2,500.00 2.500,00
+2,500.0000 2.500,0000
+2500|3e+3|3.0e+3|3.0E+3
+2500.0|2.5e+3|3.0e+3|3.0E+3
+2500.00|2.50e+3|2.5e+3|2.5E+3
+2500.000000|2.500000e+3|2500|2500
+2500.0000000000|2.5000000000e+3|2500|2500
+3500: float(3500)
+float(3500)
+3,500 3.500
+3,500 3.500
+3,500 3.500
+3,500.0 3.500,0
+3,500.00 3.500,00
+3,500.0000 3.500,0000
+3500|4e+3|4.0e+3|4.0E+3
+3500.0|3.5e+3|4.0e+3|4.0E+3
+3500.00|3.50e+3|3.5e+3|3.5E+3
+3500.000000|3.500000e+3|3500|3500
+3500.0000000000|3.5000000000e+3|3500|3500
+-3500: float(-3500)
+float(-3500)
+-3,500 -3.500
+-3,500 -3.500
+-3,500 -3.500
+-3,500.0 -3.500,0
+-3,500.00 -3.500,00
+-3,500.0000 -3.500,0000
+-3500|-4e+3|-4.0e+3|-4.0E+3
+-3500.0|-3.5e+3|-4.0e+3|-4.0E+3
+-3500.00|-3.50e+3|-3.5e+3|-3.5E+3
+-3500.000000|-3.500000e+3|-3500|-3500
+-3500.0000000000|-3.5000000000e+3|-3500|-3500
+7500: float(7499)
+float(7500)
+7,500 7.500
+7,500 7.500
+7,500 7.500
+7,500.0 7.500,0
+7,500.00 7.500,00
+7,500.0000 7.500,0000
+7500|7e+3|7.0e+3|7.0E+3
+7500.0|7.5e+3|7.0e+3|7.0E+3
+7500.00|7.50e+3|7.5e+3|7.5E+3
+7500.000000|7.500000e+3|7500|7500
+7500.0000000000|7.5000000000e+3|7500|7500
+12500: float(12500)
+float(12501)
+12,500 12.500
+12,500 12.500
+12,500 12.500
+12,500.0 12.500,0
+12,500.00 12.500,00
+12,500.0000 12.500,0000
+12500|1e+4|1.0e+4|1.0E+4
+12500.0|1.3e+4|1.0e+4|1.0E+4
+12500.00|1.25e+4|1.3e+4|1.3E+4
+12500.000000|1.250000e+4|12500|12500
+12500.0000000000|1.2500000000e+4|12500|12500
+50: float(50)
+float(50)
+100 100
+50 50
+50 50
+50.0 50,0
+50.00 50,00
+50.0000 50,0000
+50|5e+1|5.0e+1|5.0E+1
+50.0|5.0e+1|5.0e+1|5.0E+1
+50.00|5.00e+1|50|50
+50.000000|5.000000e+1|50|50
+50.0000000000|5.0000000000e+1|50|50
+-50: float(-50)
+float(-50)
+-100 -100
+-50 -50
+-50 -50
+-50.0 -50,0
+-50.00 -50,00
+-50.0000 -50,0000
+-50|-5e+1|-5.0e+1|-5.0E+1
+-50.0|-5.0e+1|-5.0e+1|-5.0E+1
+-50.00|-5.00e+1|-50|-50
+-50.000000|-5.000000e+1|-50|-50
+-50.0000000000|-5.0000000000e+1|-50|-50
+150: float(149)
+float(150)
+100 100
+150 150
+150 150
+150.0 150,0
+150.00 150,00
+150.0000 150,0000
+150|1e+2|1.0e+2|1.0E+2
+150.0|1.5e+2|1.0e+2|1.0E+2
+150.00|1.50e+2|1.5e+2|1.5E+2
+150.000000|1.500000e+2|150|150
+150.0000000000|1.5000000000e+2|150|150
+250: float(250)
+float(251)
+300 300
+250 250
+250 250
+250.0 250,0
+250.00 250,00
+250.0000 250,0000
+250|3e+2|3.0e+2|3.0E+2
+250.0|2.5e+2|3.0e+2|3.0E+2
+250.00|2.50e+2|2.5e+2|2.5E+2
+250.000000|2.500000e+2|250|250
+250.0000000000|2.5000000000e+2|250|250
+350: float(350)
+float(350)
+400 400
+350 350
+350 350
+350.0 350,0
+350.00 350,00
+350.0000 350,0000
+350|4e+2|4.0e+2|4.0E+2
+350.0|3.5e+2|4.0e+2|4.0E+2
+350.00|3.50e+2|3.5e+2|3.5E+2
+350.000000|3.500000e+2|350|350
+350.0000000000|3.5000000000e+2|350|350
+-350: float(-350)
+float(-350)
+-400 -400
+-350 -350
+-350 -350
+-350.0 -350,0
+-350.00 -350,00
+-350.0000 -350,0000
+-350|-4e+2|-4.0e+2|-4.0E+2
+-350.0|-3.5e+2|-4.0e+2|-4.0E+2
+-350.00|-3.50e+2|-3.5e+2|-3.5E+2
+-350.000000|-3.500000e+2|-350|-350
+-350.0000000000|-3.5000000000e+2|-350|-350
+750: float(749)
+float(750)
+700 700
+750 750
+750 750
+750.0 750,0
+750.00 750,00
+750.0000 750,0000
+750|7e+2|7.0e+2|7.0E+2
+750.0|7.5e+2|7.0e+2|7.0E+2
+750.00|7.50e+2|7.5e+2|7.5E+2
+750.000000|7.500000e+2|750|750
+750.0000000000|7.5000000000e+2|750|750
+1250: float(1250)
+float(1251)
+1,300 1.300
+1,250 1.250
+1,250 1.250
+1,250.0 1.250,0
+1,250.00 1.250,00
+1,250.0000 1.250,0000
+1250|1e+3|1.0e+3|1.0E+3
+1250.0|1.3e+3|1.0e+3|1.0E+3
+1250.00|1.25e+3|1.3e+3|1.3E+3
+1250.000000|1.250000e+3|1250|1250
+1250.0000000000|1.2500000000e+3|1250|1250
+5: float(5)
+float(5)
+0 0
+10 10
+5 5
+5.0 5,0
+5.00 5,00
+5.0000 5,0000
+5|5e+0|5|5
+5.0|5.0e+0|5|5
+5.00|5.00e+0|5|5
+5.000000|5.000000e+0|5|5
+5.0000000000|5.0000000000e+0|5|5
+-5: float(-5)
+float(-5)
+0 0
+-10 -10
+-5 -5
+-5.0 -5,0
+-5.00 -5,00
+-5.0000 -5,0000
+-5|-5e+0|-5|-5
+-5.0|-5.0e+0|-5|-5
+-5.00|-5.00e+0|-5|-5
+-5.000000|-5.000000e+0|-5|-5
+-5.0000000000|-5.0000000000e+0|-5|-5
+15: float(14)
+float(15)
+0 0
+10 10
+15 15
+15.0 15,0
+15.00 15,00
+15.0000 15,0000
+15|1e+1|1.0e+1|1.0E+1
+15.0|1.5e+1|1.0e+1|1.0E+1
+15.00|1.50e+1|15|15
+15.000000|1.500000e+1|15|15
+15.0000000000|1.5000000000e+1|15|15
+25: float(25)
+float(26)
+0 0
+30 30
+25 25
+25.0 25,0
+25.00 25,00
+25.0000 25,0000
+25|3e+1|3.0e+1|3.0E+1
+25.0|2.5e+1|3.0e+1|3.0E+1
+25.00|2.50e+1|25|25
+25.000000|2.500000e+1|25|25
+25.0000000000|2.5000000000e+1|25|25
+35: float(35)
+float(35)
+0 0
+40 40
+35 35
+35.0 35,0
+35.00 35,00
+35.0000 35,0000
+35|4e+1|4.0e+1|4.0E+1
+35.0|3.5e+1|4.0e+1|4.0E+1
+35.00|3.50e+1|35|35
+35.000000|3.500000e+1|35|35
+35.0000000000|3.5000000000e+1|35|35
+-35: float(-35)
+float(-35)
+0 0
+-40 -40
+-35 -35
+-35.0 -35,0
+-35.00 -35,00
+-35.0000 -35,0000
+-35|-4e+1|-4.0e+1|-4.0E+1
+-35.0|-3.5e+1|-4.0e+1|-4.0E+1
+-35.00|-3.50e+1|-35|-35
+-35.000000|-3.500000e+1|-35|-35
+-35.0000000000|-3.5000000000e+1|-35|-35
+75: float(74)
+float(75)
+100 100
+70 70
+75 75
+75.0 75,0
+75.00 75,00
+75.0000 75,0000
+75|7e+1|7.0e+1|7.0E+1
+75.0|7.5e+1|7.0e+1|7.0E+1
+75.00|7.50e+1|75|75
+75.000000|7.500000e+1|75|75
+75.0000000000|7.5000000000e+1|75|75
+125: float(125)
+float(126)
+100 100
+130 130
+125 125
+125.0 125,0
+125.00 125,00
+125.0000 125,0000
+125|1e+2|1.0e+2|1.0E+2
+125.0|1.3e+2|1.0e+2|1.0E+2
+125.00|1.25e+2|1.3e+2|1.3E+2
+125.000000|1.250000e+2|125|125
+125.0000000000|1.2500000000e+2|125|125
+0.5: float(0)
+float(1)
+0 0
+0 0
+1 1
+0.5 0,5
+0.50 0,50
+0.5000 0,5000
+0|5e-1|0.5|0.5
+0.5|5.0e-1|0.5|0.5
+0.50|5.00e-1|0.5|0.5
+0.500000|5.000000e-1|0.5|0.5
+0.5000000000|5.0000000000e-1|0.5|0.5
+-0.5: float(-1)
+float(-0)
+0 0
+0 0
+-1 -1
+-0.5 -0,5
+-0.50 -0,50
+-0.5000 -0,5000
+-0|-5e-1|-0.5|-0.5
+-0.5|-5.0e-1|-0.5|-0.5
+-0.50|-5.00e-1|-0.5|-0.5
+-0.500000|-5.000000e-1|-0.5|-0.5
+-0.5000000000|-5.0000000000e-1|-0.5|-0.5
+1.5: float(1)
+float(2)
+0 0
+0 0
+1 1
+1.5 1,5
+1.50 1,50
+1.5000 1,5000
+1|1e+0|1|1
+1.5|1.5e+0|1|1
+1.50|1.50e+0|1.5|1.5
+1.500000|1.500000e+0|1.5|1.5
+1.5000000000|1.5000000000e+0|1.5|1.5
+2.5: float(2)
+float(3)
+0 0
+0 0
+3 3
+2.5 2,5
+2.50 2,50
+2.5000 2,5000
+3|3e+0|3|3
+2.5|2.5e+0|3|3
+2.50|2.50e+0|2.5|2.5
+2.500000|2.500000e+0|2.5|2.5
+2.5000000000|2.5000000000e+0|2.5|2.5
+3.5: float(3)
+float(4)
+0 0
+0 0
+4 4
+3.5 3,5
+3.50 3,50
+3.5000 3,5000
+4|4e+0|4|4
+3.5|3.5e+0|4|4
+3.50|3.50e+0|3.5|3.5
+3.500000|3.500000e+0|3.5|3.5
+3.5000000000|3.5000000000e+0|3.5|3.5
+-3.5: float(-4)
+float(-3)
+0 0
+0 0
+-4 -4
+-3.5 -3,5
+-3.50 -3,50
+-3.5000 -3,5000
+-4|-4e+0|-4|-4
+-3.5|-3.5e+0|-4|-4
+-3.50|-3.50e+0|-3.5|-3.5
+-3.500000|-3.500000e+0|-3.5|-3.5
+-3.5000000000|-3.5000000000e+0|-3.5|-3.5
+7.5: float(7)
+float(8)
+0 0
+10 10
+7 7
+7.5 7,5
+7.50 7,50
+7.5000 7,5000
+7|7e+0|7|7
+7.5|7.5e+0|7|7
+7.50|7.50e+0|7.5|7.5
+7.500000|7.500000e+0|7.5|7.5
+7.5000000000|7.5000000000e+0|7.5|7.5
+12.5: float(12)
+float(13)
+0 0
+10 10
+13 13
+12.5 12,5
+12.50 12,50
+12.5000 12,5000
+13|1e+1|1.0e+1|1.0E+1
+12.5|1.3e+1|1.0e+1|1.0E+1
+12.50|1.25e+1|13|13
+12.500000|1.250000e+1|12.5|12.5
+12.5000000000|1.2500000000e+1|12.5|12.5
+0.05: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.1 0,1
+0.05 0,05
+0.0500 0,0500
+0|5e-2|0.05|0.05
+0.1|5.0e-2|0.05|0.05
+0.05|5.00e-2|0.05|0.05
+0.050000|5.000000e-2|0.05|0.05
+0.0500000000|5.0000000000e-2|0.05|0.05
+-0.05: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+-0.1 -0,1
+-0.05 -0,05
+-0.0500 -0,0500
+-0|-5e-2|-0.05|-0.05
+-0.1|-5.0e-2|-0.05|-0.05
+-0.05|-5.00e-2|-0.05|-0.05
+-0.050000|-5.000000e-2|-0.05|-0.05
+-0.0500000000|-5.0000000000e-2|-0.05|-0.05
+0.15: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.1 0,1
+0.15 0,15
+0.1500 0,1500
+0|1e-1|0.1|0.1
+0.1|1.5e-1|0.1|0.1
+0.15|1.50e-1|0.15|0.15
+0.150000|1.500000e-1|0.15|0.15
+0.1500000000|1.5000000000e-1|0.15|0.15
+0.25: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.3 0,3
+0.25 0,25
+0.2500 0,2500
+0|3e-1|0.3|0.3
+0.3|2.5e-1|0.3|0.3
+0.25|2.50e-1|0.25|0.25
+0.250000|2.500000e-1|0.25|0.25
+0.2500000000|2.5000000000e-1|0.25|0.25
+0.35: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.4 0,4
+0.35 0,35
+0.3500 0,3500
+0|3e-1|0.3|0.3
+0.3|3.5e-1|0.3|0.3
+0.35|3.50e-1|0.35|0.35
+0.350000|3.500000e-1|0.35|0.35
+0.3500000000|3.5000000000e-1|0.35|0.35
+-0.35: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+-0.4 -0,4
+-0.35 -0,35
+-0.3500 -0,3500
+-0|-3e-1|-0.3|-0.3
+-0.3|-3.5e-1|-0.3|-0.3
+-0.35|-3.50e-1|-0.35|-0.35
+-0.350000|-3.500000e-1|-0.35|-0.35
+-0.3500000000|-3.5000000000e-1|-0.35|-0.35
+0.75: float(0)
+float(1)
+0 0
+0 0
+1 1
+0.7 0,7
+0.75 0,75
+0.7500 0,7500
+1|7e-1|0.7|0.7
+0.7|7.5e-1|0.7|0.7
+0.75|7.50e-1|0.75|0.75
+0.750000|7.500000e-1|0.75|0.75
+0.7500000000|7.5000000000e-1|0.75|0.75
+1.25: float(1)
+float(2)
+0 0
+0 0
+1 1
+1.3 1,3
+1.25 1,25
+1.2500 1,2500
+1|1e+0|1|1
+1.3|1.3e+0|1|1
+1.25|1.25e+0|1.3|1.3
+1.250000|1.250000e+0|1.25|1.25
+1.2500000000|1.2500000000e+0|1.25|1.25
+0.005: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.01 0,01
+0.0050 0,0050
+0|5e-3|0.005|0.005
+0.0|5.0e-3|0.005|0.005
+0.01|5.00e-3|0.005|0.005
+0.005000|5.000000e-3|0.005|0.005
+0.0050000000|5.0000000000e-3|0.005|0.005
+-0.005: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+-0.01 -0,01
+-0.0050 -0,0050
+-0|-5e-3|-0.005|-0.005
+-0.0|-5.0e-3|-0.005|-0.005
+-0.01|-5.00e-3|-0.005|-0.005
+-0.005000|-5.000000e-3|-0.005|-0.005
+-0.0050000000|-5.0000000000e-3|-0.005|-0.005
+0.015: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.01 0,01
+0.0150 0,0150
+0|1e-2|0.01|0.01
+0.0|1.5e-2|0.01|0.01
+0.01|1.50e-2|0.015|0.015
+0.015000|1.500000e-2|0.015|0.015
+0.0150000000|1.5000000000e-2|0.015|0.015
+0.025: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.03 0,03
+0.0250 0,0250
+0|3e-2|0.03|0.03
+0.0|2.5e-2|0.03|0.03
+0.03|2.50e-2|0.025|0.025
+0.025000|2.500000e-2|0.025|0.025
+0.0250000000|2.5000000000e-2|0.025|0.025
+0.035: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.04 0,04
+0.0350 0,0350
+0|4e-2|0.04|0.04
+0.0|3.5e-2|0.04|0.04
+0.04|3.50e-2|0.035|0.035
+0.035000|3.500000e-2|0.035|0.035
+0.0350000000|3.5000000000e-2|0.035|0.035
+-0.035: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+-0.04 -0,04
+-0.0350 -0,0350
+-0|-4e-2|-0.04|-0.04
+-0.0|-3.5e-2|-0.04|-0.04
+-0.04|-3.50e-2|-0.035|-0.035
+-0.035000|-3.500000e-2|-0.035|-0.035
+-0.0350000000|-3.5000000000e-2|-0.035|-0.035
+0.075: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.1 0,1
+0.07 0,07
+0.0750 0,0750
+0|7e-2|0.07|0.07
+0.1|7.5e-2|0.07|0.07
+0.07|7.50e-2|0.075|0.075
+0.075000|7.500000e-2|0.075|0.075
+0.0750000000|7.5000000000e-2|0.075|0.075
+0.125: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.1 0,1
+0.13 0,13
+0.1250 0,1250
+0|1e-1|0.1|0.1
+0.1|1.3e-1|0.1|0.1
+0.13|1.25e-1|0.13|0.13
+0.125000|1.250000e-1|0.125|0.125
+0.1250000000|1.2500000000e-1|0.125|0.125
+0.0005: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0005 0,0005
+0|5e-4|0.0005|0.0005
+0.0|5.0e-4|0.0005|0.0005
+0.00|5.00e-4|0.0005|0.0005
+0.000500|5.000000e-4|0.0005|0.0005
+0.0005000000|5.0000000000e-4|0.0005|0.0005
+-0.0005: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+-0.0005 -0,0005
+-0|-5e-4|-0.0005|-0.0005
+-0.0|-5.0e-4|-0.0005|-0.0005
+-0.00|-5.00e-4|-0.0005|-0.0005
+-0.000500|-5.000000e-4|-0.0005|-0.0005
+-0.0005000000|-5.0000000000e-4|-0.0005|-0.0005
+0.0015: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0015 0,0015
+0|1e-3|0.001|0.001
+0.0|1.5e-3|0.001|0.001
+0.00|1.50e-3|0.0015|0.0015
+0.001500|1.500000e-3|0.0015|0.0015
+0.0015000000|1.5000000000e-3|0.0015|0.0015
+0.0025: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0025 0,0025
+0|3e-3|0.003|0.003
+0.0|2.5e-3|0.003|0.003
+0.00|2.50e-3|0.0025|0.0025
+0.002500|2.500000e-3|0.0025|0.0025
+0.0025000000|2.5000000000e-3|0.0025|0.0025
+0.0035: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0035 0,0035
+0|4e-3|0.004|0.004
+0.0|3.5e-3|0.004|0.004
+0.00|3.50e-3|0.0035|0.0035
+0.003500|3.500000e-3|0.0035|0.0035
+0.0035000000|3.5000000000e-3|0.0035|0.0035
+-0.0035: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+-0.0035 -0,0035
+-0|-4e-3|-0.004|-0.004
+-0.0|-3.5e-3|-0.004|-0.004
+-0.00|-3.50e-3|-0.0035|-0.0035
+-0.003500|-3.500000e-3|-0.0035|-0.0035
+-0.0035000000|-3.5000000000e-3|-0.0035|-0.0035
+0.0075: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.01 0,01
+0.0075 0,0075
+0|7e-3|0.007|0.007
+0.0|7.5e-3|0.007|0.007
+0.01|7.50e-3|0.0075|0.0075
+0.007500|7.500000e-3|0.0075|0.0075
+0.0075000000|7.5000000000e-3|0.0075|0.0075
+0.0125: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.01 0,01
+0.0125 0,0125
+0|1e-2|0.01|0.01
+0.0|1.3e-2|0.01|0.01
+0.01|1.25e-2|0.013|0.013
+0.012500|1.250000e-2|0.0125|0.0125
+0.0125000000|1.2500000000e-2|0.0125|0.0125
+5.0E-5: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0001 0,0001
+0|5e-5|5.0e-5|5.0E-5
+0.0|5.0e-5|5.0e-5|5.0E-5
+0.00|5.00e-5|5.0e-5|5.0E-5
+0.000050|5.000000e-5|5.0e-5|5.0E-5
+0.0000500000|5.0000000000e-5|5.0e-5|5.0E-5
+-5.0E-5: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+-0.0001 -0,0001
+-0|-5e-5|-5.0e-5|-5.0E-5
+-0.0|-5.0e-5|-5.0e-5|-5.0E-5
+-0.00|-5.00e-5|-5.0e-5|-5.0E-5
+-0.000050|-5.000000e-5|-5.0e-5|-5.0E-5
+-0.0000500000|-5.0000000000e-5|-5.0e-5|-5.0E-5
+0.00015: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0001 0,0001
+0|1e-4|0.0001|0.0001
+0.0|1.5e-4|0.0001|0.0001
+0.00|1.50e-4|0.00015|0.00015
+0.000150|1.500000e-4|0.00015|0.00015
+0.0001500000|1.5000000000e-4|0.00015|0.00015
+0.00025: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0003 0,0003
+0|3e-4|0.0003|0.0003
+0.0|2.5e-4|0.0003|0.0003
+0.00|2.50e-4|0.00025|0.00025
+0.000250|2.500000e-4|0.00025|0.00025
+0.0002500000|2.5000000000e-4|0.00025|0.00025
+0.00035: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0004 0,0004
+0|3e-4|0.0003|0.0003
+0.0|3.5e-4|0.0003|0.0003
+0.00|3.50e-4|0.00035|0.00035
+0.000350|3.500000e-4|0.00035|0.00035
+0.0003500000|3.5000000000e-4|0.00035|0.00035
+-0.00035: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+-0.0004 -0,0004
+-0|-3e-4|-0.0003|-0.0003
+-0.0|-3.5e-4|-0.0003|-0.0003
+-0.00|-3.50e-4|-0.00035|-0.00035
+-0.000350|-3.500000e-4|-0.00035|-0.00035
+-0.0003500000|-3.5000000000e-4|-0.00035|-0.00035
+0.00075: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0007 0,0007
+0|7e-4|0.0007|0.0007
+0.0|7.5e-4|0.0007|0.0007
+0.00|7.50e-4|0.00075|0.00075
+0.000750|7.500000e-4|0.00075|0.00075
+0.0007500000|7.5000000000e-4|0.00075|0.00075
+0.00125: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0013 0,0013
+0|1e-3|0.001|0.001
+0.0|1.3e-3|0.001|0.001
+0.00|1.25e-3|0.0013|0.0013
+0.001250|1.250000e-3|0.00125|0.00125
+0.0012500000|1.2500000000e-3|0.00125|0.00125
+5.0E-6: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|5e-6|5.0e-6|5.0E-6
+0.0|5.0e-6|5.0e-6|5.0E-6
+0.00|5.00e-6|5.0e-6|5.0E-6
+0.000005|5.000000e-6|5.0e-6|5.0E-6
+0.0000050000|5.0000000000e-6|5.0e-6|5.0E-6
+-5.0E-6: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-5e-6|-5.0e-6|-5.0E-6
+-0.0|-5.0e-6|-5.0e-6|-5.0E-6
+-0.00|-5.00e-6|-5.0e-6|-5.0E-6
+-0.000005|-5.000000e-6|-5.0e-6|-5.0E-6
+-0.0000050000|-5.0000000000e-6|-5.0e-6|-5.0E-6
+1.5E-5: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-5|1.0e-5|1.0E-5
+0.0|1.5e-5|1.0e-5|1.0E-5
+0.00|1.50e-5|1.5e-5|1.5E-5
+0.000015|1.500000e-5|1.5e-5|1.5E-5
+0.0000150000|1.5000000000e-5|1.5e-5|1.5E-5
+2.5E-5: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|3e-5|3.0e-5|3.0E-5
+0.0|2.5e-5|3.0e-5|3.0E-5
+0.00|2.50e-5|2.5e-5|2.5E-5
+0.000025|2.500000e-5|2.5e-5|2.5E-5
+0.0000250000|2.5000000000e-5|2.5e-5|2.5E-5
+3.5E-5: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|3e-5|3.0e-5|3.0E-5
+0.0|3.5e-5|3.0e-5|3.0E-5
+0.00|3.50e-5|3.5e-5|3.5E-5
+0.000035|3.500000e-5|3.5e-5|3.5E-5
+0.0000350000|3.5000000000e-5|3.5e-5|3.5E-5
+-3.5E-5: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-3e-5|-3.0e-5|-3.0E-5
+-0.0|-3.5e-5|-3.0e-5|-3.0E-5
+-0.00|-3.50e-5|-3.5e-5|-3.5E-5
+-0.000035|-3.500000e-5|-3.5e-5|-3.5E-5
+-0.0000350000|-3.5000000000e-5|-3.5e-5|-3.5E-5
+7.5E-5: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0001 0,0001
+0|7e-5|7.0e-5|7.0E-5
+0.0|7.5e-5|7.0e-5|7.0E-5
+0.00|7.50e-5|7.5e-5|7.5E-5
+0.000075|7.500000e-5|7.5e-5|7.5E-5
+0.0000750000|7.5000000000e-5|7.5e-5|7.5E-5
+0.000125: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0001 0,0001
+0|1e-4|0.0001|0.0001
+0.0|1.3e-4|0.0001|0.0001
+0.00|1.25e-4|0.00013|0.00013
+0.000125|1.250000e-4|0.000125|0.000125
+0.0001250000|1.2500000000e-4|0.000125|0.000125
+5.0E-7: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|5e-7|5.0e-7|5.0E-7
+0.0|5.0e-7|5.0e-7|5.0E-7
+0.00|5.00e-7|5.0e-7|5.0E-7
+0.000000|5.000000e-7|5.0e-7|5.0E-7
+0.0000005000|5.0000000000e-7|5.0e-7|5.0E-7
+-5.0E-7: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-5e-7|-5.0e-7|-5.0E-7
+-0.0|-5.0e-7|-5.0e-7|-5.0E-7
+-0.00|-5.00e-7|-5.0e-7|-5.0E-7
+-0.000000|-5.000000e-7|-5.0e-7|-5.0E-7
+-0.0000005000|-5.0000000000e-7|-5.0e-7|-5.0E-7
+1.5E-6: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-6|1.0e-6|1.0E-6
+0.0|1.5e-6|1.0e-6|1.0E-6
+0.00|1.50e-6|1.5e-6|1.5E-6
+0.000001|1.500000e-6|1.5e-6|1.5E-6
+0.0000015000|1.5000000000e-6|1.5e-6|1.5E-6
+2.5E-6: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|3e-6|3.0e-6|3.0E-6
+0.0|2.5e-6|3.0e-6|3.0E-6
+0.00|2.50e-6|2.5e-6|2.5E-6
+0.000003|2.500000e-6|2.5e-6|2.5E-6
+0.0000025000|2.5000000000e-6|2.5e-6|2.5E-6
+3.5E-6: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|3e-6|3.0e-6|3.0E-6
+0.0|3.5e-6|3.0e-6|3.0E-6
+0.00|3.50e-6|3.5e-6|3.5E-6
+0.000003|3.500000e-6|3.5e-6|3.5E-6
+0.0000035000|3.5000000000e-6|3.5e-6|3.5E-6
+-3.5E-6: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-3e-6|-3.0e-6|-3.0E-6
+-0.0|-3.5e-6|-3.0e-6|-3.0E-6
+-0.00|-3.50e-6|-3.5e-6|-3.5E-6
+-0.000003|-3.500000e-6|-3.5e-6|-3.5E-6
+-0.0000035000|-3.5000000000e-6|-3.5e-6|-3.5E-6
+7.5E-6: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|7e-6|7.0e-6|7.0E-6
+0.0|7.5e-6|7.0e-6|7.0E-6
+0.00|7.50e-6|7.5e-6|7.5E-6
+0.000007|7.500000e-6|7.5e-6|7.5E-6
+0.0000075000|7.5000000000e-6|7.5e-6|7.5E-6
+1.25E-5: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-5|1.0e-5|1.0E-5
+0.0|1.3e-5|1.0e-5|1.0E-5
+0.00|1.25e-5|1.3e-5|1.3E-5
+0.000013|1.250000e-5|1.25e-5|1.25E-5
+0.0000125000|1.2500000000e-5|1.25e-5|1.25E-5
+5.0E-8: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|5e-8|5.0e-8|5.0E-8
+0.0|5.0e-8|5.0e-8|5.0E-8
+0.00|5.00e-8|5.0e-8|5.0E-8
+0.000000|5.000000e-8|5.0e-8|5.0E-8
+0.0000000500|5.0000000000e-8|5.0e-8|5.0E-8
+-5.0E-8: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-5e-8|-5.0e-8|-5.0E-8
+-0.0|-5.0e-8|-5.0e-8|-5.0E-8
+-0.00|-5.00e-8|-5.0e-8|-5.0E-8
+-0.000000|-5.000000e-8|-5.0e-8|-5.0E-8
+-0.0000000500|-5.0000000000e-8|-5.0e-8|-5.0E-8
+1.5E-7: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-7|1.0e-7|1.0E-7
+0.0|1.5e-7|1.0e-7|1.0E-7
+0.00|1.50e-7|1.5e-7|1.5E-7
+0.000000|1.500000e-7|1.5e-7|1.5E-7
+0.0000001500|1.5000000000e-7|1.5e-7|1.5E-7
+2.5E-7: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|3e-7|3.0e-7|3.0E-7
+0.0|2.5e-7|3.0e-7|3.0E-7
+0.00|2.50e-7|2.5e-7|2.5E-7
+0.000000|2.500000e-7|2.5e-7|2.5E-7
+0.0000002500|2.5000000000e-7|2.5e-7|2.5E-7
+3.5E-7: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|3e-7|3.0e-7|3.0E-7
+0.0|3.5e-7|3.0e-7|3.0E-7
+0.00|3.50e-7|3.5e-7|3.5E-7
+0.000000|3.500000e-7|3.5e-7|3.5E-7
+0.0000003500|3.5000000000e-7|3.5e-7|3.5E-7
+-3.5E-7: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-3e-7|-3.0e-7|-3.0E-7
+-0.0|-3.5e-7|-3.0e-7|-3.0E-7
+-0.00|-3.50e-7|-3.5e-7|-3.5E-7
+-0.000000|-3.500000e-7|-3.5e-7|-3.5E-7
+-0.0000003500|-3.5000000000e-7|-3.5e-7|-3.5E-7
+7.5E-7: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|7e-7|7.0e-7|7.0E-7
+0.0|7.5e-7|7.0e-7|7.0E-7
+0.00|7.50e-7|7.5e-7|7.5E-7
+0.000001|7.500000e-7|7.5e-7|7.5E-7
+0.0000007500|7.5000000000e-7|7.5e-7|7.5E-7
+1.25E-6: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-6|1.0e-6|1.0E-6
+0.0|1.3e-6|1.0e-6|1.0E-6
+0.00|1.25e-6|1.3e-6|1.3E-6
+0.000001|1.250000e-6|1.25e-6|1.25E-6
+0.0000012500|1.2500000000e-6|1.25e-6|1.25E-6
+5.0E-9: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|5e-9|5.0e-9|5.0E-9
+0.0|5.0e-9|5.0e-9|5.0E-9
+0.00|5.00e-9|5.0e-9|5.0E-9
+0.000000|5.000000e-9|5.0e-9|5.0E-9
+0.0000000050|5.0000000000e-9|5.0e-9|5.0E-9
+-5.0E-9: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-5e-9|-5.0e-9|-5.0E-9
+-0.0|-5.0e-9|-5.0e-9|-5.0E-9
+-0.00|-5.00e-9|-5.0e-9|-5.0E-9
+-0.000000|-5.000000e-9|-5.0e-9|-5.0E-9
+-0.0000000050|-5.0000000000e-9|-5.0e-9|-5.0E-9
+1.5E-8: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-8|1.0e-8|1.0E-8
+0.0|1.5e-8|1.0e-8|1.0E-8
+0.00|1.50e-8|1.5e-8|1.5E-8
+0.000000|1.500000e-8|1.5e-8|1.5E-8
+0.0000000150|1.5000000000e-8|1.5e-8|1.5E-8
+2.5E-8: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|3e-8|3.0e-8|3.0E-8
+0.0|2.5e-8|3.0e-8|3.0E-8
+0.00|2.50e-8|2.5e-8|2.5E-8
+0.000000|2.500000e-8|2.5e-8|2.5E-8
+0.0000000250|2.5000000000e-8|2.5e-8|2.5E-8
+3.5E-8: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|4e-8|4.0e-8|4.0E-8
+0.0|3.5e-8|4.0e-8|4.0E-8
+0.00|3.50e-8|3.5e-8|3.5E-8
+0.000000|3.500000e-8|3.5e-8|3.5E-8
+0.0000000350|3.5000000000e-8|3.5e-8|3.5E-8
+-3.5E-8: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-4e-8|-4.0e-8|-4.0E-8
+-0.0|-3.5e-8|-4.0e-8|-4.0E-8
+-0.00|-3.50e-8|-3.5e-8|-3.5E-8
+-0.000000|-3.500000e-8|-3.5e-8|-3.5E-8
+-0.0000000350|-3.5000000000e-8|-3.5e-8|-3.5E-8
+7.5E-8: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|7e-8|7.0e-8|7.0E-8
+0.0|7.5e-8|7.0e-8|7.0E-8
+0.00|7.50e-8|7.5e-8|7.5E-8
+0.000000|7.500000e-8|7.5e-8|7.5E-8
+0.0000000750|7.5000000000e-8|7.5e-8|7.5E-8
+1.25E-7: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-7|1.0e-7|1.0E-7
+0.0|1.3e-7|1.0e-7|1.0E-7
+0.00|1.25e-7|1.3e-7|1.3E-7
+0.000000|1.250000e-7|1.25e-7|1.25E-7
+0.0000001250|1.2500000000e-7|1.25e-7|1.25E-7
+5.0E-10: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|5e-10|5.0e-10|5.0E-10
+0.0|5.0e-10|5.0e-10|5.0E-10
+0.00|5.00e-10|5.0e-10|5.0E-10
+0.000000|5.000000e-10|5.0e-10|5.0E-10
+0.0000000005|5.0000000000e-10|5.0e-10|5.0E-10
+-5.0E-10: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-5e-10|-5.0e-10|-5.0E-10
+-0.0|-5.0e-10|-5.0e-10|-5.0E-10
+-0.00|-5.00e-10|-5.0e-10|-5.0E-10
+-0.000000|-5.000000e-10|-5.0e-10|-5.0E-10
+-0.0000000005|-5.0000000000e-10|-5.0e-10|-5.0E-10
+1.5E-9: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-9|1.0e-9|1.0E-9
+0.0|1.5e-9|1.0e-9|1.0E-9
+0.00|1.50e-9|1.5e-9|1.5E-9
+0.000000|1.500000e-9|1.5e-9|1.5E-9
+0.0000000015|1.5000000000e-9|1.5e-9|1.5E-9
+2.5E-9: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|3e-9|3.0e-9|3.0E-9
+0.0|2.5e-9|3.0e-9|3.0E-9
+0.00|2.50e-9|2.5e-9|2.5E-9
+0.000000|2.500000e-9|2.5e-9|2.5E-9
+0.0000000025|2.5000000000e-9|2.5e-9|2.5E-9
+3.5E-9: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|3e-9|3.0e-9|3.0E-9
+0.0|3.5e-9|3.0e-9|3.0E-9
+0.00|3.50e-9|3.5e-9|3.5E-9
+0.000000|3.500000e-9|3.5e-9|3.5E-9
+0.0000000035|3.5000000000e-9|3.5e-9|3.5E-9
+-3.5E-9: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-3e-9|-3.0e-9|-3.0E-9
+-0.0|-3.5e-9|-3.0e-9|-3.0E-9
+-0.00|-3.50e-9|-3.5e-9|-3.5E-9
+-0.000000|-3.500000e-9|-3.5e-9|-3.5E-9
+-0.0000000035|-3.5000000000e-9|-3.5e-9|-3.5E-9
+7.5E-9: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|7e-9|7.0e-9|7.0E-9
+0.0|7.5e-9|7.0e-9|7.0E-9
+0.00|7.50e-9|7.5e-9|7.5E-9
+0.000000|7.500000e-9|7.5e-9|7.5E-9
+0.0000000075|7.5000000000e-9|7.5e-9|7.5E-9
+1.25E-8: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-8|1.0e-8|1.0E-8
+0.0|1.3e-8|1.0e-8|1.0E-8
+0.00|1.25e-8|1.3e-8|1.3E-8
+0.000000|1.250000e-8|1.25e-8|1.25E-8
+0.0000000125|1.2500000000e-8|1.25e-8|1.25E-8
+5.0E-11: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|5e-11|5.0e-11|5.0E-11
+0.0|5.0e-11|5.0e-11|5.0E-11
+0.00|5.00e-11|5.0e-11|5.0E-11
+0.000000|5.000000e-11|5.0e-11|5.0E-11
+0.0000000001|5.0000000000e-11|5.0e-11|5.0E-11
+-5.0E-11: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-5e-11|-5.0e-11|-5.0E-11
+-0.0|-5.0e-11|-5.0e-11|-5.0E-11
+-0.00|-5.00e-11|-5.0e-11|-5.0E-11
+-0.000000|-5.000000e-11|-5.0e-11|-5.0E-11
+-0.0000000001|-5.0000000000e-11|-5.0e-11|-5.0E-11
+1.5E-10: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-10|1.0e-10|1.0E-10
+0.0|1.5e-10|1.0e-10|1.0E-10
+0.00|1.50e-10|1.5e-10|1.5E-10
+0.000000|1.500000e-10|1.5e-10|1.5E-10
+0.0000000001|1.5000000000e-10|1.5e-10|1.5E-10
+2.5E-10: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|3e-10|3.0e-10|3.0E-10
+0.0|2.5e-10|3.0e-10|3.0E-10
+0.00|2.50e-10|2.5e-10|2.5E-10
+0.000000|2.500000e-10|2.5e-10|2.5E-10
+0.0000000003|2.5000000000e-10|2.5e-10|2.5E-10
+3.5E-10: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|3e-10|3.0e-10|3.0E-10
+0.0|3.5e-10|3.0e-10|3.0E-10
+0.00|3.50e-10|3.5e-10|3.5E-10
+0.000000|3.500000e-10|3.5e-10|3.5E-10
+0.0000000003|3.5000000000e-10|3.5e-10|3.5E-10
+-3.5E-10: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-3e-10|-3.0e-10|-3.0E-10
+-0.0|-3.5e-10|-3.0e-10|-3.0E-10
+-0.00|-3.50e-10|-3.5e-10|-3.5E-10
+-0.000000|-3.500000e-10|-3.5e-10|-3.5E-10
+-0.0000000003|-3.5000000000e-10|-3.5e-10|-3.5E-10
+7.5E-10: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|7e-10|7.0e-10|7.0E-10
+0.0|7.5e-10|7.0e-10|7.0E-10
+0.00|7.50e-10|7.5e-10|7.5E-10
+0.000000|7.500000e-10|7.5e-10|7.5E-10
+0.0000000007|7.5000000000e-10|7.5e-10|7.5E-10
+1.25E-9: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-9|1.0e-9|1.0E-9
+0.0|1.3e-9|1.0e-9|1.0E-9
+0.00|1.25e-9|1.3e-9|1.3E-9
+0.000000|1.250000e-9|1.25e-9|1.25E-9
+0.0000000013|1.2500000000e-9|1.25e-9|1.25E-9
+5.0E-12: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|5e-12|5.0e-12|5.0E-12
+0.0|5.0e-12|5.0e-12|5.0E-12
+0.00|5.00e-12|5.0e-12|5.0E-12
+0.000000|5.000000e-12|5.0e-12|5.0E-12
+0.0000000000|5.0000000000e-12|5.0e-12|5.0E-12
+-5.0E-12: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-5e-12|-5.0e-12|-5.0E-12
+-0.0|-5.0e-12|-5.0e-12|-5.0E-12
+-0.00|-5.00e-12|-5.0e-12|-5.0E-12
+-0.000000|-5.000000e-12|-5.0e-12|-5.0E-12
+-0.0000000000|-5.0000000000e-12|-5.0e-12|-5.0E-12
+1.5E-11: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-11|1.0e-11|1.0E-11
+0.0|1.5e-11|1.0e-11|1.0E-11
+0.00|1.50e-11|1.5e-11|1.5E-11
+0.000000|1.500000e-11|1.5e-11|1.5E-11
+0.0000000000|1.5000000000e-11|1.5e-11|1.5E-11
+2.5E-11: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|3e-11|3.0e-11|3.0E-11
+0.0|2.5e-11|3.0e-11|3.0E-11
+0.00|2.50e-11|2.5e-11|2.5E-11
+0.000000|2.500000e-11|2.5e-11|2.5E-11
+0.0000000000|2.5000000000e-11|2.5e-11|2.5E-11
+3.5E-11: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|4e-11|4.0e-11|4.0E-11
+0.0|3.5e-11|4.0e-11|4.0E-11
+0.00|3.50e-11|3.5e-11|3.5E-11
+0.000000|3.500000e-11|3.5e-11|3.5E-11
+0.0000000000|3.5000000000e-11|3.5e-11|3.5E-11
+-3.5E-11: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-4e-11|-4.0e-11|-4.0E-11
+-0.0|-3.5e-11|-4.0e-11|-4.0E-11
+-0.00|-3.50e-11|-3.5e-11|-3.5E-11
+-0.000000|-3.500000e-11|-3.5e-11|-3.5E-11
+-0.0000000000|-3.5000000000e-11|-3.5e-11|-3.5E-11
+7.5E-11: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|7e-11|7.0e-11|7.0E-11
+0.0|7.5e-11|7.0e-11|7.0E-11
+0.00|7.50e-11|7.5e-11|7.5E-11
+0.000000|7.500000e-11|7.5e-11|7.5E-11
+0.0000000001|7.5000000000e-11|7.5e-11|7.5E-11
+1.25E-10: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-10|1.0e-10|1.0E-10
+0.0|1.3e-10|1.0e-10|1.0E-10
+0.00|1.25e-10|1.3e-10|1.3E-10
+0.000000|1.250000e-10|1.25e-10|1.25E-10
+0.0000000001|1.2500000000e-10|1.25e-10|1.25E-10
+5.0E-13: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|5e-13|5.0e-13|5.0E-13
+0.0|5.0e-13|5.0e-13|5.0E-13
+0.00|5.00e-13|5.0e-13|5.0E-13
+0.000000|5.000000e-13|5.0e-13|5.0E-13
+0.0000000000|5.0000000000e-13|5.0e-13|5.0E-13
+-5.0E-13: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-5e-13|-5.0e-13|-5.0E-13
+-0.0|-5.0e-13|-5.0e-13|-5.0E-13
+-0.00|-5.00e-13|-5.0e-13|-5.0E-13
+-0.000000|-5.000000e-13|-5.0e-13|-5.0E-13
+-0.0000000000|-5.0000000000e-13|-5.0e-13|-5.0E-13
+1.5E-12: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-12|1.0e-12|1.0E-12
+0.0|1.5e-12|1.0e-12|1.0E-12
+0.00|1.50e-12|1.5e-12|1.5E-12
+0.000000|1.500000e-12|1.5e-12|1.5E-12
+0.0000000000|1.5000000000e-12|1.5e-12|1.5E-12
+2.5E-12: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|3e-12|3.0e-12|3.0E-12
+0.0|2.5e-12|3.0e-12|3.0E-12
+0.00|2.50e-12|2.5e-12|2.5E-12
+0.000000|2.500000e-12|2.5e-12|2.5E-12
+0.0000000000|2.5000000000e-12|2.5e-12|2.5E-12
+3.5E-12: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|4e-12|4.0e-12|4.0E-12
+0.0|3.5e-12|4.0e-12|4.0E-12
+0.00|3.50e-12|3.5e-12|3.5E-12
+0.000000|3.500000e-12|3.5e-12|3.5E-12
+0.0000000000|3.5000000000e-12|3.5e-12|3.5E-12
+-3.5E-12: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-4e-12|-4.0e-12|-4.0E-12
+-0.0|-3.5e-12|-4.0e-12|-4.0E-12
+-0.00|-3.50e-12|-3.5e-12|-3.5E-12
+-0.000000|-3.500000e-12|-3.5e-12|-3.5E-12
+-0.0000000000|-3.5000000000e-12|-3.5e-12|-3.5E-12
+7.5E-12: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|7e-12|7.0e-12|7.0E-12
+0.0|7.5e-12|7.0e-12|7.0E-12
+0.00|7.50e-12|7.5e-12|7.5E-12
+0.000000|7.500000e-12|7.5e-12|7.5E-12
+0.0000000000|7.5000000000e-12|7.5e-12|7.5E-12
+1.25E-11: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-11|1.0e-11|1.0E-11
+0.0|1.3e-11|1.0e-11|1.0E-11
+0.00|1.25e-11|1.3e-11|1.3E-11
+0.000000|1.250000e-11|1.25e-11|1.25E-11
+0.0000000000|1.2500000000e-11|1.25e-11|1.25E-11
+5.0E-14: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|5e-14|5.0e-14|5.0E-14
+0.0|5.0e-14|5.0e-14|5.0E-14
+0.00|5.00e-14|5.0e-14|5.0E-14
+0.000000|5.000000e-14|5.0e-14|5.0E-14
+0.0000000000|5.0000000000e-14|5.0e-14|5.0E-14
+-5.0E-14: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-5e-14|-5.0e-14|-5.0E-14
+-0.0|-5.0e-14|-5.0e-14|-5.0E-14
+-0.00|-5.00e-14|-5.0e-14|-5.0E-14
+-0.000000|-5.000000e-14|-5.0e-14|-5.0E-14
+-0.0000000000|-5.0000000000e-14|-5.0e-14|-5.0E-14
+1.5E-13: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-13|1.0e-13|1.0E-13
+0.0|1.5e-13|1.0e-13|1.0E-13
+0.00|1.50e-13|1.5e-13|1.5E-13
+0.000000|1.500000e-13|1.5e-13|1.5E-13
+0.0000000000|1.5000000000e-13|1.5e-13|1.5E-13
+2.5E-13: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|3e-13|3.0e-13|3.0E-13
+0.0|2.5e-13|3.0e-13|3.0E-13
+0.00|2.50e-13|2.5e-13|2.5E-13
+0.000000|2.500000e-13|2.5e-13|2.5E-13
+0.0000000000|2.5000000000e-13|2.5e-13|2.5E-13
+3.5E-13: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|4e-13|4.0e-13|4.0E-13
+0.0|3.5e-13|4.0e-13|4.0E-13
+0.00|3.50e-13|3.5e-13|3.5E-13
+0.000000|3.500000e-13|3.5e-13|3.5E-13
+0.0000000000|3.5000000000e-13|3.5e-13|3.5E-13
+-3.5E-13: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-4e-13|-4.0e-13|-4.0E-13
+-0.0|-3.5e-13|-4.0e-13|-4.0E-13
+-0.00|-3.50e-13|-3.5e-13|-3.5E-13
+-0.000000|-3.500000e-13|-3.5e-13|-3.5E-13
+-0.0000000000|-3.5000000000e-13|-3.5e-13|-3.5E-13
+7.5E-13: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|7e-13|7.0e-13|7.0E-13
+0.0|7.5e-13|7.0e-13|7.0E-13
+0.00|7.50e-13|7.5e-13|7.5E-13
+0.000000|7.500000e-13|7.5e-13|7.5E-13
+0.0000000000|7.5000000000e-13|7.5e-13|7.5E-13
+1.25E-12: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-12|1.0e-12|1.0E-12
+0.0|1.3e-12|1.0e-12|1.0E-12
+0.00|1.25e-12|1.3e-12|1.3E-12
+0.000000|1.250000e-12|1.25e-12|1.25E-12
+0.0000000000|1.2500000000e-12|1.25e-12|1.25E-12
+5.0E-15: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|5e-15|5.0e-15|5.0E-15
+0.0|5.0e-15|5.0e-15|5.0E-15
+0.00|5.00e-15|5.0e-15|5.0E-15
+0.000000|5.000000e-15|5.0e-15|5.0E-15
+0.0000000000|5.0000000000e-15|5.0e-15|5.0E-15
+-5.0E-15: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-5e-15|-5.0e-15|-5.0E-15
+-0.0|-5.0e-15|-5.0e-15|-5.0E-15
+-0.00|-5.00e-15|-5.0e-15|-5.0E-15
+-0.000000|-5.000000e-15|-5.0e-15|-5.0E-15
+-0.0000000000|-5.0000000000e-15|-5.0e-15|-5.0E-15
+1.5E-14: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-14|1.0e-14|1.0E-14
+0.0|1.5e-14|1.0e-14|1.0E-14
+0.00|1.50e-14|1.5e-14|1.5E-14
+0.000000|1.500000e-14|1.5e-14|1.5E-14
+0.0000000000|1.5000000000e-14|1.5e-14|1.5E-14
+2.5E-14: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|3e-14|3.0e-14|3.0E-14
+0.0|2.5e-14|3.0e-14|3.0E-14
+0.00|2.50e-14|2.5e-14|2.5E-14
+0.000000|2.500000e-14|2.5e-14|2.5E-14
+0.0000000000|2.5000000000e-14|2.5e-14|2.5E-14
+3.5E-14: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|4e-14|4.0e-14|4.0E-14
+0.0|3.5e-14|4.0e-14|4.0E-14
+0.00|3.50e-14|3.5e-14|3.5E-14
+0.000000|3.500000e-14|3.5e-14|3.5E-14
+0.0000000000|3.5000000000e-14|3.5e-14|3.5E-14
+-3.5E-14: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-4e-14|-4.0e-14|-4.0E-14
+-0.0|-3.5e-14|-4.0e-14|-4.0E-14
+-0.00|-3.50e-14|-3.5e-14|-3.5E-14
+-0.000000|-3.500000e-14|-3.5e-14|-3.5E-14
+-0.0000000000|-3.5000000000e-14|-3.5e-14|-3.5E-14
+7.5E-14: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|7e-14|7.0e-14|7.0E-14
+0.0|7.5e-14|7.0e-14|7.0E-14
+0.00|7.50e-14|7.5e-14|7.5E-14
+0.000000|7.500000e-14|7.5e-14|7.5E-14
+0.0000000000|7.5000000000e-14|7.5e-14|7.5E-14
+1.25E-13: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-13|1.0e-13|1.0E-13
+0.0|1.3e-13|1.0e-13|1.0E-13
+0.00|1.25e-13|1.3e-13|1.3E-13
+0.000000|1.250000e-13|1.25e-13|1.25E-13
+0.0000000000|1.2500000000e-13|1.25e-13|1.25E-13
+5.0E-16: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|5e-16|5.0e-16|5.0E-16
+0.0|5.0e-16|5.0e-16|5.0E-16
+0.00|5.00e-16|5.0e-16|5.0E-16
+0.000000|5.000000e-16|5.0e-16|5.0E-16
+0.0000000000|5.0000000000e-16|5.0e-16|5.0E-16
+-5.0E-16: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-5e-16|-5.0e-16|-5.0E-16
+-0.0|-5.0e-16|-5.0e-16|-5.0E-16
+-0.00|-5.00e-16|-5.0e-16|-5.0E-16
+-0.000000|-5.000000e-16|-5.0e-16|-5.0E-16
+-0.0000000000|-5.0000000000e-16|-5.0e-16|-5.0E-16
+1.5E-15: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-15|1.0e-15|1.0E-15
+0.0|1.5e-15|1.0e-15|1.0E-15
+0.00|1.50e-15|1.5e-15|1.5E-15
+0.000000|1.500000e-15|1.5e-15|1.5E-15
+0.0000000000|1.5000000000e-15|1.5e-15|1.5E-15
+2.5E-15: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|3e-15|3.0e-15|3.0E-15
+0.0|2.5e-15|3.0e-15|3.0E-15
+0.00|2.50e-15|2.5e-15|2.5E-15
+0.000000|2.500000e-15|2.5e-15|2.5E-15
+0.0000000000|2.5000000000e-15|2.5e-15|2.5E-15
+3.5E-15: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|4e-15|4.0e-15|4.0E-15
+0.0|3.5e-15|4.0e-15|4.0E-15
+0.00|3.50e-15|3.5e-15|3.5E-15
+0.000000|3.500000e-15|3.5e-15|3.5E-15
+0.0000000000|3.5000000000e-15|3.5e-15|3.5E-15
+-3.5E-15: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-4e-15|-4.0e-15|-4.0E-15
+-0.0|-3.5e-15|-4.0e-15|-4.0E-15
+-0.00|-3.50e-15|-3.5e-15|-3.5E-15
+-0.000000|-3.500000e-15|-3.5e-15|-3.5E-15
+-0.0000000000|-3.5000000000e-15|-3.5e-15|-3.5E-15
+7.5E-15: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|7e-15|7.0e-15|7.0E-15
+0.0|7.5e-15|7.0e-15|7.0E-15
+0.00|7.50e-15|7.5e-15|7.5E-15
+0.000000|7.500000e-15|7.5e-15|7.5E-15
+0.0000000000|7.5000000000e-15|7.5e-15|7.5E-15
+1.25E-14: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-14|1.0e-14|1.0E-14
+0.0|1.3e-14|1.0e-14|1.0E-14
+0.00|1.25e-14|1.3e-14|1.3E-14
+0.000000|1.250000e-14|1.25e-14|1.25E-14
+0.0000000000|1.2500000000e-14|1.25e-14|1.25E-14
+5.0E-17: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|5e-17|5.0e-17|5.0E-17
+0.0|5.0e-17|5.0e-17|5.0E-17
+0.00|5.00e-17|5.0e-17|5.0E-17
+0.000000|5.000000e-17|5.0e-17|5.0E-17
+0.0000000000|5.0000000000e-17|5.0e-17|5.0E-17
+-5.0E-17: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-5e-17|-5.0e-17|-5.0E-17
+-0.0|-5.0e-17|-5.0e-17|-5.0E-17
+-0.00|-5.00e-17|-5.0e-17|-5.0E-17
+-0.000000|-5.000000e-17|-5.0e-17|-5.0E-17
+-0.0000000000|-5.0000000000e-17|-5.0e-17|-5.0E-17
+1.5E-16: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-16|1.0e-16|1.0E-16
+0.0|1.5e-16|1.0e-16|1.0E-16
+0.00|1.50e-16|1.5e-16|1.5E-16
+0.000000|1.500000e-16|1.5e-16|1.5E-16
+0.0000000000|1.5000000000e-16|1.5e-16|1.5E-16
+2.5E-16: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|3e-16|3.0e-16|3.0E-16
+0.0|2.5e-16|3.0e-16|3.0E-16
+0.00|2.50e-16|2.5e-16|2.5E-16
+0.000000|2.500000e-16|2.5e-16|2.5E-16
+0.0000000000|2.5000000000e-16|2.5e-16|2.5E-16
+3.5E-16: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|4e-16|4.0e-16|4.0E-16
+0.0|3.5e-16|4.0e-16|4.0E-16
+0.00|3.50e-16|3.5e-16|3.5E-16
+0.000000|3.500000e-16|3.5e-16|3.5E-16
+0.0000000000|3.5000000000e-16|3.5e-16|3.5E-16
+-3.5E-16: float(-1)
+float(-0)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+-0|-4e-16|-4.0e-16|-4.0E-16
+-0.0|-3.5e-16|-4.0e-16|-4.0E-16
+-0.00|-3.50e-16|-3.5e-16|-3.5E-16
+-0.000000|-3.500000e-16|-3.5e-16|-3.5E-16
+-0.0000000000|-3.5000000000e-16|-3.5e-16|-3.5E-16
+7.5E-16: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|7e-16|7.0e-16|7.0E-16
+0.0|7.5e-16|7.0e-16|7.0E-16
+0.00|7.50e-16|7.5e-16|7.5E-16
+0.000000|7.500000e-16|7.5e-16|7.5E-16
+0.0000000000|7.5000000000e-16|7.5e-16|7.5E-16
+1.25E-15: float(0)
+float(1)
+0 0
+0 0
+0 0
+0.0 0,0
+0.00 0,00
+0.0000 0,0000
+0|1e-15|1.0e-15|1.0E-15
+0.0|1.3e-15|1.0e-15|1.0E-15
+0.00|1.25e-15|1.3e-15|1.3E-15
+0.000000|1.250000e-15|1.25e-15|1.25E-15
+0.0000000000|1.2500000000e-15|1.25e-15|1.25E-15

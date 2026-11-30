@@ -1,0 +1,18 @@
+1: A\f
+2: A\B\f (qualified is relative to the current namespace)
+3: B\f
+4: \f
+5: A\f
+6: A\B\f
+7: \only_global (unqualified falls back to global)
+8: 3 (built-in by fallback)
+9: \f (C\f missing: global f)
+10: \f A\f \f
+11: A\B\f A\f
+12: D\strlen 1
+13: E E
+14: A\f A\B\f (function names case-insensitive)
+15: \only_global (fallback is case-insensitive too)
+24: I\late
+25: J\hoisted (functions hoisted)
+26: nn

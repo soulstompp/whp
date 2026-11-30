@@ -1,0 +1,4 @@
+
+Fatal error: Type of B::X must be compatible with A::X of type int in @@WHP_CORPUS@@/d_const_type_changed.php on line 7
+Stack trace:
+#0 {main}

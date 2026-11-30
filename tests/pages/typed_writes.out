@@ -1,0 +1,28 @@
+array(2) {
+  [0]=>
+  int(1)
+  ["n"]=>
+  array(1) {
+    [0]=>
+    int(2)
+  }
+}
+string(4) "null"
+int(5)
+int(9)
+string(1) "1"
+int(11)
+string(2) "12"
+int(13)
+22
+int(40)
+int(401)
+int(5)
+int(25)
+int(4)
+int(16)
+int(16)
+string(1) "x"
+string(1) "y"
+bool(false)
+bool(true)

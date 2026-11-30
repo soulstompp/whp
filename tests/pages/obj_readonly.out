@@ -1,0 +1,30 @@
+1: 1
+2: Error: Cannot modify readonly property R1::$x
+3: Cannot modify readonly property R1::$x
+4: Cannot indirectly modify readonly property R1::$a
+5: Cannot unset readonly property R1::$x
+6: 3
+7: Cannot modify readonly property R2::$y
+8: Cannot modify protected(set) readonly property R2::$y from global scope
+9: Typed property R2::$y must not be accessed before initialization
+10: 1b
+11: Cannot create dynamic property R3::$c
+12: 5
+13: 1
+14: 9
+15: object(R1)#1 (2) {
+  ["x"]=>
+  int(1)
+  ["a"]=>
+  array(0) {
+  }
+}
+16: Cannot indirectly modify readonly property R1::$x
+17: Cannot modify readonly property R1::$x
+18: bool(false)
+19: Cannot modify protected(set) readonly property R1::$x from global scope
+21: Cannot indirectly modify readonly property R7::$list
+22: Cannot acquire reference to readonly property R7::$list
+23: 3
+24: Cannot modify readonly property R1::$x
+25: Cannot modify readonly property R2::$y

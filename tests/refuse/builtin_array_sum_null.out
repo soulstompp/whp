@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: array_sum(): Argument #1 ($array) must be of type array, null given in @@WHP_CORPUS@@/builtin_array_sum_null.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_array_sum_null.php(1): array_sum(NULL)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/builtin_array_sum_null.php on line 1

@@ -1,0 +1,5 @@
+before
+
+Fatal error: Cannot override final method A::m() in @@WHP_CORPUS@@/d_final_meth_in_if.php on line 10
+Stack trace:
+#0 {main}

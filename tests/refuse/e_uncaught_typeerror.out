@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught TypeError: typed(): Argument #1 ($x) must be of type int, string given, called in @@WHP_CORPUS@@/e_uncaught_typeerror.php on line 3 and defined in @@WHP_CORPUS@@/e_uncaught_typeerror.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/e_uncaught_typeerror.php(3): typed('abc')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/e_uncaught_typeerror.php on line 2

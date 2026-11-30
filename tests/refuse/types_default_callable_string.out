@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use string as default value for parameter $x of type callable in @@WHP_CORPUS@@/types_default_callable_string.php on line 2
+Stack trace:
+#0 {main}

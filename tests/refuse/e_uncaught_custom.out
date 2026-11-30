@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught AppException: custom message in @@WHP_CORPUS@@/e_uncaught_custom.php:3
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/e_uncaught_custom.php on line 3

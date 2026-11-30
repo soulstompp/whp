@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught Exception: args shown in @@WHP_CORPUS@@/e_uncaught_exception_trace_args.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/e_uncaught_exception_trace_args.php(4): f('a string longer...', 42, 2.5, false, NULL, Array, Object(Obj), 1.0E+100)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/e_uncaught_exception_trace_args.php on line 3

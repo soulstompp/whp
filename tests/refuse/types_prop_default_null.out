@@ -1,0 +1,4 @@
+
+Fatal error: Default value for property of type int may not be null. Use the nullable type ?int to allow null default value in @@WHP_CORPUS@@/types_prop_default_null.php on line 2
+Stack trace:
+#0 {main}

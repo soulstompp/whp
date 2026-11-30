@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: current() expects exactly 1 argument, 0 given in @@WHP_CORPUS@@/pointer_current_noargs.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/pointer_current_noargs.php(1): current()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/pointer_current_noargs.php on line 1

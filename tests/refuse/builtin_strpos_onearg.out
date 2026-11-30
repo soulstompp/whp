@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: strpos() expects at least 2 arguments, 1 given in @@WHP_CORPUS@@/builtin_strpos_onearg.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_strpos_onearg.php(1): strpos('a')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/builtin_strpos_onearg.php on line 1

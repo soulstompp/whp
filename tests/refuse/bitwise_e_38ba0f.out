@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught TypeError: Cannot perform bitwise not on array in @@WHP_CORPUS@@/bitwise_e_38ba0f.php:2
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/bitwise_e_38ba0f.php on line 2

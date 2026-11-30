@@ -1,0 +1,5 @@
+a
+
+Warning: rtrim(): Invalid '..'-range, no character to the right of '..' in @@WHP_CORPUS@@/builtin_rtrim_range_right.php on line 1
+string(2) "ab"
+b

@@ -1,0 +1,52 @@
+<?php
+function v($x) { return var_export($x, true); }
+function past(&$x) { end($x); next($x); }
+echo "1: "; $a = [1, 2, 3]; end($a); count($a); count([$a], COUNT_RECURSIVE); implode(",", $a); in_array(2, $a); array_key_exists(1, $a); echo v(current($a)), "\n";
+echo "2: "; $a = [1, 2, 3]; end($a); var_export($a, true); print_r($a, true); max($a); min($a); gettype($a); get_debug_type($a); echo v(current($a)), "\n";
+echo "3: "; $a = [1, 2, 3]; end($a); ob(); echo v(current($a)), "\n"; function ob() {}
+echo "4: "; $a = ['x' => 1, 'y' => 2]; end($a); $k = array_keys($a); echo v(current($k)), v(key($k)), v(current($a)), "\n";
+echo "5: "; $a = [1, 2, 3]; past($a); $k = array_keys($a); echo v(current($k)), v(current($a)), "\n";
+echo "6: "; $a = [3 => 1, 1 => 2]; end($a); $b = array_values($a); echo v(current($b)), v(key($b)), v(current($a)), "\n";
+echo "7: "; $a = [1, 2, 3]; next($a); $b = array_values($a); $a[] = 4; echo v(current($b)), v(current($a)), "\n";
+echo "8: "; $a = []; $a[] = 1; $a[] = 2; end($a); echo v(current(array_values($a))), "\n";
+echo "9: "; $a = ['0' => 1, '1' => 2]; end($a); echo v(current(array_values($a))), "\n";
+echo "10: "; $a = [1, 2, 3]; array_pop($a); end($a); echo v(current(array_values($a))), "\n";
+echo "11: "; $a = [3, 1, 2]; sort($a); end($a); echo v(current(array_values($a))), " "; $a = [3, 1, 2]; rsort($a); end($a); echo v(current(array_values($a))), "\n";
+echo "12: "; $a = [1, 2, 3]; array_shift($a); end($a); echo v(current(array_values($a))), " "; $a = [1, 2]; array_unshift($a, 0); end($a); echo v(current(array_values($a))), "\n";
+echo "13: "; $a = [1, 2, 3]; $a[1] = 9; end($a); echo v(current(array_values($a))), " "; $a = [1, 2]; $a[2] = 3; end($a); echo v(current(array_values($a))), "\n";
+echo "14: "; $a = [1, 2]; settype($a, 'array'); end($a); echo v(current(array_values($a))), " "; $s = 5; settype($s, 'array'); $s[] = 6; end($s); echo v(current(array_values($s))), "\n";
+echo "15: "; $a = [1, 2] + [2 => 3]; end($a); echo v(current(array_values($a))), " "; $a = [1, 2]; $a += [2 => 3]; end($a); echo v(current(array_values($a))), "\n";
+echo "16: "; $a = [1, 2, 3]; past($a); $b = array_values($a); $b[] = 4; echo v(current($b)), v(current($a)), "\n";
+echo "17: "; $a = [1, 2, 3]; past($a); $b = $a; $c = array_values($b); $c[] = 4; echo v(current($c)), v(current($b)), "\n";
+echo "18: "; $a = [1, 2, 3]; unset($a[5]); end($a); echo v(current(array_values($a))), "\n";
+echo "19: "; $a = [1, 2, 3]; array_pop($a); array_pop($a); array_pop($a); $a[] = 1; $a[] = 2; end($a); echo v(current(array_values($a))), "\n";
+echo "20: "; $a = [1, 2, 3]; asort($a); echo v(current($a)), " "; end($a); ksort($a); echo v(key($a)), " "; end($a); arsort($a); echo v(key($a)), " "; end($a); krsort($a); echo v(key($a)), "\n";
+echo "21: "; $a = []; past($a); sort($a); $a[] = 1; echo v(current($a)), " "; $a = []; past($a); array_unshift($a); $a[] = 1; echo v(current($a)), "\n";
+echo "22: "; $a = [1, 2, 3]; end($a); $b = $a; echo v($a == $b), v($a === $b), v($a <=> $b), v(current($a)), v(current($b)), "\n";
+echo "23: "; $a = [1, 2, 3]; end($a); [, $y] = $a; list($p, $q) = $a; echo $y, $q, v(current($a)), "\n";
+echo "24: "; $a = [1, 2, 3]; end($a); $b = (array) $a; $b[] = 4; echo v(current($b)), v(current($a)), "\n";
+echo "25: "; $a = [1, 2, 3]; past($a); $b = (array) $a; $b[] = 4; echo v(current($b)), v(current($a)), "\n";
+echo "26: "; $a = [1, 2, 3]; end($a); next($a); $a += [5 => 9]; echo v(current($a)), " "; $a = [1, 2, 3]; past($a); $a += []; echo v(current($a)), "\n";
+echo "27: "; $a = [1, 2, 3]; past($a); $b = $a; $a += [5 => 9]; echo v(current($a)), v(current($b)), "\n";
+echo "28: "; function g() { $x = [1, 2]; end($x); next($x); return $x; } echo v(current(g() + [])), v(current(g() + [5 => 9])), v(current([] + g())), "\n";
+echo "29: "; $a = g(); echo v(current($a)); $a[] = 3; echo v(current($a)), "\n";
+echo "30: "; $a = [1, 2, 3]; past($a); $b = $a; $b[] = 4; $c = $a; unset($c[0]); $d = $a; array_pop($d); echo v(current($b)), v(current($c)), v(current($d)), v(current($a)), "\n";
+echo "31: "; $a = [1, 2, 3]; end($a); next($a); $a[5] = 'x'; echo v(current($a)), v(key($a)), " "; $a = [1, 2, 3]; past($a); $a[3] = 'x'; echo v(current($a)), v(key($a)), "\n";
+echo "32: "; $a = [1, 2, 3]; past($a); $a['s'] = 'x'; echo v(current($a)), v(key($a)), " "; $a = [1, 2, 3]; past($a); $a[-4] = 'x'; echo v(current($a)), v(key($a)), "\n";
+echo "33: "; $a = [1, 2, 3]; past($a); $a[4] = 'x'; $a[] = 'y'; echo v(current($a)), v(key($a)), " "; $a = []; next($a); $a[3] = 'x'; echo v(current($a)), v(key($a)), "\n";
+echo "34: "; $a = [1, 2, 3]; unset($a[2]); past($a); $a[] = 'n'; echo v(current($a)), v(key($a)), " "; $a = [1, 2, 3]; unset($a[1]); past($a); $a[] = 'n'; echo v(current($a)), v(key($a)), "\n";
+echo "35: "; $a = ['a' => 1, 'b' => 2]; unset($a['a']); past($a); $a[] = 'n'; echo v(current($a)), v(key($a)), " "; $a = ['a' => 1, 'b' => 2, 'c' => 3]; unset($a['a']); past($a); $a['z'] = 'n'; echo v(current($a)), v(key($a)), "\n";
+echo "36: "; $a = [1, 2, 3]; array_pop($a); past($a); $a[] = 'n'; echo v(current($a)), v(key($a)), " "; $a = [1, 2, 3, 4]; unset($a[2]); array_pop($a); past($a); $a[] = 'n'; echo v(current($a)), v(key($a)), "\n";
+echo "37: "; $a = [1, 2, 3, 4, 5, 6, 7, 8]; next($a); next($a); for ($i = 3; $i < 8; $i++) unset($a[$i]); for ($i = 0; $i < 20; $i++) $a[] = 100 + $i; echo v(current($a)), v(key($a)), v(next($a)), "\n";
+echo "38: "; $a = []; for ($i = 0; $i < 9; $i++) $a[] = $i; past($a); for ($i = 0; $i < 20; $i++) $a[] = "n$i"; echo v(current($a)), v(key($a)), "\n";
+echo "39: "; $a = []; for ($i = 0; $i < 7; $i++) $a[] = $i; unset($a[0]); past($a); $a[] = 'n'; $a[] = 'm'; echo v(current($a)), "\n";
+echo "40: "; function f40() { static $s; $x = [1, 2]; past($x); $s = $x; return $s; } $a = f40(); echo v(current($a)), "\n";
+echo "41: "; $a = [1, 2]; past($a); $b = $a; $r = &$b[0]; echo v(current($b)), " "; $a = [1, 2]; past($a); $b = $a; foreach ($b as &$x) {} unset($x); echo v(current($b)), v(current($a)), "\n";
+echo "42: "; $a = [1, 2]; past($a); $b = $a; unset($b[7]); echo v(current($b)), " "; $a = [1, 2]; past($a); $b = $a; array_push($b); echo v(current($b)), "\n";
+echo "43: "; $a = [[1, 2]]; past($a[0]); $b = $a; $b[0][] = 3; echo v(current($b[0])), v(current($a[0])), "\n";
+echo "44: "; $a = [1, 2, 3]; next($a); $a[1] .= 'x'; echo v(current($a)), " "; $a = [1, 2]; past($a); $a[1] .= 'x'; $a[] = 9; echo v(current($a)), "\n";
+echo "45: "; $a = [3, 1, 2]; next($a); $s = []; foreach ($a as $x) { $s[] = $x; } echo v(current($a)), v(current($s)), "\n";
+echo "46: "; $a = [1, 2, 3]; next($a); [$x, $y] = $a; $b = [$a, 1]; echo v(current($b[0])), "\n";
+echo "47: "; $a = [1, 2, 3]; past($a); $b = $a; unset($a); $b[] = 4; echo v(current($b)), "\n";
+echo "48: "; $a = [1]; unset($a[0]); sort($a); $a[] = 7; echo v(current($a)), "\n";
+echo "49: "; function f49() { $x = [1, 2]; past($x); return $x; } $a = f49(); echo v(current($a)), " "; $a[] = 3; echo v(current($a)), "\n";

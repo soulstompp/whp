@@ -1,0 +1,4 @@
+
+Fatal error: Access type for interface constant I::X must be public in @@WHP_CORPUS@@/d_vis_iface_const.php on line 5
+Stack trace:
+#0 {main}

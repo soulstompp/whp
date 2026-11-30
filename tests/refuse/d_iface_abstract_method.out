@@ -1,0 +1,4 @@
+
+Fatal error: Interface method I::m() must not be abstract in @@WHP_CORPUS@@/d_iface_abstract_method.php on line 5
+Stack trace:
+#0 {main}

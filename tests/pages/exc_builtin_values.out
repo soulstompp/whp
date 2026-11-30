@@ -1,0 +1,211 @@
+-1: -1: ValueError: round(): Argument #3 ($mode) must be a valid rounding mode (RoundingMode::*) @4 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(4): round(2.5, 0, -1)
+#1 {main}
+0: 0: ValueError: round(): Argument #3 ($mode) must be a valid rounding mode (RoundingMode::*) @4 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(4): round(2.5, 0, 0)
+#1 {main}
+1: 3
+2: 2
+3: 2
+4: 3
+9: 9: ValueError: round(): Argument #3 ($mode) must be a valid rounding mode (RoundingMode::*) @4 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(4): round(2.5, 0, 9)
+#1 {main}
+10: 10: ValueError: round(): Argument #3 ($mode) must be a valid rounding mode (RoundingMode::*) @4 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(4): round(2.5, 0, 10)
+#1 {main}
+string(3) "abc"
+ValueError: str_pad(): Argument #3 ($pad_string) must not be empty @5 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(5): str_pad('abc', 5, '', 1)
+#1 {main}
+string(3) "abc"
+ValueError: str_pad(): Argument #4 ($pad_type) must be STR_PAD_LEFT, STR_PAD_RIGHT, or STR_PAD_BOTH @5 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(5): str_pad('abc', 5, 'x', 9)
+#1 {main}
+ValueError: str_pad(): Argument #3 ($pad_string) must not be empty @5 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(5): str_pad('abc', 5, '', 9)
+#1 {main}
+string(3) "abc"
+ValueError: str_pad(): Argument #4 ($pad_type) must be STR_PAD_LEFT, STR_PAD_RIGHT, or STR_PAD_BOTH @5 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(5): str_pad('abc', 4, 'x', -1)
+#1 {main}
+ValueError: explode(): Argument #1 ($separator) must not be empty @6 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(6): explode('', 'abc', 9223372036854775807)
+#1 {main}
+ValueError: explode(): Argument #1 ($separator) must not be empty @6 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(6): explode('', '', 9223372036854775807)
+#1 {main}
+array(1) {
+  [0]=>
+  string(3) "abc"
+}
+ValueError: explode(): Argument #1 ($separator) must not be empty @6 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(6): explode('', 'abc', -1)
+#1 {main}
+int(0)
+int(3)
+ValueError: strpos(): Argument #3 ($offset) must be contained in argument #1 ($haystack) @7 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(7): strpos('abc', '', 4)
+#1 {main}
+ValueError: strpos(): Argument #3 ($offset) must be contained in argument #1 ($haystack) @7 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(7): strpos('abc', 'b', 4)
+#1 {main}
+ValueError: strpos(): Argument #3 ($offset) must be contained in argument #1 ($haystack) @7 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(7): strpos('abc', 'b', -4)
+#1 {main}
+int(1)
+int(0)
+ValueError: strpos(): Argument #3 ($offset) must be contained in argument #1 ($haystack) @7 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(7): strpos('', '', 1)
+#1 {main}
+bool(false)
+ValueError: array_fill(): Argument #2 ($count) must be greater than or equal to 0 @8 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(8): array_fill(0, -1, 1)
+#1 {main}
+0
+ValueError: array_fill(): Argument #2 ($count) is too large @8 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(8): array_fill(0, 2147483648, 1)
+#1 {main}
+ValueError: array_fill(): Argument #2 ($count) is too large @8 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(8): array_fill(5, 9223372036854775807, 1)
+#1 {main}
+ValueError: str_repeat(): Argument #2 ($times) must be greater than or equal to 0 @9 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(9): str_repeat('x', -1)
+#1 {main}
+ValueError: str_repeat(): Argument #2 ($times) must be greater than or equal to 0 @9 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(9): str_repeat('', -1)
+#1 {main}
+string(0) ""
+ValueError: max(): Argument #1 ($value) must contain at least one element @10 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(10): max(Array)
+#1 {main}
+array(0) {
+}
+ValueError: min(): Argument #1 ($value) must contain at least one element @12 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(12): min(Array)
+#1 {main}
+TypeError: min(): Argument #1 ($value) must be of type array, int given @13 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(13): min(5)
+#1 {main}
+TypeError: max(): Argument #1 ($value) must be of type array, string given @14 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(14): max('abc')
+#1 {main}
+bool(true)
+int(1)
+ValueError: Cannot convert to resource type @15 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(15): settype(1, 'resource')
+#1 {main}
+int(1)
+ValueError: Cannot convert to resource type @15 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(15): settype(1, 'Resource')
+#1 {main}
+int(1)
+ValueError: settype(): Argument #2 ($type) must be a valid type @15 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(15): settype(1, 'nope')
+#1 {main}
+int(1)
+ValueError: settype(): Argument #2 ($type) must be a valid type @15 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(15): settype(1, '')
+#1 {main}
+int(1)
+bool(true)
+int(1)
+ValueError: settype(): Argument #2 ($type) must be a valid type @15 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(15): settype(1, 'unknown type')
+#1 {main}
+int(1)
+ValueError: count(): Argument #2 ($mode) must be either COUNT_NORMAL or COUNT_RECURSIVE @16 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(16): count(Array, 2)
+#1 {main}
+ValueError: count(): Argument #2 ($mode) must be either COUNT_NORMAL or COUNT_RECURSIVE @16 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(16): count(Array, -1)
+#1 {main}
+ValueError: count(): Argument #2 ($mode) must be either COUNT_NORMAL or COUNT_RECURSIVE @16 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(16): count(Array, 3)
+#1 {main}
+int(3)
+int(3)
+ArgumentCountError: 3 arguments are required, 2 given @18 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(18): sprintf('%s %s', 1)
+#1 {main}
+ArgumentCountError: 3 arguments are required, 2 given @19 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(19): printf('%s %s', 1)
+#1 {main}
+ArgumentCountError: 3 arguments are required, 1 given @18 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(18): sprintf('%s %z')
+#1 {main}
+ArgumentCountError: 3 arguments are required, 1 given @19 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(19): printf('%s %z')
+#1 {main}
+ArgumentCountError: 3 arguments are required, 1 given @18 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(18): sprintf('%z %s')
+#1 {main}
+ArgumentCountError: 3 arguments are required, 1 given @19 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(19): printf('%z %s')
+#1 {main}
+ArgumentCountError: 2 arguments are required, 1 given @18 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(18): sprintf('%s')
+#1 {main}
+ArgumentCountError: 2 arguments are required, 1 given @19 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(19): printf('%s')
+#1 {main}
+ArgumentCountError: 4 arguments are required, 2 given @18 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(18): sprintf('%d %d %d', 1)
+#1 {main}
+ArgumentCountError: 4 arguments are required, 2 given @19 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(19): printf('%d %d %d', 1)
+#1 {main}
+string(3) "a 2"
+a 2
+int(0)
+bool(false)
+int(7)
+JsonException: Inf and NaN cannot be JSON encoded @24 code=7
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(24): json_encode(NAN, 4194304)
+#1 {main}
+NULL
+int(7)
+string(4) ""ok""
+int(7)
+string(3) "[0]"
+int(7)
+JsonException: Maximum stack depth exceeded @30 code=1
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(30): json_encode(Array, 4194304, 1)
+#1 {main}
+JsonException: Malformed UTF-8 characters, possibly incorrectly encoded @31 code=5
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(31): json_encode('\xFF', 4194304)
+#1 {main}
+JsonException: Maximum stack depth exceeded @32 code=1
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(32): json_encode(Array, 4194304, 0)
+#1 {main}
+ValueError: json_encode(): Argument #3 ($depth) must be between -2147483648 and 2147483647 @33 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(33): json_encode(1, 0, 9223372036854775807)
+#1 {main}
+ValueError: json_encode(): Argument #3 ($depth) must be between -2147483648 and 2147483647 @34 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(34): json_encode(1, 4194304, -2147483649)
+#1 {main}
+int(5)
+int(5)
+int(7)
+int(0)
+int(0)
+string(8) "No error"
+JsonException Inf and NaN cannot be JSON encoded 7
+TypeError: get_class_methods(): Argument #1 ($object_or_class) must be an object or a valid class name, string given @40 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(40): get_class_methods('NoSuchClass')
+#1 {main}
+TypeError: get_parent_class(): Argument #1 ($object_or_class) must be an object or a valid class name, string given @41 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(41): get_parent_class('NoSuchClass')
+#1 {main}
+Error: Undefined constant "NO_SUCH_CONSTANT" @42 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(42): constant('NO_SUCH_CONSTAN...')
+#1 {main}
+Error: Undefined constant stdClass::NOPE @43 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(43): constant('stdClass::NOPE')
+#1 {main}
+Error: get_class() without arguments must be called from within a class @44 code=0
+#0 {main}
+Error: get_class() without arguments must be called from within a class @45 code=0
+#0 @@WHP_CORPUS@@/exc_builtin_values.php(46): inside()
+#1 {main}
+end

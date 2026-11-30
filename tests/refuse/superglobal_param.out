@@ -1,4 +1,4 @@
 
-Fatal error: Cannot re-assign auto-global variable _GET in /w/superglobal_param.php on line 2
+Fatal error: Cannot re-assign auto-global variable _GET in @@WHP_CORPUS@@/superglobal_param.php on line 2
 Stack trace:
 #0 {main}

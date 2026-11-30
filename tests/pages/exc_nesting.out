@@ -1,0 +1,39 @@
+obj == => Error: Nesting level too deep - recursive dependency? @9 0
+obj != => Error: Nesting level too deep - recursive dependency? @10 0
+obj < => Error: Nesting level too deep - recursive dependency? @11 0
+obj <=> => Error: Nesting level too deep - recursive dependency? @12 0
+obj == same => bool(true)
+obj === => bool(false)
+arr == => Error: Nesting level too deep - recursive dependency? @15 0
+arr === => Error: Nesting level too deep - recursive dependency? @16 0
+arr < => Error: Nesting level too deep - recursive dependency? @17 0
+arr >= => Error: Nesting level too deep - recursive dependency? @18 0
+arr == same => bool(true)
+arr === same => bool(true)
+in_array => Error: Nesting level too deep - recursive dependency? @21 1
+in_array strict => bool(false)
+array_search => Error: Nesting level too deep - recursive dependency? @23 1
+max => Error: Nesting level too deep - recursive dependency? @24 1
+match => int(2)
+switch => Error: Nesting level too deep - recursive dependency? @26 0
+finite == rec => bool(false)
+rec == finite => Error: Nesting level too deep - recursive dependency? @29 0
+finite === rec => bool(false)
+rec === finite => Error: Nesting level too deep - recursive dependency? @31 0
+finite < rec => bool(true)
+rec < finite => Error: Nesting level too deep - recursive dependency? @33 0
+obj rec == finite, counts differ => Error: Nesting level too deep - recursive dependency? @35 0
+differ first => bool(false)
+rec left, counts differ => Error: Nesting level too deep - recursive dependency? @39 0
+rec left, counts differ === => Error: Nesting level too deep - recursive dependency? @40 0
+shared inner => bool(true)
+shared inner rev => bool(true)
+obj shared => bool(true)
+obj shared rev => bool(true)
+obj rec, class differs => bool(false)
+rec vs copy => bool(true)
+nan same => bool(true)
+nan copy => bool(true)
+nan copy === => bool(true)
+nan apart => bool(false)
+end

@@ -1,0 +1,6 @@
+x
+Fatal error: Uncaught ArgumentCountError: array_keys(): Argument #2 ($filter_value) must be passed explicitly, because the default value is not known in @@WHP_CORPUS@@/types_named_builtin_default_unknown.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/types_named_builtin_default_unknown.php(3): array_keys(Array, NULL, true)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_named_builtin_default_unknown.php on line 3

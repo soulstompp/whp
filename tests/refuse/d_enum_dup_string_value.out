@@ -1,0 +1,7 @@
+before
+middle
+
+Fatal error: Uncaught Error: Duplicate value in enum E for cases A and B in @@WHP_CORPUS@@/d_enum_dup_string_value.php:9
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/d_enum_dup_string_value.php on line 9

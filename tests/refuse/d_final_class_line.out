@@ -1,0 +1,4 @@
+
+Fatal error: Class B cannot extend final class A in @@WHP_CORPUS@@/d_final_class_line.php on line 4
+Stack trace:
+#0 {main}

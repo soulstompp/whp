@@ -1,0 +1,4 @@
+
+Fatal error: Could not check compatibility between B::m(Bar $x) and A::m(Foo $x), because class Foo is not available in @@WHP_CORPUS@@/types_sig_unknown_class.php on line 3
+Stack trace:
+#0 {main}

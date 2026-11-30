@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ValueError: Cannot convert to resource type in @@WHP_CORPUS@@/settype_resource.php:4
+Stack trace:
+#0 @@WHP_CORPUS@@/settype_resource.php(4): settype(1, 'resource')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/settype_resource.php on line 4

@@ -1,0 +1,4 @@
+
+Fatal error: Declaration of B::m(): string|int must be compatible with A::m(): int in @@WHP_CORPUS@@/types_sig_widen_ret.php on line 3
+Stack trace:
+#0 {main}

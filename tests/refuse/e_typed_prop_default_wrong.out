@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use string as default value for property A::$i of type int in @@WHP_CORPUS@@/e_typed_prop_default_wrong.php on line 2
+Stack trace:
+#0 {main}

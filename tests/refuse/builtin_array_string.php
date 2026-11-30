@@ -1,2 +1,2 @@
 <?php
-echo strlen([]), "\n"; // refused here
+echo strlen([]), "\n";

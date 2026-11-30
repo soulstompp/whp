@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: f(): Argument #1 ($x) could not be passed by reference in @@WHP_CORPUS@@/ref_literal_arg.php:4
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/ref_literal_arg.php on line 4

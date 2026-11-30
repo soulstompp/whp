@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: array_sum() expects exactly 1 argument, 0 given in @@WHP_CORPUS@@/builtin_array_sum_noargs.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_array_sum_noargs.php(1): array_sum()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/builtin_array_sum_noargs.php on line 1

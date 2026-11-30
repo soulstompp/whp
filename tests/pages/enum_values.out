@@ -1,0 +1,9 @@
+1
+xY
+enum(F::Y)
+array(2) {
+  [0]=>
+  enum(F::X)
+  [1]=>
+  enum(F::Y)
+}

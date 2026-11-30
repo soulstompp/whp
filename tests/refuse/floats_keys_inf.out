@@ -1,0 +1,6 @@
+
+Warning: The float INF is not representable as an int, cast occurred in @@WHP_CORPUS@@/floats_keys_inf.php on line 2
+array(1) {
+  [0]=>
+  string(1) "x"
+}

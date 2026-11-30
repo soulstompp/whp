@@ -1,0 +1,11 @@
+~a ~b 1: dt-b>dt-a>orig
+~c ~d 2: dt-c
+~e 3: dt-e
+~f 4: dt-f
+5: caught ~EX(one) | after5
+fin 6: EX ~EX(two) 
+7: y>z>x
+8: r>q>p
+10: ~i ~j dt-j
+fin11 ~k 11: dt-k
+end

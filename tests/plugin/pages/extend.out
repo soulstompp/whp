@@ -1,0 +1,24 @@
+making
+12 10 10
+object(Doubled)#1 (1) {
+  ["label"]=>
+  string(7) "doubled"
+}
+bool(true)
+string(15) "WhpTest\Counter"
+string(7) "Doubled"
+array(1) {
+  ["WhpTest\Counter"]=>
+  string(15) "WhpTest\Counter"
+}
+1
+6 Counter at 6 goes
+WhpTest\Counter
+Error: Lazy object is uninitialized
+Error: Lazy object is uninitialized
+Error: Trying to clone an uncloneable object of class Doubled
+TypeError
+Counter at 10 goes
+1
+end
+Counter at 6 goes

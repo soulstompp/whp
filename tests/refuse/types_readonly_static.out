@@ -1,0 +1,4 @@
+
+Fatal error: Static property A::$x cannot be readonly in @@WHP_CORPUS@@/types_readonly_static.php on line 2
+Stack trace:
+#0 {main}

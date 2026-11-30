@@ -1,0 +1,4 @@
+
+Fatal error: Case A of non-backed enum E must not have a value in @@WHP_CORPUS@@/d_enum_pure_with_value.php on line 5
+Stack trace:
+#0 {main}

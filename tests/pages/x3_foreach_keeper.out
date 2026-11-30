@@ -1,0 +1,21 @@
+by value: get2 it3 rewind4 valid4 cur4 v1 valid4 cur4 v2 valid4 ~it3 | 2345
+by key: get5 it4 rewind3 valid3 cur3 k0 valid3 cur3 k1 valid3 ~it4 | 5432
+break: get2 it3 rewind4 valid4 cur4 v1 ~it3 | 2345
+continue: get5 it4 rewind3 valid3 cur3 valid3 cur3 v2 valid3 ~it4 | 5432
+nested: get2 it3 rewind4 valid4 cur4 get4 it5 rewind6 valid6 cur6 11 valid6 cur6 12 valid6 ~it5 valid4 cur4 get4 it5 rewind6 valid6 cur6 21 valid6 cur6 22 valid6 ~it5 valid4 ~it3 | 2345
+nested break: get5 it4 rewind3 valid3 cur3 get3 it2 rewind6 valid6 cur6 11 ~it2 valid3 cur3 get3 it2 rewind6 valid6 cur6 21 ~it2 valid3 ~it4 | 5432
+list: it2 rewind4 valid4 cur4 12 valid4 ~it2 | 3245
+temp aggregate: get4 it2 rewind3 valid3 ~agg5 cur5 v1 valid5 cur5 v2 valid5 ~it2 | 4253
+temp iterator: it3 rewind2 valid2 cur2 v1 valid2 ~it3 | 5324
+it4 iterator held: rewind3 valid3 cur3 v1 valid3 | 2356
+same iterator nested: rewind5 valid5 cur5 rewind3 valid3 cur3 11 valid3 valid5 | 6532
+~it4 in a function: get4 it2 rewind3 valid3 cur3 f1 ~it2 1 | 4235
+thrown: get5 it3 rewind2 valid2 cur2 ~it3 caught2 | 2534
+by reference: it4 ~it4 Error: An iterator cannot be used with foreach by reference 3 | 3452
+object by value: q5 | 5436
+object by reference: q6 | 6345
+iterator_to_array: get5 it4 rewind3 valid3 cur3 valid3 cur3 valid3 ~it4 2 | 5436
+iterator_count: it6 rewind4 valid4 valid4 valid4 ~it6 2 | 6345
+spread: get5 it4 rewind3 valid3 cur3 valid3 cur3 valid3 ~it4 f5 | 5436
+end
+~agg1 

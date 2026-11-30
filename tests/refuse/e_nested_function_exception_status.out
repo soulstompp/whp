@@ -1,0 +1,8 @@
+
+Fatal error: Uncaught Error: plain Error class in @@WHP_CORPUS@@/e_nested_function_exception_status.php:4
+Stack trace:
+#0 @@WHP_CORPUS@@/e_nested_function_exception_status.php(3): c()
+#1 @@WHP_CORPUS@@/e_nested_function_exception_status.php(2): b()
+#2 @@WHP_CORPUS@@/e_nested_function_exception_status.php(5): a()
+#3 {main}
+  thrown in @@WHP_CORPUS@@/e_nested_function_exception_status.php on line 4

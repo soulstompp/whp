@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Cannot instantiate abstract class A\C in @@WHP_CORPUS@@/ns_abstract_instantiate.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/ns_abstract_instantiate.php on line 1

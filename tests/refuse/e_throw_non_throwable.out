@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Cannot throw objects that do not implement Throwable in @@WHP_CORPUS@@/e_throw_non_throwable.php:2
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/e_throw_non_throwable.php on line 2

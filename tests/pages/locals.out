@@ -1,0 +1,4 @@
+ret ~param ~a ~b ~c | after
+~x ret ~x2 ~y | after
+~ha ~hb caught | after
+~other got ~ret-local | after

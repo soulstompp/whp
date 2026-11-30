@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Call to undefined method A\C::nope() in @@WHP_CORPUS@@/ns_method_undefined.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/ns_method_undefined.php on line 1

@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: array_slice() expects at least 2 arguments, 1 given in @@WHP_CORPUS@@/builtin_array_slice_onearg.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_array_slice_onearg.php(1): array_slice(Array)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/builtin_array_slice_onearg.php on line 1

@@ -1,0 +1,75 @@
+1: Error: Unknown named parameter $a
+2: Error: Unknown named parameter $a
+3: Error: Named parameter $x overwrites previous argument
+4: Error: Named parameter $x overwrites previous argument
+5: ArgumentCountError: array_keys(): Argument #2 ($filter_value) must be passed explicitly, because the default value is not known
+6: array(1) {
+  ["xs"]=>
+  int(1)
+}
+7: Error: func_num_args() must be called from a function context
+8: int(2)
+9: Error: Cannot use positional argument after named argument during unpacking
+10: Error: Named parameter $string overwrites previous argument
+11: #0 @@WHP_CORPUS@@/types_named_errors.php(17): tv(1, k: 2)
+#1 {main}
+13: #0 @@WHP_CORPUS@@/types_named_errors.php(19): td(5, 1)
+#1 {main}
+14: TypeError: htmlspecialchars(): Argument #4 ($double_encode) must be of type bool, array given
+#0 @@WHP_CORPUS@@/types_named_errors.php(20): htmlspecialchars('a', 11, NULL, Array)
+#1 {main}
+15: ArgumentCountError: str_repeat(): Argument #1 ($string) not passed
+#0 @@WHP_CORPUS@@/types_named_errors.php(21): str_repeat(NULL, 2)
+#1 {main}
+16: int(2)
+19: ArgumentCountError: f3(): Argument #2 ($b) not passed
+20: array(3) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+  [2]=>
+  int(3)
+}
+1: [1][2]Error: Unknown named parameter $c
+2: [1][2]Error: Named parameter $a overwrites previous argument
+3: ArgumentCountError: two(): Argument #1 ($a) not passed
+4: [x][y]TypeError: two(): Argument #1 ($a) must be of type int, string given, called in @@WHP_CORPUS@@/types_named_errors.php on line 35
+5: int(3)
+int(2)
+int(3)
+int(1)
+6: [1][2]Error: Named parameter $b overwrites previous argument
+7: array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+}
+array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+}
+array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(3)
+}
+9: TypeError: Only arrays and Traversables can be unpacked, int given
+10: TypeError: Only arrays and Traversables can be unpacked, null given
+11: Error: Named parameter $a overwrites previous argument
+12: Error: Unknown named parameter $c
+13: array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+}
+14: [1][2]Error: Named parameter $a overwrites previous argument
+15: int(3)
+int(0)
+17: TypeError: g(): Argument #1 ($a) must be of type int, string given, called in @@WHP_CORPUS@@/types_named_errors.php on line 46
+18: ArgumentCountError: two(): Argument #1 ($a) not passed

@@ -1,0 +1,7 @@
+a
+
+Warning: Undefined variable $v in @@WHP_CORPUS@@/varvars_dim_undefined_read.php on line 4
+
+Warning: Trying to access array offset on null in @@WHP_CORPUS@@/varvars_dim_undefined_read.php on line 4
+NULL
+b

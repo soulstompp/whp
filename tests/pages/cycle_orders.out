@@ -1,0 +1,47 @@
+slots built: d=[B D ] runs=0 collected=0 threshold=10001 roots=6
+call 6 slots: d=[A G C F E H ] runs=2 collected=6 threshold=10001 roots=0
+  next 6 5 4 3 2 1 7 8 9 10 11 12 
+call 7 five: d=[p k0 k4 k3 k2 k1 ] runs=4 collected=13 threshold=10001 roots=0
+  next 12 7 8 9 10 11 1 2 3 4 5 6 
+call 5 props: d=[p a d c b ] runs=6 collected=18 threshold=10001 roots=0
+  next 6 2 3 4 5 1 11 10 9 8 7 12 
+call 5 chain: d=[p a b c as ] runs=8 collected=23 threshold=10001 roots=0
+  next 12 7 10 8 9 11 1 5 4 3 2 6 
+call 7 bin: d=[r l ll lr R Rl Rr ] runs=10 collected=30 threshold=10001 roots=0
+  next 6 3 11 1 2 5 4 9 8 10 7 12 
+call 5 nest: d=[p a aa ab b ] runs=12 collected=35 threshold=10001 roots=0
+  next 12 9 7 8 10 4 5 2 1 11 3 6 
+call 4 diamond: d=[p a c b ] runs=14 collected=39 threshold=10001 roots=0
+  next 6 1 11 3 2 5 4 10 8 7 9 12 
+call 4 tworoots: d=[r1 r2 n1 n2 ] runs=16 collected=43 threshold=10001 roots=0
+  next 7 8 12 9 10 4 5 2 3 11 1 6 
+call 3 rootmid: d=[a c b ] runs=18 collected=46 threshold=10001 roots=0
+  next 6 1 11 3 2 5 4 10 9 12 8 7 
+call 3 selfrev: d=[s p q ] runs=20 collected=49 threshold=10001 roots=0
+  next 8 7 12 9 10 4 5 2 3 11 1 6 
+call 4 objlist: d=[o l0 l1 ] runs=22 collected=53 threshold=10001 roots=0
+  next 6 11 1 3 2 5 4 10 9 12 7 8 
+ids p=8
+call 7 five nodtor: d=[] runs=23 collected=60 threshold=10001 roots=0
+  next 8 4 10 9 12 7 5 2 3 1 11 6 
+call 3 kggg: d=[g3 g1 g2 ] runs=25 collected=63 threshold=10001 roots=0
+  next 1 11 3 2 5 7 12 9 10 4 8 13 
+call 4 gkgkgg: d=[g0 g5 g2 g4 ] runs=27 collected=67 threshold=10001 roots=0
+  next 9 4 12 13 7 5 2 3 11 1 14 15 
+call 3 gfgfg: d=[g0 g4 g2 ] runs=29 collected=70 threshold=10001 roots=0
+  next 1 3 15 11 14 2 5 7 13 12 4 9 
+call 1 two keep themselves: d=[back1 d1 back2 ] runs=31 collected=71 threshold=10001 roots=0
+  next 4 13 7 5 2 14 11 15 3 1 16 17 
+dropped: d=[] runs=31 collected=71 threshold=10001 roots=2
+call 2 again: d=[] runs=32 collected=73 threshold=10001 roots=0
+  next 12 9 17 16 1 3 15 11 14 2 5 7 
+call 0 empty: d=[] runs=32 collected=73 threshold=10001 roots=0
+  next 7 5 2 14 11 15 3 1 16 17 9 12 
+call 5 five without: d=[] runs=33 collected=78 threshold=10001 roots=0
+  next 1 16 17 9 12 3 15 11 14 2 5 7 
+call 0 five kept: d=[] runs=34 collected=78 threshold=10001 roots=0
+  next 15 3 12 9 17 16 1 13 4 18 19 20 
+bool(false)
+disabled 15000: d=[] runs=34 collected=78 threshold=10001 roots=15000
+enabled: d=[] runs=34 collected=78 threshold=10001 roots=15000
+one more: d=[] runs=35 collected=15078 threshold=10001 roots=1

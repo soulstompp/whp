@@ -1,0 +1,7 @@
+
+Deprecated: Decrement on empty string is deprecated as non-numeric in @@WHP_CORPUS@@/string_increment_15.php on line 2
+array(1) {
+  ["k"]=>
+  int(-1)
+}
+after

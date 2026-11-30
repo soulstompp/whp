@@ -1,0 +1,4 @@
+
+Fatal error: Declaration of B::m(string $x): string must be compatible with I::m(int $x): string in @@WHP_CORPUS@@/types_sig_iface_param.php on line 3
+Stack trace:
+#0 {main}

@@ -1,0 +1,5 @@
+before
+
+Fatal error: Inconsistent insteadof definition. The method hi is to be used from T1, but T1 is also on the exclude list in @@WHP_CORPUS@@/d_trait_insteadof_self.php on line 5
+Stack trace:
+#0 {main}

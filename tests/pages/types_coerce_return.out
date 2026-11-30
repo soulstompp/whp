@@ -1,0 +1,35 @@
+1: int(5)
+2: int(5)
+3: int(5)
+4: int(1)
+5: TypeError: r5(): Return value must be of type int, string returned
+6: TypeError: r6(): Return value must be of type int, null returned
+7: TypeError: r7(): Return value must be of type int, none returned
+8: TypeError: r8(): Return value must be of type int, float returned
+9: float(5)
+10: float(1000)
+11: string(1) "5"
+12: string(3) "0.3"
+13: bool(false)
+14: bool(true)
+15: NULL
+16: TypeError: r16(): Return value must be of type ?int, none returned
+17: TypeError: r17(): Return value must be of type mixed, none returned
+18: NULL
+19: NULL
+20: NULL
+21: int(5)
+22: float(5.5)
+23: NULL
+24: bool(false)
+25: TypeError: r25(): Return value must be of type false, int returned
+26: bool(true)
+27: array(1) {
+  [0]=>
+  int(1)
+}
+28: TypeError: r28(): Return value must be of type Traversable|array, int returned
+29: TypeError: r29(): Return value must be of type array, string returned
+30: string(1) "5"
+31: bool(false)
+32: TypeError: r32(): Return value must be of type string, array returned

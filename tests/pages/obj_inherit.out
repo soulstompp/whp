@@ -1,0 +1,35 @@
+1: B1
+2: A1
+3: B1A1A1
+4: B1A1
+5: B
+6: A1|false
+7: yyny
+8: C1 
+9: D2 
+10: C1 D3 
+11: E1F1
+12: object(F1)#2 (2) {
+  ["x":"E1":private]=>
+  string(2) "E1"
+  ["x"]=>
+  string(2) "F1"
+}
+13: pr
+14: 11
+15: 011
+16: J2|J1|J2|J2
+17: K2
+18: L1
+21: 52
+22: R1
+23: S2S1
+24: bool(true)
+bool(false)
+25: T1p
+27: V3>V2>V1
+28: 2
+29: X2X1
+30: Y2init 
+32: ZA/ZB
+33: {"p":1,"q":2}

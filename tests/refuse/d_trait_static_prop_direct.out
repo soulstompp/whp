@@ -1,0 +1,5 @@
+before
+
+Deprecated: Accessing static trait property T::$s is deprecated, it should only be accessed on a class using the trait in @@WHP_CORPUS@@/d_trait_static_prop_direct.php on line 7
+1
+after

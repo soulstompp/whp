@@ -1,0 +1,6 @@
+a
+b
+object(stdClass)#1 (1) {
+  ["scalar"]=>
+  int(1)
+}

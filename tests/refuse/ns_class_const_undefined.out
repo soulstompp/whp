@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Undefined constant A\C::K in @@WHP_CORPUS@@/ns_class_const_undefined.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/ns_class_const_undefined.php on line 1

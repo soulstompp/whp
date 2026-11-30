@@ -1,0 +1,24 @@
+Array
+(
+    [0] => color
+    [1] => first
+    [2] => cases
+    [3] => from
+    [4] => tryFrom
+    [5] => t1
+)
+Array
+(
+    [0] => m
+    [1] => cases
+)
+int(1)
+NULL
+float(2)
+array(1) {
+  [0]=>
+  int(1)
+}
+enum(E::A)
+int(1)
+string(1) "A"

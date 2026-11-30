@@ -1,0 +1,37 @@
+1: int(5)
+2: float(1)
+3: NULL
+4: NULL
+5: NULL
+6: array(0) {
+}
+7: array(1) {
+  [0]=>
+  int(1)
+}
+8: bool(false)
+9: int(9223372036854775807)
+11: int(5)
+12: float(9.223372036854776E+18)
+13: string(1) "7"
+14: int(1)
+15: float(0)
+16: array(2) {
+  [0]=>
+  NULL
+  [1]=>
+  int(2)
+}
+17: array(3) {
+  [0]=>
+  int(1)
+  [1]=>
+  NULL
+  [2]=>
+  int(9)
+}
+18: NULL
+19: bool(true)
+20: int(1)
+21: NULL
+22: TypeError: d1(): Argument #1 ($x) must be of type int, null given, called in @@WHP_CORPUS@@/types_defaults.php on line 29

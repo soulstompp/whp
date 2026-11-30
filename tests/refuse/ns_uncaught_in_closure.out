@@ -1,0 +1,7 @@
+
+Fatal error: Uncaught Exception: c in @@WHP_CORPUS@@/ns_uncaught_in_closure.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/ns_uncaught_in_closure.php(1): {closure:A\f():1}()
+#1 @@WHP_CORPUS@@/ns_uncaught_in_closure.php(1): A\f()
+#2 {main}
+  thrown in @@WHP_CORPUS@@/ns_uncaught_in_closure.php on line 1

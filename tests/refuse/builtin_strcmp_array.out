@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: strcmp(): Argument #2 ($string2) must be of type string, array given in @@WHP_CORPUS@@/builtin_strcmp_array.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_strcmp_array.php(1): strcmp('a', Array)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/builtin_strcmp_array.php on line 1

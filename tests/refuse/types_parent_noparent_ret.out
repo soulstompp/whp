@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use "parent" when current class scope has no parent in @@WHP_CORPUS@@/types_parent_noparent_ret.php on line 2
+Stack trace:
+#0 {main}

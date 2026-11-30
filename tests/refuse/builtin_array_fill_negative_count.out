@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ValueError: array_fill(): Argument #2 ($count) must be greater than or equal to 0 in @@WHP_CORPUS@@/builtin_array_fill_negative_count.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_array_fill_negative_count.php(1): array_fill(0, -1, 1)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/builtin_array_fill_negative_count.php on line 1

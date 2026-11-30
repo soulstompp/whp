@@ -16,9 +16,11 @@ name = "whp"
 path = "src/main.rs"
 doc = false
 
+[lints]
+workspace = true
+
 [features]
-round = []
-poison = ["whp/poison"]
+round = ["whp/count"]
 
 [dependencies]
 whp = { path = "../whp", version = "0.0.1" }

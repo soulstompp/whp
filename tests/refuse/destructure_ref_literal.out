@@ -1,0 +1,4 @@
+
+Fatal error: Cannot assign reference to non referenceable value in @@WHP_CORPUS@@/destructure_ref_literal.php on line 3
+Stack trace:
+#0 {main}

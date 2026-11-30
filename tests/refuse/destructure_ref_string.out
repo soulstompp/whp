@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Cannot create references to/from string offsets in @@WHP_CORPUS@@/destructure_ref_string.php:4
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/destructure_ref_string.php on line 4

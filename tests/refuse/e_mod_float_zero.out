@@ -1,0 +1,11 @@
+before
+
+Deprecated: Implicit conversion from float 0.5 to int loses precision in @@WHP_CORPUS@@/e_mod_float_zero.php on line 3
+DivisionByZeroError: Modulo by zero
+
+Deprecated: Implicit conversion from float 5.5 to int loses precision in @@WHP_CORPUS@@/e_mod_float_zero.php on line 4
+
+Fatal error: Uncaught DivisionByZeroError: Modulo by zero in @@WHP_CORPUS@@/e_mod_float_zero.php:4
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/e_mod_float_zero.php on line 4

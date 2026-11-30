@@ -1,0 +1,40 @@
+array(1) {
+  ["a"]=>
+  int(1)
+}
+array(1) {
+  ["b"]=>
+  int(2)
+}
+array(0) {
+}
+bool(true)
+array(2) {
+  ["a"]=>
+  int(1)
+  ["in_f"]=>
+  int(1)
+}
+bool(false)
+bool(false)
+string(12) "now a string"
+string(12) "now a string"
+bool(false)
+array(8) {
+  [0]=>
+  string(4) "argv"
+  [1]=>
+  string(4) "argc"
+  [2]=>
+  string(5) "_POST"
+  [3]=>
+  string(7) "_COOKIE"
+  [4]=>
+  string(6) "_FILES"
+  [5]=>
+  string(7) "_SERVER"
+  [6]=>
+  string(1) "c"
+  [7]=>
+  string(4) "_GET"
+}

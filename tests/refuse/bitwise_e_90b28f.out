@@ -1,0 +1,5 @@
+
+Warning: The float NAN is not representable as an int, cast occurred in @@WHP_CORPUS@@/bitwise_e_90b28f.php on line 2
+
+Deprecated: Implicit conversion from float NAN to int loses precision in @@WHP_CORPUS@@/bitwise_e_90b28f.php on line 2
+int(0)

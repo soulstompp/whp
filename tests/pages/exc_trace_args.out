@@ -1,0 +1,23 @@
+#0 5 f(1) 
+#0 6 f(2) 
+#0 7 C->m(1) #1 8 C::s(0) 
+#0 9 C->__get(1) 
+#0 10 C->__call(2) 
+#0 12 AA->offsetGet(1) 
+#0 14 T->__toString(0) 
+#0 17 DD->__destruct(0) 
+#0 18 DD->__destruct(0) 
+array(1) {
+  [0]=>
+  int(5)
+}
+~x after-objs array(1) {
+  [0]=>
+  NULL
+}
+
+#0 24 Ctor->__construct(1) 
+P->m
+P::s
+U->t
+end

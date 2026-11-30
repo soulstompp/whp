@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Attempt to assign property "a" on null in @@WHP_CORPUS@@/e_assign_property_on_null.php:3
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/e_assign_property_on_null.php on line 3

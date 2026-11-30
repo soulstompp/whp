@@ -1,0 +1,4 @@
+
+Fatal error: Class C contains 4 abstract methods and must therefore be declared abstract or implement the remaining methods (A::a, A::b, A::c, ...) in @@WHP_CORPUS@@/d_abs_four.php on line 10
+Stack trace:
+#0 {main}

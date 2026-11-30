@@ -1,0 +1,9 @@
+bool(false)
+int(2)
+int(2)
+array(2) {
+  [0]=>
+  string(13) "g_argv_fn.php"
+  [1]=>
+  string(3) "one"
+}

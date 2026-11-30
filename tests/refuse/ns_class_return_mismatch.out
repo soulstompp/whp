@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught TypeError: A\f(): Return value must be of type A\Countable, ArrayObject returned in @@WHP_CORPUS@@/ns_class_return_mismatch.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/ns_class_return_mismatch.php(1): A\f()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/ns_class_return_mismatch.php on line 1

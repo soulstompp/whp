@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Trying to clone an uncloneable object of class E in @@WHP_CORPUS@@/e_clone_enum.php:3
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/e_clone_enum.php on line 3

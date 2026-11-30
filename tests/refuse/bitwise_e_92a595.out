@@ -1,0 +1,3 @@
+
+Warning: The float 9.223372036854776E+18 is not representable as an int, cast occurred in @@WHP_CORPUS@@/bitwise_e_92a595.php on line 2
+int(-9223372036854775808)

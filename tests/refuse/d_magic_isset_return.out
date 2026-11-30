@@ -1,0 +1,4 @@
+
+Fatal error: C::__isset(): Return type must be bool when declared in @@WHP_CORPUS@@/d_magic_isset_return.php on line 5
+Stack trace:
+#0 {main}

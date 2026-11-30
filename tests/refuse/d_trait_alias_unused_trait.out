@@ -1,0 +1,5 @@
+before
+
+Fatal error: Required Trait T2 wasn't added to C in @@WHP_CORPUS@@/d_trait_alias_unused_trait.php on line 5
+Stack trace:
+#0 {main}

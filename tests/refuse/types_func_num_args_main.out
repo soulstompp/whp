@@ -1,0 +1,6 @@
+x
+Fatal error: Uncaught Error: func_num_args() must be called from a function context in @@WHP_CORPUS@@/types_func_num_args_main.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/types_func_num_args_main.php(3): func_num_args()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_func_num_args_main.php on line 3

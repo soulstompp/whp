@@ -1,0 +1,4 @@
+
+Fatal error: A never-returning function must not return in @@WHP_CORPUS@@/types_never_return.php on line 2
+Stack trace:
+#0 {main}

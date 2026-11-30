@@ -1,0 +1,4 @@
+
+Fatal error: Cannot redeclare constant 'NULL' in @@WHP_CORPUS@@/ns_const_null_ns.php on line 1
+Stack trace:
+#0 {main}

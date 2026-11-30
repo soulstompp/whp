@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught Error: Cannot increment/decrement string offsets in @@WHP_CORPUS@@/element_ops_11.php:2
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/element_ops_11.php on line 2

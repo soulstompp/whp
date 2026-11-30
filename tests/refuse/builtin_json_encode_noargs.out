@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: json_encode() expects at least 1 argument, 0 given in @@WHP_CORPUS@@/builtin_json_encode_noargs.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_json_encode_noargs.php(1): json_encode()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/builtin_json_encode_noargs.php on line 1

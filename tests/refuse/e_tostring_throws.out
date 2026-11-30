@@ -1,0 +1,6 @@
+x
+Fatal error: Uncaught Exception: from __toString in @@WHP_CORPUS@@/e_tostring_throws.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/e_tostring_throws.php(3): A->__toString()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/e_tostring_throws.php on line 2

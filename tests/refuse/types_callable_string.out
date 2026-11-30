@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: c(): Argument #1 ($x) must be of type callable, string given, called in @@WHP_CORPUS@@/types_callable_string.php on line 4 and defined in @@WHP_CORPUS@@/types_callable_string.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/types_callable_string.php(4): c('nope')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_callable_string.php on line 2

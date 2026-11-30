@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: i(): Argument #1 ($x) must be of type int, stdClass given, called in @@WHP_CORPUS@@/types_int_object.php on line 4 and defined in @@WHP_CORPUS@@/types_int_object.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/types_int_object.php(4): i(Object(stdClass))
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_int_object.php on line 2

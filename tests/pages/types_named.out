@@ -1,0 +1,170 @@
+array(2) {
+  [0]=>
+  int(10)
+  [1]=>
+  int(30)
+}
+array(0) {
+}
+object(K)#1 (2) {
+  ["x"]=>
+  int(1)
+  ["y"]=>
+  string(1) "z"
+}
+array(1) {
+  ["extra"]=>
+  int(3)
+}
+object(K)#1 (2) {
+  ["x"]=>
+  int(7)
+  ["y"]=>
+  string(1) "w"
+}
+array(2) {
+  [0]=>
+  string(1) "a"
+  [1]=>
+  array(0) {
+  }
+}
+array(2) {
+  [0]=>
+  string(1) "a"
+  [1]=>
+  array(3) {
+    [0]=>
+    int(1)
+    [1]=>
+    int(2)
+    [2]=>
+    int(3)
+  }
+}
+array(0) {
+}
+int(9)
+array(3) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+  [2]=>
+  int(3)
+}
+int(3)
+string(3) "1,2"
+float(3)
+bool(false)
+string(7) "1 234.5"
+string(1) "a"
+string(4) " a  "
+int(1)
+int(10)
+string(3) ""/""
+int(9)
+int(0)
+int(3)
+int(3)
+int(0)
+string(2) "a!"
+string(2) "b!"
+int(5)
+int(6)
+array(2) {
+  [3]=>
+  string(1) "v"
+  [4]=>
+  string(1) "v"
+}
+string(9) "&lt;'&gt;"
+string(2) "bc"
+array(2) {
+  [0]=>
+  string(1) "a"
+  [1]=>
+  string(1) "b"
+}
+bool(true)
+int(3)
+int(4)
+int(5)
+int(2)
+int(3)
+array(4) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+  ["x"]=>
+  int(3)
+  ["y"]=>
+  int(4)
+}
+array(2) {
+  ["x"]=>
+  int(1)
+  ["y"]=>
+  int(2)
+}
+string(1) "m"
+array(2) {
+  [0]=>
+  int(1)
+  ["k"]=>
+  int(2)
+}
+string(1) "s"
+array(1) {
+  ["k"]=>
+  int(3)
+}
+object(P)#2 (2) {
+  ["x"]=>
+  int(1)
+  ["y"]=>
+  int(5)
+}
+array(2) {
+  [0]=>
+  int(2)
+  [1]=>
+  int(1)
+}
+array(2) {
+  [0]=>
+  int(0)
+  [1]=>
+  int(9)
+}
+string(5) "    a"
+string(9) "[
+    1
+]"
+array(2) {
+  [1]=>
+  int(2)
+  [2]=>
+  int(3)
+}
+array(1) {
+  [0]=>
+  string(3) "a,b"
+}
+string(14) "&lt;a&gt;&amp;"
+string(2) "bc"
+TypeError: max(): Argument #1 ($value) must be of type array, int given
+Error: Named parameter $value overwrites previous argument
+int(5)
+string(3) "a-b"
+int(3)
+array(3) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+  [2]=>
+  int(3)
+}
+int(3)

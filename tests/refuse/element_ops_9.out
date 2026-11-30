@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use [] for reading in @@WHP_CORPUS@@/element_ops_9.php on line 2
+Stack trace:
+#0 {main}

@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: str_contains() expects exactly 2 arguments, 1 given in @@WHP_CORPUS@@/builtin_str_contains_onearg.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_str_contains_onearg.php(1): str_contains('a')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/builtin_str_contains_onearg.php on line 1

@@ -1,0 +1,6 @@
+before
+
+Fatal error: Uncaught Error: Class "A" not found in @@WHP_CORPUS@@/d_class_extends_self.php:3
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/d_class_extends_self.php on line 3

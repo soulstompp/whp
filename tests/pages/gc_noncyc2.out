@@ -1,0 +1,4 @@
+run 1 at i=10000 threshold=20001 roots=1
+run 2 at i=30000 threshold=30001 roots=1
+run 3 at i=60000 threshold=40001 roots=1
+end runs=3 roots=40000 threshold=40001

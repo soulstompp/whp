@@ -1,0 +1,25 @@
+1: NULL
+2: int(5)
+3: TypeError: ni(): Argument #1 ($x) must be of type ?int, string given, called in @@WHP_CORPUS@@/types_literal_types.php on line 8
+4: NULL
+5: TypeError: nu(): Argument #1 ($x) must be of type ?int, string given, called in @@WHP_CORPUS@@/types_literal_types.php on line 10
+6: NULL
+7: TypeError: n(): Argument #1 ($x) must be of type null, int given, called in @@WHP_CORPUS@@/types_literal_types.php on line 12
+8: TypeError: n(): Argument #1 ($x) must be of type null, string given, called in @@WHP_CORPUS@@/types_literal_types.php on line 13
+9: bool(false)
+10: TypeError: fa(): Argument #1 ($x) must be of type false, int given, called in @@WHP_CORPUS@@/types_literal_types.php on line 15
+11: TypeError: fa(): Argument #1 ($x) must be of type false, string given, called in @@WHP_CORPUS@@/types_literal_types.php on line 16
+12: TypeError: fa(): Argument #1 ($x) must be of type false, true given, called in @@WHP_CORPUS@@/types_literal_types.php on line 17
+13: bool(true)
+14: TypeError: tr(): Argument #1 ($x) must be of type true, int given, called in @@WHP_CORPUS@@/types_literal_types.php on line 19
+15: TypeError: tr(): Argument #1 ($x) must be of type true, false given, called in @@WHP_CORPUS@@/types_literal_types.php on line 20
+16: NULL
+17: bool(false)
+18: TypeError: nf(): Argument #1 ($x) must be of type ?false, int given, called in @@WHP_CORPUS@@/types_literal_types.php on line 23
+19: NULL
+20: string(1) "5"
+21: array(1) {
+  [0]=>
+  int(1)
+}
+22: ArgumentCountError: Too few arguments to function ni(), 0 passed in @@WHP_CORPUS@@/types_literal_types.php on line 27 and exactly 1 expected

@@ -1,0 +1,171 @@
+42
+5
+3
+65
+7
+array(3) {
+  [0]=>
+  enum(U::P)
+  [1]=>
+  enum(U::Q)
+  [2]=>
+  enum(U::R)
+}
+98
+ASSAb2
+bool(true)
+string(2) "ax"
+int(1)
+int(0)
+bool(false)
+bool(true)
+int(1)
+bool(false)
+bool(true)
+bool(false)
+bool(false)
+bool(false)
+bool(false)
+bool(false)
+bool(false)
+bool(false)
+bool(false)
+array(2) {
+  ["name"]=>
+  string(3) "One"
+  ["value"]=>
+  int(1)
+}
+bool(true)
+bool(false)
+name=Two value=2 
+enum(N::Two)
+enum(N::Three)
+NULL
+NULL
+enum(N::One)
+enum(N::Two)
+enum(N::Three)
+enum(S::A)
+enum(N::Two)
+bool(true)
+int(5)
+bool(true)
+bool(false)
+string(1) "P"
+bool(false)
+string(1) "P"
+enum(U::P)
+array (
+  0 => 
+  \U::P,
+  1 => 
+  \N::One,
+  'k' => 
+  array (
+    0 => 
+    \S::B,
+  ),
+)
+Array
+(
+    [0] => U Enum
+        (
+            [name] => P
+        )
+
+    [1] => N Enum:int
+        (
+            [name] => One
+            [value] => 1
+        )
+
+    [2] => S Enum:string
+        (
+            [name] => B
+            [value] => b
+        )
+
+)
+
+object(stdClass)#10 (2) {
+  ["e"]=>
+  enum(N::Two)
+  ["list"]=>
+  array(1) {
+    [0]=>
+    enum(U::Q)
+  }
+}
+stdClass Object
+(
+    [e] => N Enum:int
+        (
+            [name] => Two
+            [value] => 2
+        )
+
+    [list] => Array
+        (
+            [0] => U Enum
+                (
+                    [name] => Q
+                )
+
+        )
+
+)
+
+(object) array(
+   'e' => 
+  \N::Two,
+   'list' => 
+  array (
+    0 => 
+    \U::Q,
+  ),
+)
+bool(true)
+string(6) "object"
+bool(true)
+bool(false)
+bool(true)
+bool(true)
+bool(true)
+bool(false)
+bool(false)
+Unop
+Array
+(
+    [HasColor] => HasColor
+    [UnitEnum] => UnitEnum
+    [BackedEnum] => BackedEnum
+)
+Array
+(
+    [UnitEnum] => UnitEnum
+)
+bool(true)
+int(1)
+bool(false)
+bool(false)
+bool(true)
+array(1) {
+  ["name"]=>
+  string(1) "Q"
+}
+array(2) {
+  ["name"]=>
+  string(1) "B"
+  ["value"]=>
+  string(1) "b"
+}
+two
+13
+3Q
+bool(true)
+array(1) {
+  [0]=>
+  enum(E2::X)
+}
+bool(true)

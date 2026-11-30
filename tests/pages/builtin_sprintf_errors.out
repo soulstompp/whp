@@ -1,0 +1,27 @@
+'%d %d' 1: [ArgumentCountError: 3 arguments are required, 2 given
+'%d %d %s' 0: [ArgumentCountError: 4 arguments are required, 1 given
+'%3$s' 2: [ArgumentCountError: 4 arguments are required, 3 given
+'%2$s %s %s' 1: [ArgumentCountError: 3 arguments are required, 2 given
+'%*d' 1: [ArgumentCountError: 3 arguments are required, 2 given
+'%.*f' 1: [ArgumentCountError: 3 arguments are required, 2 given
+'%1$*2$d' 1: [ArgumentCountError: 3 arguments are required, 2 given
+'%99999999999d' 1: [ValueError: Width must be between 0 and 2147483647
+'%2147483647d' 1: [ValueError: Width must be between 0 and 2147483647
+'%.99999999999f' 1: [ValueError: Precision must be between 0 and 2147483647
+'%0$s' 1: [ValueError: Argument number specifier must be greater than zero and less than 2147483647
+'%2147483647$s' 1: [ValueError: Argument number specifier must be greater than zero and less than 2147483647
+'%*d' 2: [ValueError: Width must be an integer
+'%*d' 2: [ValueError: Width must be between 0 and 2147483647
+'%.*f' 2: [ValueError: Precision must be between -1 and 2147483647
+'%.*d' 2: [ValueError: Precision -1 is only supported for %g, %G, %h and %H
+'%y' 1: [ValueError: Unknown format specifier "y"
+'abc %' 1: [ValueError: Missing format specifier at end of string
+'%5' 1: [ValueError: Missing format specifier at end of string
+'%\'' 1: [ValueError: Missing padding character
+'%d %y' 0: [ArgumentCountError: 3 arguments are required, 1 given
+'%s %d' 1: [ArgumentCountError: 3 arguments are required, 2 given
+'%*.*f' 3: [   3.142]
+'%1$s %1$\'#6s %2$-4d|' 2: [x #####x 9   |]
+ArgumentCountError: 3 arguments are required, 2 given
+002.2|ab  |ff
+14

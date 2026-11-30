@@ -1,0 +1,9 @@
+a
+
+Warning: Cannot use int as array in @@WHP_CORPUS@@/destructure_foreach_scalar.php on line 3
+NULL
+NULL
+
+Warning: Cannot use string as array in @@WHP_CORPUS@@/destructure_foreach_scalar.php on line 3
+NULL
+b

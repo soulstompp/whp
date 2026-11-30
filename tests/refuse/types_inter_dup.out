@@ -1,0 +1,4 @@
+
+Fatal error: Duplicate type I is redundant in @@WHP_CORPUS@@/types_inter_dup.php on line 2
+Stack trace:
+#0 {main}

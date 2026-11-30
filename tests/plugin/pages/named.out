@@ -1,0 +1,40 @@
+Hello, a! Hello, a!
+Hello, b!
+Hello, c! Hello, c!
+Hello, d!
+ArgumentCountError: WhpTest\greet(): Argument #1 ($name) not passed
+Error: Unknown named parameter $nope
+Error: Named parameter $name overwrites previous argument
+TypeError: WhpTest\greet(): Argument #1 ($name) must be of type string, array given
+Error: Unknown named parameter $x
+array(4) {
+  [0]=>
+  int(1)
+  [1]=>
+  float(2.5)
+  [2]=>
+  bool(true)
+  [3]=>
+  string(1) "x"
+}
+array(4) {
+  [0]=>
+  int(3)
+  [1]=>
+  float(1)
+  [2]=>
+  bool(false)
+  [3]=>
+  NULL
+}
+ArgumentCountError: WhpTest\kinds(): Argument #2 ($f) not passed
+Hello, spread! Hello, spread!
+8 9
+Error: Unknown named parameter $nope
+Error: Unknown named parameter $begin
+Error: Unknown named parameter $by
+named 2 3
+ArgumentCountError: WhpTest\Bag::of(): Argument #1 ($name) not passed
+Error: Unknown named parameter $thing
+end
+Counter at 9 goes

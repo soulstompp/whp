@@ -1,0 +1,4 @@
+
+Fatal error: Declaration of B::m(): int must be compatible with A::m(): void in @@WHP_CORPUS@@/types_sig_void_ret.php on line 3
+Stack trace:
+#0 {main}

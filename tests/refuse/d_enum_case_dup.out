@@ -1,0 +1,4 @@
+
+Fatal error: Cannot redefine class constant E::A in @@WHP_CORPUS@@/d_enum_case_dup.php on line 6
+Stack trace:
+#0 {main}

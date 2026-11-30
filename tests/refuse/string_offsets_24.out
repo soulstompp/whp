@@ -1,0 +1,5 @@
+
+Fatal error: Uncaught TypeError: Cannot access offset of type array on string in @@WHP_CORPUS@@/string_offsets_24.php:2
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/string_offsets_24.php on line 2

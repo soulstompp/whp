@@ -1,0 +1,25 @@
+1 6 10
+object(WhpTest\Counter)#1 (0) {
+}
+bool(true)
+string(15) "WhpTest\Counter"
+2
+11 10 3
+Counter at 10 goes
+2
+Counter at 6 goes
+1
+3
+Counter at 2 goes
+2
+Error: Trying to clone an uncloneable object of class WhpTest\Counter
+WhpTest\Counter::__construct(): Argument #1 ($start) must be of type int, string given
+2
+Counter at 100 goes
+100
+Counter at 7 goes
+3
+end
+Counter at 8 goes
+Counter at 11 goes
+Counter at 1 goes

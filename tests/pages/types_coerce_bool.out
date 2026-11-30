@@ -1,0 +1,18 @@
+1: bool(false)
+2: bool(true)
+3: bool(true)
+4: bool(false)
+5: bool(false)
+6: bool(true)
+7: bool(true)
+8: bool(false)
+9: bool(false)
+10: bool(true)
+11: bool(true)
+12: bool(true)
+13: bool(true)
+14: bool(true)
+15: TypeError: b(): Argument #1 ($x) must be of type bool, null given, called in @@WHP_CORPUS@@/types_coerce_bool.php on line 18
+16: TypeError: b(): Argument #1 ($x) must be of type bool, array given, called in @@WHP_CORPUS@@/types_coerce_bool.php on line 19
+17: TypeError: b(): Argument #1 ($x) must be of type bool, array given, called in @@WHP_CORPUS@@/types_coerce_bool.php on line 20
+18: TypeError: b(): Argument #1 ($x) must be of type bool, stdClass given, called in @@WHP_CORPUS@@/types_coerce_bool.php on line 21

@@ -1,2 +1,2 @@
 <?php
-echo 6 % 0, "\n"; // refused here
+echo 6 % 0, "\n";

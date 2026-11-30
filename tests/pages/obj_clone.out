@@ -1,0 +1,24 @@
+1: 12
+2: 12
+3: 9
+4: cl bool(false)
+5: bool(false)
+bool(false)
+bool(true)
+6: 012
+7: C3
+8: Call to private method C3::__clone() from global scope
+9: TypeError: clone(): Argument #1 ($object) must be of type object, int given
+10: 2
+11: bool(false)
+12: 1
+13: 421
+14: object(stdClass)#19 (1) {
+  ["a"]=>
+  int(1)
+}
+15: bool(true)
+16: in-clone a=orig origcopy
+17: bool(true)
+18: hook 5
+19: bool(true)

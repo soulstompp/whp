@@ -1,0 +1,4 @@
+
+Fatal error: Namespace declaration statement has to be the very first statement or after any declare call in the script in @@WHP_CORPUS@@/ns_decl_use_before.php on line 1
+Stack trace:
+#0 {main}

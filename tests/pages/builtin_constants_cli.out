@@ -1,0 +1,4 @@
+PHP_SAPI: string(3) "cli"
+PHP_CLI_PROCESS_TITLE: bool(true)
+defined: bool(true)
+bool(true)

@@ -1,0 +1,6 @@
+before
+
+Fatal error: Uncaught Error: Class "B" not found in @@WHP_CORPUS@@/d_class_cycle.php:3
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/d_class_cycle.php on line 3

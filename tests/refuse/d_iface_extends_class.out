@@ -1,0 +1,5 @@
+before
+
+Fatal error: J cannot implement A - it is not an interface in @@WHP_CORPUS@@/d_iface_extends_class.php on line 4
+Stack trace:
+#0 {main}

@@ -1,0 +1,6 @@
+before
+
+Fatal error: Uncaught TypeError: Cannot assign string to property A::$x of type int in @@WHP_CORPUS@@/types_prop_default_const.php:2
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/types_prop_default_const.php on line 2

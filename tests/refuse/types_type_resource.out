@@ -1,0 +1,9 @@
+
+Warning: "resource" is not a supported builtin type and will be interpreted as a class name. Write "\resource" to suppress this warning in @@WHP_CORPUS@@/types_type_resource.php on line 2
+a
+
+Fatal error: Uncaught TypeError: g(): Argument #1 ($x) must be of type resource, resource given, called in @@WHP_CORPUS@@/types_type_resource.php on line 4 and defined in @@WHP_CORPUS@@/types_type_resource.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/types_type_resource.php(4): g(Resource id #1)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_type_resource.php on line 2

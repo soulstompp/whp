@@ -1,0 +1,3 @@
+
+Warning: unexpected NAN value was coerced to bool in @@WHP_CORPUS@@/floats_conv_22.php on line 2
+bool(true)

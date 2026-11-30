@@ -1,0 +1,14 @@
+1: global K1 global K1 (define's string is fully qualified)
+2: A\K2 A\K2
+3: K3
+bool(true)
+4: a\K4 (define with lower-case namespace part)
+5: yyny
+6: A\K2 A\K2 A\K2
+7: n (defined('K2') is global, not A\K2)
+8: yn
+9: global K1
+11: B\C\K6
+12: A\K5
+bool(false)
+13 above

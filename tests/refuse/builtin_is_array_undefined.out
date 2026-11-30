@@ -1,0 +1,5 @@
+a
+
+Warning: Undefined variable $undef in @@WHP_CORPUS@@/builtin_is_array_undefined.php on line 1
+bool(false)
+b

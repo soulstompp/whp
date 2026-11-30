@@ -1,0 +1,83 @@
+1: 12
+2: object(stdClass)#1 (2) {
+  ["a"]=>
+  int(1)
+  ["b"]=>
+  array(1) {
+    [0]=>
+    int(2)
+  }
+}
+3: 3stdClass
+4: object(stdClass)#3 (2) {
+  ["0"]=>
+  int(1)
+  ["1"]=>
+  int(2)
+}
+12
+5: object(stdClass)#4 (1) {
+  ["scalar"]=>
+  string(3) "str"
+}
+6: object(stdClass)#4 (0) {
+}
+7: object(stdClass)#4 (1) {
+  ["scalar"]=>
+  float(5.5)
+}
+8: object(stdClass)#4 (0) {
+}
+bool(true)
+bool(false)
+9: array(2) {
+  ["x"]=>
+  int(1)
+  ["y"]=>
+  int(2)
+}
+10: int(1)
+11: bool(true)
+13: object(stdClass)#7 (2) {
+  ["with space"]=>
+  int(1)
+  ["123"]=>
+  int(2)
+}
+14: 2
+15: 3
+16: 7
+17: bool(false)
+bool(false)
+string(1) "d"
+18: object(stdClass)#13 (1) {
+  ["b"]=>
+  int(2)
+}
+1
+19: z,a
+20: 2
+21: 1
+22: 0
+23: array(1) {
+  [1]=>
+  string(1) "a"
+}
+bool(true)
+bool(true)
+24: object(stdClass)#18 (1) {
+  ["0"]=>
+  bool(true)
+}
+25: 5
+26: abc
+27: a
+29: zeroone
+30: bool(true)
+bool(false)
+31: deep
+33: bool(false)
+bool(true)
+34: 1
+35: bool(true)
+36: 1

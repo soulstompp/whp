@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use 'namespace' as namespace name in @@WHP_CORPUS@@/ns_decl_name_namespace.php on line 1
+Stack trace:
+#0 {main}

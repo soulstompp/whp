@@ -1,0 +1,4 @@
+
+Fatal error: Cannot declare const X\K because the name is already in use in @@WHP_CORPUS@@/ns_const_use_const_then_const.php on line 1
+Stack trace:
+#0 {main}

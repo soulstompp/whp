@@ -1,0 +1,5 @@
+before
+
+Fatal error: Interface K inherits both I::X and J::X, which is ambiguous in @@WHP_CORPUS@@/d_iface_ambiguous_const_iface.php on line 11
+Stack trace:
+#0 {main}

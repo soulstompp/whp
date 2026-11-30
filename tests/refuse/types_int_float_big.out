@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: i(): Argument #1 ($x) must be of type int, float given, called in @@WHP_CORPUS@@/types_int_float_big.php on line 4 and defined in @@WHP_CORPUS@@/types_int_float_big.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/types_int_float_big.php(4): i(1.0E+20)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/types_int_float_big.php on line 2

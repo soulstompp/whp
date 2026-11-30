@@ -1,0 +1,37 @@
+1: string(1) "B"
+2: TypeError: p(): Argument #1 ($x) must be of type A, D given, called in @@WHP_CORPUS@@/types_class.php on line 27
+3: string(1) "C"
+4: TypeError: pi_(): Argument #1 ($x) must be of type I, D given, called in @@WHP_CORPUS@@/types_class.php on line 29
+5: string(4) "null"
+6: TypeError: pn(): Argument #1 ($x) must be of type ?A, int given, called in @@WHP_CORPUS@@/types_class.php on line 31
+7: int(5)
+8: TypeError: pu(): Argument #1 ($x) must be of type A|int, D given, called in @@WHP_CORPUS@@/types_class.php on line 33
+9: string(2) "S!"
+10: string(1) "5"
+11: string(1) "A"
+12: TypeError: pl(): Argument #1 ($x) must be of type a, D given, called in @@WHP_CORPUS@@/types_class.php on line 37
+13: TypeError: pnope(): Argument #1 ($x) must be of type Nope, D given, called in @@WHP_CORPUS@@/types_class.php on line 38
+14: int(1)
+15: TypeError: r(): Return value must be of type A, D returned
+16: string(1) "B"
+17: TypeError: ro(): Return value must be of type object, int returned
+18: string(1) "D"
+19: TypeError: po(): Argument #1 ($x) must be of type object, array given, called in @@WHP_CORPUS@@/types_class.php on line 44
+20: string(2) "S!"
+21: TypeError: ps(): Argument #1 ($x) must be of type string, D given, called in @@WHP_CORPUS@@/types_class.php on line 46
+22: string(1) "B"
+23: TypeError: pi2(): Argument #1 ($x) must be of type I&J, A given, called in @@WHP_CORPUS@@/types_class.php on line 48
+24: string(4) "null"
+25: TypeError: pdnf(): Argument #1 ($x) must be of type (I&J)|null, A given, called in @@WHP_CORPUS@@/types_class.php on line 50
+26: int(5)
+27: object(B)#1 (0) {
+}
+28: string(1) "D"
+29: string(2) "S!"
+30: string(2) "S!"
+31: int(1)
+32: TypeError: pit(): Argument #1 ($x) must be of type Traversable|array, D given, called in @@WHP_CORPUS@@/types_class.php on line 57
+33: TypeError: pi2(): Argument #1 ($x) must be of type I&J, int given, called in @@WHP_CORPUS@@/types_class.php on line 58
+34: TypeError: pdnf(): Argument #1 ($x) must be of type (I&J)|null, int given, called in @@WHP_CORPUS@@/types_class.php on line 59
+35: TypeError: pdnf2(): Argument #1 ($x) must be of type (I&J)|D, int given, called in @@WHP_CORPUS@@/types_class.php on line 60
+36: TypeError: p(): Argument #1 ($x) must be of type A, int given, called in @@WHP_CORPUS@@/types_class.php on line 61

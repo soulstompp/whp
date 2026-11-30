@@ -1,0 +1,46 @@
+'Core'           loaded=true version='8.5.13'
+'core'           loaded=true version='8.5.13'
+'CORE'           loaded=true version='8.5.13'
+'cOrE'           loaded=true version='8.5.13'
+'date'           loaded=true version='8.5.13'
+'DATE'           loaded=true version='8.5.13'
+'lexbor'         loaded=true version='8.5.13'
+'Lexbor'         loaded=true version='8.5.13'
+'pcre'           loaded=true version='8.5.13'
+'PCRE'           loaded=true version='8.5.13'
+'uri'            loaded=true version='8.5.13'
+'URI'            loaded=true version='8.5.13'
+'json'           loaded=true version='8.5.13'
+'Json'           loaded=true version='8.5.13'
+'hash'           loaded=true version='8.5.13'
+'HASH'           loaded=true version='8.5.13'
+'SPL'            loaded=true version='8.5.13'
+'spl'            loaded=true version='8.5.13'
+'Spl'            loaded=true version='8.5.13'
+'Zend OPcache'   loaded=true version='8.5.13'
+'zend opcache'   loaded=true version='8.5.13'
+'ZEND OPCACHE'   loaded=true version='8.5.13'
+'standard'       loaded=true version='8.5.13'
+'Standard'       loaded=true version='8.5.13'
+'random'         loaded=true version='8.5.13'
+'RANDOM'         loaded=true version='8.5.13'
+'Reflection'     loaded=true version='8.5.13'
+'reflection'     loaded=true version='8.5.13'
+'opcache'        loaded=false version=false
+'Zend'           loaded=false version=false
+'OPcache'        loaded=false version=false
+'zend_opcache'   loaded=false version=false
+'Zend  OPcache'  loaded=false version=false
+' Core'          loaded=false version=false
+'Core '          loaded=false version=false
+'nope'           loaded=false version=false
+''               loaded=false version=false
+'0'              loaded=false version=false
+'lexbor' funcs: false
+'uri' funcs: false
+'Reflection' funcs: false
+'reflection' funcs: false
+'nope' funcs: false
+'' funcs: false
+'cli_server' funcs: false
+'opcache' funcs: false

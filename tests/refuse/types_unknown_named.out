@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Unknown named parameter $c in @@WHP_CORPUS@@/types_unknown_named.php:4
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/types_unknown_named.php on line 4

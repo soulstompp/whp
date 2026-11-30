@@ -1,0 +1,6 @@
+1: TypeError: cd_i(): Argument #1 ($x) must be of type int, string given, called in @@WHP_CORPUS@@/types_coercive_from_strict.php on line 4
+2: int(5)
+3: int(5)
+4: int(1)
+7: TypeError: cd_i(): Argument #1 ($x) must be of type int, string given, called in @@WHP_CORPUS@@/inc/types_strict_defs_inc.php on line 4
+8: TypeError: sd_r(): Return value must be of type int, string returned
