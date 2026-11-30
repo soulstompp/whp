@@ -1,0 +1,6 @@
+
+Warning: range(): Argument #3 ($step) must be of type int when generating an array of characters, inputs converted to 0 in @@WHP_CORPUS@@/builtin_range_bytes_fraction_past_span.php on line 3
+array(1) {
+  [0]=>
+  float(0)
+}

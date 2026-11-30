@@ -1,0 +1,4 @@
+before
+
+Warning: zend.assertions may be completely enabled or disabled only in php.ini in @@WHP_CORPUS@@/set_assertions.php on line 3
+after

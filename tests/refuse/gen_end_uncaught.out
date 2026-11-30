@@ -1,0 +1,7 @@
+[local] ~o 
+Fatal error: Uncaught Exception: boom in @@WHP_CORPUS@@/gen_end_uncaught.php:6
+Stack trace:
+#0 @@WHP_CORPUS@@/gen_end_uncaught.php(7): f()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/gen_end_uncaught.php on line 6
+[global] 

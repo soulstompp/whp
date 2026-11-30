@@ -1,0 +1,13 @@
+er=30719 ini=''
+
+Warning: Undefined variable $undef in @@WHP_CORPUS@@/er_default.php on line 4
+
+Warning: Undefined array key "k" in @@WHP_CORPUS@@/er_default.php on line 5
+
+Notice: user notice in @@WHP_CORPUS@@/er_default.php on line 6
+
+Warning: user warning in @@WHP_CORPUS@@/er_default.php on line 7
+
+Deprecated: user deprecated in @@WHP_CORPUS@@/er_default.php on line 8
+string(15) "user deprecated"
+end

@@ -1,0 +1,34 @@
+<?php
+// Closures and use: what a closure captures, by value and by reference, and when.
+echo "1: "; $x = 1; $f = function () use ($x) { return $x; }; $x = 2; echo $f(), "\n";
+echo "2: "; $x = 1; $f = function () use (&$x) { return $x; }; $x = 2; echo $f(), "\n";
+echo "3: "; $x = 1; $f = function () use (&$x) { $x = 5; }; $f(); echo $x, "\n";
+echo "4: "; $x = 1; $f = function () use ($x) { $x = 5; return $x; }; echo $f(), $x, "\n";
+echo "5: "; $x = 1; $f = function () use ($x) { $x++; return $x; }; echo $f(), $f(), $x, "\n";
+echo "6: "; $c = 0; $f = function () use (&$c) { return ++$c; }; $f(); $f(); echo $f(), $c, "\n";
+echo "7: "; $a = [1]; $f = function () use ($a) { $a[] = 2; return count($a); }; echo $f(), count($a), "\n";
+echo "8: "; $a = [1]; $f = function () use (&$a) { $a[] = 2; }; $f(); echo count($a), "\n";
+echo "9: "; $f = function () use (&$new) { $new = 3; }; $f(); echo $new, "\n";
+echo "10: "; $f = function () use (&$n2) { return $n2 === null ? "null" : "set"; }; echo $f(), "\n";
+echo "11: "; $x = 1; $y = 2; $f = function ($p) use ($x, $y) { return $p + $x + $y; }; echo $f(10), "\n";
+echo "12: "; $x = 1; $y = 2; $f = function () use ($x, &$y) { $y = $x + 10; }; $f(); echo $y, "\n";
+echo "13: "; $o = new stdClass; $o->v = 1; $f = function () use ($o) { $o->v = 2; }; $f(); echo $o->v, "\n";
+echo "14: "; $o = new stdClass; $f = function () use ($o) { $o = null; }; $f(); echo get_class($o), "\n";
+echo "15: "; $x = 1; $f = function () use ($x) { return function () use ($x) { return $x; }; }; $x = 9; $g = $f(); echo $g(), "\n";
+echo "16: "; $x = 1; $f = function () use (&$x) { return function () use (&$x) { $x++; }; }; $g = $f(); $g(); $g(); echo $x, "\n";
+echo "17: "; $x = 1; $f = function ($x) { return $x; }; echo $f(4), $x, "\n";
+echo "18: "; $x = 1; $f = function () { return isset($x) ? "set" : "unset"; }; echo $f(), "\n";
+echo "19: "; $x = "a"; $f = function () use ($x) { $x .= "b"; return $x; }; echo $f(), $f(), "\n";
+echo "20: "; $x = 1; $f = function () use (&$x) { unset($x); }; $f(); echo $x, "\n";
+echo "21: "; $x = 1; $f = function () use (&$x) { return $x; }; unset($x); $x = 7; echo $f(), "\n";
+echo "22: "; $x = 1; $f = function () use (&$x) { return $x; }; $x = &$other; $other = 8; echo $f(), "\n";
+echo "23: "; $x = 1; $f = function () use ($x): int { return $x * 3; }; echo $f(), "\n";
+echo "24: "; $f = function (int ...$n) { return array_sum($n); }; echo $f(1, 2, 3), "\n";
+echo "25: "; $f = function ($a, $b = 5) { return $a + $b; }; echo $f(1), $f(1, 1), "\n";
+echo "26: "; $f = function (&$r) { $r = 4; }; $v = 0; $f($v); echo $v, "\n";
+echo "27: "; $x = [1, 2]; $f = function () use ($x) { return $x; }; $x[] = 3; echo count($f()), "\n";
+echo "28: "; $s = 1; $f = function () { static $n = 0; return ++$n; }; $f(); echo $f(), "\n";
+echo "29: "; $mk = function () { return function () { static $n = 0; return ++$n; }; }; $a = $mk(); $b = $mk(); $a(); $a(); echo $a(), $b(), "\n";
+echo "30: "; $f = function () { static $n = 0; return ++$n; }; $g = clone $f; $f(); $f(); echo $g(), "\n";
+echo "31: "; $f = function () { return func_get_args(); }; echo implode(",", $f(1, 2, 3)), "\n";
+echo "32: "; $f = function () { return func_num_args(); }; echo $f(1, 2), "\n";

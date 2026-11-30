@@ -1,0 +1,6 @@
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/builtin_array_column_index_null.php on line 2
+array(1) {
+  [""]=>
+  string(1) "x"
+}

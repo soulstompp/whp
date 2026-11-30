@@ -1,0 +1,6 @@
+
+Warning: array_flip(): Can only flip string and integer values, entry skipped in @@WHP_CORPUS@@/builtin_array_flip_bool.php on line 2
+array(1) {
+  ["a"]=>
+  int(0)
+}

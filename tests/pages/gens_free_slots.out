@@ -1,0 +1,7 @@
+1: ~a ~this ~v ~k 
+2: | ~a ~cap ~v ~k 
+3: ~a | | ~cap ~r 
+4: ~a | | ~cap ~v ~k ~r 
+5: ~a ~this | ~r 
+6: ~a | ~v ~k ~r 
+end

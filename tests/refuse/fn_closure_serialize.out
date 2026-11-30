@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught Exception: Serialization of 'Closure' is not allowed in @@WHP_CORPUS@@/fn_closure_serialize.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/fn_closure_serialize.php(1): serialize(Object(Closure))
+#1 {main}
+  thrown in @@WHP_CORPUS@@/fn_closure_serialize.php on line 1

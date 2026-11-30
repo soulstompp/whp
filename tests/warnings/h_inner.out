@@ -1,0 +1,27 @@
+h: 2 [Undefined variable $u1] 6
+
+Warning: Undefined variable $inner in @@WHP_CORPUS@@/h_inner.php on line 4
+h after inner
+Undefined variable $inner 4
+--- false under a mask
+g: [Undefined variable $u2]
+string(22) "Undefined variable $u2"
+g: [Undefined variable $u3]
+string(22) "Undefined variable $u3"
+--- answers
+rv0
+rvs
+rvn
+rvf
+--- none named
+none, 4
+--- in a function, a loop and an expression
+[Undefined variable $u9]x
+0[Undefined variable $nope]
+1[Undefined variable $nope]
+2[Undefined variable $nope]
+[Undefined variable $v1][Undefined variable $v2]abc
+dflt|[Undefined array key "k2"]|[Undefined array key "k3"]
+--- five
+ArgumentCountError: Too few arguments to function five(), 4 passed in @@WHP_CORPUS@@/h_inner.php on line 42 and exactly 5 expected line 40
+end

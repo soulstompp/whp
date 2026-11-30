@@ -1,0 +1,9 @@
+er=30717 ini='30717'
+
+Notice: user notice in @@WHP_CORPUS@@/er_dexpr.php on line 6
+
+Warning: user warning in @@WHP_CORPUS@@/er_dexpr.php on line 7
+
+Deprecated: user deprecated in @@WHP_CORPUS@@/er_dexpr.php on line 8
+string(15) "user deprecated"
+end

@@ -1,0 +1,3 @@
+loaded: false
+scanned: false
+date.timezone: ini_get='Asia/Tokyo' cfg='Asia/Tokyo'

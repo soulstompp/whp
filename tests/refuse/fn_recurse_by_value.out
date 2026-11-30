@@ -1,0 +1,10 @@
+a
+
+Warning: Undefined variable $f in @@WHP_CORPUS@@/fn_recurse_by_value.php on line 1
+b
+
+Fatal error: Uncaught Error: Value of type null is not callable in @@WHP_CORPUS@@/fn_recurse_by_value.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/fn_recurse_by_value.php(1): {closure:@@WHP_CORPUS@@/fn_recurse_by_value.php:1}(2)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/fn_recurse_by_value.php on line 1

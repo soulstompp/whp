@@ -1,0 +1,4 @@
+a
+
+Warning: Failed to set memory_limit to 536870912 bytes. Setting to max_memory_limit instead (currently: 268435456 bytes) in @@WHP_CORPUS@@/memset_past_max.php on line 3
+b

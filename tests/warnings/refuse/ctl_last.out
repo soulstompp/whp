@@ -1,0 +1,84 @@
+NULL
+
+Warning: Undefined variable $u in @@WHP_CORPUS@@/ctl_last.php on line 3
+@@WHP_CORPUS@@/ctl_last.php
+array(3) {
+  ["type"]=>
+  int(2)
+  ["message"]=>
+  string(21) "Undefined variable $u"
+  ["line"]=>
+  int(3)
+}
+
+Warning: Undefined array key "k" in @@WHP_CORPUS@@/ctl_last.php on line 5
+int(2)
+string(23) "Undefined array key "k""
+bool(true)
+int(5)
+array(4) {
+  [0]=>
+  string(4) "type"
+  [1]=>
+  string(7) "message"
+  [2]=>
+  string(4) "file"
+  [3]=>
+  string(4) "line"
+}
+NULL
+@@WHP_CORPUS@@/ctl_last.php
+array(3) {
+  ["type"]=>
+  int(2)
+  ["message"]=>
+  string(22) "Undefined variable $u2"
+  ["line"]=>
+  int(10)
+}
+@@WHP_CORPUS@@/ctl_last.php
+array(3) {
+  ["type"]=>
+  int(2)
+  ["message"]=>
+  string(22) "Undefined variable $u3"
+  ["line"]=>
+  int(13)
+}
+@@WHP_CORPUS@@/ctl_last.php
+array(3) {
+  ["type"]=>
+  int(2)
+  ["message"]=>
+  string(22) "Undefined variable $u4"
+  ["line"]=>
+  int(17)
+}
+
+Deprecated: Increment on non-numeric string is deprecated, use str_increment() instead in @@WHP_CORPUS@@/ctl_last.php on line 20
+int(8192)
+
+Warning: mine in @@WHP_CORPUS@@/ctl_last.php on line 22
+@@WHP_CORPUS@@/ctl_last.php
+array(3) {
+  ["type"]=>
+  int(512)
+  ["message"]=>
+  string(4) "mine"
+  ["line"]=>
+  int(22)
+}
+NULL
+
+Warning: Octal escape sequence overflow \777 is greater than \377 in @@WHP_CORPUS@@/inc/compile_w.php on line 3
+inc start
+@@WHP_CORPUS@@/inc/compile_w.php
+array(3) {
+  ["type"]=>
+  int(128)
+  ["message"]=>
+  string(56) "Octal escape sequence overflow \777 is greater than \377"
+  ["line"]=>
+  int(3)
+}
+end

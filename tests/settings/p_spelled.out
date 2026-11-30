@@ -1,0 +1,8 @@
+loaded: false
+scanned: false
+memory_limit: ini_get='128m' cfg='128m'
+display_errors: ini_get='1' cfg='1'
+precision: ini_get='014' cfg='014'
+error_reporting: ini_get='30719' cfg='30719'
+html_errors: ini_get='' cfg=''
+short_open_tag: ini_get='1' cfg='1'

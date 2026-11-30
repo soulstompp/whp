@@ -1,0 +1,11 @@
+
+Warning: Array to string conversion in @@WHP_CORPUS@@/builtin_array_unique_arrays.php on line 2
+
+Warning: Array to string conversion in @@WHP_CORPUS@@/builtin_array_unique_arrays.php on line 2
+array(1) {
+  [0]=>
+  array(1) {
+    [0]=>
+    int(1)
+  }
+}

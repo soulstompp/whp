@@ -1,0 +1,1 @@
+["-n" "-d" "error_prepend_string=PRE" "-d" "error_append_string=POST" "-d" "html_errors=1"]

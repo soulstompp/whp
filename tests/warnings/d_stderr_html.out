@@ -1,0 +1,11 @@
+a<br />
+<b>Warning</b>:  Undefined variable $u1 in <b>@@WHP_CORPUS@@/d_stderr_html.php</b> on line <b>3</b><br />
+b
+<br />
+<b>Warning</b>:  Undefined variable $u2 in <b>@@WHP_CORPUS@@/d_stderr_html.php</b> on line <b>5</b><br />
+c<br />
+<b>Warning</b>:  Undefined variable $u3 in <b>@@WHP_CORPUS@@/d_stderr_html.php</b> on line <b>7</b><br />
+<br />
+<b>Warning</b>:  Undefined variable $u4 in <b>@@WHP_CORPUS@@/d_stderr_html.php</b> on line <b>7</b><br />
+
+end

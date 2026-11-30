@@ -140,7 +140,9 @@ enum Writing<'a> {
     /// A map whose keys run 0, 1, 2 … in order, written as a list.
     Values(std::slice::Iter<'a, (Key, Tree)>),
     Map(std::slice::Iter<'a, (Key, Tree)>),
-    Object(std::slice::Iter<'a, (Vec<u8>, Tree)>),
+    /// An object's properties as PHP keeps them: a name set again in its first place, with its
+    /// last value.
+    Object(std::vec::IntoIter<(&'a [u8], &'a Tree)>),
 }
 
 /// A decoded tree in the census's tokens, as PHP's values give it: an array whose keys run 0, 1,
@@ -175,8 +177,15 @@ fn write_tree(t: &Tree) -> String {
                     }
                 }
                 Tree::Object(v) => {
-                    out.push(format!("O{}", v.len()));
-                    stack.push(Writing::Object(v.iter()));
+                    let mut kept: Vec<(&[u8], &Tree)> = Vec::new();
+                    for (k, t) in v {
+                        match kept.iter_mut().find(|(n, _)| *n == &k[..]) {
+                            Some(e) => e.1 = t,
+                            None => kept.push((k, t)),
+                        }
+                    }
+                    out.push(format!("O{}", kept.len()));
+                    stack.push(Writing::Object(kept.into_iter()));
                 }
                 other => panic!("decoded {other:?}"),
             }

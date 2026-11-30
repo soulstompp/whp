@@ -1,0 +1,25 @@
+TypeError: preg_match(): Argument #2 ($subject) must be of type string, int given
+TypeError: preg_match(): Argument #1 ($pattern) must be of type string, int given
+TypeError: preg_match(): Argument #4 ($flags) must be of type int, string given
+TypeError: preg_match(): Argument #5 ($offset) must be of type int, float given
+TypeError: preg_match_all(): Argument #4 ($flags) must be of type int, true given
+TypeError: preg_replace(): Argument #2 ($replacement) must be of type array|string, int given
+TypeError: preg_replace(): Argument #3 ($subject) must be of type array|string, int given
+TypeError: preg_replace(): Argument #4 ($limit) must be of type int, string given
+TypeError: preg_filter(): Argument #3 ($subject) must be of type array|string, float given
+TypeError: preg_split(): Argument #3 ($limit) must be of type int, string given
+TypeError: preg_quote(): Argument #1 ($str) must be of type string, int given
+TypeError: preg_grep(): Argument #3 ($flags) must be of type int, string given
+TypeError: preg_match(): Argument #2 ($subject) must be of type string, Text given
+TypeError: preg_replace(): Argument #3 ($subject) must be of type array|string, Text given
+TypeError: preg_split(): Argument #2 ($subject) must be of type string, Text given
+["x3","3.5","x"]
+{"0":1,"2":10,"3":1.5}
+"a\\.b"
+int(1)
+array(2) {
+  [0]=>
+  string(2) "42"
+  [1]=>
+  string(2) "42"
+}

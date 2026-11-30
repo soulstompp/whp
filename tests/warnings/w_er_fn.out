@@ -1,0 +1,42 @@
+int(30719)
+int(30717)
+string(5) "30717"
+
+Deprecated: d1 in @@WHP_CORPUS@@/w_er_fn.php on line 7
+string(5) "30717"
+int(14335)
+string(5) "14335"
+
+Warning: Undefined variable $u2 in @@WHP_CORPUS@@/w_er_fn.php on line 11
+string(5) "14335"
+int(0)
+string(5) "E_ALL"
+int(0)
+int(0)
+int(-1)
+string(2) "-1"
+int(-1)
+@@WHP_CORPUS@@/w_er_fn.php
+array(3) {
+  ["type"]=>
+  int(2)
+  ["message"]=>
+  string(22) "Undefined variable $u3"
+  ["line"]=>
+  int(16)
+}
+int(30717)
+int(30717)
+int(8)
+
+Notice: n2 in @@WHP_CORPUS@@/w_er_fn.php on line 27
+string(4) "1024"
+int(12)
+string(5) "12abc"
+string(5) "12abc"
+int(0)
+int(30719)
+string(0) ""
+
+Warning: Undefined variable $u5 in @@WHP_CORPUS@@/w_er_fn.php on line 33
+end

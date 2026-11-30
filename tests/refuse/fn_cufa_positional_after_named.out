@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Cannot use positional argument after named argument in @@WHP_CORPUS@@/fn_cufa_positional_after_named.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/fn_cufa_positional_after_named.php on line 1

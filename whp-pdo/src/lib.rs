@@ -40,9 +40,11 @@ pub mod sqlc;
 mod sqlite;
 
 use whp::Refusal;
+#[cfg(feature = "sqlite")]
+use whp::plugin::{Addition, Deprecated};
 use whp::plugin::{
-    Addition, Answer, Args, Call, Class, Constant, Deprecated, Function, Host, Later, Method,
-    Object, Param, ReturnType, Scalar, Stop, Throw,
+    Answer, Args, Call, Class, Constant, Function, Host, Later, Method, Object, Param, ReturnType,
+    Scalar, Stop, Throw,
 };
 
 pub use pdo::{Handle, PdoException, PdoRow, Statement};
@@ -107,6 +109,7 @@ macro_rules! own {
 }
 
 /// What a driver's own method meets, called by its old name on a `PDO`.
+#[cfg(feature = "sqlite")]
 macro_rules! old {
     ($name:literal) => {{
         fn r(_: &mut Handle, _: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
@@ -212,11 +215,13 @@ impl Class for SqliteHandle {
 }
 
 /// What `pdo_sqlite` deprecates on `PDO`, pointing at its own class.
+#[cfg(feature = "sqlite")]
 const fn moved(to: &'static str) -> Deprecated {
     Deprecated::new("8.5", to)
 }
 
 /// The constants `pdo_sqlite` adds to `PDO`.
+#[cfg(feature = "sqlite")]
 const ADDED_CONSTANTS: &[Constant] = &[
     Constant::new("SQLITE_DETERMINISTIC", Scalar::Int(2048))
         .deprecated(moved("use Pdo\\Sqlite::DETERMINISTIC instead")),
@@ -235,6 +240,7 @@ const ADDED_CONSTANTS: &[Constant] = &[
 ];
 
 /// The driver's methods `pdo_sqlite` answers on a plain `PDO` by their old names.
+#[cfg(feature = "sqlite")]
 const ADDED_METHODS: &[Method<Handle>] = &[
     Method::new(
         "sqliteCreateFunction",

@@ -1,0 +1,8 @@
+limit 1
+
+Fatal error: Maximum execution time of 1 second exceeded in @@WHP_CORPUS@@/s_max_execution_time_generator_method.php on line 4
+Stack trace:
+#0 [internal function]: spin('a')
+#1 @@WHP_CORPUS@@/s_max_execution_time_generator_method.php(9): Generator->next()
+#2 @@WHP_CORPUS@@/s_max_execution_time_generator_method.php(12): drive(Object(Generator))
+#3 {main}

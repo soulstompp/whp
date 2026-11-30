@@ -1,0 +1,299 @@
+-- array_change_key_case
+array(5) {
+  ["A"]=>
+  int(2)
+  ["B"]=>
+  int(3)
+  [5]=>
+  int(4)
+  ["ÉTé"]=>
+  int(5)
+  ["AB"]=>
+  int(6)
+}
+array(2) {
+  ["a"]=>
+  int(2)
+  ["b"]=>
+  int(4)
+}
+array(2) {
+  ["A"]=>
+  int(1)
+  ["B"]=>
+  int(2)
+}
+array(2) {
+  ["A"]=>
+  int(1)
+  ["B"]=>
+  int(2)
+}
+array(4) {
+  [10]=>
+  int(1)
+  ["x1"]=>
+  int(2)
+  [""]=>
+  int(3)
+  ["-0"]=>
+  int(4)
+}
+array(0) {
+}
+array(1) {
+  ["A"]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    array(1) {
+      ["B"]=>
+      int(2)
+    }
+  }
+}
+array(2) {
+  ["k"]=>
+  &int(9)
+  ["j"]=>
+  int(2)
+}
+-- first, last
+NULL
+NULL
+NULL
+NULL
+string(1) "a"
+int(1)
+int(1)
+int(3)
+int(1)
+int(2)
+int(2)
+int(3)
+array(2) {
+  [0]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    int(2)
+  }
+  ["k"]=>
+  array(1) {
+    [0]=>
+    int(3)
+  }
+}
+array(1) {
+  [0]=>
+  int(3)
+}
+int(-6)
+-- array_is_list
+bool(true)
+bool(true)
+bool(false)
+bool(true)
+bool(false)
+bool(false)
+bool(false)
+bool(true)
+-- key_exists, sizeof
+bool(true)
+bool(true)
+bool(true)
+bool(false)
+bool(true)
+bool(false)
+bool(true)
+bool(false)
+TypeError: key_exists(): Argument #1 ($key) must be a valid array offset type
+int(0)
+int(2)
+int(4)
+int(3)
+int(7)
+int(7)
+ValueError: sizeof(): Argument #2 ($mode) must be either COUNT_NORMAL or COUNT_RECURSIVE
+TypeError: sizeof(): Argument #1 ($value) must be of type Countable|array, int given
+-- array_flip
+array(5) {
+  ["z"]=>
+  int(0)
+  ["b"]=>
+  int(1)
+  ["a"]=>
+  int(2)
+  [1]=>
+  int(4)
+  ["01"]=>
+  int(5)
+}
+array(7) {
+  ["1.5"]=>
+  string(1) "a"
+  [" 1"]=>
+  string(1) "b"
+  ["-0"]=>
+  string(1) "c"
+  [-5]=>
+  string(1) "d"
+  ["9223372036854775808"]=>
+  string(1) "e"
+  [9223372036854775807]=>
+  string(1) "f"
+  [""]=>
+  string(1) "g"
+}
+array(0) {
+}
+-- array_count_values
+array(6) {
+  ["a"]=>
+  int(2)
+  ["b"]=>
+  int(1)
+  [1]=>
+  int(3)
+  ["01"]=>
+  int(1)
+  ["A"]=>
+  int(1)
+  [""]=>
+  int(2)
+}
+array(0) {
+}
+-- array_fill_keys
+array(11) {
+  ["a"]=>
+  string(1) "v"
+  [1]=>
+  string(1) "v"
+  ["1.5"]=>
+  string(1) "v"
+  [""]=>
+  string(1) "v"
+  ["08"]=>
+  string(1) "v"
+  [2]=>
+  string(1) "v"
+  ["-0"]=>
+  string(1) "v"
+  ["0.3"]=>
+  string(1) "v"
+  ["1.0E+20"]=>
+  string(1) "v"
+  ["1.0E+15"]=>
+  string(1) "v"
+  ["-1.0E-7"]=>
+  string(1) "v"
+}
+array(0) {
+}
+array(2) {
+  ["a"]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    int(2)
+  }
+  ["b"]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    int(2)
+  }
+}
+Error: Object of class stdClass could not be converted to string
+-- array_combine
+array(6) {
+  ["a"]=>
+  int(9)
+  [1]=>
+  int(5)
+  ["1.5"]=>
+  int(4)
+  [""]=>
+  int(6)
+  ["08"]=>
+  int(7)
+  [2]=>
+  int(8)
+}
+array(0) {
+}
+array(2) {
+  ["k"]=>
+  array(1) {
+    [0]=>
+    int(1)
+  }
+  ["l"]=>
+  int(2)
+}
+ValueError: array_combine(): Argument #1 ($keys) and argument #2 ($values) must have the same number of elements
+Error: Object of class K could not be converted to string
+array(2) {
+  ["k"]=>
+  &int(7)
+  ["m"]=>
+  int(2)
+}
+array(1) {
+  ["k"]=>
+  int(2)
+}
+-- bytes past 0x7F
+array(9) {
+  ["1.5"]=>
+  int(1)
+  [" 1"]=>
+  int(1)
+  [1]=>
+  int(1)
+  ["-0"]=>
+  int(1)
+  [0]=>
+  int(1)
+  [-1]=>
+  int(1)
+  ["9223372036854775808"]=>
+  int(1)
+  [9223372036854775807]=>
+  int(1)
+  ["Ã©"]=>
+  int(1)
+}
+array(3) {
+  ["É"]=>
+  int(1)
+  ["é"]=>
+  int(2)
+  ["Ã€b"]=>
+  int(3)
+}
+array(3) {
+  ["É"]=>
+  int(1)
+  ["é"]=>
+  int(2)
+  ["Ã B"]=>
+  int(3)
+}
+array(5) {
+  [0]=>
+  string(1) "É"
+  [1]=>
+  string(1) "é"
+  [2]=>
+  string(2) "Ã‰"
+  [3]=>
+  string(2) "Ã©"
+  [4]=>
+  string(2) "Ab"
+}

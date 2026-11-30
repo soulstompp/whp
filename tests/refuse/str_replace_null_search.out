@@ -1,0 +1,5 @@
+start
+
+Deprecated: str_replace(): Passing null to parameter #1 ($search) of type array|string is deprecated in @@WHP_CORPUS@@/str_replace_null_search.php on line 3
+string(1) "a"
+end

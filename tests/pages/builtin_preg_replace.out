@@ -1,0 +1,100 @@
+"$0|$1|$2|${1}x|\\1|\\2|$3|${3}|$10|${10}|\\10": "ab|b||bx|b||||||c" | "none" 0
+"$$1": "a$bc" | "none" 0
+"\\$1": "a$1c" | "none" 0
+"\\\\$1": "a\\bc" | "none" 0
+"\\x": "a\\xc" | "none" 0
+"\\\\": "a\\c" | "none" 0
+"\\\\\\\\": "a\\\\c" | "none" 0
+"\\": "a\\c" | "none" 0
+"a\\": "aa\\c" | "none" 0
+"$": "a$c" | "none" 0
+"$a": "a$ac" | "none" 0
+"${": "a${c" | "none" 0
+"${1": "a${1c" | "none" 0
+"${1}": "abc" | "none" 0
+"${}": "a${}c" | "none" 0
+"${x}": "a${x}c" | "none" 0
+"$1$": "ab$c" | "none" 0
+"\\${1}": "a${1}c" | "none" 0
+"\\\\${1}": "a\\bc" | "none" 0
+"$\\1": "a$bc" | "none" 0
+"\\$": "a$c" | "none" 0
+"\\{": "a\\{c" | "none" 0
+"${12}": "ac" | "none" 0
+"${012}": "a${012}c" | "none" 0
+"${0}": "abc" | "none" 0
+"$00": "abc" | "none" 0
+"\\00": "abc" | "none" 0
+"\\012": "ab2c" | "none" 0
+"$1}": "ab}c" | "none" 0
+"{$1}": "a{b}c" | "none" 0
+"${ 1}": "a${ 1}c" | "none" 0
+"${1 }": "a${1 }c" | "none" 0
+"$-1": "a$-1c" | "none" 0
+"\\-1": "a\\-1c" | "none" 0
+"\\\n": "a\\\nc" | "none" 0
+"$$": "a$$c" | "none" 0
+"\\\\\\1": "a\\bc" | "none" 0
+"$1\u0000x": "ab\u0000xc" | "none" 0
+"${99}": "ac" | "none" 0
+"\\99": "ac" | "none" 0
+"$9": "ac" | "none" 0
+"\\9": "ac" | "none" 0
+"${n}": "a${n}c" | "none" 0
+"$n": "a$nc" | "none" 0
+"\\k<n>": "a\\k<n>c" | "none" 0
+"$12": "y" | "none" 0
+"$13": "" | "none" 0
+"\\12": "y" | "none" 0
+"\\13": "" | "none" 0
+"${12}": "y" | "none" 0
+"${13}": "" | "none" 0
+"$123": "y3" | "none" 0
+"\\123": "y3" | "none" 0
+"$1x": "1x" | "none" 0
+"$10": "0" | "none" 0
+-- limits and counts
+all: "[ab|a|b] [a|a|]" | 2 0
+2: "xxaa" | 2 0
+0: "aaaa" | 0 0
+-5: "xxxx" | 4 0
+unset: "[a][]" | "none" 0
+mark: "<a>" | "none" 0
+K: "aXaX" | "none" 0
+int replacement: "a2" | "none" 0
+named limit: "baa" | "none" 0
+-- arrays
+pairs: "cc" | 3 0
+short: "x" | 2 0
+one replacement: "yy" | 2 0
+by order: "JK" | "none" 0
+subjects: {"k":"x","5":"b","6":"cx"} | 2 0
+scalars: ["x2","x.5","x","","","-x"] | "none" 0
+no subjects: [] | 0 0
+no patterns: "abc" | 0 0
+none at all: ["a","b"] | 0 0
+limit each: ["xx","xb"] | 3 0
+replacement elements: "1" | "none" 0
+pattern keys: "x" | "none" 0
+TypeError: preg_replace(): Argument #1 ($pattern) must be of type array when argument #2 ($replacement) is an array, string given 3
+TypeError: preg_filter(): Argument #1 ($pattern) must be of type array when argument #2 ($replacement) is an array, string given
+-- empty matches
+x*: "-a-b-c-" | 4 0
+x* u: "-\u00e9-b-" | 3 0
+//: "-a-b-" | "none" 0
+crlf: "-a-\r-\n-b-" | "none" 0
+anycrlf: "a-\r-\nb-" | "none" 0
+-- errors
+bad: null | 0 4
+bad element: {"0":"x","2":"xb"} | 2 0
+bad second pattern: null | 1 4
+limit 0 resets: 255 | "none" 0
+no subjects keep: [] | "none" 4
+no patterns keep: "a" | "none" 4
+-- preg_filter
+array: {"0":"x","k":"cx"} | 2 0
+string none: null | 0 0
+string: "x" | 1 0
+none: [] | 0 0
+patterns: {"0":"x","1":"y","3":"xy"} | 4 0
+bad: ["x"] | 1 0

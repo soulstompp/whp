@@ -1,0 +1,7 @@
+date.timezone: cfg='Europe/Lisbon' ini_get='Europe/Lisbon'
+just_a_key: cfg=false ini_get=false
+x.m: cfg=false ini_get=false
+x.p: cfg=false ini_get=false
+x.q: cfg=false ini_get=false
+x.e: cfg=false ini_get=false
+user.after: cfg=false ini_get=false

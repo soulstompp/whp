@@ -1,0 +1,20 @@
+#0 @@WHP_CORPUS@@/s_trace_ignore.php(3): f()
+#1 {main}
+bool(false)
+#0 @@WHP_CORPUS@@/s_trace_ignore.php(4): intdiv()
+#1 {main}
+Unhandled match case of type string
+Unhandled match case of type float
+Unhandled match case of type int
+Unhandled match case of type null
+Unhandled match case of type array
+string(2) "15"
+bool(false)
+#0 @@WHP_CORPUS@@/s_trace_ignore.php(3): f()
+#1 {main}
+
+Fatal error: Uncaught RuntimeException: boom in @@WHP_CORPUS@@/s_trace_ignore.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/s_trace_ignore.php(10): f()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/s_trace_ignore.php on line 2

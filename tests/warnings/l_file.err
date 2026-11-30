@@ -1,0 +1,10 @@
+[28-Nov-2026 20:55:57 UTC] PHP Warning:  Undefined variable $u2 in @@WHP_CORPUS@@/l_file.php on line 9
+[28-Nov-2026 20:55:57 UTC] m0 to stderr
+PHP Warning:  Undefined variable $u3 in @@WHP_CORPUS@@/l_file.php on line 12
+m0 failed
+PHP Warning:  Undefined variable $u4 in @@WHP_CORPUS@@/l_file.php on line 15
+Warning: Undefined variable $u5 in @@WHP_CORPUS@@/l_file.php on line 19
+Fatal error: Uncaught Exception: boom in @@WHP_CORPUS@@/l_file.php:21
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/l_file.php on line 21

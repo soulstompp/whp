@@ -17,21 +17,34 @@ use crate::parse::ClassKind;
 use crate::text;
 use crate::number::Mode;
 use crate::value::{
-    ArrayRef, CellRef, Key, Num, Numeric, ObjRef, Piece, STRING_LIMIT, Slot, Str, Text, Value,
-    compare, holds_itself, identical, loose_equal, numeric, past_int, text_piece,
-    string_fits, stringable, to_float, to_int, to_key, truthy, type_name, whole,
+    ArrayRef, CellRef, Key, Num, Numeric, ObjRef, Piece, Slot, Str, Text, Value, compare,
+    holds_itself, identical, loose_equal, numeric, past_int, text_piece, stringable, to_float,
+    to_int, to_key, truthy, type_name, whole,
 };
 
+mod arrays;
 mod constants;
+mod hashing;
+mod json_values;
+mod math;
+mod preg;
 mod signatures;
+mod strings;
+
+use json_values::{json_decode, json_validate};
+
+pub use hashing::HashState;
 
 pub use constants::{PhpValue, php_constant, php_defines, php_folds, php_lacks, php_refuses};
+pub use preg::{callback_refused, takes_callback};
 
 /// The classes of what PHP throws for the built-ins' arguments, by name.
 const TYPE_ERROR: &[u8] = b"TypeError";
 const VALUE_ERROR: &[u8] = b"ValueError";
 
-pub use signatures::{Bound, Left, bind, framed, left, misfit, named, param_name, required};
+pub use signatures::{
+    Bound, Left, bind, framed, left, misfit, named, param_name, params, required,
+};
 
 /// The functions PHP has, by lowercased name, as PHP 8.5.11 lists them (`functions.txt`).
 static PHP_FUNCTIONS: LazyLock<HashSet<&'static [u8]>> = LazyLock::new(|| {
@@ -45,6 +58,11 @@ static PHP_FUNCTIONS: LazyLock<HashSet<&'static [u8]>> = LazyLock::new(|| {
 /// Whether PHP has a function by this lowercased name, which a page may not declare again.
 pub fn php_has(name: &[u8]) -> bool {
     PHP_FUNCTIONS.contains(name)
+}
+
+/// The lowercased name of the function PHP has by this lowercased name, as the table keeps it.
+pub fn php_name(name: &[u8]) -> Option<&'static [u8]> {
+    PHP_FUNCTIONS.get(name).copied()
 }
 
 /// The classes, interfaces and traits PHP has, by lowercased name, as PHP 8.5.11 lists them
@@ -89,6 +107,30 @@ pub fn declares_php_s(key: &[u8], name: &[u8]) -> String {
 
 /// A built-in: its blocks, its arguments, the bytes it writes to the page, and its line.
 pub type Builtin = fn(&mut Blocks, &[Value], &mut Vec<u8>, u32) -> Result<Value, Refusal>;
+
+/// Under `count`, for a request asked to: `memory_get_usage()` and `memory_get_peak_usage()` as
+/// whp's count of what PHP would hold now.
+#[cfg(feature = "count")]
+pub(crate) fn memory_counted(
+    b: &mut Blocks,
+    _: &[Value],
+    _: &mut Vec<u8>,
+    _: u32,
+) -> Result<Value, Refusal> {
+    Ok(Value::Int(b.memory_count() as i64))
+}
+
+/// Under `count`, for a request asked to: `memory_get_peak_usage()` as the most whp's count of
+/// what PHP would hold has reached.
+#[cfg(feature = "count")]
+pub(crate) fn memory_peak_counted(
+    b: &mut Blocks,
+    _: &[Value],
+    _: &mut Vec<u8>,
+    _: u32,
+) -> Result<Value, Refusal> {
+    Ok(Value::Int(b.memory_peak() as i64))
+}
 
 /// The function PHP calls by this lowercased name, if whp runs it.
 pub fn find(name: &[u8]) -> Option<Builtin> {
@@ -170,7 +212,93 @@ pub fn find(name: &[u8]) -> Option<Builtin> {
         b"gc_enabled" => gc_enabled,
         b"get_class" => get_class,
         b"array_search" => array_search,
-        _ => return None,
+        b"chop" => strings::chop,
+        b"join" => strings::join,
+        b"str_rot13" => strings::str_rot13,
+        b"str_split" => strings::str_split,
+        b"strcasecmp" => strings::strcasecmp,
+        b"strchr" => strings::strchr,
+        b"strcspn" => strings::strcspn,
+        b"stripos" => strings::stripos,
+        b"stristr" => strings::stristr,
+        b"strnatcasecmp" => strings::strnatcasecmp,
+        b"strnatcmp" => strings::strnatcmp,
+        b"strncasecmp" => strings::strncasecmp,
+        b"strncmp" => strings::strncmp,
+        b"strpbrk" => strings::strpbrk,
+        b"strrchr" => strings::strrchr,
+        b"strrev" => strings::strrev,
+        b"strripos" => strings::strripos,
+        b"strrpos" => strings::strrpos,
+        b"strspn" => strings::strspn,
+        b"strstr" => strings::strstr,
+        b"strtok" => strings::strtok,
+        b"strtr" => strings::strtr,
+        b"substr_compare" => strings::substr_compare,
+        b"substr_count" => strings::substr_count,
+        b"substr_replace" => strings::substr_replace,
+        b"sizeof" => sizeof,
+        b"key_exists" => arrays::key_exists,
+        b"array_change_key_case" => arrays::array_change_key_case,
+        b"array_chunk" => arrays::array_chunk,
+        b"array_column" => arrays::array_column,
+        b"array_combine" => arrays::array_combine,
+        b"array_count_values" => arrays::array_count_values,
+        b"array_diff" => arrays::array_diff,
+        b"array_diff_assoc" => arrays::array_diff_assoc,
+        b"array_diff_key" => arrays::array_diff_key,
+        b"array_fill_keys" => arrays::array_fill_keys,
+        b"array_first" => arrays::array_first,
+        b"array_flip" => arrays::array_flip,
+        b"array_intersect" => arrays::array_intersect,
+        b"array_intersect_assoc" => arrays::array_intersect_assoc,
+        b"array_intersect_key" => arrays::array_intersect_key,
+        b"array_is_list" => arrays::array_is_list,
+        b"array_key_first" => arrays::array_key_first,
+        b"array_key_last" => arrays::array_key_last,
+        b"array_last" => arrays::array_last,
+        b"array_merge" => arrays::array_merge,
+        b"array_merge_recursive" => arrays::array_merge_recursive,
+        b"array_pad" => arrays::array_pad,
+        b"array_product" => arrays::array_product,
+        b"array_replace" => arrays::array_replace,
+        b"array_replace_recursive" => arrays::array_replace_recursive,
+        b"array_unique" => arrays::array_unique,
+        b"range" => arrays::range,
+        b"crc32" => hashing::crc32,
+        b"crypt" => hashing::crypt,
+        b"hash" => hashing::hash,
+        b"hash_algos" => hashing::hash_algos,
+        b"hash_copy" => hashing::hash_copy,
+        b"hash_equals" => hashing::hash_equals,
+        b"hash_final" => hashing::hash_final,
+        b"hash_hkdf" => hashing::hash_hkdf,
+        b"hash_hmac" => hashing::hash_hmac,
+        b"hash_hmac_algos" => hashing::hash_hmac_algos,
+        b"hash_init" => hashing::hash_init,
+        b"hash_pbkdf2" => hashing::hash_pbkdf2,
+        b"hash_update" => hashing::hash_update,
+        b"hash_update_stream" => hashing::hash_update_stream,
+        b"json_decode" => json_decode,
+        b"json_validate" => json_validate,
+        b"md5" => hashing::md5,
+        b"mhash" => hashing::mhash,
+        b"mhash_count" => hashing::mhash_count,
+        b"mhash_get_block_size" => hashing::mhash_get_block_size,
+        b"mhash_get_hash_name" => hashing::mhash_get_hash_name,
+        b"mhash_keygen_s2k" => hashing::mhash_keygen_s2k,
+        b"password_algos" => hashing::password_algos,
+        b"password_get_info" => hashing::password_get_info,
+        b"password_hash" => hashing::password_hash,
+        b"password_needs_rehash" => hashing::password_needs_rehash,
+        b"password_verify" => hashing::password_verify,
+        b"sha1" => hashing::sha1,
+        b"preg_split" => preg::preg_split,
+        b"preg_quote" => preg::preg_quote,
+        b"preg_grep" => preg::preg_grep,
+        b"preg_last_error" => preg::preg_last_error,
+        b"preg_last_error_msg" => preg::preg_last_error_msg,
+        _ => return math::find(name),
     })
 }
 
@@ -193,11 +321,29 @@ pub enum Texts {
 pub fn text_params(name: &[u8]) -> Texts {
     Texts::Args(match name {
         b"strlen" | b"strval" | b"str_repeat" | b"strtoupper" | b"strtolower" | b"ucfirst"
-        | b"lcfirst" | b"substr" | b"ord" => &[0],
+        | b"lcfirst" | b"substr" | b"ord" | b"bindec" | b"hexdec" | b"octdec"
+        | b"base_convert" | b"str_shuffle" | b"uniqid" => &[0],
         b"trim" | b"ltrim" | b"rtrim" | b"str_contains" | b"str_starts_with"
-        | b"str_ends_with" | b"strpos" | b"explode" | b"strcmp" => &[0, 1],
+        | b"str_ends_with" | b"strpos" | b"explode" | b"strcmp" | b"preg_split"
+        | b"preg_quote" | b"preg_match" | b"preg_match_all" => &[0, 1],
+        b"preg_grep" => &[0],
+        b"preg_replace" | b"preg_filter" => &[0, 1, 2],
         b"str_pad" | b"htmlspecialchars" => &[0, 2],
-        b"implode" => return Texts::Joined,
+        b"str_rot13" | b"str_split" | b"strrev" => &[0],
+        b"chop" | b"strcasecmp" | b"strncasecmp" | b"strncmp" | b"strnatcmp"
+        | b"strnatcasecmp" | b"strstr" | b"strchr" | b"stristr" | b"strrchr" | b"strpbrk"
+        | b"strspn" | b"strcspn" | b"stripos" | b"strrpos" | b"strripos" | b"strtok"
+        | b"substr_compare" | b"substr_count" | b"substr_replace" => &[0, 1],
+        b"strtr" => &[0, 2],
+        b"str_replace" | b"str_ireplace" => &[0, 1, 2],
+        b"crc32" | b"md5" | b"sha1" | b"json_decode" | b"json_validate" | b"password_get_info"
+        | b"password_needs_rehash" | b"password_hash" => &[0],
+        b"hash" | b"crypt" | b"password_verify" => &[0, 1],
+        b"hash_update" => &[1],
+        b"hash_init" => &[0, 2],
+        b"hash_hmac" | b"hash_pbkdf2" => &[0, 1, 2],
+        b"hash_hkdf" => &[0, 1, 3, 4],
+        b"implode" | b"join" => return Texts::Joined,
         b"sprintf" | b"printf" => return Texts::Format,
         b"in_array" | b"array_search" => return Texts::Search,
         _ => return Texts::None,
@@ -260,6 +406,34 @@ pub enum ByRef {
         run: fn(&mut Blocks, ArrayRef, &[Value], u32) -> Result<Value, Refusal>,
         reorders: bool,
     },
+    /// It takes the variable at position `at` by reference, where the call passes one, and gives
+    /// back what it writes there beside its result. It is handed every argument, a null standing
+    /// in for that variable.
+    Out { at: u32, run: Writes },
+    /// It takes its variables by reference at the positions `at`, not its first, and is handed
+    /// the cell of each the call passed, by position, a null standing in for it among its
+    /// arguments; it writes through them.
+    Refs { run: RefsBuiltin, at: &'static [u32] },
+}
+
+/// A built-in that gives back its result and what it writes to the variable it takes by
+/// reference.
+pub type Writes = fn(&mut Blocks, &[Value], u32) -> Result<(Value, Value), Refusal>;
+
+/// A built-in of [`ByRef::Refs`]: its blocks, its arguments, the cells of the variables the call
+/// passed by reference with their positions, and its line.
+pub type RefsBuiltin =
+    fn(&mut Blocks, &[Value], &[(u32, CellRef)], u32) -> Result<Value, Refusal>;
+
+impl ByRef {
+    /// Whether it takes the argument at position `n` by reference.
+    pub fn takes(self, n: u32) -> bool {
+        match self {
+            ByRef::Out { at, .. } => n == at,
+            ByRef::Refs { at, .. } => at.contains(&n),
+            _ => n == 0,
+        }
+    }
 }
 
 /// The function PHP calls by this lowercased name that takes a variable by reference, if whp
@@ -267,6 +441,22 @@ pub enum ByRef {
 pub fn find_by_ref(name: &[u8]) -> Option<ByRef> {
     Some(match name {
         b"settype" => ByRef::Cell(settype),
+        b"preg_match" => ByRef::Refs {
+            run: preg::preg_match,
+            at: &[2],
+        },
+        b"preg_match_all" => ByRef::Refs {
+            run: preg::preg_match_all,
+            at: &[2],
+        },
+        b"preg_replace" => ByRef::Refs {
+            run: preg::preg_replace,
+            at: &[4],
+        },
+        b"preg_filter" => ByRef::Refs {
+            run: preg::preg_filter,
+            at: &[4],
+        },
         b"array_push" => ByRef::Array {
             run: array_push,
             reorders: false,
@@ -323,6 +513,18 @@ pub fn find_by_ref(name: &[u8]) -> Option<ByRef> {
             run: end,
             reorders: false,
         },
+        b"str_replace" => ByRef::Out {
+            at: 3,
+            run: strings::str_replace,
+        },
+        b"str_ireplace" => ByRef::Out {
+            at: 3,
+            run: strings::str_ireplace,
+        },
+        b"shuffle" => ByRef::Array {
+            run: math::shuffle,
+            reorders: true,
+        },
         _ => return None,
     })
 }
@@ -337,19 +539,22 @@ pub fn by_reference(name: &[u8]) -> bool {
             | b"uksort"
             | b"natsort"
             | b"natcasesort"
-            | b"shuffle"
             | b"array_multisort"
             | b"array_splice"
             | b"array_walk"
-            | b"preg_match"
-            | b"preg_match_all"
     )
 }
 
 /// Whether PHP has a function by this lowercased name that waits, which the request hands to
-/// its host instead of running.
+/// its host instead of running: `uniqid` waits a microsecond after it reads the time, so no
+/// two of its answers are the same.
 pub fn waits(name: &[u8]) -> bool {
-    matches!(name, b"sleep" | b"usleep")
+    matches!(name, b"sleep" | b"usleep" | b"uniqid")
+}
+
+/// `uniqid($prefix, $more_entropy)`'s answer, before its wait.
+pub fn uniqid(b: &mut Blocks, args: &[Value], line: u32) -> Result<Value, Refusal> {
+    math::uniqid(b, args, line)
 }
 
 fn arity(args: &[Value], min: usize, max: usize, name: &str, line: u32) -> Result<(), Refusal> {
@@ -414,14 +619,23 @@ fn array_arg(v: Value, name: &str, line: u32) -> Result<ArrayRef, Refusal> {
 /// `count($a)`, and `count($a, COUNT_RECURSIVE)`, which counts the elements of the arrays inside
 /// too.
 fn count(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
-    arity(args, 1, 2, "count", line)?;
+    counted(b, args, "count", line)
+}
+
+/// `sizeof`, `count`'s other name.
+fn sizeof(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+    counted(b, args, "sizeof", line)
+}
+
+fn counted(b: &mut Blocks, args: &[Value], name: &str, line: u32) -> Result<Value, Refusal> {
+    arity(args, 1, 2, name, line)?;
     if let Value::Object(_) = args[0] {
         return Err(Refusal::at(
-            "count() of an object, an error PHP throws",
+            format!("{name}() of an object, an error PHP throws"),
             line,
         ));
     }
-    let a = array_arg(args[0], "count", line)?;
+    let a = array_arg(args[0], name, line)?;
     let recursive = match args.get(1) {
         None | Some(Value::Int(0)) => false,
         Some(Value::Int(1)) => true,
@@ -431,7 +645,9 @@ fn count(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<V
             _ => {
                 return Err(Refusal::throws(
                     VALUE_ERROR,
-                    "count(): Argument #2 ($mode) must be either COUNT_NORMAL or COUNT_RECURSIVE",
+                    format!(
+                        "{name}(): Argument #2 ($mode) must be either COUNT_NORMAL or COUNT_RECURSIVE"
+                    ),
                     line,
                 ));
             }
@@ -500,11 +716,11 @@ fn implode(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result
                 out.extend_from_slice(&sep);
             }
             out.extend_from_slice(&text(b, text_piece(b, v, line)?));
-            string_fits(out.len(), line)?;
+            b.string_fits(out.len(), line)?;
         }
         out
     };
-    Ok(Value::Str(b.adopt(b.depth(), out)))
+    Ok(Value::Str(b.adopt(b.current_block(), out)))
 }
 
 fn str_repeat(
@@ -531,14 +747,14 @@ fn str_repeat(
             .ok()
             .and_then(|n| s.len().checked_mul(n))
             .unwrap_or(usize::MAX);
-        string_fits(len, line)?;
+        b.string_made_fits(len).map_err(|o| o.refusal(line))?;
         let mut out = Vec::with_capacity(len);
         for _ in 0..n {
             out.extend_from_slice(&s);
         }
         out
     };
-    Ok(Value::Str(b.adopt(b.depth(), out)))
+    Ok(Value::Str(b.adopt(b.current_block(), out)))
 }
 
 /// The flags `htmlspecialchars` takes where none are given: `ENT_QUOTES | ENT_SUBSTITUTE |
@@ -546,7 +762,7 @@ fn str_repeat(
 const ENT_DEFAULT: i64 = 3 | 8;
 
 /// `htmlspecialchars($string, $flags, $encoding, $double_encode)`, as `strings` gives it; a null
-/// encoding is `default_charset`'s, which whp holds at PHP's own, UTF-8.
+/// or empty encoding is the request's `default_charset`.
 fn htmlspecialchars(
     b: &mut Blocks,
     args: &[Value],
@@ -567,12 +783,16 @@ fn htmlspecialchars(
             None | Some(Value::Null) => Cow::Borrowed(&b""[..]),
             Some(&v) => string_arg(b, v, line)?,
         };
+        let encoding = match encoding.is_empty() {
+            true => Cow::Borrowed(&b.charset[..]),
+            false => encoding,
+        };
         let s = string_arg(b, args[0], line)?;
         crate::strings::htmlspecialchars(&s, flags, &encoding, double_encode)
             .map_err(|f| f.refusal(line))?
     };
-    string_fits(out.len(), line)?;
-    Ok(Value::Str(b.adopt(b.depth(), out)))
+    b.string_fits(out.len(), line)?;
+    Ok(Value::Str(b.adopt(b.current_block(), out)))
 }
 
 fn array_keys(
@@ -583,7 +803,7 @@ fn array_keys(
 ) -> Result<Value, Refusal> {
     arity(args, 1, 1, "array_keys", line)?;
     let a = array_arg(args[0], "array_keys", line)?;
-    let keys = b.new_array(b.depth());
+    let keys = b.new_array(b.current_block());
     for (k, _) in b.entries(a) {
         b.push(keys, k.value(), line)?;
     }
@@ -620,9 +840,9 @@ fn array_values(
     }
     let n = b.len(a);
     let values = if n == 0 {
-        b.new_array(b.depth())
+        b.new_array(b.current_block())
     } else {
-        let values = b.copy(b.depth(), a);
+        let values = b.copy(b.current_block(), a);
         b.reorder(values, &(0..n).collect::<Vec<_>>(), true);
         values
     };
@@ -707,8 +927,8 @@ fn element_or_false(b: &mut Blocks, on: Option<(Key, Value)>) -> Value {
     }
 }
 
-/// `array_key_exists($key, $a)`: whether the array holds the key, read as an index reads it. Null
-/// and bool keys are refused, as PHP deprecates or throws for them.
+/// `array_key_exists($key, $a)`: whether the array holds the key, read as an index reads it, a
+/// bool as its int. A null key PHP deprecates, and so is refused.
 fn array_key_exists(
     b: &mut Blocks,
     args: &[Value],
@@ -717,13 +937,13 @@ fn array_key_exists(
 ) -> Result<Value, Refusal> {
     arity(args, 2, 2, "array_key_exists", line)?;
     let a = array_arg(args[1], "array_key_exists", line)?;
-    if let Value::Bool(_) | Value::Null = args[0] {
-        return Err(Refusal::at(
-            format!("array_key_exists() given {} as a key", type_name(args[0])),
-            line,
-        ));
-    }
-    let k = to_key(b, args[0], line)?;
+    let k = match args[0] {
+        Value::Null => {
+            return Err(Refusal::at("array_key_exists() given null as a key", line));
+        }
+        Value::Bool(x) => Key::Int(x as i64),
+        v => to_key(b, v, line)?,
+    };
     Ok(Value::Bool(b.get(a, k).is_some()))
 }
 
@@ -769,7 +989,7 @@ fn substr(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<
         }
     };
     let out = s[from as usize..to.max(from) as usize].to_vec();
-    Ok(Value::Str(b.adopt(b.depth(), out)))
+    Ok(Value::Str(b.adopt(b.current_block(), out)))
 }
 
 fn in_array(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
@@ -941,11 +1161,12 @@ const PHP_DUMPS: usize = 51_950;
 const PRINT_R_TOO_LONG: &str = "print_r() of a value whose text runs past PHP's memory_limit";
 const EXPORT_TOO_LONG: &str = "var_export() of a value whose text runs past PHP's memory_limit";
 
-/// The longest text `print_r` or `var_export` builds before it is refused: a quarter of PHP's
-/// `memory_limit`. PHP builds the whole text in its memory, and where it fails depends on what
-/// else the page holds as well as on the text's length; this is below every failure read off
-/// the oracle.
-const TEXT_LIMIT: usize = STRING_LIMIT / 4;
+/// The longest text `print_r` or `var_export` builds before it is refused: a quarter of the room
+/// `memory_limit` leaves a string. PHP builds the whole text in its memory, and where it fails
+/// depends on what else the page holds as well as on the text's length.
+fn text_limit(b: &Blocks) -> usize {
+    b.string_room().min(b.string_room_whole() / 4)
+}
 
 /// Whether writing `v` as `var_dump` writes it enters more than `limit` arrays and objects inside
 /// one another. An object met again inside itself is not entered, and an array met again inside
@@ -1011,6 +1232,19 @@ fn shown_props(
     match debug {
         Some(d) => Ok(Some(d)),
         None if b.debugs(o) => Err(Refusal::at(DEBUG_INSIDE, line)),
+        // A closure shows what it is, made for the printer before it ran.
+        None if b.closure(o).is_some() || b.generator(o).is_some() => match b.closure_shown(o) {
+            Some(d) => Ok(Some(d)),
+            None => Err(Refusal::at("a closure printed where whp does not show it", line)),
+        },
+        // So does an object whose class answers for its members, as its class shows it.
+        None if b.class_of(o).kin.answers => match b.closure_shown(o) {
+            Some(d) => Ok(Some(d)),
+            None => Err(Refusal::at(
+                "an object whose class answers for its members, printed where whp does not ask the class",
+                line,
+            )),
+        },
         None => Ok(None),
     }
 }
@@ -1102,7 +1336,7 @@ fn dump_one(
         }
         Value::Float(x) => {
             out.extend_from_slice(b"float(");
-            crate::print::shortest(x, out);
+            crate::print::at_precision(x, b.serialize_precision, out);
             out.extend_from_slice(b")\n");
         }
         Value::Str(s) => {
@@ -1196,14 +1430,14 @@ fn quoted(s: &[u8], out: &mut Vec<u8>) {
 /// A value as `var_export` writes it. An object is written as a call of its class's
 /// `__set_state` with an array of its properties, a `stdClass` as that array cast to an object.
 /// An object met again inside itself is refused, as PHP warns there. A text that grows past
-/// [`TEXT_LIMIT`] is refused. The arrays and objects being written are kept on a list of the
+/// [`text_limit`] is refused. The arrays and objects being written are kept on a list of the
 /// walk's own, never on the thread's stack.
 fn export(b: &Blocks, v: Value, out: &mut Vec<u8>, line: u32) -> Result<(), Refusal> {
     let mut inside = Inside::default();
     let mut walk: Vec<Writing<Value>> = Vec::new();
     export_one(b, v, 0, out, &mut inside, &mut walk, line)?;
     while let Some(top) = walk.last_mut() {
-        if out.len() > TEXT_LIMIT {
+        if out.len() > text_limit(b) {
             return Err(Refusal::at(EXPORT_TOO_LONG, line));
         }
         match top.take() {
@@ -1251,7 +1485,7 @@ fn export(b: &Blocks, v: Value, out: &mut Vec<u8>, line: u32) -> Result<(), Refu
             }
         }
     }
-    if out.len() > TEXT_LIMIT {
+    if out.len() > text_limit(b) {
         return Err(Refusal::at(EXPORT_TOO_LONG, line));
     }
     Ok(())
@@ -1276,7 +1510,7 @@ fn export_one(
         // keeps its plain digits.
         Value::Int(i64::MIN) => out.extend_from_slice(b"-9223372036854775807-1"),
         Value::Int(i) => out.extend_from_slice(Text::of_int(i).bytes()),
-        Value::Float(x) => crate::print::export(x, out),
+        Value::Float(x) => crate::print::export_at(x, b.serialize_precision, out),
         Value::Str(s) => quoted(b.bytes(s), out),
         Value::Object(o) if is_enum(b, o) => {
             out.push(b'\\');
@@ -1327,7 +1561,7 @@ fn export_one(
     Ok(false)
 }
 
-/// A value as `print_r` writes it. A text that grows past [`TEXT_LIMIT`] is refused. The arrays
+/// A value as `print_r` writes it. A text that grows past [`text_limit`] is refused. The arrays
 /// and objects being written are kept on a list of the walk's own, never on the thread's stack.
 fn print_r_text(
     b: &Blocks,
@@ -1340,7 +1574,7 @@ fn print_r_text(
     let mut walk: Vec<Writing<Value>> = Vec::new();
     print_r_one(b, v, debug, 0, out, &mut inside, &mut walk, line)?;
     while let Some(top) = walk.last_mut() {
-        if out.len() > TEXT_LIMIT {
+        if out.len() > text_limit(b) {
             return Err(Refusal::at(PRINT_R_TOO_LONG, line));
         }
         match top.take() {
@@ -1368,7 +1602,7 @@ fn print_r_text(
             }
         }
     }
-    if out.len() > TEXT_LIMIT {
+    if out.len() > text_limit(b) {
         return Err(Refusal::at(PRINT_R_TOO_LONG, line));
     }
     Ok(())
@@ -1468,7 +1702,7 @@ fn var_export(
     let mut text = Vec::new();
     export(b, args[0], &mut text, line)?;
     if returns_text(b, args, line)? {
-        return Ok(Value::Str(b.adopt(b.depth(), text)));
+        return Ok(Value::Str(b.adopt(b.current_block(), text)));
     }
     out.extend_from_slice(&text);
     Ok(Value::Null)
@@ -1479,7 +1713,7 @@ fn print_r(b: &mut Blocks, args: &[Value], out: &mut Vec<u8>, line: u32) -> Resu
     let mut text = Vec::new();
     print_r_text(b, args[0], b.debug_of(0), &mut text, line)?;
     if returns_text(b, args, line)? {
-        return Ok(Value::Str(b.adopt(b.depth(), text)));
+        return Ok(Value::Str(b.adopt(b.current_block(), text)));
     }
     out.extend_from_slice(&text);
     Ok(Value::Bool(true))
@@ -1561,7 +1795,7 @@ fn strval(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<
     match args[0] {
         Value::Str(_) => Ok(args[0]),
         v => Ok(Value::Str(b.concat(
-            b.depth(),
+            b.current_block(),
             &[text_piece(b, v, line)?],
             false,
             line,
@@ -1748,6 +1982,15 @@ fn round(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<V
         }
         Some(Value::Int(n)) => Mode::of(*n)
             .ok_or_else(|| Refusal::at("round() with a mode whp does not round by", line))?,
+        Some(&Value::Object(o)) if is_enum(b, o) && *b.class_of(o).key == *b"roundingmode" => {
+            match case_name(b, o) {
+                b"HalfAwayFromZero" => Mode::Up,
+                b"HalfTowardsZero" => Mode::Down,
+                b"HalfEven" => Mode::Even,
+                b"HalfOdd" => Mode::Odd,
+                _ => return Err(Refusal::at("round() with a mode whp does not round by", line)),
+            }
+        }
         Some(_) => {
             return Err(Refusal::at(
                 "round() with a mode that is not one of PHP_ROUND_HALF_*",
@@ -1868,7 +2111,7 @@ fn number_format(
     let mut out = Vec::new();
     crate::number::number_format(x, decimals, &point, &thousands, &mut out)
         .ok_or_else(|| Refusal::at(PAST_THE_RULE, line))?;
-    Ok(Value::Str(b.adopt(b.depth(), out)))
+    Ok(Value::Str(b.adopt(b.current_block(), out)))
 }
 
 /// What `sprintf` and `printf` write: the format with each conversion replaced by its argument,
@@ -1885,13 +2128,14 @@ fn formatted(b: &Blocks, args: &[Value], name: &str, line: u32) -> Result<Vec<u8
             Value::Null => text::Arg::Null,
             Value::Bool(x) => text::Arg::Bool(x),
             Value::Int(n) => text::Arg::Int(n),
-            Value::Float(x) => text::Arg::Float(x),
+            Value::Float(x) => text::Arg::Float(x, b.precision),
             Value::Str(s) => text::Arg::Str(b.bytes(s)),
             Value::Array(a) => text::Arg::Array { empty: b.len(a) == 0 },
             Value::Object(o) => text::Arg::Object { stringable: stringable(b, o) },
         })
         .collect();
-    text::format::format(&fmt, &values, text::format::Given::Listed { before: 1 })
+    let room = b.string_room();
+    text::format::format_in(&fmt, &values, text::format::Given::Listed { before: 1 }, room)
         .map_err(|f| text_failed(f, name, line))
 }
 
@@ -1920,7 +2164,7 @@ fn text_failed(f: text::Failed, name: &str, line: u32) -> Refusal {
 
 fn sprintf(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
     let text = formatted(b, args, "sprintf", line)?;
-    Ok(Value::Str(b.adopt(b.depth(), text)))
+    Ok(Value::Str(b.adopt(b.current_block(), text)))
 }
 
 fn printf(b: &mut Blocks, args: &[Value], out: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
@@ -2137,8 +2381,9 @@ fn krsort(b: &mut Blocks, a: ArrayRef, args: &[Value], line: u32) -> Result<Valu
 
 /// The six sorts: the array's elements put in order by their values (or keys), giving true.
 /// Elements that compare equal keep the order they had, the reversed sorts too. Under
-/// `SORT_REGULAR` they compare as `<=>` compares them, and only where the things sorted are all of
-/// one kind (`one_kind`); under `SORT_STRING`, as their text, byte by byte. An array of fewer than
+/// `SORT_REGULAR` they compare as `<=>` compares them, and only where `<=>` puts the things sorted
+/// in one order whatever order they come in (`arrays::orders`: scalars of one kind, objects of one
+/// class, arrays alike); under `SORT_STRING`, as their text, byte by byte. An array of fewer than
 /// two elements is never compared.
 fn sorted(
     b: &mut Blocks,
@@ -2171,7 +2416,7 @@ fn sorted(
                 .collect::<Result<Vec<_>, _>>()?;
             order.sort_by(|&i, &j| turn(texts[i].cmp(&texts[j])));
         } else {
-            if !one_kind(b, &things, how.by_key) {
+            if !arrays::orders(b, &things, how.by_key) {
                 return Err(Refusal::at(OWN_ALGORITHM, line));
             }
             let mut failed = None;
@@ -2304,7 +2549,7 @@ fn bool_arg(b: &Blocks, v: Value, name: &str, line: u32) -> Result<bool, Refusal
 
 /// A new string of the request's innermost block.
 fn made(b: &mut Blocks, out: Vec<u8>) -> Value {
-    Value::Str(b.adopt(b.depth(), out))
+    Value::Str(b.adopt(b.current_block(), out))
 }
 
 /// `str_pad($s, $length, $pad, $type)`: the string filled out to the length with the pad string,
@@ -2343,7 +2588,7 @@ fn str_pad(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result
             line,
         ));
     }
-    string_fits(length, line)?;
+    b.string_made_fits(length).map_err(|o| o.refusal(line))?;
     let fill = length - s.len();
     let left = match kind {
         0 => fill,
@@ -2593,7 +2838,7 @@ fn explode(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result
             .len()
             .saturating_sub(usize::try_from(limit.unsigned_abs()).unwrap_or(usize::MAX))
     };
-    let list = b.new_array(b.depth());
+    let list = b.new_array(b.current_block());
     for p in &pieces[..keep] {
         let v = made(b, p.to_vec());
         b.push(list, v, line)?;
@@ -2735,16 +2980,11 @@ fn array_fill(
             line,
         ));
     }
-    if count as u64 > crate::value::ARRAY_LIMIT as u64 {
-        return Err(Refusal::at(
-            "array_fill() with a count past what PHP holds in one array",
-            line,
-        ));
-    }
+    b.array_fits(count as u64, line)?;
     if count > 0 && start.checked_add(count - 1).is_none() {
         return Err(crate::block::full_array(line));
     }
-    let a = b.new_array(b.depth());
+    let a = b.new_array(b.current_block());
     for i in 0..count {
         b.share(args[2]);
         b.set(a, Key::Int(start + i), args[2], line)?;
@@ -2763,7 +3003,7 @@ fn picked(
     line: u32,
 ) -> Result<ArrayRef, Refusal> {
     let slots = b.slots(a);
-    let new = b.new_array(b.depth());
+    let new = b.new_array(b.current_block());
     let mut ints = 0;
     for i in positions {
         let (k, s) = slots[i];
@@ -2863,79 +3103,6 @@ const JSON_FLAGS: i64 = json::HEX_TAG
     | json::INVALID_UTF8_SUBSTITUTE
     | json::THROW_ON_ERROR;
 
-/// An array being made into a tree: the array, its entries still to make, the key of the entry
-/// being made, and the entries made.
-struct Building {
-    a: ArrayRef,
-    entries: std::vec::IntoIter<(Key, Value)>,
-    key: Option<json::Key>,
-    made: Vec<(json::Key, Tree)>,
-}
-
-/// A value as the tree `json_encode` writes. The arrays being made are kept on a list of the
-/// walk's own, never on the thread's stack. An object, or an array met inside itself, is refused.
-fn json_tree(b: &Blocks, v: Value, line: u32) -> Result<Tree, Refusal> {
-    let mut path = HashSet::new();
-    let mut walk: Vec<Building> = Vec::new();
-    let mut next = Some(v);
-    loop {
-        let mut made = match next.take() {
-            Some(Value::Array(a)) => {
-                enter(a, &mut path, "encoded by json_encode()", line)?;
-                let entries = b.entries(a);
-                walk.push(Building {
-                    a,
-                    made: Vec::with_capacity(entries.len()),
-                    entries: entries.into_iter(),
-                    key: None,
-                });
-                None
-            }
-            Some(Value::Object(_)) => return Err(Refusal::at("json_encode() of an object", line)),
-            Some(Value::Null) | None => Some(Tree::Null),
-            Some(Value::Bool(x)) => Some(Tree::Bool(x)),
-            Some(Value::Int(i)) => Some(Tree::Int(i)),
-            Some(Value::Float(x)) => Some(Tree::Float(x)),
-            Some(Value::Str(s)) => Some(Tree::Bytes(b.bytes(s).to_vec())),
-        };
-        loop {
-            let Some(top) = walk.last_mut() else {
-                return Ok(made.expect("a value made"));
-            };
-            if let Some(t) = made.take() {
-                let k = top.key.take().expect("the key of the entry made");
-                top.made.push((k, t));
-            }
-            match top.entries.next() {
-                Some((k, e)) => {
-                    top.key = Some(match k {
-                        Key::Int(i) => json::Key::Int(i),
-                        Key::Str(s) => json::Key::Bytes(b.bytes(s).to_vec()),
-                    });
-                    next = Some(e);
-                    break;
-                }
-                None => {
-                    let done = walk.pop().expect("an array being made");
-                    path.remove(&done.a);
-                    made = Some(Tree::array(done.made));
-                }
-            }
-        }
-    }
-}
-
-/// What `json_encode` is handed for the parts of a tree an object gives: whp's trees hold none.
-struct NoParts;
-
-impl json::encode::Supply for NoParts {
-    type Stop = std::convert::Infallible;
-
-    fn expand(&mut self, _: usize) -> Result<Tree, Self::Stop> {
-        unreachable!("a tree whp made holds no part an object gives")
-    }
-}
-
 /// What `json_encode` of arrays nested deeper than PHP encodes meets, where PHP's answer moves
 /// from run to run: its text where it gives back what it got so far, or false where nothing else
 /// already makes it false.
@@ -2946,16 +3113,9 @@ const JSON_TOO_DEEP: &str = "json_encode() of arrays nested deeper than PHP can"
 /// "Maximum stack depth exceeded", whatever depth it was given.
 const PHP_ENCODES_ARRAYS: usize = 22_550 + 1;
 
-/// `json_encode($v, $flags, $depth)`, as `json` writes it: the value as JSON text, or false where
-/// it meets an error and `JSON_PARTIAL_OUTPUT_ON_ERROR` is not given; `json_last_error` then
-/// gives the error, and 0 after a call that met none; with `JSON_THROW_ON_ERROR`, the error is
-/// thrown as a `JsonException` instead. A flag that is not `json_encode`'s is refused.
-fn json_encode(
-    b: &mut Blocks,
-    args: &[Value],
-    _: &mut Vec<u8>,
-    line: u32,
-) -> Result<Value, Refusal> {
+/// `json_encode`'s flags and depth, or what PHP throws for them; a flag whp does not encode by is
+/// refused.
+fn json_encode_args(b: &Blocks, args: &[Value], line: u32) -> Result<(i64, i64), Refusal> {
     arity(args, 1, 3, "json_encode", line)?;
     let flags = match args.get(1) {
         None => 0,
@@ -2978,12 +3138,57 @@ fn json_encode(
             line,
         ));
     }
-    let tree = json_tree(b, args[0], line)?;
-    let e = match json::encode::encode(tree, flags, depth, &mut NoParts, STRING_LIMIT) {
-        Ok(e) => e,
-        Err(json::encode::Failed::TooLong(n)) => {
-            string_fits(n, line)?;
-            unreachable!("a text past the ceiling does not fit")
+    Ok((flags, depth))
+}
+
+/// The `jsonSerialize()` a `json_encode` needs called next, by its part's number and its object,
+/// or none, with the trees its walk made.
+pub type JsonNext = (Option<(usize, ObjRef)>, Vec<Tree>);
+
+/// What a call of `json_encode` given `args` needs called next before it runs, where `given`
+/// holds the answers of the `jsonSerialize()` calls made before, by their parts' numbers: the
+/// `jsonSerialize()` of the part of number `id` and object `o`, or none, with the trees the walk
+/// made, the value's first, then each part's answer as the encoding reached it. None where the
+/// value holds no `JsonSerializable` object, or where the call meets something else, which is
+/// left for it to meet.
+pub fn json_next(
+    b: &Blocks,
+    args: &[Value],
+    given: &std::collections::HashMap<usize, Value>,
+    line: u32,
+) -> Option<JsonNext> {
+    let (flags, depth) = json_encode_args(b, args, line).ok()?;
+    let mut trail = Vec::new();
+    let next = match json_values::encoding(b, args[0], flags, depth, given, Some(&mut trail), line)
+        .ok()?
+    {
+        json_values::Encoding::NoParts => return None,
+        json_values::Encoding::Done(_) => None,
+        json_values::Encoding::Needs(id, o) => Some((id, o)),
+    };
+    Some((next, trail))
+}
+
+/// `json_encode($v, $flags, $depth)`, as `json` writes it: the value as JSON text, or false where
+/// it meets an error and `JSON_PARTIAL_OUTPUT_ON_ERROR` is not given; `json_last_error` then
+/// gives the error, and 0 after a call that met none; with `JSON_THROW_ON_ERROR`, the error is
+/// thrown as a `JsonException` instead. A flag that is not `json_encode`'s is refused. The
+/// `jsonSerialize()` of each object that has one, the machine called before, in PHP's order.
+fn json_encode(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
+    let (flags, depth) = json_encode_args(b, args, line)?;
+    let given: std::collections::HashMap<usize, Value> = b.json_given().iter().copied().collect();
+    let e = match json_values::encoding(b, args[0], flags, depth, &given, None, line)? {
+        json_values::Encoding::Done(e) => e,
+        json_values::Encoding::Needs(..) | json_values::Encoding::NoParts => {
+            return Err(Refusal::at(
+                "json_encode() of a JsonSerializable object, called where whp does not call its jsonSerialize()",
+                line,
+            ));
         }
     };
     // Past PHP's depth its answer moves from run to run, unless a depth error makes it false.
@@ -3113,6 +3318,11 @@ fn class_arg(
             if let Some(c) = classes(&key) {
                 return Ok(Some(c));
             }
+            match &key[..] {
+                b"closure" => return Ok(Some(&crate::compile::CLOSURE_CLASS)),
+                b"generator" => return Ok(Some(&crate::compile::GENERATOR_CLASS)),
+                _ => {}
+            }
             if php_has_class(&key) {
                 return Err(Refusal::at(lacks_class(&key), line));
             }
@@ -3232,7 +3442,7 @@ fn gc_enabled(
 fn get_class(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
     if args.is_empty() {
         return Err(Refusal::at(
-            if b.has_var(b.depth(), b"this") {
+            if b.has_var(b.current_block(), b"this") {
                 "get_class() with no argument, a deprecation PHP prints"
             } else {
                 "get_class() with no argument outside a class, an error PHP throws"
@@ -3260,7 +3470,7 @@ fn get_object_vars(
         crate::family::find_prop(at.find, at.scope, class, &class.props[i])
             == crate::family::Prop::Declared(i)
     };
-    Ok(Value::Array(b.reached_to_array(o, &reached, b.depth(), line)?))
+    Ok(Value::Array(b.reached_to_array(o, &reached, b.current_block(), line)?))
 }
 
 /// `property_exists($object_or_class, $name)`: whether the class declares the property or inherits
@@ -3279,6 +3489,14 @@ fn property_exists(
         return Ok(Value::Bool(false));
     };
     let made = match args[0] {
+        // The machine asks a class that answers for its members by a name given as a string.
+        Value::Object(o) if b.class_of(o).kin.answers => {
+            return Err(Refusal::at(
+                "property_exists() of an object whose class answers for its members, by a name \
+                 that is no string",
+                line,
+            ));
+        }
         Value::Object(o) => b.has_made_prop(o, &name),
         _ => false,
     };
@@ -3300,10 +3518,21 @@ fn method_exists(
     arity(args, 2, 2, "method_exists", line)?;
     let class = class_arg(b, at.find, args[0], "method_exists", line)?;
     let name = string_arg(b, args[1], line)?.to_ascii_lowercase();
-    Ok(Value::Bool(
-        class.is_some_and(|c| c.method(&name).is_some()),
-    ))
+    // `Closure` and `Generator` keep their methods apart from a class's table.
+    let own = |list: &[&[u8]]| list.iter().any(|m| m.eq_ignore_ascii_case(&name));
+    Ok(Value::Bool(class.is_some_and(|c| {
+        if std::ptr::eq(c, &*crate::compile::CLOSURE_CLASS) {
+            own(&CLOSURE_METHODS) || own(&[b"__invoke", b"__construct"])
+        } else if std::ptr::eq(c, &*crate::compile::GENERATOR_CLASS) {
+            own(&crate::run::GENERATOR_METHODS)
+        } else {
+            c.method(&name).is_some()
+        }
+    })))
 }
+
+/// The methods of `Closure` as `get_class_methods` lists them.
+pub(crate) const CLOSURE_METHODS: [&[u8]; 5] = [b"bind", b"bindTo", b"call", b"fromCallable", b"getCurrent"];
 
 /// `get_class_methods($object_or_class)`: the names of the class's methods the calling code may
 /// call, as declared, its own in the order declared, then those it inherits. A name no class has
@@ -3318,10 +3547,14 @@ fn get_class_methods(
     let Some(class) = class_arg(b, at.find, args[0], "get_class_methods", line)? else {
         return Err(no_class("get_class_methods", line));
     };
-    let names = b.new_array(b.depth());
+    let names = b.new_array(b.current_block());
     // The methods PHP gives every enum, and every backed one, follow those it declares itself,
-    // before those its traits give it.
+    // before those its traits give it; `Closure` and `Generator` have only theirs.
     let given: &[&'static [u8]] = match (class.kin.kind, class.kin.backing) {
+        _ if std::ptr::eq(class, &*crate::compile::CLOSURE_CLASS) => &CLOSURE_METHODS,
+        _ if std::ptr::eq(class, &*crate::compile::GENERATOR_CLASS) => {
+            &crate::run::GENERATOR_METHODS
+        }
         (ClassKind::Enum, Some(_)) => &[b"cases", b"from", b"tryFrom"],
         (ClassKind::Enum, None) => &[b"cases"],
         _ => &[],
@@ -3475,7 +3708,7 @@ fn class_parents(
             line,
         ));
     };
-    let a = b.new_array(b.depth());
+    let a = b.new_array(b.current_block());
     let mut p = crate::family::parent_of(at.find, class);
     while let Some(c) = p {
         let name = Value::Str(Str::Page(&c.name));
@@ -3615,7 +3848,7 @@ fn named_list(
     names: impl Iterator<Item = &'static [u8]>,
     line: u32,
 ) -> Result<Value, Refusal> {
-    let a = b.new_array(b.depth());
+    let a = b.new_array(b.current_block());
     for n in names {
         b.set(a, Key::Str(Str::Page(n)), Value::Str(Str::Page(n)), line)?;
     }
@@ -3654,7 +3887,7 @@ fn get_declared_classes(
     line: u32,
 ) -> Result<Value, Refusal> {
     arity(args, 0, 0, "get_declared_classes", line)?;
-    let a = b.new_array(b.depth());
+    let a = b.new_array(b.current_block());
     for c in PHP_DECLARED.iter() {
         if crate::extensions::lacking_class(&c.to_ascii_lowercase()).is_none() {
             b.push(a, Value::Str(Str::Page(c)), line)?;

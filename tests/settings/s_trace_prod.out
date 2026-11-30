@@ -1,0 +1,14 @@
+#0 @@WHP_CORPUS@@/s_trace_prod.php(3): f()
+#1 {main}
+bool(false)
+#0 @@WHP_CORPUS@@/s_trace_prod.php(4): intdiv()
+#1 {main}
+Unhandled match case of type string
+Unhandled match case of type float
+Unhandled match case of type int
+Unhandled match case of type null
+Unhandled match case of type array
+string(1) "0"
+bool(false)
+#0 @@WHP_CORPUS@@/s_trace_prod.php(3): f()
+#1 {main}

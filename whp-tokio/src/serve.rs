@@ -31,7 +31,7 @@ use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-use whp::{BodyForm, Form, HttpRequest, POST_MAX_SIZE, Page, Refusal, Store};
+use whp::{BodyForm, Form, HttpRequest, Limits, Page, Refusal, Store};
 
 use crate::host;
 use crate::store::FileStore;
@@ -77,19 +77,31 @@ const METHODS: &[&str] = &[
 /// breaks where the request was refused.
 pub struct Body {
     frames: UnboundedReceiver<Result<Bytes, Refusal>>,
+    /// A page's body breaks only after its head has gone out, as the head went before the page
+    /// ran: the break that comes first is held back one poll, while the head is written.
+    head_first: bool,
+    held: Option<Refusal>,
 }
 
 impl Body {
     fn empty() -> Self {
         let (_, frames) = unbounded_channel();
-        Body { frames }
+        Body::of(frames, false)
     }
 
     /// A body that breaks before its first byte.
     fn broken(r: Refusal) -> Self {
         let (to, frames) = unbounded_channel();
         let _ = to.send(Err(r));
-        Body { frames }
+        Body::of(frames, false)
+    }
+
+    fn of(frames: UnboundedReceiver<Result<Bytes, Refusal>>, head_first: bool) -> Self {
+        Body {
+            frames,
+            head_first,
+            held: None,
+        }
     }
 }
 
@@ -101,35 +113,53 @@ impl hyper::body::Body for Body {
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<Frame<Bytes>, Refusal>>> {
-        self.frames
-            .poll_recv(cx)
-            .map(|frame| frame.map(|r| r.map(Frame::data)))
+        if let Some(r) = self.held.take() {
+            return Poll::Ready(Some(Err(r)));
+        }
+        let frame = self.frames.poll_recv(cx);
+        if std::mem::take(&mut self.head_first)
+            && let Poll::Ready(Some(Err(r))) = frame
+        {
+            self.held = Some(r);
+            cx.waker().wake_by_ref();
+            return Poll::Pending;
+        }
+        frame.map(|frame| frame.map(|r| r.map(Frame::data)))
     }
 }
 
-/// Where a request writes its page: what it wrote before a wait is one frame, sent at the wait.
-/// Sending never makes the request wait. A body its request did not end is broken, so a client
-/// never takes the page so far for the whole page. Answering `HEAD`, the page is run whole and
-/// none of it is sent.
+/// Where a request writes its page: what it wrote before a wait, and PHP's output buffer let go
+/// of, is one frame, sent at the wait. Sending never makes the request wait. A body its request
+/// did not end is broken, so a client never takes the page so far for the whole page. Answering
+/// `HEAD`, the page is run whole and none of it is sent.
 struct Frames {
     pending: Vec<u8>,
+    /// What PHP's output buffer holds, under `output_buffering`.
+    held: Vec<u8>,
+    /// The size of PHP's output buffer: none (0), one of no size that holds the whole page (1),
+    /// or one let go of each time it holds this many bytes.
+    buffer: i64,
     to: UnboundedSender<Result<Bytes, Refusal>>,
     ended: bool,
     unsent: bool,
 }
 
 impl Frames {
-    fn new(to: UnboundedSender<Result<Bytes, Refusal>>, unsent: bool) -> Self {
+    fn new(to: UnboundedSender<Result<Bytes, Refusal>>, unsent: bool, buffer: i64) -> Self {
         Frames {
             pending: Vec::new(),
+            held: Vec::new(),
+            buffer,
             to,
             ended: false,
             unsent,
         }
     }
 
-    /// The request ended and its page has gone out whole.
+    /// The request ended and its page goes out whole, what PHP's output buffer held with it.
     fn end(&mut self) {
+        self.pending.append(&mut self.held);
+        let _ = self.flush();
         self.ended = true;
     }
 
@@ -151,8 +181,18 @@ impl Drop for Frames {
 
 impl Write for Frames {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if !self.unsent {
-            self.pending.extend_from_slice(bytes);
+        if self.unsent {
+            return Ok(bytes.len());
+        }
+        match self.buffer {
+            ..=0 => self.pending.extend_from_slice(bytes),
+            1 => self.held.extend_from_slice(bytes),
+            n => {
+                self.held.extend_from_slice(bytes);
+                if self.held.len() as i64 >= n {
+                    self.pending.append(&mut self.held);
+                }
+            }
         }
         Ok(bytes.len())
     }
@@ -175,6 +215,8 @@ pub struct Server {
     pub store: &'static FileStore,
     /// The plugins compiled in, which every request has.
     pub plugins: &'static whp::plugin::Host,
+    /// The settings the server's files and flags gave it, which every request starts from.
+    pub settings: &'static whp::ini::Process,
     pub addr: SocketAddr,
     pub env: &'static [(Vec<u8>, Vec<u8>)],
     #[cfg(feature = "round")]
@@ -588,12 +630,17 @@ impl Uploads {
 }
 
 /// A request's body read whole, and its form read off it as PHP's server reads it, each file it
-/// takes written to its temporary file: what the request waits on before its page runs.
+/// takes written to its temporary file: what the request waits on before its page runs. A body
+/// PHP reads none of is left unread, its form only PHP's warning.
 async fn read_body(
     form: BodyForm,
     mut body: Incoming,
     dir: PathBuf,
+    limits: Limits,
 ) -> Result<(Form, Uploads), Refusal> {
+    if form.unread() {
+        return Ok((whp::read_form_in(&form, &[], &limits)?, Uploads::default()));
+    }
     let mut bytes = Vec::new();
     while let Some(frame) = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await {
         let frame =
@@ -601,12 +648,12 @@ async fn read_body(
         if let Ok(data) = frame.into_data() {
             bytes.extend_from_slice(&data);
         }
-        if bytes.len() as u64 > POST_MAX_SIZE {
+        if bytes.len() as u64 > limits.post_max_size {
             return Err(Refusal::at("a body larger than post_max_size", 0));
         }
     }
     tokio::task::spawn_blocking(move || {
-        let mut form = whp::read_form(&form, &bytes)?;
+        let mut form = whp::read_form_in(&form, &bytes, &limits)?;
         let uploads = Uploads::write(&mut form, &bytes, &dir)?;
         Ok((form, uploads))
     })
@@ -645,7 +692,8 @@ async fn answer(
             return Ok(status(StatusCode::INTERNAL_SERVER_ERROR));
         }
     };
-    let form = match whp::body_form(req.method().as_str().as_bytes(), &head.headers) {
+    let limits = Limits::of(server.settings);
+    let form = match whp::body_form_in(req.method().as_str().as_bytes(), &head.headers, &limits) {
         Ok(form) => form,
         Err(r) => return Ok(refused(r.in_file(&head.target), req.method())),
     };
@@ -674,9 +722,12 @@ async fn answer(
         form: Form::default(),
     };
     let (to, frames) = unbounded_channel();
-    let mut sink = Frames::new(to, req.method() == Method::HEAD);
+    let buffer = server.settings.quantity(b"output_buffering").unwrap_or(0);
+    let mut sink = Frames::new(to, req.method() == Method::HEAD, buffer);
+    let (head_to, head) = tokio::sync::oneshot::channel();
     let store = server.store;
     let plugins = server.plugins;
+    let settings = server.settings;
     let dir = temp_dir(server.env);
     let body = req.into_body();
     let request = async move {
@@ -687,7 +738,7 @@ async fn answer(
             None => Ok(()),
             Some(form) => {
                 waited = 1;
-                match tokio::spawn(read_body(form, body, dir)).await {
+                match tokio::spawn(read_body(form, body, dir, limits)).await {
                     Ok(Ok((form, written))) => {
                         given.form = form;
                         uploads = written;
@@ -700,8 +751,8 @@ async fn answer(
         };
         let result = match read {
             Ok(()) => {
-                let fill = host::Fill::Http(Box::new(given));
-                match host::run(store, plugins, entry, &mut sink, fill).await {
+                let fill = host::Fill::Http(Box::new(given), head_to);
+                match host::run(store, (plugins, settings), entry, &mut sink, fill).await {
                     Ok(mut served) => {
                         served.waits += waited;
                         Ok(served)
@@ -734,11 +785,39 @@ async fn answer(
     }
     #[cfg(not(feature = "round"))]
     drop(tokio::spawn(request));
-    let mut response = Response::new(Body { frames });
-    response
-        .headers_mut()
-        .insert(CONTENT_TYPE, hyper::header::HeaderValue::from_static(HTML));
+    // The head goes once the request has sent it: when the first of its page leaves PHP's
+    // output buffer, or when it ends. A request refused first is answered with the server's
+    // own head, and its body breaks.
+    let head = head.await.unwrap_or_else(|_| host::Head {
+        server_error: false,
+        content_type: content_type(server.settings),
+    });
+    let mut response = Response::new(Body::of(frames, true));
+    if head.server_error {
+        *response.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
+    }
+    if let Some(t) = head.content_type
+        && let Ok(v) = hyper::header::HeaderValue::from_bytes(&t)
+    {
+        response.headers_mut().insert(CONTENT_TYPE, v);
+    }
     Ok(response)
+}
+
+/// The `Content-type` the server's own settings give a page: `default_mimetype`, with
+/// `default_charset` after a text type; none for no type.
+fn content_type(settings: &whp::ini::Process) -> Option<Vec<u8>> {
+    let mime = settings.get(b"default_mimetype").unwrap_or_default();
+    if mime.is_empty() {
+        return None;
+    }
+    let charset = settings.get(b"default_charset").unwrap_or_default();
+    let mut t = mime.to_vec();
+    if mime.len() >= 5 && mime[..5].eq_ignore_ascii_case(b"text/") && !charset.is_empty() {
+        t.extend_from_slice(b"; charset=");
+        t.extend_from_slice(charset);
+    }
+    Some(t)
 }
 
 /// Serves the store's directory at the server's address until the process is stopped.
@@ -785,7 +864,7 @@ mod tests {
     #[test]
     fn a_body_its_request_did_not_end_is_broken() {
         let (to, mut frames) = unbounded_channel();
-        let mut sink = Frames::new(to, false);
+        let mut sink = Frames::new(to, false, 0);
         sink.write_all(b"so far").unwrap();
         sink.flush().unwrap();
         drop(sink);
@@ -796,7 +875,7 @@ mod tests {
         assert!(frames.try_recv().unwrap().is_err());
 
         let (to, mut frames) = unbounded_channel();
-        let mut sink = Frames::new(to, false);
+        let mut sink = Frames::new(to, false, 0);
         sink.write_all(b"whole").unwrap();
         sink.flush().unwrap();
         sink.end();
@@ -806,6 +885,29 @@ mod tests {
             Bytes::from_static(b"whole")
         );
         assert!(frames.try_recv().is_err());
+    }
+
+    #[test]
+    fn output_buffering_holds_the_page_until_its_buffer_fills() {
+        let (to, mut frames) = unbounded_channel();
+        let mut sink = Frames::new(to, false, 4);
+        sink.write_all(b"abc").unwrap();
+        sink.flush().unwrap();
+        assert!(frames.try_recv().is_err());
+        sink.write_all(b"d").unwrap();
+        sink.write_all(b"e").unwrap();
+        sink.flush().unwrap();
+        assert_eq!(frames.try_recv().unwrap().unwrap(), Bytes::from_static(b"abcd"));
+        sink.end();
+        assert_eq!(frames.try_recv().unwrap().unwrap(), Bytes::from_static(b"e"));
+
+        let (to, mut frames) = unbounded_channel();
+        let mut sink = Frames::new(to, false, 1);
+        sink.write_all(b"held whole").unwrap();
+        sink.flush().unwrap();
+        assert!(frames.try_recv().is_err());
+        sink.end();
+        assert_eq!(frames.try_recv().unwrap().unwrap(), Bytes::from_static(b"held whole"));
     }
 
     #[test]

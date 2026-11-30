@@ -1,0 +1,1 @@
+["-n" "-d" "date.timezone=Europe/Lisbon" "-d" "user.x=1" "-d" "arr[]=a" "-d" "arr[k]=b"]

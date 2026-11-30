@@ -1,0 +1,9 @@
+a
+1
+
+Fatal error: Uncaught Error: Cannot resume an already running generator in @@WHP_CORPUS@@/gen_running.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/gen_running.php(1): Generator->next()
+#1 @@WHP_CORPUS@@/gen_running.php(1): g()
+#2 {main}
+  thrown in @@WHP_CORPUS@@/gen_running.php on line 1

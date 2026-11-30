@@ -1,0 +1,104 @@
+md2 same
+md4 same
+md5 same
+sha1 same
+sha224 same
+sha256 same
+sha384 same
+sha512/224 same
+sha512/256 same
+sha512 same
+sha3-224 same
+sha3-256 same
+sha3-384 same
+sha3-512 same
+ripemd128 same
+ripemd160 same
+ripemd256 same
+ripemd320 same
+whirlpool same
+tiger128,3 same
+tiger160,3 same
+tiger192,3 same
+tiger128,4 same
+tiger160,4 same
+tiger192,4 same
+gost same
+gost-crypto same
+adler32 same
+crc32 same
+crc32b same
+crc32c same
+fnv132 same
+fnv1a32 same
+fnv164 same
+fnv1a64 same
+joaat same
+murmur3a same
+murmur3c same
+murmur3f same
+xxh32 same
+xxh64 same
+xxh3 same
+xxh128 same
+haval128,3 same
+haval160,3 same
+haval192,3 same
+haval224,3 same
+haval256,3 same
+haval128,4 same
+haval160,4 same
+haval192,4 same
+haval224,4 same
+haval256,4 same
+haval128,5 same
+haval160,5 same
+haval192,5 same
+haval224,5 same
+haval256,5 same
+bool(true)
+ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721
+raw
+0caf649feee4953d87bf903ac1176c45e028df16 0caf649feee4953d87bf903ac1176c45e028df16 0caf649feee4953d87bf903ac1176c45e028df16
+57c1705aff9bae43 57c1705aff9bae43
+d41d8cd98f00b204e9800998ecf8427e
+00000000
+object(HashContext)#9 (1) {
+  ["algo"]=>
+  string(3) "md5"
+}
+HashContext Object
+(
+    [algo] => md5
+)
+
+\HashContext::__set_state(array(
+))
+array(0) {
+}
+array(0) {
+}
+string(11) "HashContext"
+bool(true)
+bool(true)
+bool(true)
+Array
+(
+    [0] => __serialize
+    [1] => __unserialize
+    [2] => __debugInfo
+)
+{}
+TypeError: hash_update(): Argument #1 ($context) must be a valid, non-finalized HashContext
+TypeError: hash_final(): Argument #1 ($context) must be a valid, non-finalized HashContext
+TypeError: hash_copy(): Argument #1 ($context) must be a valid, non-finalized HashContext
+ValueError: Cannot clone a finalized HashContext 60
+Error: Call to private HashContext::__construct() from global scope
+ValueError: hash_init(): Argument #1 ($algo) must be a valid hashing algorithm
+ValueError: hash_init(): Argument #1 ($algo) must be a cryptographic hashing algorithm if HMAC is requested
+ValueError: hash_init(): Argument #3 ($key) must not be empty when HMAC is requested
+ValueError: hash_init(): Argument #1 ($algo) must be a valid hashing algorithm
+Error: xxh3: Secret length must be >= 136 bytes, 1 bytes passed
+TypeError: hash_update(): Argument #1 ($context) must be of type HashContext, string given
+TypeError: hash_final(): Argument #1 ($context) must be of type HashContext, stdClass given

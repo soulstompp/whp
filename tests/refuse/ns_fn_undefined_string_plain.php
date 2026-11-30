@@ -1,1 +1,1 @@
-<?php namespace A; $f = "nope"; $f(); // refused here
+<?php namespace A; $f = "nope"; $f();

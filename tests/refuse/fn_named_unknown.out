@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Unknown named parameter $z in @@WHP_CORPUS@@/fn_named_unknown.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/fn_named_unknown.php on line 1

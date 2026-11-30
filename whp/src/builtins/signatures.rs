@@ -159,6 +159,19 @@ fn param(s: &Signature, n: usize) -> Option<&Param> {
     }
 }
 
+/// The parameters of the built-in of lowercased `name`, whose signature whp holds: each one's
+/// name and whether it must be given, and whether the last takes any number.
+pub fn params(name: &[u8]) -> Option<(Vec<(&'static str, bool)>, bool)> {
+    let s = signature(name)?;
+    let list = s
+        .params
+        .iter()
+        .enumerate()
+        .map(|(n, p)| (p.name, n < s.required))
+        .collect();
+    Some((list, s.variadic))
+}
+
 /// The name of a parameter of the built-in of lowercased `name`, at position `n`.
 pub fn param_name(name: &[u8], n: usize) -> Option<&'static str> {
     param(signature(name)?, n).map(|p| p.name)
@@ -305,6 +318,11 @@ pub fn bind(
     let shown = String::from_utf8_lossy(name);
     let given = args.len();
     let most = s.params.len();
+    // `mt_rand` and `rand` take no bounds or both.
+    if matches!(name, b"mt_rand" | b"rand") && (given == 1 || given > 2) {
+        let m = format!("{shown}() expects exactly 2 arguments, {given} given");
+        return Some(Bound::Throws(0, Refusal::throws(ARGUMENT_COUNT_ERROR, m, line)));
+    }
     if given < s.required || (!s.variadic && given > most) {
         let (how, n) = match (given < s.required, s.required == most && !s.variadic) {
             (_, true) => ("exactly", s.required),
@@ -315,8 +333,8 @@ pub fn bind(
         let m = format!("{shown}() expects {how} {n} argument{plural}, {given} given");
         return Some(Bound::Throws(0, Refusal::throws(ARGUMENT_COUNT_ERROR, m, line)));
     }
-    if name == b"implode" {
-        return Some(match imploded(b, args, line) {
+    if matches!(name, b"implode" | b"join") {
+        return Some(match imploded(b, name, args, line) {
             Some((n, r)) => Bound::Throws(n, r),
             None => Bound::Taken {
                 converted: Vec::new(),
@@ -334,10 +352,14 @@ pub fn bind(
             return Some(Bound::Speaks(Refusal::at(IN_ARRAY_STRICT, line)));
         }
         let at = n + 1;
+        // PHP's errors name no variadic parameter.
+        let named = match s.variadic && n + 1 >= most {
+            true => String::new(),
+            false => format!(" (${})", p.name),
+        };
         let wrong = |t: &Declared| {
             let m = format!(
-                "{shown}(): Argument #{at} (${}) must be of type {}, {} given",
-                p.name,
+                "{shown}(): Argument #{at}{named} must be of type {}, {} given",
                 String::from_utf8_lossy(&t.shown()),
                 String::from_utf8_lossy(&types::given(b, v))
             );
@@ -349,7 +371,8 @@ pub fn bind(
                 body: Some(n),
             })
         };
-        match &p.check {
+        let across = across(name, n, given);
+        match across.as_ref().unwrap_or(&p.check) {
             Check::Mixed => {
                 // One argument alone is the array whose greatest or least value is wanted.
                 if matches!(name, b"max" | b"min") && given == 1 && !matches!(v, Value::Array(_)) {
@@ -368,7 +391,7 @@ pub fn bind(
             }
             Check::Table(t) => {
                 // A kind its reflected type takes and its check does not, the built-in reads.
-                if p.reflected.as_ref().is_some_and(|r| {
+                if across.is_none() && p.reflected.as_ref().is_some_and(|r| {
                     !matches!(types::decide(b, r, v, true, other), Decided::Refused)
                 }) && matches!(types::decide(b, t, v, true, other), Decided::Refused)
                 {
@@ -394,6 +417,32 @@ pub fn bind(
     })
 }
 
+/// How PHP checks the parameter at position `n` of the built-in of lowercased `name`, given
+/// `given` arguments, where the census does not read it off its cells: where that hangs on another
+/// argument and the census, which fills the others one way, reads it as the built-in's own, or
+/// never reaches it; or where the built-in's own check takes only a string in either mode, in the
+/// type table's words. Checked by the type table as the type it takes there, or taken only as it
+/// is, the built-in checking the rest. None for every other parameter.
+fn across(name: &[u8], n: usize, given: usize) -> Option<Check> {
+    let table = |t: &str| Some(Check::Table(parse(t)));
+    match (name, n) {
+        (b"str_replace" | b"str_ireplace", 1) => table("array|string"),
+        // An array of replacements takes an array of patterns, which the built-in checks.
+        (b"preg_replace" | b"preg_filter", 1) => table("array|string"),
+        // Reached only with a context.
+        (b"hash_final", 1) => table("bool"),
+        (b"hash_update", 1) => table("string"),
+        (b"hash_equals", 0 | 1) => Some(Check::Exact(parse("string"))),
+        // `strtr($string, $replace_pairs)`, or `strtr($string, $from, $to)`.
+        (b"strtr", 0) => table("string"),
+        (b"strtr", 1) if given == 2 => Some(Check::Exact(parse("array"))),
+        (b"strtr", 1 | 2) => table("string"),
+        (b"substr_replace", 2) => table("array|int"),
+        (b"substr_replace", 3) => table("array|int|null"),
+        _ => None,
+    }
+}
+
 /// `bound` with the conversions made before it, of the arguments ahead of the one the built-in
 /// reads itself.
 fn with(converted: Vec<(usize, Decided)>, bound: Option<Bound>) -> Option<Bound> {
@@ -411,7 +460,8 @@ enum Own {
     Throws(Refusal),
 }
 
-/// The own checks of `array_key_exists`'s key and of an object or a class's name.
+/// The own checks of `array_key_exists`'s key (and `key_exists`'s) and of an object or a class's
+/// name.
 fn own(b: &Blocks, name: &[u8], p: &Param, n: usize, v: Value, line: u32) -> Own {
     use Value as V;
     let shown = String::from_utf8_lossy(name);
@@ -424,6 +474,16 @@ fn own(b: &Blocks, name: &[u8], p: &Param, n: usize, v: Value, line: u32) -> Own
                 );
                 Own::Throws(Refusal::throws(TYPE_ERROR, m, line))
             }
+            V::Null | V::Float(_) => Own::Body,
+            _ => Own::Takes,
+        },
+        // `array_key_exists`'s other name, a call of its own, whose error says so.
+        b"key_exists" => match v {
+            V::Array(_) | V::Object(_) => Own::Throws(Refusal::throws(
+                TYPE_ERROR,
+                "key_exists(): Argument #1 ($key) must be a valid array offset type",
+                line,
+            )),
             V::Null | V::Float(_) => Own::Body,
             _ => Own::Takes,
         },
@@ -445,18 +505,23 @@ fn own(b: &Blocks, name: &[u8], p: &Param, n: usize, v: Value, line: u32) -> Own
     }
 }
 
-/// `implode`'s checks: one argument must be the array; of two, the separator is a string, or
-/// an array where the other is not one.
-fn imploded(b: &Blocks, args: &[Value], line: u32) -> Option<(usize, Refusal)> {
-    const ONE: &str = "implode(): If argument #1 ($separator) is of type string, argument #2 ($array) must be of type array, null given";
+/// `implode`'s checks, and those of `join`, its other name: one argument must be the array; of
+/// two, the separator is a string, or an array where the other is not one.
+fn imploded(b: &Blocks, name: &[u8], args: &[Value], line: u32) -> Option<(usize, Refusal)> {
+    let shown = String::from_utf8_lossy(name);
+    let one = || {
+        format!(
+            "{shown}(): If argument #1 ($separator) is of type string, argument #2 ($array) must be of type array, null given"
+        )
+    };
     let thrown = |n: usize, m: String| Some((n, Refusal::throws(TYPE_ERROR, m, line)));
     let given = |v: Value| String::from_utf8_lossy(&types::given(b, v)).into_owned();
     match *args {
         [Value::Array(_)] => None,
-        [_] => thrown(0, ONE.to_string()),
+        [_] => thrown(0, one()),
         [Value::Array(_), Value::Array(_)] => thrown(
             0,
-            "implode(): Argument #1 ($separator) must be of type string, array given".to_string(),
+            format!("{shown}(): Argument #1 ($separator) must be of type string, array given"),
         ),
         [Value::Array(_), _] => None,
         [sep, arr] => {
@@ -466,7 +531,7 @@ fn imploded(b: &Blocks, args: &[Value], line: u32) -> Option<(usize, Refusal)> {
                 Value::Object(o) if stringable(b, o) => return None,
                 Value::Object(_) => {
                     let m = format!(
-                        "implode(): Argument #1 ($separator) must be of type string, {} given",
+                        "{shown}(): Argument #1 ($separator) must be of type string, {} given",
                         given(sep)
                     );
                     return thrown(0, m);
@@ -475,11 +540,11 @@ fn imploded(b: &Blocks, args: &[Value], line: u32) -> Option<(usize, Refusal)> {
             }
             match arr {
                 Value::Array(_) => None,
-                Value::Null => thrown(1, ONE.to_string()),
+                Value::Null => thrown(1, one()),
                 v => thrown(
                     1,
                     format!(
-                        "implode(): Argument #2 ($array) must be of type ?array, {} given",
+                        "{shown}(): Argument #2 ($array) must be of type ?array, {} given",
                         given(v)
                     ),
                 ),

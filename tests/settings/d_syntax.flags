@@ -1,0 +1,1 @@
+["-n" "-d" "x.e=${FOO}" "-d" "x.c=E_ALL&~E_NOTICE" "-d" "x.k=on" "-d" "x.s=\"a b\"" "-d" "x.t" "-d" "x.off=off"]

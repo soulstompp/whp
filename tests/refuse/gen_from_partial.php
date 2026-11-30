@@ -1,0 +1,1 @@
+<?php function inner() { yield 1; yield 2; yield 3; return 'r'; } $i = inner(); $i->current(); $i->next(); function g($i) { $r = yield from $i; yield 'ret' => $r; } echo "a\n"; foreach (g($i) as $k => $v) { echo "$k=>$v\n"; } echo "b\n";

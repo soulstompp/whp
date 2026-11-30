@@ -1,0 +1,4 @@
+loaded: '@@WHP_CORPUS@@/ini/dir2/php.ini'
+scanned: false
+date.timezone: ini_get='Asia/Seoul' cfg='Asia/Seoul'
+user.a: ini_get=false cfg=false

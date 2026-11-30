@@ -1,0 +1,5 @@
+start
+
+Deprecated: strtr(): Passing null to parameter #3 ($to) of type ?string is deprecated in @@WHP_CORPUS@@/strtr_null_to.php on line 3
+string(3) "abc"
+end

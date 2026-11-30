@@ -1,0 +1,3 @@
+loaded: '@@WHP_CORPUS@@/ini/dir/php-cli.ini'
+scanned: false
+date.timezone: ini_get='Asia/Tokyo' cfg='Asia/Tokyo'

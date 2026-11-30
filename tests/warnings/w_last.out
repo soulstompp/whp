@@ -1,0 +1,93 @@
+NULL
+
+Warning: Undefined variable $u in @@WHP_CORPUS@@/w_last.php on line 5
+@@WHP_CORPUS@@/w_last.php
+array(3) {
+  ["type"]=>
+  int(2)
+  ["message"]=>
+  string(21) "Undefined variable $u"
+  ["line"]=>
+  int(5)
+}
+
+Warning: Undefined array key "k" in @@WHP_CORPUS@@/w_last.php on line 7
+int(2)
+string(23) "Undefined array key "k""
+bool(true)
+int(7)
+array(4) {
+  [0]=>
+  string(4) "type"
+  [1]=>
+  string(7) "message"
+  [2]=>
+  string(4) "file"
+  [3]=>
+  string(4) "line"
+}
+NULL
+@@WHP_CORPUS@@/w_last.php
+array(3) {
+  ["type"]=>
+  int(2)
+  ["message"]=>
+  string(22) "Undefined variable $u2"
+  ["line"]=>
+  int(12)
+}
+@@WHP_CORPUS@@/w_last.php
+array(3) {
+  ["type"]=>
+  int(2)
+  ["message"]=>
+  string(22) "Undefined variable $u3"
+  ["line"]=>
+  int(15)
+}
+@@WHP_CORPUS@@/w_last.php
+array(3) {
+  ["type"]=>
+  int(2)
+  ["message"]=>
+  string(22) "Undefined variable $u4"
+  ["line"]=>
+  int(19)
+}
+
+Warning: mine in @@WHP_CORPUS@@/w_last.php on line 22
+@@WHP_CORPUS@@/w_last.php
+array(3) {
+  ["type"]=>
+  int(512)
+  ["message"]=>
+  string(4) "mine"
+  ["line"]=>
+  int(22)
+}
+NULL
+
+Warning: Undefined variable $fn_u in @@WHP_CORPUS@@/w_last.php on line 25
+@@WHP_CORPUS@@/w_last.php
+array(3) {
+  ["type"]=>
+  int(2)
+  ["message"]=>
+  string(24) "Undefined variable $fn_u"
+  ["line"]=>
+  int(25)
+}
+
+Warning: Undefined variable $inc_undef in @@WHP_CORPUS@@/inc/w_inc.php on line 2
+@@WHP_CORPUS@@/inc/w_inc.php
+array(3) {
+  ["type"]=>
+  int(2)
+  ["message"]=>
+  string(29) "Undefined variable $inc_undef"
+  ["line"]=>
+  int(2)
+}
+ArgumentCountError: error_get_last() expects exactly 0 arguments, 1 given
+ArgumentCountError: error_clear_last() expects exactly 0 arguments, 1 given
+end

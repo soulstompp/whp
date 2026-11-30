@@ -387,3 +387,36 @@ fn what_whp_pdo_does_not_run_on_postgresql_is_refused_by_name() {
         }
     }
 }
+
+#[cfg(feature = "count")]
+mod audit;
+
+/// Built with whp's `count`: every holder of every pgsql page is counted exactly after each of
+/// its instructions, and each page still gives its bytes and its status run.
+#[cfg(feature = "count")]
+#[test]
+#[ignore = "needs PostgreSQL 18.6 on 127.0.0.1:28818, user kenny, database whp_pdo"]
+fn every_holder_count_is_exact_on_every_pgsql_page() {
+    let (dir, names) = pgsql_pages();
+    let canonical = dir.canonicalize().unwrap();
+    let audited = audit::Audited::new(&dir);
+    let mut wrong = Vec::new();
+    for name in &names {
+        let source = std::fs::read(dir.join(format!("{name}.php"))).unwrap();
+        let ran = match audited.run(&format!("{name}.php"), &source) {
+            Ok(ran) => ran,
+            Err(why) => {
+                wrong.push(format!("{name}: {why}"));
+                continue;
+            }
+        };
+        let want = std::fs::read(dir.join(format!("{name}.out"))).unwrap();
+        let got = replaced(&ran.stdout, canonical.to_string_lossy().as_bytes(), ORACLE_DIR.as_bytes());
+        let got = masked(name, &want, got);
+        let expected = if UNCAUGHT.contains(&name.as_str()) { 255 } else { 0 };
+        if got != want || ran.status != expected {
+            wrong.push(format!("{name}: not its bytes or its status ({}): {}", ran.status, ran.stderr));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {} pages:\n{}", wrong.len(), names.len(), wrong.join("\n"));
+}

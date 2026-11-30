@@ -1,0 +1,176 @@
+-- a function by name
+array(3) {
+  [0]=>
+  string(5) "1=one"
+  [1]=>
+  string(5) "2=two"
+  [2]=>
+  string(7) "3=three"
+}
+-- a closure
+array(3) {
+  [0]=>
+  array(1) {
+    ["one"]=>
+    int(10)
+  }
+  [1]=>
+  array(1) {
+    ["two"]=>
+    int(40)
+  }
+  [2]=>
+  array(1) {
+    ["three"]=>
+    int(60)
+  }
+}
+-- an arrow function
+array(3) {
+  [0]=>
+  int(11)
+  [1]=>
+  int(21)
+  [2]=>
+  int(21)
+}
+-- what it takes
+array(3) {
+  [0]=>
+  int(110)
+  [1]=>
+  int(120)
+  [2]=>
+  int(120)
+}
+-- a built-in
+array(3) {
+  [0]=>
+  string(3) "ONE"
+  [1]=>
+  string(3) "TWO"
+  [2]=>
+  string(5) "THREE"
+}
+-- a first-class callable
+array(3) {
+  [0]=>
+  int(3)
+  [1]=>
+  int(3)
+  [2]=>
+  int(5)
+}
+-- a method
+array(3) {
+  [0]=>
+  string(6) "m:1one"
+  [1]=>
+  string(6) "m:2two"
+  [2]=>
+  string(8) "m:3three"
+}
+-- a static method
+array(3) {
+  [0]=>
+  string(3) "st1"
+  [1]=>
+  string(3) "st2"
+  [2]=>
+  string(3) "st3"
+}
+-- an object
+array(3) {
+  [0]=>
+  string(4) "inv1"
+  [1]=>
+  string(4) "inv2"
+  [2]=>
+  string(4) "inv3"
+}
+row 1
+row 2
+row 3
+-- it prints
+array(3) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+  [2]=>
+  int(3)
+}
+-- fewer columns than parameters
+array(3) {
+  [0]=>
+  string(2) "1B"
+  [1]=>
+  string(2) "2B"
+  [2]=>
+  string(2) "3B"
+}
+-- more columns than parameters
+array(3) {
+  [0]=>
+  string(2) "31"
+  [1]=>
+  string(2) "32"
+  [2]=>
+  string(2) "33"
+}
+-- no rows
+array(0) {
+}
+-- nulls
+array(1) {
+  [0]=>
+  string(34) "array (
+  0 => NULL,
+  1 => 1.5,
+)"
+}
+-- by reference
+int(6)
+-- it throws
+RuntimeException: at 1
+-- no callable
+ArgumentCountError: PDOStatement::fetchAll() expects exactly 2 argument for PDO::FETCH_FUNC, 1 given
+-- not callable
+TypeError: function "nope" not found or invalid function name
+-- an int
+TypeError: no array or string given
+-- an argument more
+TypeError: PDOStatement::fetchAll(): Argument #3 must be of type ?array, int given
+-- fetch
+ValueError: PDOStatement::fetch(): Argument #1 ($mode) PDO::FETCH_FUNC can only be used with PDOStatement::fetchAll()
+-- setFetchMode
+ValueError: PDOStatement::setFetchMode(): Argument #1 ($mode) PDO::FETCH_FUNC can only be used with PDOStatement::fetchAll()
+-- after one fetch
+array(2) {
+  [0]=>
+  string(5) "2=two"
+  [1]=>
+  string(7) "3=three"
+}
+-- grouped
+array(2) {
+  [10]=>
+  array(1) {
+    [0]=>
+    string(5) "1:one"
+  }
+  [20]=>
+  array(2) {
+    [0]=>
+    string(5) "2:two"
+    [1]=>
+    string(7) "3:three"
+  }
+}
+-- unique
+array(2) {
+  [10]=>
+  int(2)
+  [20]=>
+  int(6)
+}

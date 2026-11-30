@@ -1,0 +1,27 @@
+a
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+to stdout
+bool(true)
+bool(true)
+ValueError: Path must not be empty
+ValueError: Path must not be empty
+ValueError: TCP/IP option is not available for error logging
+error_log() expects at least 1 argument, 0 given
+error_log() expects at most 4 arguments, 5 given
+error_log(): Argument #1 ($message) must be of type string, array given
+error_log(): Argument #2 ($message_type) must be of type int, string given
+
+Warning: error_log(/nonexistent/dir/x.log): Failed to open stream: No such file or directory in @@WHP_CORPUS@@/l_error_log.php on line 26
+bool(false)
+error_log(/nonexistent/dir/x.log): Failed to open stream: No such file or directory
+end

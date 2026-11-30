@@ -1,0 +1,12 @@
+
+Warning: range(): Argument #1 ($start) must not be empty, casted to 0 in @@WHP_CORPUS@@/builtin_range_empty.php on line 2
+array(4) {
+  [0]=>
+  int(0)
+  [1]=>
+  int(1)
+  [2]=>
+  int(2)
+  [3]=>
+  int(3)
+}

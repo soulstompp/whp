@@ -1,0 +1,37 @@
+1 er=30719
+@@WHP_CORPUS@@/w_at.php
+array(3) {
+  ["type"]=>
+  int(2)
+  ["message"]=>
+  string(23) "Undefined array key "k""
+  ["line"]=>
+  int(8)
+}
+in warns: er=4437 ini=''
+2 er=30719
+int(1)
+
+Warning: Undefined array key "k2" in @@WHP_CORPUS@@/w_at.php on line 16
+4
+int(4437)
+5 er=2
+int(0)
+caught: Call to undefined function undefined_fn()
+6 er=30719
+7 er=30711
+8 er=22527
+9 er=30711 ini=30711
+10 er=30719
+dflt
+string(23) "Undefined array key "k""
+11 er=30719
+string(21) "Undefined variable $r"
+dtor er=4437
+caught er=30719
+inner er=4437
+12 er=30719
+inner er=30719
+
+Warning: Undefined variable $zz in @@WHP_CORPUS@@/w_at.php on line 52
+end

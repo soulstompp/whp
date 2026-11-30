@@ -223,8 +223,9 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// One member put into an object: a key set again keeps its place and takes the later value;
-    /// as an object, a key starting with a NUL byte is an error.
+    /// One member put into an object: as an array, a key set again keeps its place and takes the
+    /// later value; as an object, each member is kept as written, for its properties to be set in
+    /// that order, and a key starting with a NUL byte is an error.
     fn member(
         &mut self,
         entries: &mut Vec<(Key, Tree)>,
@@ -241,7 +242,8 @@ impl<'a> Reader<'a> {
             if key.first() == Some(&0) {
                 return Err(Error::InvalidPropertyName);
             }
-            Key::Bytes(key)
+            entries.push((Key::Bytes(key), value));
+            return Ok(());
         };
         match index.get(&key) {
             Some(&i) => entries[i].1 = value,

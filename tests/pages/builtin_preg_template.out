@@ -1,0 +1,22 @@
+/post/42 => post {"id":"42"}
+/user/kenny/ => user {"name":"kenny"}
+/tag/café => tag {"tag":"caf\u00e9"}
+/post/x => none
+/user/a.b-c => user {"name":"a.b-c"}
+hello-world
+php-8-5-the-pipe-operator
+n-code-stays-out
+<ul>
+  <li class="red">Red</li>
+  <li class="green">Green</li>
+  <li class="blue">Blue</li>
+  <li class="violet">Violet</li>
+</ul>
+12 words
+3 [[["The",0],["the",35],["the",56]]]
+igpay atinlay erehay
+a [b]bold[/B] and [i]it[/i]
+{"0":"2026-11-28","2":"1999-01-01"}
+1,234,567
+["One.","Two!","Three?","Four"]
+Price\: \$5\.00 \(approx\.\)

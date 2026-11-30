@@ -1,0 +1,6 @@
+limit 1
+
+Fatal error: Maximum execution time of 1 second exceeded in @@WHP_CORPUS@@/s_max_execution_time_calls.php on line 7
+Stack trace:
+#0 @@WHP_CORPUS@@/s_max_execution_time_calls.php(12): spin()
+#1 {main}

@@ -1,0 +1,43 @@
+a
+<br />
+<b>Warning</b>:  Undefined variable $one in <b>@@WHP_CORPUS@@/inc/use_unset.php</b> on line <b>7</b><br />
+<br />
+<b>Warning</b>:  Undefined variable $two in <b>@@WHP_CORPUS@@/inc/use_unset.php</b> on line <b>8</b><br />
+NULL
+NULL
+bool(false)
+2 Undefined variable $two 8
+NULL
+Undefined variable $three
+<br />
+<b>Warning</b>:  Undefined variable $missing in <b>@@WHP_CORPUS@@/inc/use_unset.php</b> on line <b>21</b><br />
+array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  NULL
+}
+<br />
+<b>Warning</b>:  Undefined variable $q in <b>@@WHP_CORPUS@@/inc/use_unset.php</b> on line <b>24</b><br />
+NULL
+<br />
+<b>Warning</b>:  Undefined variable $after in <b>@@WHP_CORPUS@@/inc/use_unset.php</b> on line <b>26</b><br />
+array(2) {
+  [0]=>
+  NULL
+  [1]=>
+  NULL
+}
+<br />
+<b>Warning</b>:  Undefined variable $nothere in <b>@@WHP_CORPUS@@/inc/use_unset.php</b> on line <b>28</b><br />
+NULL
+<br />
+<b>Warning</b>:  Undefined variable $zz in <b>@@WHP_CORPUS@@/inc/use_unset.php</b> on line <b>30</b><br />
+int(3)
+int(3)
+<br />
+<b>Warning</b>:  Undefined variable $late in <b>@@WHP_CORPUS@@/inc/use_unset.php</b> on line <b>32</b><br />
+NULL
+NULL
+Undefined variable $yy
+end

@@ -1,0 +1,16 @@
+1: ret [x] ~y [z] | after
+2: ret [z] ~y [x] | after
+3: ret [param] [a] ~b | after
+4: ret [h] ~h.o ~o2 | after
+5: ret [h] ~h.o ~o2 | after
+6: [a] ~b got [r] | after
+7: [a] ~o [c] caught | after
+8: ret [a0] ~a1 [a2] ~o | after
+9: ret ~u.o ~o | after
+10: ret [a] [b] | after
+11: ret [a] [b] | after
+12: [x] ret [x2] [y] | after
+13: ret ~o | ids 1 2 1
+14: made 123 | next 321
+15: made 1 [h] ~h.o ~o | next 312
+end

@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use lexical variable $x as a parameter name in @@WHP_CORPUS@@/fn_use_param_clash.php on line 1
+Stack trace:
+#0 {main}

@@ -1,6 +1,6 @@
 <?php
 echo "a\n";
 $n = "v";
-$$n++; // refused here
+$$n++;
 var_dump($v);
 echo "b\n";

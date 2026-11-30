@@ -158,13 +158,15 @@ fn run_page(
                 path,
                 from_dir,
                 cwd,
+                include_path,
             }) => {
                 let loaded = store
-                    .load(&path, &from_dir, &cwd)
+                    .load_on(&path, &from_dir, &cwd, &include_path)
                     .map_err(|r| request.failed(r))?;
                 request.loaded(loaded);
             }
             Step::Wait(Wait::Later(_)) => panic!("no plugin is compiled in"),
+            Step::Wait(Wait::Append { .. }) => panic!("no page logs to a file"),
         }
     }
 }
@@ -221,7 +223,12 @@ fn every_page_on(store: &impl Store) {
     );
     let mut wrong = Vec::new();
     for page in &pages {
-        let want = expanded(&std::fs::read(page.with_extension("out")).unwrap(), &dir);
+        // A page staged before the oracle wrote its output is named, and the rest still run.
+        let Ok(stored) = std::fs::read(page.with_extension("out")) else {
+            wrong.push(format!("{}: awaiting .out", page.display()));
+            continue;
+        };
+        let want = expanded(&stored, &dir);
         let entry = entry_of(store, page, &dir);
         let mut got = Vec::new();
         let result = entry.and_then(|p| run_page(store, p, page, &mut got));
@@ -263,7 +270,7 @@ fn nan_written_as_text_is_refused_and_never_printed() {
 fn a_class_is_refused_before_anything_runs() {
     let err = compile_page(
         b"/t.php",
-        b"<?php echo 'a'; class A implements JsonSerializable {}",
+        b"<?php echo 'a'; class A implements SplObserver {}",
     )
     .unwrap_err();
     assert!(err.what.contains("classes"), "{err}");
@@ -300,13 +307,24 @@ fn every_refusal_page_gives_phps_bytes_or_is_refused_at_its_line() {
     let mut wrong = Vec::new();
     for page in &pages {
         let src = std::fs::read_to_string(page).unwrap();
-        let want = expanded(&std::fs::read(page.with_extension("out")).unwrap(), &dir);
-        let exit = std::fs::read_to_string(page.with_extension("exit")).unwrap();
+        let name = page.file_stem().unwrap().to_string_lossy();
+        // A page staged before the oracle wrote its output is named, and the rest still run;
+        // one refused at the line it marks needs none.
+        let (want, exit) = match (
+            std::fs::read(page.with_extension("out")),
+            std::fs::read_to_string(page.with_extension("exit")),
+        ) {
+            (Ok(out), Ok(exit)) => (expanded(&out, &dir), exit),
+            _ if refused_at(&src).is_some() => (Vec::new(), String::new()),
+            _ => {
+                wrong.push(format!("{name}: awaiting .out"));
+                continue;
+            }
+        };
         let store = Files::default();
         let mut got = Vec::new();
         let result =
             entry_of(&store, page, &dir).and_then(|p| run_page(&store, p, page, &mut got));
-        let name = page.file_stem().unwrap().to_string_lossy();
         match (refused_at(&src), result) {
             (Some(line), Err(r)) if r.line == line => {}
             (Some(line), Err(r)) => {
@@ -592,6 +610,7 @@ fn an_id_opcache_moves_is_refused_only_where_the_request_is_served() {
             Ok(whp::Step::Wait(whp::Wait::Sleep(_))) => {}
             Ok(whp::Step::Wait(whp::Wait::Page { .. })) => panic!("an include"),
             Ok(whp::Step::Wait(whp::Wait::Later(_))) => panic!("no plugin is compiled in"),
+            Ok(whp::Step::Wait(whp::Wait::Append { .. })) => panic!("no page logs to a file"),
             Err(r) => break r,
         }
     };
@@ -635,6 +654,89 @@ fn an_uncaught_throwable_is_printed_as_phps_server_prints_it_where_served() {
         };
         assert_eq!(String::from_utf8_lossy(&got), want);
         assert_eq!(outcome.status, 255);
+    }
+}
+
+/// Under `whp serve`, a warning is printed in the HTML form of PHP's server, its text as it is,
+/// where the command line prints its own form; `display_errors=stderr` writes it into the page
+/// there, and `html_errors` turned off gives the command line's form. PHP 8.5.13's bytes, read
+/// under `php -S` and on its command line.
+#[test]
+fn a_warning_is_printed_as_phps_server_prints_it_where_served() {
+    let w = |n: &str, file: &str, line: u32| {
+        format!(
+            "<br />\n<b>Warning</b>:  Undefined variable ${n} in <b>/w/{file}.php</b> on line <b>{line}</b><br />\n"
+        )
+    };
+    let basic = concat!(
+        "<?php\n",
+        "echo \"a\";\n",
+        "$x = $u1;\n",
+        "echo \"b\\n\";\n",
+        "$y = $u2;\n",
+        "echo \"c\";\n",
+        "$z = $u3 . $u4;\n",
+        "echo \"\\nend\\n\";\n",
+    );
+    let served = format!(
+        "a{}b\n{}c{}{}\nend\n",
+        w("u1", "form_basic", 3),
+        w("u2", "form_basic", 5),
+        w("u3", "form_basic", 7),
+        w("u4", "form_basic", 7),
+    );
+    let plain = "a\nWarning: Undefined variable $u1 in /w/form_basic.php on line 3\nb\n\nWarning: \
+                 Undefined variable $u2 in /w/form_basic.php on line 5\nc\nWarning: Undefined \
+                 variable $u3 in /w/form_basic.php on line 7\n\nWarning: Undefined variable $u4 \
+                 in /w/form_basic.php on line 7\n\nend\n";
+    let ctl = concat!(
+        "<?php\n",
+        "echo \"a\\n\";\n",
+        "ini_set('display_errors', 'stderr');\n",
+        "$x = $u1;\n",
+        "ini_set('display_errors', '1');\n",
+        "ini_set('html_errors', '0');\n",
+        "$x = $u2;\n",
+        "ini_set('html_errors', '1');\n",
+        "// the log is a later step's\n",
+        "$x = $u3;\n",
+        "echo \"end\\n\";\n",
+    );
+    let ctl_served = format!(
+        "a\n{}\nWarning: Undefined variable $u2 in /w/srv_ctl.php on line 7\n{}end\n",
+        w("u1", "srv_ctl", 4),
+        w("u3", "srv_ctl", 10),
+    );
+    let keys = concat!(
+        "<?php\n",
+        "$a = [];\n",
+        "echo $a['<b>&\"x\"'] ?? '', \"\\n\";\n",
+        "$x = $a['<b>&\"x\"'];\n",
+        "echo \"end\\n\";\n",
+    );
+    let keys_served = "\n<br />\n<b>Warning</b>:  Undefined array key \"<b>&\"x\"\" in \
+                       <b>/w/form_html_chars.php</b> on line <b>4</b><br />\nend\n";
+    let store = Files::default();
+    let cases = [
+        ("/w/form_basic.php", basic, true, served),
+        ("/w/form_basic.php", basic, false, plain.to_string()),
+        ("/w/srv_ctl.php", ctl, true, ctl_served),
+        ("/w/form_html_chars.php", keys, true, keys_served.to_string()),
+    ];
+    for (path, src, serve, want) in cases {
+        let page: &'static Page =
+            Box::leak(Box::new(compile_page(path.as_bytes(), src.as_bytes()).unwrap()));
+        let mut got = Vec::new();
+        let mut request = whp::Request::new(&store, page);
+        if serve {
+            request.served();
+        }
+        let whp::Step::Done(outcome) = request.resume(&mut got).unwrap() else {
+            panic!("a page that waits")
+        };
+        assert_eq!(String::from_utf8_lossy(&got), want, "{path}, served: {serve}");
+        assert_eq!(outcome.status, 0);
+        assert!(request.stderr().is_empty());
     }
 }
 
@@ -797,10 +899,16 @@ fn an_http_request_fills_the_superglobals_as_phps_server_does() {
     assert!(result.is_ok());
     assert_eq!(out, "_GET,_POST,_COOKIE,_FILESn");
 
-    let many = vec!["v=1"; 1001].join("&");
-    let (out, result) = served(page, given(&many, &[]));
-    let r = result.expect_err("a query past max_input_vars");
-    assert_eq!((out.as_str(), r.what.as_str(), r.line), ("", "more input variables than max_input_vars", 0));
+    // A query past max_input_vars keeps its first 1000, and PHP warns before the page.
+    let many = (1..=1001).map(|i| format!("v{i}=1")).collect::<Vec<_>>().join("&");
+    let count = "<?php echo count($_GET);";
+    let (out, result) = served(count, given(&many, &[]));
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        out,
+        "<br />\n<b>Warning</b>:  PHP Request Startup: Input variables exceeded 1000. To increase \
+         the limit change max_input_vars in php.ini. in <b>Unknown</b> on line <b>0</b><br />\n1000"
+    );
     let (_, result) = served(page, given(&vec!["v=1"; 1000].join("&"), &[]));
     assert!(result.is_ok());
 

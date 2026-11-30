@@ -1,0 +1,15 @@
+bool(false)
+bool(false)
+bool(true)
+bool(false)
+bool(false)
+bool(true)
+string(18) "strlen, strtoupper"
+bool(false)
+Still here
+Error: Call to undefined function STRTOUPPER()
+
+Fatal error: Uncaught Error: Call to undefined function strlen() in @@WHP_CORPUS@@/s_disable_functions.php:7
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/s_disable_functions.php on line 7

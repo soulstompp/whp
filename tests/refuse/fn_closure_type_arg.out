@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: {closure:@@WHP_CORPUS@@/fn_closure_type_arg.php:1}(): Argument #1 ($a) must be of type int, string given, called in @@WHP_CORPUS@@/fn_closure_type_arg.php on line 1 and defined in @@WHP_CORPUS@@/fn_closure_type_arg.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/fn_closure_type_arg.php(1): {closure:@@WHP_CORPUS@@/fn_closure_type_arg.php:1}('x')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/fn_closure_type_arg.php on line 1

@@ -1,0 +1,430 @@
+# The base's settings, as PHP 8.5.13 answers for them: written by docs/plans/whp/settings.nu (ORACLE beside this file); do not edit.
+# setting	name	extension	access	reading	default	takes (any, or only the values answered below)
+# kept, default or warns	name	value	value…: what PHP keeps of each value given
+# constant	name	value	has or lacks (whp)
+setting	allow_url_fopen	Core	SYSTEM	boolean	1	any
+setting	allow_url_include	Core	SYSTEM	boolean	0	listed
+kept	allow_url_include		0	abc	0x10	0x7FFEBFFF	On	Off
+warns	allow_url_include	1	2	-1	-2	-5	12Q	1.5	99999999999999999999	100	1K	1g
+setting	arg_separator.input	Core	PERDIR|SYSTEM	list	&	listed
+kept	arg_separator.input	0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off	;&	&
+default	arg_separator.input	
+setting	arg_separator.output	Core	ALL	text	&	listed
+kept	arg_separator.output	0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off	&amp;	;
+default	arg_separator.output	
+setting	auto_append_file	Core	PERDIR|SYSTEM	text	\N	listed
+kept	auto_append_file	
+warns	auto_append_file	0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off
+setting	auto_globals_jit	Core	PERDIR|SYSTEM	boolean	1	any
+setting	auto_prepend_file	Core	PERDIR|SYSTEM	text	\N	listed
+kept	auto_prepend_file	
+warns	auto_prepend_file	0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off
+setting	browscap	Core	SYSTEM	text	\N	listed
+kept	browscap	
+warns	browscap	0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off
+setting	default_charset	Core	ALL	text	UTF-8	listed
+kept	default_charset		UTF-8	utf-8	ISO-8859-1	iso-8859-1	Windows-1252	ASCII
+warns	default_charset	0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off
+setting	default_mimetype	Core	ALL	text	text/html	any
+setting	disable_functions	Core	SYSTEM	list		any
+setting	display_errors	Core	ALL	text	1	any
+setting	display_startup_errors	Core	ALL	boolean	1	any
+setting	doc_root	Core	SYSTEM	text	\N	any
+setting	docref_ext	Core	ALL	text		any
+setting	docref_root	Core	ALL	text		any
+setting	enable_dl	Core	SYSTEM	boolean	1	any
+setting	enable_post_data_reading	Core	PERDIR|SYSTEM	boolean	1	any
+setting	error_append_string	Core	ALL	text	\N	any
+setting	error_log	Core	ALL	text	\N	any
+setting	error_log_mode	Core	ALL	quantity	0644	listed
+kept	error_log_mode		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	error_log_mode	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	error_prepend_string	Core	ALL	text	\N	any
+setting	error_reporting	Core	ALL	integer	\N	any
+setting	expose_php	Core	SYSTEM	boolean	1	any
+setting	extension_dir	Core	SYSTEM	text	/usr/local/lib/php/extensions/no-debug-non-zts-20250925	listed
+kept	extension_dir	0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off
+default	extension_dir	
+setting	fatal_error_backtraces	Core	ALL	boolean	1	any
+setting	fiber.stack_size	Core	ALL	quantity	\N	listed
+kept	fiber.stack_size		0	1	2	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	fiber.stack_size	-1	-2	-5	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	file_uploads	Core	SYSTEM	boolean	1	any
+setting	hard_timeout	Core	SYSTEM	quantity	2	listed
+kept	hard_timeout		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	hard_timeout	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	highlight.comment	Core	ALL	text	#FF8000	any
+setting	highlight.default	Core	ALL	text	#0000BB	any
+setting	highlight.html	Core	ALL	text	#000000	any
+setting	highlight.keyword	Core	ALL	text	#007700	any
+setting	highlight.string	Core	ALL	text	#DD0000	any
+setting	html_errors	Core	ALL	boolean	1	any
+setting	ignore_repeated_errors	Core	ALL	boolean	0	any
+setting	ignore_repeated_source	Core	ALL	boolean	0	any
+setting	ignore_user_abort	Core	ALL	boolean	0	any
+setting	implicit_flush	Core	ALL	boolean	0	any
+setting	include_path	Core	ALL	list	.:/usr/local/lib/php	listed
+kept	include_path	0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off	.	.:/usr/share/php	/w	.:/w/inc
+default	include_path	
+setting	input_encoding	Core	ALL	text	\N	listed
+kept	input_encoding		UTF-8	ISO-8859-1
+warns	input_encoding	0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off
+setting	internal_encoding	Core	ALL	text	\N	listed
+kept	internal_encoding		UTF-8	ISO-8859-1
+warns	internal_encoding	0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off
+setting	log_errors	Core	ALL	boolean	0	any
+setting	mail.add_x_header	Core	PERDIR|SYSTEM	boolean	0	any
+setting	mail.cr_lf_mode	Core	PERDIR|SYSTEM	text	crlf	listed
+kept	mail.cr_lf_mode		crlf	lf	mixed	os
+warns	mail.cr_lf_mode	0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off
+setting	mail.force_extra_parameters	Core	PERDIR|SYSTEM	text	\N	any
+setting	mail.log	Core	PERDIR|SYSTEM	text	\N	any
+setting	mail.mixed_lf_and_crlf	Core	PERDIR|SYSTEM	boolean	0	any
+setting	max_execution_time	Core	ALL	integer	30	any
+setting	max_file_uploads	Core	PERDIR|SYSTEM	integer	20	any
+setting	max_input_nesting_level	Core	PERDIR|SYSTEM	quantity	64	listed
+kept	max_input_nesting_level		0	1	2	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+default	max_input_nesting_level	-1	-2	-5
+warns	max_input_nesting_level	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	max_input_time	Core	PERDIR|SYSTEM	quantity	-1	listed
+kept	max_input_time		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	max_input_time	abc	12Q	1.5	99999999999999999999	0.5	1.0	0.005	90.833333
+setting	max_input_vars	Core	PERDIR|SYSTEM	quantity	1000	listed
+kept	max_input_vars		0	1	2	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+default	max_input_vars	-1	-2	-5
+warns	max_input_vars	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	max_memory_limit	Core	SYSTEM	quantity	-1	listed
+kept	max_memory_limit	-1	1g	0x7FFEBFFF	128M	256M	512M	1024M	2G
+warns	max_memory_limit		0	1	2	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	On	Off	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	0.5	1.0	0.005	90.833333
+setting	max_multipart_body_parts	Core	PERDIR|SYSTEM	integer	-1	any
+setting	memory_hard_limit_percent	Core	ALL	quantity	\N	listed
+kept	memory_hard_limit_percent	-1	100	1K	1g	0x7FFEBFFF	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	memory_hard_limit_percent		0	1	2	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	On	Off	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	0.5	1.0	0.005	90.833333
+setting	memory_limit	Core	ALL	quantity	128M	listed
+kept	memory_limit	-1	1g	0x7FFEBFFF	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	memory_limit		0	1	2	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	On	Off	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	0.5	1.0	0.005	90.833333
+setting	open_basedir	Core	ALL	list	\N	any
+setting	output_buffering	Core	PERDIR|SYSTEM	quantity	0	listed
+kept	output_buffering		0	1	2	-1	-2	-5	0x10	100	1K	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M
+warns	output_buffering	abc	12Q	1.5	99999999999999999999	1g	0x7FFEBFFF	128M	256M	512M	1024M	2G	0.5	1.0	0.005	90.833333
+setting	output_encoding	Core	ALL	text	\N	any
+setting	output_handler	Core	PERDIR|SYSTEM	text	\N	listed
+kept	output_handler	
+warns	output_handler	0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off
+setting	post_max_size	Core	PERDIR|SYSTEM	quantity	8M	listed
+kept	post_max_size		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	post_max_size	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	precision	Core	ALL	integer	14	listed
+kept	precision		0	1	2	-1	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G	0.5	1.0	0.005	90.833333
+default	precision	-2	-5
+setting	realpath_cache_size	Core	SYSTEM	quantity	4096K	listed
+kept	realpath_cache_size		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	realpath_cache_size	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	realpath_cache_ttl	Core	SYSTEM	quantity	120	listed
+kept	realpath_cache_ttl		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	realpath_cache_ttl	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	register_argc_argv	Core	PERDIR|SYSTEM	boolean	0	any
+setting	report_memleaks	Core	ALL	boolean	1	listed
+kept	report_memleaks	1	2	-1	-2	-5	12Q	1.5	99999999999999999999	100	1K	1g	On
+warns	report_memleaks		0	abc	0x10	0x7FFEBFFF	Off
+setting	report_zend_debug	Core	ALL	boolean	0	any
+setting	request_order	Core	PERDIR|SYSTEM	list	\N	any
+setting	sendmail_from	Core	ALL	text	\N	any
+setting	sendmail_path	Core	SYSTEM	text	/usr/sbin/sendmail -t -i	any
+setting	serialize_precision	Core	ALL	integer	-1	listed
+kept	serialize_precision		0	1	2	-1	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G	0.5	1.0	0.005	90.833333
+default	serialize_precision	-2	-5
+setting	short_open_tag	Core	PERDIR|SYSTEM	boolean	1	any
+setting	SMTP	Core	ALL	text	localhost	any
+setting	smtp_port	Core	ALL	integer	25	any
+setting	sys_temp_dir	Core	SYSTEM	text	\N	any
+setting	syslog.facility	Core	SYSTEM	text	LOG_USER	listed
+kept	syslog.facility	LOG_USER	LOG_LOCAL0
+default	syslog.facility		0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off
+setting	syslog.filter	Core	ALL	text	no-ctrl	listed
+kept	syslog.filter	all	ascii	no-ctrl	raw
+default	syslog.filter		0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off
+setting	syslog.ident	Core	SYSTEM	text	php	any
+setting	unserialize_callback_func	Core	ALL	text	\N	any
+setting	upload_max_filesize	Core	PERDIR|SYSTEM	quantity	2M	listed
+kept	upload_max_filesize		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	upload_max_filesize	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	upload_tmp_dir	Core	SYSTEM	text	\N	any
+setting	user_dir	Core	SYSTEM	text	\N	any
+setting	user_ini.cache_ttl	Core	SYSTEM	quantity	300	listed
+kept	user_ini.cache_ttl		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	user_ini.cache_ttl	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	user_ini.filename	Core	SYSTEM	text	.user.ini	any
+setting	variables_order	Core	PERDIR|SYSTEM	list	EGPCS	listed
+kept	variables_order	0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off	GPCS	EGPCS	GP
+default	variables_order	
+setting	xmlrpc_error_number	Core	ALL	quantity	0	listed
+kept	xmlrpc_error_number		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	xmlrpc_error_number	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	xmlrpc_errors	Core	SYSTEM	boolean	0	any
+setting	zend.assertions	Core	ALL	quantity	1	listed
+kept	zend.assertions		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	zend.assertions	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	zend.detect_unicode	Core	ALL	boolean	1	any
+setting	zend.enable_gc	Core	ALL	boolean	1	any
+setting	zend.exception_ignore_args	Core	ALL	boolean	0	any
+setting	zend.exception_string_param_max_len	Core	ALL	integer	15	listed
+kept	zend.exception_string_param_max_len		0	1	2	abc	12Q	1.5	0x10	100	1K	1g	0x7FFEBFFF	On	Off	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G	0.5	1.0	0.005	90.833333
+default	zend.exception_string_param_max_len	-1	-2	-5	99999999999999999999
+setting	zend.max_allowed_stack_size	Core	SYSTEM	quantity	0	listed
+kept	zend.max_allowed_stack_size		0	-1	1g	0x7FFEBFFF	100000	1000000	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	zend.max_allowed_stack_size	1	2	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	On	Off	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	4K	8K	64K	0.5	1.0	0.005	90.833333
+setting	zend.multibyte	Core	PERDIR	boolean	0	any
+setting	zend.reserved_stack_size	Core	SYSTEM	quantity	0	listed
+kept	zend.reserved_stack_size		0	65536	100000	1000000	64K	128K	512K	1M	2M	4M
+warns	zend.reserved_stack_size	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	4K	8K	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G	0.5	1.0	0.005	90.833333
+setting	zend.script_encoding	Core	ALL	text	\N	listed
+kept	zend.script_encoding	
+default	zend.script_encoding	0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off
+setting	zend.signal_check	Core	SYSTEM	boolean	0	any
+setting	date.default_latitude	date	ALL	float	31.7667	any
+setting	date.default_longitude	date	ALL	float	35.2333	any
+setting	date.sunrise_zenith	date	ALL	float	90.833333	any
+setting	date.sunset_zenith	date	ALL	float	90.833333	any
+setting	date.timezone	date	ALL	text	UTC	listed
+kept	date.timezone	Africa/Abidjan	Africa/Accra	Africa/Addis_Ababa	Africa/Algiers	Africa/Asmara	Africa/Asmera	Africa/Bamako	Africa/Bangui	Africa/Banjul	Africa/Bissau	Africa/Blantyre	Africa/Brazzaville	Africa/Bujumbura	Africa/Cairo	Africa/Casablanca	Africa/Ceuta	Africa/Conakry	Africa/Dakar	Africa/Dar_es_Salaam	Africa/Djibouti	Africa/Douala	Africa/El_Aaiun	Africa/Freetown	Africa/Gaborone	Africa/Harare	Africa/Johannesburg	Africa/Juba	Africa/Kampala	Africa/Khartoum	Africa/Kigali	Africa/Kinshasa	Africa/Lagos	Africa/Libreville	Africa/Lome	Africa/Luanda	Africa/Lubumbashi	Africa/Lusaka	Africa/Malabo	Africa/Maputo	Africa/Maseru	Africa/Mbabane	Africa/Mogadishu	Africa/Monrovia	Africa/Nairobi	Africa/Ndjamena	Africa/Niamey	Africa/Nouakchott	Africa/Ouagadougou	Africa/Porto-Novo	Africa/Sao_Tome	Africa/Timbuktu	Africa/Tripoli	Africa/Tunis	Africa/Windhoek	America/Adak	America/Anchorage	America/Anguilla	America/Antigua	America/Araguaina	America/Argentina/Buenos_Aires	America/Argentina/Catamarca	America/Argentina/ComodRivadavia	America/Argentina/Cordoba	America/Argentina/Jujuy	America/Argentina/La_Rioja	America/Argentina/Mendoza	America/Argentina/Rio_Gallegos	America/Argentina/Salta	America/Argentina/San_Juan	America/Argentina/San_Luis	America/Argentina/Tucuman	America/Argentina/Ushuaia	America/Aruba	America/Asuncion	America/Atikokan	America/Atka	America/Bahia	America/Bahia_Banderas	America/Barbados	America/Belem	America/Belize	America/Blanc-Sablon	America/Boa_Vista	America/Bogota	America/Boise	America/Buenos_Aires	America/Cambridge_Bay	America/Campo_Grande	America/Cancun	America/Caracas	America/Catamarca	America/Cayenne	America/Cayman	America/Chicago	America/Chihuahua	America/Ciudad_Juarez	America/Coral_Harbour	America/Cordoba	America/Costa_Rica	America/Coyhaique	America/Creston	America/Cuiaba	America/Curacao	America/Danmarkshavn	America/Dawson	America/Dawson_Creek	America/Denver	America/Detroit	America/Dominica	America/Edmonton	America/Eirunepe	America/El_Salvador	America/Ensenada	America/Fort_Nelson	America/Fort_Wayne	America/Fortaleza	America/Glace_Bay	America/Godthab	America/Goose_Bay	America/Grand_Turk	America/Grenada	America/Guadeloupe	America/Guatemala	America/Guayaquil	America/Guyana	America/Halifax	America/Havana	America/Hermosillo	America/Indiana/Indianapolis	America/Indiana/Knox	America/Indiana/Marengo	America/Indiana/Petersburg	America/Indiana/Tell_City	America/Indiana/Vevay	America/Indiana/Vincennes	America/Indiana/Winamac	America/Indianapolis	America/Inuvik	America/Iqaluit	America/Jamaica	America/Jujuy	America/Juneau	America/Kentucky/Louisville	America/Kentucky/Monticello	America/Knox_IN	America/Kralendijk	America/La_Paz	America/Lima	America/Los_Angeles	America/Louisville	America/Lower_Princes	America/Maceio	America/Managua	America/Manaus	America/Marigot	America/Martinique	America/Matamoros	America/Mazatlan	America/Mendoza	America/Menominee	America/Merida	America/Metlakatla	America/Mexico_City	America/Miquelon	America/Moncton	America/Monterrey	America/Montevideo	America/Montreal	America/Montserrat	America/Nassau	America/New_York	America/Nipigon	America/Nome	America/Noronha	America/North_Dakota/Beulah	America/North_Dakota/Center	America/North_Dakota/New_Salem	America/Nuuk	America/Ojinaga	America/Panama	America/Pangnirtung	America/Paramaribo	America/Phoenix	America/Port-au-Prince	America/Port_of_Spain	America/Porto_Acre	America/Porto_Velho	America/Puerto_Rico	America/Punta_Arenas	America/Rainy_River	America/Rankin_Inlet	America/Recife	America/Regina	America/Resolute	America/Rio_Branco	America/Rosario	America/Santa_Isabel	America/Santarem	America/Santiago	America/Santo_Domingo	America/Sao_Paulo	America/Scoresbysund	America/Shiprock	America/Sitka	America/St_Barthelemy	America/St_Johns	America/St_Kitts	America/St_Lucia	America/St_Thomas	America/St_Vincent	America/Swift_Current	America/Tegucigalpa	America/Thule	America/Thunder_Bay	America/Tijuana	America/Toronto	America/Tortola	America/Vancouver	America/Virgin	America/Whitehorse	America/Winnipeg	America/Yakutat	America/Yellowknife	Antarctica/Casey	Antarctica/Davis	Antarctica/DumontDUrville	Antarctica/Macquarie	Antarctica/Mawson	Antarctica/McMurdo	Antarctica/Palmer	Antarctica/Rothera	Antarctica/South_Pole	Antarctica/Syowa	Antarctica/Troll	Antarctica/Vostok	Arctic/Longyearbyen	Asia/Aden	Asia/Almaty	Asia/Amman	Asia/Anadyr	Asia/Aqtau	Asia/Aqtobe	Asia/Ashgabat	Asia/Ashkhabad	Asia/Atyrau	Asia/Baghdad	Asia/Bahrain	Asia/Baku	Asia/Bangkok	Asia/Barnaul	Asia/Beirut	Asia/Bishkek	Asia/Brunei	Asia/Calcutta	Asia/Chita	Asia/Choibalsan	Asia/Chongqing	Asia/Chungking	Asia/Colombo	Asia/Dacca	Asia/Damascus	Asia/Dhaka	Asia/Dili	Asia/Dubai	Asia/Dushanbe	Asia/Famagusta	Asia/Gaza	Asia/Harbin	Asia/Hebron	Asia/Ho_Chi_Minh	Asia/Hong_Kong	Asia/Hovd	Asia/Irkutsk	Asia/Istanbul	Asia/Jakarta	Asia/Jayapura	Asia/Jerusalem	Asia/Kabul	Asia/Kamchatka	Asia/Karachi	Asia/Kashgar	Asia/Kathmandu	Asia/Katmandu	Asia/Khandyga	Asia/Kolkata	Asia/Krasnoyarsk	Asia/Kuala_Lumpur	Asia/Kuching	Asia/Kuwait	Asia/Macao	Asia/Macau	Asia/Magadan	Asia/Makassar	Asia/Manila	Asia/Muscat	Asia/Nicosia	Asia/Novokuznetsk	Asia/Novosibirsk	Asia/Omsk	Asia/Oral	Asia/Phnom_Penh	Asia/Pontianak	Asia/Pyongyang	Asia/Qatar	Asia/Qostanay	Asia/Qyzylorda	Asia/Rangoon	Asia/Riyadh	Asia/Saigon	Asia/Sakhalin	Asia/Samarkand	Asia/Seoul	Asia/Shanghai	Asia/Singapore	Asia/Srednekolymsk	Asia/Taipei	Asia/Tashkent	Asia/Tbilisi	Asia/Tehran	Asia/Tel_Aviv	Asia/Thimbu	Asia/Thimphu	Asia/Tokyo	Asia/Tomsk	Asia/Ujung_Pandang	Asia/Ulaanbaatar	Asia/Ulan_Bator	Asia/Urumqi	Asia/Ust-Nera	Asia/Vientiane	Asia/Vladivostok	Asia/Yakutsk	Asia/Yangon	Asia/Yekaterinburg	Asia/Yerevan	Atlantic/Azores	Atlantic/Bermuda	Atlantic/Canary	Atlantic/Cape_Verde	Atlantic/Faeroe	Atlantic/Faroe	Atlantic/Jan_Mayen	Atlantic/Madeira	Atlantic/Reykjavik	Atlantic/South_Georgia	Atlantic/St_Helena	Atlantic/Stanley	Australia/ACT	Australia/Adelaide	Australia/Brisbane	Australia/Broken_Hill	Australia/Canberra	Australia/Currie	Australia/Darwin	Australia/Eucla	Australia/Hobart	Australia/LHI	Australia/Lindeman	Australia/Lord_Howe	Australia/Melbourne	Australia/North	Australia/NSW	Australia/Perth	Australia/Queensland	Australia/South	Australia/Sydney	Australia/Tasmania	Australia/Victoria	Australia/West	Australia/Yancowinna	Brazil/Acre	Brazil/DeNoronha	Brazil/East	Brazil/West	Canada/Atlantic	Canada/Central	Canada/Eastern	Canada/Mountain	Canada/Newfoundland	Canada/Pacific	Canada/Saskatchewan	Canada/Yukon	CET	Chile/Continental	Chile/EasterIsland	CST6CDT	Cuba	EET	Egypt	Eire	EST	EST5EDT	Etc/GMT	Etc/GMT+0	Etc/GMT+1	Etc/GMT+10	Etc/GMT+11	Etc/GMT+12	Etc/GMT+2	Etc/GMT+3	Etc/GMT+4	Etc/GMT+5	Etc/GMT+6	Etc/GMT+7	Etc/GMT+8	Etc/GMT+9	Etc/GMT-0	Etc/GMT-1	Etc/GMT-10	Etc/GMT-11	Etc/GMT-12	Etc/GMT-13	Etc/GMT-14	Etc/GMT-2	Etc/GMT-3	Etc/GMT-4	Etc/GMT-5	Etc/GMT-6	Etc/GMT-7	Etc/GMT-8	Etc/GMT-9	Etc/GMT0	Etc/Greenwich	Etc/UCT	Etc/Universal	Etc/UTC	Etc/Zulu	Europe/Amsterdam	Europe/Andorra	Europe/Astrakhan	Europe/Athens	Europe/Belfast	Europe/Belgrade	Europe/Berlin	Europe/Bratislava	Europe/Brussels	Europe/Bucharest	Europe/Budapest	Europe/Busingen	Europe/Chisinau	Europe/Copenhagen	Europe/Dublin	Europe/Gibraltar	Europe/Guernsey	Europe/Helsinki	Europe/Isle_of_Man	Europe/Istanbul	Europe/Jersey	Europe/Kaliningrad	Europe/Kiev	Europe/Kirov	Europe/Kyiv	Europe/Lisbon	Europe/Ljubljana	Europe/London	Europe/Luxembourg	Europe/Madrid	Europe/Malta	Europe/Mariehamn	Europe/Minsk	Europe/Monaco	Europe/Moscow	Europe/Nicosia	Europe/Oslo	Europe/Paris	Europe/Podgorica	Europe/Prague	Europe/Riga	Europe/Rome	Europe/Samara	Europe/San_Marino	Europe/Sarajevo	Europe/Saratov	Europe/Simferopol	Europe/Skopje	Europe/Sofia	Europe/Stockholm	Europe/Tallinn	Europe/Tirane	Europe/Tiraspol	Europe/Ulyanovsk	Europe/Uzhgorod	Europe/Vaduz	Europe/Vatican	Europe/Vienna	Europe/Vilnius	Europe/Volgograd	Europe/Warsaw	Europe/Zagreb	Europe/Zaporozhye	Europe/Zurich	Factory	GB	GB-Eire	GMT	GMT+0	GMT-0	GMT0	Greenwich	Hongkong	HST	Iceland	Indian/Antananarivo	Indian/Chagos	Indian/Christmas	Indian/Cocos	Indian/Comoro	Indian/Kerguelen	Indian/Mahe	Indian/Maldives	Indian/Mauritius	Indian/Mayotte	Indian/Reunion	Iran	Israel	Jamaica	Japan	Kwajalein	Libya	MET	Mexico/BajaNorte	Mexico/BajaSur	Mexico/General	MST	MST7MDT	Navajo	NZ	NZ-CHAT	Pacific/Apia	Pacific/Auckland	Pacific/Bougainville	Pacific/Chatham	Pacific/Chuuk	Pacific/Easter	Pacific/Efate	Pacific/Enderbury	Pacific/Fakaofo	Pacific/Fiji	Pacific/Funafuti	Pacific/Galapagos	Pacific/Gambier	Pacific/Guadalcanal	Pacific/Guam	Pacific/Honolulu	Pacific/Johnston	Pacific/Kanton	Pacific/Kiritimati	Pacific/Kosrae	Pacific/Kwajalein	Pacific/Majuro	Pacific/Marquesas	Pacific/Midway	Pacific/Nauru	Pacific/Niue	Pacific/Norfolk	Pacific/Noumea	Pacific/Pago_Pago	Pacific/Palau	Pacific/Pitcairn	Pacific/Pohnpei	Pacific/Ponape	Pacific/Port_Moresby	Pacific/Rarotonga	Pacific/Saipan	Pacific/Samoa	Pacific/Tahiti	Pacific/Tarawa	Pacific/Tongatapu	Pacific/Truk	Pacific/Wake	Pacific/Wallis	Pacific/Yap	Poland	Portugal	PRC	PST8PDT	ROC	ROK	Singapore	Turkey	UCT	Universal	US/Alaska	US/Aleutian	US/Arizona	US/Central	US/East-Indiana	US/Eastern	US/Hawaii	US/Indiana-Starke	US/Michigan	US/Mountain	US/Pacific	US/Samoa	UTC	W-SU	WET	Zulu
+warns	date.timezone		0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off
+setting	pcre.backtrack_limit	pcre	ALL	quantity	1000000	listed
+kept	pcre.backtrack_limit		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	pcre.backtrack_limit	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	pcre.jit	pcre	ALL	boolean	1	any
+setting	pcre.recursion_limit	pcre	ALL	quantity	100000	listed
+kept	pcre.recursion_limit		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	pcre.recursion_limit	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	assert.active	standard	ALL	boolean	1	listed
+kept	assert.active	1	2	-1	-2	-5	12Q	1.5	99999999999999999999	100	1K	1g	On
+warns	assert.active		0	abc	0x10	0x7FFEBFFF	Off
+setting	assert.bail	standard	ALL	boolean	0	listed
+kept	assert.bail		0	abc	0x10	0x7FFEBFFF	Off
+warns	assert.bail	1	2	-1	-2	-5	12Q	1.5	99999999999999999999	100	1K	1g	On
+setting	assert.callback	standard	ALL	text	\N	listed
+kept	assert.callback	
+warns	assert.callback	0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off
+setting	assert.exception	standard	ALL	boolean	1	listed
+kept	assert.exception	1	2	-1	-2	-5	12Q	1.5	99999999999999999999	100	1K	1g	On
+warns	assert.exception		0	abc	0x10	0x7FFEBFFF	Off
+setting	assert.warning	standard	ALL	boolean	1	listed
+kept	assert.warning	1	2	-1	-2	-5	12Q	1.5	99999999999999999999	100	1K	1g	On
+warns	assert.warning		0	abc	0x10	0x7FFEBFFF	Off
+setting	auto_detect_line_endings	standard	ALL	boolean	0	listed
+kept	auto_detect_line_endings		0	abc	0x10	0x7FFEBFFF	Off
+warns	auto_detect_line_endings	1	2	-1	-2	-5	12Q	1.5	99999999999999999999	100	1K	1g	On
+setting	default_socket_timeout	standard	ALL	quantity	60	listed
+kept	default_socket_timeout		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	default_socket_timeout	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	from	standard	ALL	text	\N	any
+setting	session.trans_sid_hosts	standard	ALL	list		listed
+kept	session.trans_sid_hosts	
+warns	session.trans_sid_hosts	0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off
+setting	session.trans_sid_tags	standard	ALL	list	a=href,area=href,frame=src,form=	listed
+kept	session.trans_sid_tags	a=href,area=href,frame=src,form=
+warns	session.trans_sid_tags		0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off
+setting	unserialize_max_depth	standard	ALL	quantity	4096	listed
+kept	unserialize_max_depth		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	unserialize_max_depth	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	url_rewriter.hosts	standard	ALL	list		any
+setting	url_rewriter.tags	standard	ALL	list	form=	any
+setting	user_agent	standard	ALL	text	\N	any
+setting	opcache.blacklist_filename	Zend OPcache	SYSTEM	text		any
+setting	opcache.dups_fix	Zend OPcache	ALL	boolean	0	any
+setting	opcache.enable	Zend OPcache	ALL	boolean	1	any
+setting	opcache.enable_cli	Zend OPcache	SYSTEM	boolean	0	any
+setting	opcache.enable_file_override	Zend OPcache	SYSTEM	boolean	0	any
+setting	opcache.error_log	Zend OPcache	SYSTEM	text		any
+setting	opcache.file_cache	Zend OPcache	SYSTEM	text	\N	any
+setting	opcache.file_cache_consistency_checks	Zend OPcache	SYSTEM	boolean	1	any
+setting	opcache.file_cache_only	Zend OPcache	SYSTEM	boolean	0	any
+setting	opcache.file_cache_read_only	Zend OPcache	SYSTEM	boolean	0	any
+setting	opcache.file_update_protection	Zend OPcache	ALL	quantity	2	listed
+kept	opcache.file_update_protection		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	opcache.file_update_protection	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	opcache.force_restart_timeout	Zend OPcache	SYSTEM	quantity	180	listed
+kept	opcache.force_restart_timeout		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	opcache.force_restart_timeout	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	opcache.huge_code_pages	Zend OPcache	SYSTEM	boolean	0	any
+setting	opcache.interned_strings_buffer	Zend OPcache	SYSTEM	quantity	8	listed
+kept	opcache.interned_strings_buffer		0	1	2	0x10	100	1K	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	4K	8K
+default	opcache.interned_strings_buffer	-1	-2	-5	1g	0x7FFEBFFF	65536	100000	1000000	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	opcache.interned_strings_buffer	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	opcache.jit	Zend OPcache	ALL	text	disable	listed
+kept	opcache.jit		0	1	2	On	Off	disable	on	off	tracing	function	1255	1205
+warns	opcache.jit	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF
+setting	opcache.jit_bisect_limit	Zend OPcache	ALL	quantity	0	listed
+kept	opcache.jit_bisect_limit		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	opcache.jit_bisect_limit	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	opcache.jit_blacklist_root_trace	Zend OPcache	ALL	quantity	16	listed
+kept	opcache.jit_blacklist_root_trace		0	1	2	0x10	100	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200
+warns	opcache.jit_blacklist_root_trace	-1	-2	-5	abc	12Q	1.5	99999999999999999999	1K	1g	0x7FFEBFFF	On	Off	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G	0.5	1.0	0.005	90.833333
+setting	opcache.jit_blacklist_side_trace	Zend OPcache	ALL	quantity	8	listed
+kept	opcache.jit_blacklist_side_trace		0	1	2	0x10	100	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200
+warns	opcache.jit_blacklist_side_trace	-1	-2	-5	abc	12Q	1.5	99999999999999999999	1K	1g	0x7FFEBFFF	On	Off	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G	0.5	1.0	0.005	90.833333
+setting	opcache.jit_buffer_size	Zend OPcache	SYSTEM	quantity	64M	listed
+kept	opcache.jit_buffer_size		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	opcache.jit_buffer_size	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	opcache.jit_debug	Zend OPcache	ALL	quantity	0	listed
+kept	opcache.jit_debug		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	opcache.jit_debug	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	opcache.jit_hot_func	Zend OPcache	SYSTEM	quantity	127	listed
+kept	opcache.jit_hot_func		0	1	2	0x10	100	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200
+warns	opcache.jit_hot_func	-1	-2	-5	abc	12Q	1.5	99999999999999999999	1K	1g	0x7FFEBFFF	On	Off	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G	0.5	1.0	0.005	90.833333
+setting	opcache.jit_hot_loop	Zend OPcache	SYSTEM	quantity	61	listed
+kept	opcache.jit_hot_loop		0	1	2	0x10	100	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200
+warns	opcache.jit_hot_loop	-1	-2	-5	abc	12Q	1.5	99999999999999999999	1K	1g	0x7FFEBFFF	On	Off	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G	0.5	1.0	0.005	90.833333
+setting	opcache.jit_hot_return	Zend OPcache	SYSTEM	quantity	8	listed
+kept	opcache.jit_hot_return		0	1	2	0x10	100	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200
+warns	opcache.jit_hot_return	-1	-2	-5	abc	12Q	1.5	99999999999999999999	1K	1g	0x7FFEBFFF	On	Off	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G	0.5	1.0	0.005	90.833333
+setting	opcache.jit_hot_side_exit	Zend OPcache	ALL	quantity	8	listed
+kept	opcache.jit_hot_side_exit		0	1	2	0x10	100	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200
+warns	opcache.jit_hot_side_exit	-1	-2	-5	abc	12Q	1.5	99999999999999999999	1K	1g	0x7FFEBFFF	On	Off	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G	0.5	1.0	0.005	90.833333
+setting	opcache.jit_max_exit_counters	Zend OPcache	SYSTEM	quantity	8192	listed
+kept	opcache.jit_max_exit_counters		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	opcache.jit_max_exit_counters	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	opcache.jit_max_loop_unrolls	Zend OPcache	ALL	quantity	8	listed
+kept	opcache.jit_max_loop_unrolls	1	2	3	4	5	6	7	8	9
+warns	opcache.jit_max_loop_unrolls		0	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G	0.5	1.0	0.005	90.833333
+setting	opcache.jit_max_polymorphic_calls	Zend OPcache	ALL	quantity	2	listed
+kept	opcache.jit_max_polymorphic_calls		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	opcache.jit_max_polymorphic_calls	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	opcache.jit_max_recursive_calls	Zend OPcache	ALL	quantity	2	listed
+kept	opcache.jit_max_recursive_calls	1	2	3	4	5	6	7	8	9
+warns	opcache.jit_max_recursive_calls		0	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G	0.5	1.0	0.005	90.833333
+setting	opcache.jit_max_recursive_returns	Zend OPcache	ALL	quantity	2	listed
+kept	opcache.jit_max_recursive_returns		0	1	2	3
+warns	opcache.jit_max_recursive_returns	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G	0.5	1.0	0.005	90.833333
+setting	opcache.jit_max_root_traces	Zend OPcache	SYSTEM	quantity	1024	listed
+kept	opcache.jit_max_root_traces		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	opcache.jit_max_root_traces	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	opcache.jit_max_side_traces	Zend OPcache	SYSTEM	quantity	128	listed
+kept	opcache.jit_max_side_traces		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	opcache.jit_max_side_traces	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	opcache.jit_max_trace_length	Zend OPcache	ALL	quantity	1024	listed
+kept	opcache.jit_max_trace_length	0x10	100	1K	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024
+warns	opcache.jit_max_trace_length		0	1	2	-1	-2	-5	abc	12Q	1.5	99999999999999999999	1g	0x7FFEBFFF	On	Off	3	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G	0.5	1.0	0.005	90.833333
+setting	opcache.jit_prof_threshold	Zend OPcache	ALL	float	0.005	any
+setting	opcache.lockfile_path	Zend OPcache	SYSTEM	text	/tmp	any
+setting	opcache.log_verbosity_level	Zend OPcache	SYSTEM	quantity	1	listed
+kept	opcache.log_verbosity_level		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	opcache.log_verbosity_level	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	opcache.max_accelerated_files	Zend OPcache	SYSTEM	integer	10000	listed
+kept	opcache.max_accelerated_files	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	512K	256M	512M	1024M
+default	opcache.max_accelerated_files		0	1	2	-1	-2	-5	abc	12Q	1.5	0x10	99999999999999999999	100	1K	1g	0x7FFEBFFF	On	Off	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	4K	8K	64K	128K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	2G	0.5	1.0	0.005	90.833333
+setting	opcache.max_file_size	Zend OPcache	SYSTEM	quantity	0	listed
+kept	opcache.max_file_size		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	opcache.max_file_size	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	opcache.max_wasted_percentage	Zend OPcache	SYSTEM	integer	5	listed
+kept	opcache.max_wasted_percentage	1	2	12Q	1.5	1K	1g	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	4K	8K	1M	2M	4M	8M	16M	20M	32M	50M	2G	1.0
+default	opcache.max_wasted_percentage		0	-1	-2	-5	abc	0x10	99999999999999999999	100	0x7FFEBFFF	On	Off	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	64K	128K	512K	64M	100M	128M	256M	512M	1024M	0.5	0.005	90.833333
+setting	opcache.memory_consumption	Zend OPcache	SYSTEM	integer	128	listed
+kept	opcache.memory_consumption	12Q	100	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	8K	64K	128K	512K	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	90.833333
+default	opcache.memory_consumption		0	1	2	-1	-2	-5	abc	1.5	0x10	99999999999999999999	1K	1g	0x7FFEBFFF	On	Off	3	4	5	6	7	4K	1M	2M	4M	2G	0.5	1.0	0.005
+setting	opcache.opt_debug_level	Zend OPcache	SYSTEM	quantity	0	listed
+kept	opcache.opt_debug_level		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	opcache.opt_debug_level	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	opcache.optimization_level	Zend OPcache	SYSTEM	quantity	0x7FFEBFFF	listed
+kept	opcache.optimization_level		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	opcache.optimization_level	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	opcache.preferred_memory_model	Zend OPcache	SYSTEM	text		any
+setting	opcache.preload	Zend OPcache	SYSTEM	text		any
+setting	opcache.preload_user	Zend OPcache	SYSTEM	text		any
+setting	opcache.protect_memory	Zend OPcache	SYSTEM	boolean	0	any
+setting	opcache.record_warnings	Zend OPcache	SYSTEM	boolean	0	any
+setting	opcache.restrict_api	Zend OPcache	SYSTEM	text		any
+setting	opcache.revalidate_freq	Zend OPcache	ALL	quantity	2	listed
+kept	opcache.revalidate_freq		0	1	2	-1	-2	-5	0x10	100	1K	1g	0x7FFEBFFF	3	4	5	6	7	8	9	10	11	12	13	14	15	16	17	18	19	20	24	25	30	32	40	45	50	60	64	99	90	120	128	180	200	256	300	500	512	1000	1024	2000	2048	4096	8192	10000	16384	22527	30711	30719	32767	65536	100000	1000000	4K	8K	64K	128K	512K	1M	2M	4M	8M	16M	20M	32M	50M	64M	100M	128M	256M	512M	1024M	2G
+warns	opcache.revalidate_freq	abc	12Q	1.5	99999999999999999999	On	Off	0.5	1.0	0.005	90.833333
+setting	opcache.revalidate_path	Zend OPcache	ALL	boolean	0	any
+setting	opcache.save_comments	Zend OPcache	SYSTEM	boolean	1	any
+setting	opcache.use_cwd	Zend OPcache	SYSTEM	boolean	1	any
+setting	opcache.validate_permission	Zend OPcache	SYSTEM	boolean	0	any
+setting	opcache.validate_root	Zend OPcache	SYSTEM	boolean	0	any
+setting	opcache.validate_timestamps	Zend OPcache	ALL	boolean	1	any
+constant	E_ERROR	1	has
+constant	E_WARNING	2	has
+constant	E_PARSE	4	has
+constant	E_NOTICE	8	has
+constant	E_CORE_ERROR	16	has
+constant	E_CORE_WARNING	32	has
+constant	E_COMPILE_ERROR	64	has
+constant	E_COMPILE_WARNING	128	has
+constant	E_USER_ERROR	256	has
+constant	E_USER_WARNING	512	has
+constant	E_USER_NOTICE	1024	has
+constant	E_STRICT	2048	lacks
+constant	E_RECOVERABLE_ERROR	4096	has
+constant	E_DEPRECATED	8192	has
+constant	E_USER_DEPRECATED	16384	has
+constant	E_ALL	30719	has
+constant	DEBUG_BACKTRACE_PROVIDE_OBJECT	1	lacks
+constant	DEBUG_BACKTRACE_IGNORE_ARGS	2	lacks
+constant	ZEND_THREAD_SAFE		lacks
+constant	ZEND_DEBUG_BUILD		lacks
+constant	ZEND_VM_KIND	ZEND_VM_KIND_HYBRID	lacks
+constant	TRUE	1	has
+constant	FALSE		has
+constant	NULL		has
+constant	PHP_VERSION	8.5.13	lacks
+constant	PHP_MAJOR_VERSION	8	lacks
+constant	PHP_MINOR_VERSION	5	lacks
+constant	PHP_RELEASE_VERSION	13	lacks
+constant	PHP_EXTRA_VERSION		lacks
+constant	PHP_VERSION_ID	80513	lacks
+constant	PHP_BUILD_DATE	Nov 24 2026 04:20:21	lacks
+constant	PHP_BUILD_PROVIDER	https://github.com/docker-library/php	lacks
+constant	PHP_ZTS		lacks
+constant	PHP_DEBUG		lacks
+constant	PHP_OS	Linux	lacks
+constant	PHP_OS_FAMILY	Linux	lacks
+constant	DEFAULT_INCLUDE_PATH	.:/usr/local/lib/php	lacks
+constant	PEAR_INSTALL_DIR	/usr/local/lib/php	lacks
+constant	PEAR_EXTENSION_DIR	/usr/local/lib/php/extensions/no-debug-non-zts-20250925	lacks
+constant	PHP_EXTENSION_DIR	/usr/local/lib/php/extensions/no-debug-non-zts-20250925	lacks
+constant	PHP_PREFIX	/usr/local	lacks
+constant	PHP_BINDIR	/usr/local/bin	lacks
+constant	PHP_SBINDIR	/usr/local/sbin	lacks
+constant	PHP_MANDIR	/usr/local/php/man	lacks
+constant	PHP_LIBDIR	/usr/local/lib/php	lacks
+constant	PHP_DATADIR	/usr/local/share/php	lacks
+constant	PHP_SYSCONFDIR	/usr/local/etc	lacks
+constant	PHP_LOCALSTATEDIR	/usr/local/var	lacks
+constant	PHP_CONFIG_FILE_PATH	/usr/local/etc/php	lacks
+constant	PHP_CONFIG_FILE_SCAN_DIR	/usr/local/etc/php/conf.d	lacks
+constant	PHP_SHLIB_SUFFIX	so	lacks
+constant	PHP_EOL	\n	has
+constant	PHP_MAXPATHLEN	4096	lacks
+constant	PHP_INT_MAX	9223372036854775807	has
+constant	PHP_INT_MIN	-9223372036854775808	has
+constant	PHP_INT_SIZE	8	has
+constant	PHP_FD_SETSIZE	1024	lacks
+constant	PHP_FLOAT_DIG	15	has
+constant	PHP_FLOAT_EPSILON	2.0E-16	has
+constant	PHP_FLOAT_MAX	2.0E+308	has
+constant	PHP_FLOAT_MIN	2.0E-308	has
+constant	PHP_OUTPUT_HANDLER_START	1	lacks
+constant	PHP_OUTPUT_HANDLER_WRITE	0	lacks
+constant	PHP_OUTPUT_HANDLER_FLUSH	4	lacks
+constant	PHP_OUTPUT_HANDLER_CLEAN	2	lacks
+constant	PHP_OUTPUT_HANDLER_FINAL	8	lacks
+constant	PHP_OUTPUT_HANDLER_CONT	0	lacks
+constant	PHP_OUTPUT_HANDLER_END	8	lacks
+constant	PHP_OUTPUT_HANDLER_CLEANABLE	16	lacks
+constant	PHP_OUTPUT_HANDLER_FLUSHABLE	32	lacks
+constant	PHP_OUTPUT_HANDLER_REMOVABLE	64	lacks
+constant	PHP_OUTPUT_HANDLER_STDFLAGS	112	lacks
+constant	PHP_OUTPUT_HANDLER_STARTED	4096	lacks
+constant	PHP_OUTPUT_HANDLER_DISABLED	8192	lacks
+constant	PHP_OUTPUT_HANDLER_PROCESSED	16384	lacks
+constant	UPLOAD_ERR_OK	0	lacks
+constant	UPLOAD_ERR_INI_SIZE	1	lacks
+constant	UPLOAD_ERR_FORM_SIZE	2	lacks
+constant	UPLOAD_ERR_PARTIAL	3	lacks
+constant	UPLOAD_ERR_NO_FILE	4	lacks
+constant	UPLOAD_ERR_NO_TMP_DIR	6	lacks
+constant	UPLOAD_ERR_CANT_WRITE	7	lacks
+constant	UPLOAD_ERR_EXTENSION	8	lacks
+constant	PHP_SAPI	cli	lacks
+constant	PHP_BINARY	/usr/local/bin/php	lacks

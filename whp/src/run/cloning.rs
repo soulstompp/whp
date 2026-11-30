@@ -32,11 +32,28 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     pub(super) fn clone_op(&mut self, with: bool, line: u32) -> Result<(), Refusal> {
         let props = with.then(|| self.pop());
         let v = self.pop();
+        // A closure's copy takes what it took and its statics as they stand.
+        if let Value::Object(o) = v
+            && self.blocks.closure(o).is_some()
+        {
+            if let Some(p) = props {
+                self.blocks.release_temp(p);
+                self.blocks.release_temp(v);
+                return Err(Refusal::at("clone() of a closure given properties to set", line));
+            }
+            let copy = self.closure_copy(o, None, line)?;
+            self.blocks.release_temp(v);
+            self.stack.push(Value::Object(copy));
+            return Ok(());
+        }
         let thrown = match (v, props) {
-            // An enum's case, and an object of a plugin's class, whose Rust state PHP cannot copy.
+            // An enum's case, and an object of a plugin's class, whose Rust state PHP cannot copy
+            // but where the class is one of the base's that clones.
             (Value::Object(o), _)
                 if self.blocks.class_of(o).kin.kind == ClassKind::Enum
-                    || self.plugin_class(self.blocks.class_of(o)) =>
+                    || (self.plugin_class(self.blocks.class_of(o))
+                        && !self.plugin_clones(self.blocks.class_of(o)))
+                    || self.blocks.generator(o).is_some() =>
             {
                 let mut m = b"Trying to clone an uncloneable object of class ".to_vec();
                 m.extend_from_slice(&self.blocks.class_of(o).name);
@@ -78,8 +95,23 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 return Err(r);
             }
         }
-        let d = self.blocks.depth();
+        // The state of an object of a class of the base's that clones is copied with it, or
+        // what the class throws there is thrown.
+        let state = match self.plugin_copy(o, line) {
+            Ok(s) => s,
+            Err(r) => {
+                self.blocks.release_temp(v);
+                if let Some(p) = props {
+                    self.blocks.release_temp(p);
+                }
+                return Err(r);
+            }
+        };
+        let d = self.blocks.current_block();
         let copy = self.blocks.clone_object(o, d);
+        if let Some(s) = state {
+            self.blocks.set_state(copy, s);
+        }
         self.blocks.release_temp(v);
         self.stack.push(Value::Object(copy));
         if let Some(p) = props {

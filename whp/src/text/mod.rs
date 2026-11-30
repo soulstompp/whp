@@ -28,7 +28,8 @@ pub(crate) mod version;
 #[cfg(test)]
 mod census;
 
-use crate::value::STRING_LIMIT;
+/// The longest string whp holds.
+pub(crate) const MOST: usize = u32::MAX as usize;
 
 pub(crate) const ARGUMENT_COUNT_ERROR: &[u8] = b"ArgumentCountError";
 pub(crate) const VALUE_ERROR: &[u8] = b"ValueError";
@@ -78,7 +79,8 @@ pub(crate) enum Arg<'a> {
     Null,
     Bool(bool),
     Int(i64),
-    Float(f64),
+    /// A float, and the `precision` it is written as text at.
+    Float(f64, i64),
     Str(&'a [u8]),
     Array { empty: bool },
     /// An object the caller has not turned into a string or a number: whether its class has
@@ -93,13 +95,13 @@ impl Arg<'_> {
             Arg::Null | Arg::Bool(false) => {}
             Arg::Bool(true) => out.push(b'1'),
             Arg::Int(n) => out.extend_from_slice(n.to_string().as_bytes()),
-            Arg::Float(x) if x.is_nan() => {
+            Arg::Float(x, _) if x.is_nan() => {
                 return Err(Failed::warning(
                     "unexpected NAN value was coerced to string",
                     false,
                 ));
             }
-            Arg::Float(x) => crate::print::echo(x, out),
+            Arg::Float(x, precision) => crate::print::at_precision(x, precision, out),
             Arg::Str(s) => out.extend_from_slice(s),
             Arg::Array { .. } => return Err(Failed::warning("Array to string conversion", false)),
             Arg::Object { stringable: true } => {
@@ -120,7 +122,7 @@ impl Arg<'_> {
             Arg::Null | Arg::Bool(false) => 0,
             Arg::Bool(true) => 1,
             Arg::Int(n) => n,
-            Arg::Float(x) => float_to_int(x)?,
+            Arg::Float(x, _) => float_to_int(x)?,
             Arg::Str(s) => match leading(s) {
                 None => 0,
                 Some(Number::Int(n)) => n,
@@ -138,7 +140,7 @@ impl Arg<'_> {
             Arg::Null | Arg::Bool(false) => 0.0,
             Arg::Bool(true) => 1.0,
             Arg::Int(n) => n as f64,
-            Arg::Float(x) => x,
+            Arg::Float(x, _) => x,
             Arg::Str(s) => match leading(s) {
                 None => 0.0,
                 Some(Number::Int(0)) if s.trim_ascii_start().starts_with(b"-") => -0.0,
@@ -221,11 +223,11 @@ fn leading(s: &[u8]) -> Option<Number> {
     }
 }
 
-/// Whether a string of `len` bytes is past whp's ceiling.
-fn too_long(len: usize) -> Result<(), Failed> {
-    if len >= STRING_LIMIT {
+/// Whether a string of `len` bytes is past `room`, the most the request's memory leaves one.
+fn too_long(len: usize, room: usize) -> Result<(), Failed> {
+    if len > room {
         return Err(Failed::Refused(format!(
-            "a string of {STRING_LIMIT} bytes or more"
+            "a string of {len} bytes, past the {room} bytes the request's memory_limit leaves one"
         )));
     }
     Ok(())

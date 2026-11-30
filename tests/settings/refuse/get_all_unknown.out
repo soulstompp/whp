@@ -1,0 +1,4 @@
+before
+
+Warning: ini_get_all(): Extension "nope" cannot be found in @@WHP_CORPUS@@/get_all_unknown.php on line 3
+bool(false)

@@ -72,12 +72,13 @@ fn audited(store: &Files, page: &Path, dir: &Path) {
     let mut out = Vec::new();
     loop {
         match request.resume(&mut out) {
-            Ok(Step::Wait(Wait::Page { path, from_dir, cwd })) => match store.load(&path, &from_dir, &cwd) {
+            Ok(Step::Wait(Wait::Page { path, from_dir, cwd, .. })) => match store.load(&path, &from_dir, &cwd) {
                 Ok(p) => request.loaded(p),
                 Err(_) => return,
             },
             Ok(Step::Wait(Wait::Sleep(_))) => {}
             Ok(Step::Wait(Wait::Later(_))) => panic!("no plugin is compiled in"),
+            Ok(Step::Wait(Wait::Append { .. })) => panic!("no page logs to a file"),
             Ok(Step::Done(_)) | Err(_) => return,
         }
     }

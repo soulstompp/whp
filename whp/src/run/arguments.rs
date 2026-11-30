@@ -21,6 +21,8 @@ fn builtin(callee: Callee) -> bool {
             | Callee::Define
             | Callee::FunctionExists
             | Callee::Extensions(_)
+            | Callee::Settings(_)
+            | Callee::Errors(_)
             | Callee::Iterate(_)
             | Callee::Collect
             | Callee::Waits
@@ -71,7 +73,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Some(Bound::Taken { converted, .. }) => {
                 // Each argument converted goes to the built-in as its parameter takes it; one
                 // taken by reference is checked, never converted.
-                let home = self.blocks.depth();
+                let home = self.blocks.current_block();
                 for (n, d) in converted {
                     if cells.iter().any(|&(i, _)| i as usize == n) {
                         continue;
@@ -132,7 +134,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     pub(super) fn not_by_reference(&self, n: u32) -> Option<Vec<u8>> {
         let n = self.at_of(n)?;
         let (shown, param) = match self.pending.last()?.callee {
-            Callee::Own(page, func) | Callee::Method(page, func) | Callee::Static { page, func, .. } => {
+            Callee::Own(page, func)
+            | Callee::Method(page, func)
+            | Callee::Static { page, func, .. }
+            | Callee::Closure(page, func, _) => {
                 let last = func.params.last().filter(|_| func.variadic);
                 let &p = func.params.get(n as usize).or(last)?;
                 (func.shown(), String::from_utf8_lossy(&page.names[p as usize]).into_owned())

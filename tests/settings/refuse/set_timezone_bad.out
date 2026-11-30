@@ -1,0 +1,4 @@
+before
+
+Warning: ini_set(): Invalid date.timezone value 'Nowhere/X', using 'UTC' instead in @@WHP_CORPUS@@/set_timezone_bad.php on line 3
+UTC

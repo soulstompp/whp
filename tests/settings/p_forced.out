@@ -1,0 +1,9 @@
+loaded: false
+scanned: false
+display_errors: ini_get='1' cfg='1'
+html_errors: ini_get='0' cfg='0'
+implicit_flush: ini_get='1' cfg='1'
+max_execution_time: ini_get='0' cfg='0'
+register_argc_argv: ini_get='0' cfg=false
+output_buffering: ini_get='0' cfg='0'
+max_input_time: ini_get='-1' cfg='-1'

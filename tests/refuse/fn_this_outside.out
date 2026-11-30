@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught Error: Using $this when not in object context in @@WHP_CORPUS@@/fn_this_outside.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/fn_this_outside.php(1): {closure:@@WHP_CORPUS@@/fn_this_outside.php:1}()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/fn_this_outside.php on line 1

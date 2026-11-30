@@ -1,0 +1,7 @@
+first
+Warning: Undefined variable $u1 in @@WHP_CORPUS@@/form_inline.php on line 1
+second
+
+Warning: Undefined variable $u2 in @@WHP_CORPUS@@/form_inline.php on line 2
+third
+end

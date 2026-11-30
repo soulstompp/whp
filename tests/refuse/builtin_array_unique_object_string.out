@@ -1,0 +1,6 @@
+
+Fatal error: Uncaught Error: Object of class stdClass could not be converted to string in @@WHP_CORPUS@@/builtin_array_unique_object_string.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_array_unique_object_string.php(2): array_unique(Array)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/builtin_array_unique_object_string.php on line 2

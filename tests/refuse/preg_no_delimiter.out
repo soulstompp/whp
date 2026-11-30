@@ -1,0 +1,4 @@
+["a","c"]
+
+Warning: preg_split(): Delimiter must not be alphanumeric, backslash, or NUL byte in @@WHP_CORPUS@@/preg_no_delimiter.php on line 3
+bool(false)

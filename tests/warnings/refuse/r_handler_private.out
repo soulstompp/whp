@@ -1,0 +1,7 @@
+NULL
+hidden Undefined variable $u1
+
+Fatal error: Uncaught Error: Invalid callback C::hidden, cannot access private method C::hidden() in @@WHP_CORPUS@@/r_handler_private.php:12
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/r_handler_private.php on line 12

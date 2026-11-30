@@ -26,14 +26,17 @@ pub(super) struct Asker<'a> {
     /// The class `static` names, and the class whose method runs.
     called: Option<&'static Class>,
     scope: Option<&'static Class>,
+    /// The process's settings, whose `disable_functions` takes functions away.
+    process: &'static crate::ini::Process,
 }
 
 /// What the type table asks of the machine whose classes, functions and frames these are, in its
-/// innermost call.
+/// innermost call, in a process with `process`'s settings.
 pub(super) fn asker<'a>(
     classes: &'a HashMap<&'static [u8], (&'static Class, u32, &'static Page)>,
     functions: &'a HashMap<&'static [u8], (&'static Page, &'static Function)>,
     frames: &'a [Frame],
+    process: &'static crate::ini::Process,
 ) -> Asker<'a> {
     let f = frames.last();
     Asker {
@@ -41,14 +44,16 @@ pub(super) fn asker<'a>(
         functions,
         called: f.and_then(|f| f.called),
         scope: f.and_then(|f| f.class),
+        process,
     }
 }
 
 impl<S: Store + ?Sized> Machine<'_, S> {
     /// `v` as type `t` takes it, from code in strict mode where `strict`, a string it makes made
     /// in block `home`.
-    pub(super) fn take(&mut self, t: &Declared, v: Value, strict: bool, home: usize) -> Fit {
-        let ask = asker(&self.classes, &self.functions, &self.frames);
+    pub(super) fn take(&mut self, t: &Declared, v: Value, strict: bool, home: Home) -> Fit {
+        let process = self.process_settings();
+        let ask = asker(&self.classes, &self.functions, &self.frames, process);
         let other = |b: &Blocks, t: &Declared, v: Value| ask.other(b, t, v);
         types::convert(&mut self.blocks, t, v, strict, home, &other)
     }
@@ -56,7 +61,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// What the type table asks of the machine for type `t`, of a value its kinds alone do not
     /// decide.
     pub(super) fn other(&self, b: &Blocks, t: &Declared, v: Value) -> Other {
-        asker(&self.classes, &self.functions, &self.frames).other(b, t, v)
+        let process = self.process_settings();
+        asker(&self.classes, &self.functions, &self.frames, process).other(b, t, v)
     }
 
     /// Converts the first `argc` arguments of the call of `func` just entered, bound in the
@@ -68,7 +74,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         &mut self,
         page: &'static Page,
         func: &'static Function,
-        (scope, argc): (usize, usize),
+        (scope, argc): (Home, usize),
         strict: bool,
         from: (&'static [u8], u32),
         gaps: &[u32],
@@ -97,7 +103,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         &mut self,
         page: &'static Page,
         func: &'static Function,
-        (scope, argc): (usize, usize),
+        (scope, argc): (Home, usize),
         strict: bool,
         (from, called): (&'static [u8], u32),
     ) -> Result<bool, Refusal> {
@@ -136,14 +142,14 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         Ok(false)
     }
 
-    /// Converts parameter `n` of the call of `func` running in the block at `scope` to its
-    /// declared type, in strict mode where `strict`. Gives back whether it took its value; where
-    /// it does not, PHP's TypeError is thrown at the parameter, naming the call made from `from`.
+    /// Converts parameter `n` of the call of `func` running in block `scope` to its declared
+    /// type, in strict mode where `strict`. Gives back whether it took its value; where it does
+    /// not, PHP's TypeError is thrown at the parameter, naming the call made from `from`.
     fn typed_param(
         &mut self,
         page: &'static Page,
         func: &'static Function,
-        scope: usize,
+        scope: Home,
         n: usize,
         strict: bool,
         (from, called): (&'static [u8], u32),
@@ -183,7 +189,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// past one that does not take its argument. Gives back whether it was one.
     pub(super) fn own_text_typed(&mut self, argc: usize, line: u32) -> Result<bool, Refusal> {
         let func = match self.pending.last().map(|p| &p.callee) {
-            Some(Callee::Own(_, f) | Callee::Method(_, f) | Callee::Static { func: f, .. }) => *f,
+            Some(
+                Callee::Own(_, f)
+                | Callee::Method(_, f)
+                | Callee::Static { func: f, .. }
+                | Callee::Closure(_, f, _),
+            ) => *f,
             _ => return Ok(false),
         };
         if self.strict_here() || func.types.iter().all(Option::is_none) {
@@ -343,7 +354,9 @@ impl Asker<'_> {
                 }
                 let name = name.strip_prefix(b"\\").unwrap_or(name);
                 let key = name.to_ascii_lowercase();
-                match self.functions.contains_key(&key[..]) || builtins::php_has(&key) {
+                let builtin =
+                    builtins::php_has(&key) && !self.process.disabled(&key);
+                match self.functions.contains_key(&key[..]) || builtin {
                     true => Other::Yes,
                     false => Other::No,
                 }

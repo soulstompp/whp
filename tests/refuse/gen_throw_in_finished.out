@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Exception: late in @@WHP_CORPUS@@/gen_throw_in_finished.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/gen_throw_in_finished.php on line 1

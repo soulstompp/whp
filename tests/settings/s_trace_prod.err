@@ -1,0 +1,5 @@
+PHP Fatal error:  Uncaught RuntimeException: boom in @@WHP_CORPUS@@/s_trace_prod.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/s_trace_prod.php(10): f()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/s_trace_prod.php on line 2

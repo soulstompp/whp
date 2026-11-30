@@ -1,0 +1,6376 @@
+case	syntax_c1
+loaded	/w/files/syntax/c1.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/c1.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	k1	2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_c2
+loaded	/w/files/syntax/c2.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/c2.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a\xef\xbb\xbfb
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_c3
+loaded	/w/files/syntax/c3.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/c3.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	\xef\xbb\xbfk1	2
+end
+done
+case	syntax_c4
+loaded	/w/files/syntax/c4.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/c4.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE in /w/files/syntax/c4.ini on line 4
+done
+case	syntax_crash1
+err	Segmentation fault (core dumped)
+done
+case	syntax_crash2
+loaded	/w/files/syntax/crash2.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/crash2.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+item	k0	s-0	a
+item	k0	i0	b
+item	k0	i1	c
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_d10
+loaded	/w/files/syntax/d10.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d10.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '^' in /w/files/syntax/d10.ini on line 1
+done
+case	syntax_d11
+loaded	/w/files/syntax/d11.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d11.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '~' in /w/files/syntax/d11.ini on line 1
+done
+case	syntax_d12
+loaded	/w/files/syntax/d12.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d12.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '!' in /w/files/syntax/d12.ini on line 1
+done
+case	syntax_d13
+loaded	/w/files/syntax/d13.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d13.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '(' in /w/files/syntax/d13.ini on line 1
+done
+case	syntax_d14
+loaded	/w/files/syntax/d14.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d14.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected ')' in /w/files/syntax/d14.ini on line 1
+done
+case	syntax_d15
+loaded	/w/files/syntax/d15.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d15.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d15.ini on line 1
+done
+case	syntax_d16
+loaded	/w/files/syntax/d16.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d16.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d16.ini on line 1
+done
+case	syntax_d17
+loaded	/w/files/syntax/d17.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d17.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d17.ini on line 1
+done
+case	syntax_d18
+loaded	/w/files/syntax/d18.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d18.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d18.ini on line 1
+done
+case	syntax_d19
+loaded	/w/files/syntax/d19.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d19.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '=' in /w/files/syntax/d19.ini on line 1
+done
+case	syntax_d1
+loaded	/w/files/syntax/d1.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d1.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_CONSTANT in /w/files/syntax/d1.ini on line 1
+done
+case	syntax_d20
+loaded	/w/files/syntax/d20.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d20.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d20.ini on line 1
+done
+case	syntax_d21
+loaded	/w/files/syntax/d21.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d21.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d21.ini on line 1
+done
+case	syntax_d22
+loaded	/w/files/syntax/d22.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d22.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected BOOL_TRUE in /w/files/syntax/d22.ini on line 1
+done
+case	syntax_d23
+loaded	/w/files/syntax/d23.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d23.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected BOOL_FALSE in /w/files/syntax/d23.ini on line 1
+done
+case	syntax_d24
+loaded	/w/files/syntax/d24.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d24.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected NULL_NULL in /w/files/syntax/d24.ini on line 1
+done
+case	syntax_d25
+loaded	/w/files/syntax/d25.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d25.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected BOOL_FALSE in /w/files/syntax/d25.ini on line 1
+done
+case	syntax_d26
+loaded	/w/files/syntax/d26.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d26.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d26.ini on line 1
+done
+case	syntax_d27
+loaded	/w/files/syntax/d27.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d27.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d27.ini on line 1
+done
+case	syntax_d28
+loaded	/w/files/syntax/d28.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d28.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d28.ini on line 1
+done
+case	syntax_d29
+loaded	/w/files/syntax/d29.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d29.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d29.ini on line 1
+done
+case	syntax_d2
+loaded	/w/files/syntax/d2.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d2.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_NUMBER in /w/files/syntax/d2.ini on line 1
+done
+case	syntax_d30
+loaded	/w/files/syntax/d30.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d30.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d30.ini on line 1
+done
+case	syntax_d31
+loaded	/w/files/syntax/d31.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d31.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d31.ini on line 1
+done
+case	syntax_d32
+loaded	/w/files/syntax/d32.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d32.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d32.ini on line 1
+done
+case	syntax_d33
+loaded	/w/files/syntax/d33.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d33.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d33.ini on line 1
+done
+case	syntax_d34
+loaded	/w/files/syntax/d34.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d34.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d34.ini on line 1
+done
+case	syntax_d35
+loaded	/w/files/syntax/d35.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d35.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d35.ini on line 1
+done
+case	syntax_d36
+loaded	/w/files/syntax/d36.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d36.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d36.ini on line 1
+done
+case	syntax_d37
+loaded	/w/files/syntax/d37.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d37.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d37.ini on line 1
+done
+case	syntax_d38
+loaded	/w/files/syntax/d38.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d38.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d38.ini on line 1
+done
+case	syntax_d39
+loaded	/w/files/syntax/d39.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d39.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d39.ini on line 1
+done
+case	syntax_d3
+loaded	/w/files/syntax/d3.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d3.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_NUMBER in /w/files/syntax/d3.ini on line 1
+done
+case	syntax_d40
+loaded	/w/files/syntax/d40.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d40.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_CONSTANT in /w/files/syntax/d40.ini on line 1
+done
+case	syntax_d41
+loaded	/w/files/syntax/d41.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d41.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_CONSTANT in /w/files/syntax/d41.ini on line 1
+done
+case	syntax_d42
+loaded	/w/files/syntax/d42.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d42.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d42.ini on line 1
+done
+case	syntax_d43
+loaded	/w/files/syntax/d43.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d43.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d43.ini on line 1
+done
+case	syntax_d44
+loaded	/w/files/syntax/d44.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d44.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/d44.ini on line 1
+done
+case	syntax_d4
+loaded	/w/files/syntax/d4.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d4.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_NUMBER in /w/files/syntax/d4.ini on line 1
+done
+case	syntax_d5
+loaded	/w/files/syntax/d5.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d5.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '"' in /w/files/syntax/d5.ini on line 1
+done
+case	syntax_d6
+loaded	/w/files/syntax/d6.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d6.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_RAW in /w/files/syntax/d6.ini on line 1
+done
+case	syntax_d7
+loaded	/w/files/syntax/d7.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d7.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_DOLLAR_CURLY in /w/files/syntax/d7.ini on line 1
+done
+case	syntax_d8
+loaded	/w/files/syntax/d8.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d8.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '|' in /w/files/syntax/d8.ini on line 1
+done
+case	syntax_d9
+loaded	/w/files/syntax/d9.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/d9.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '&' in /w/files/syntax/d9.ini on line 1
+done
+case	syntax_e1
+loaded	/w/files/syntax/e1.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/e1.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting TC_DOLLAR_CURLY or TC_QUOTED_STRING or '"' in /w/files/syntax/e1.ini on line 3
+done
+case	syntax_e2
+loaded	/w/files/syntax/e2.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/e2.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting TC_DOLLAR_CURLY or TC_QUOTED_STRING or '"' in /w/files/syntax/e2.ini on line 3
+done
+case	syntax_e3
+loaded	/w/files/syntax/e3.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/e3.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting TC_DOLLAR_CURLY or TC_QUOTED_STRING or '"' in /w/files/syntax/e3.ini on line 3
+done
+case	syntax_e4
+loaded	/w/files/syntax/e4.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/e4.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a\\
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_e5
+loaded	/w/files/syntax/e5.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/e5.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting TC_DOLLAR_CURLY or TC_QUOTED_STRING or '"' in /w/files/syntax/e5.ini on line 3
+done
+case	syntax_e6
+loaded	/w/files/syntax/e6.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/e6.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a"x
+cfg	k1	\\
+cfg	k2	a\\"b
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_e7
+loaded	/w/files/syntax/e7.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/e7.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	xa\\
+cfg	k1	2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k11
+loaded	/w/files/syntax/k11.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k11.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected BOOL_FALSE in /w/files/syntax/k11.ini on line 1
+done
+case	syntax_k12
+loaded	/w/files/syntax/k12.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k12.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected BOOL_FALSE in /w/files/syntax/k12.ini on line 1
+done
+case	syntax_k13
+loaded	/w/files/syntax/k13.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k13.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1 2
+cfg	k1	spaced  value
+cfg	k2	tab\x09value
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k16
+loaded	/w/files/syntax/k16.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k16.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	xy
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k17
+loaded	/w/files/syntax/k17.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k17.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	xy
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k18
+loaded	/w/files/syntax/k18.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k18.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	xy
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k19
+loaded	/w/files/syntax/k19.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k19.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	ab
+cfg	k1	ab
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k21
+loaded	/w/files/syntax/k21.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k21.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	ab
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k22
+loaded	/w/files/syntax/k22.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k22.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	abc
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k23
+loaded	/w/files/syntax/k23.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k23.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a b
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k24
+loaded	/w/files/syntax/k24.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k24.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	ab
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k25
+loaded	/w/files/syntax/k25.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k25.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1.5e3
+cfg	k1	0x1A
+cfg	k2	+5
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k28
+loaded	/w/files/syntax/k28.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k28.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	3
+cfg	k1	3
+cfg	k2	1
+cfg	k3	-1
+cfg	k4	1
+cfg	k5	0
+cfg	k6	0
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k35
+loaded	/w/files/syntax/k35.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k35.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	3
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k36
+loaded	/w/files/syntax/k36.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k36.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	k1	3
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k38
+loaded	/w/files/syntax/k38.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k38.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1 + 2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k39
+loaded	/w/files/syntax/k39.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k39.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k40
+loaded	/w/files/syntax/k40.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k40.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	k1	-2
+cfg	k2	-1
+cfg	k3	0
+cfg	k4	10
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k45
+loaded	/w/files/syntax/k45.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k45.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '|' in /w/files/syntax/k45.ini on line 1
+done
+case	syntax_k46
+loaded	/w/files/syntax/k46.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k46.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '|' in /w/files/syntax/k46.ini on line 1
+done
+case	syntax_k47
+loaded	/w/files/syntax/k47.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k47.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	0
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k48
+loaded	/w/files/syntax/k48.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k48.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_CONSTANT in /w/files/syntax/k48.ini on line 1
+done
+case	syntax_k49
+loaded	/w/files/syntax/k49.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k49.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	x 
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected BOOL_TRUE in /w/files/syntax/k49.ini on line 1
+done
+case	syntax_k50
+loaded	/w/files/syntax/k50.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k50.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1 30719
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k51
+loaded	/w/files/syntax/k51.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k51.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	30719 30719
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k52
+loaded	/w/files/syntax/k52.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k52.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	E_ALL
+cfg	k1	E_ALLX
+cfg	k2	e_all
+cfg	k3	1
+cfg	k4	5
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k57
+loaded	/w/files/syntax/k57.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k57.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	4
+cfg	k1	0
+cfg	k2	13
+cfg	k3	15
+cfg	k4	2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_k8
+loaded	/w/files/syntax/k8.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/k8.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	k1	on
+cfg	k2	on
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_l10
+loaded	/w/files/syntax/l10.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/l10.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '!' in /w/files/syntax/l10.ini on line 1
+done
+case	syntax_l11
+loaded	/w/files/syntax/l11.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/l11.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '~' in /w/files/syntax/l11.ini on line 1
+done
+case	syntax_l12
+loaded	/w/files/syntax/l12.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/l12.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '^' in /w/files/syntax/l12.ini on line 1
+done
+case	syntax_l13
+loaded	/w/files/syntax/l13.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/l13.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '&' in /w/files/syntax/l13.ini on line 1
+done
+case	syntax_l14
+loaded	/w/files/syntax/l14.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/l14.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected ')' in /w/files/syntax/l14.ini on line 1
+done
+case	syntax_l15
+loaded	/w/files/syntax/l15.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/l15.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '}' in /w/files/syntax/l15.ini on line 1
+done
+case	syntax_l16
+loaded	/w/files/syntax/l16.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	a.b-c/d:e@f*g,h?i<j>k+l	1
+cfg	cfg_file_path	/w/files/syntax/l16.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_l17
+loaded	/w/files/syntax/l17.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	1	x
+cfg	cfg_file_path	/w/files/syntax/l17.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected BOOL_TRUE in /w/files/syntax/l17.ini on line 2
+done
+case	syntax_l18
+loaded	/w/files/syntax/l18.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	a	1
+cfg	b	1
+cfg	c	1
+cfg	cfg_file_path	/w/files/syntax/l18.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_l1
+loaded	/w/files/syntax/l1.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	a b	1
+cfg	cfg_file_path	/w/files/syntax/l1.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '$' in /w/files/syntax/l1.ini on line 2
+done
+case	syntax_l2
+loaded	/w/files/syntax/l2.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/l2.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '"' in /w/files/syntax/l2.ini on line 1
+done
+case	syntax_l3
+loaded	/w/files/syntax/l3.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	a'b	1
+cfg	cfg_file_path	/w/files/syntax/l3.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_l4
+loaded	/w/files/syntax/l4.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/l4.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_l5
+loaded	/w/files/syntax/l5.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/l5.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '|' in /w/files/syntax/l5.ini on line 1
+done
+case	syntax_l6
+loaded	/w/files/syntax/l6.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/l6.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '(' in /w/files/syntax/l6.ini on line 1
+done
+case	syntax_l7
+loaded	/w/files/syntax/l7.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/l7.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '{' in /w/files/syntax/l7.ini on line 1
+done
+case	syntax_l8
+loaded	/w/files/syntax/l8.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/l8.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected ']' in /w/files/syntax/l8.ini on line 1
+done
+case	syntax_l9
+loaded	/w/files/syntax/l9.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	a#b	1
+cfg	cfg_file_path	/w/files/syntax/l9.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_n10
+loaded	/w/files/syntax/n10.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/n10.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting TC_FALLBACK or '}' in /w/files/syntax/n10.ini on line 1
+done
+case	syntax_n11
+loaded	/w/files/syntax/n11.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/n11.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting TC_FALLBACK or '}' in /w/files/syntax/n11.ini on line 1
+done
+case	syntax_n12
+loaded	/w/files/syntax/n12.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/n12.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting TC_FALLBACK or '}' in /w/files/syntax/n12.ini on line 1
+done
+case	syntax_n1
+loaded	/w/files/syntax/n1.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/n1.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_FALLBACK, expecting TC_VARNAME in /w/files/syntax/n1.ini on line 1
+done
+case	syntax_n2
+loaded	/w/files/syntax/n2.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/n2.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_FALLBACK, expecting TC_VARNAME in /w/files/syntax/n2.ini on line 1
+done
+case	syntax_n3
+loaded	/w/files/syntax/n3.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/n3.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	x
+cfg	k1	env2
+cfg	k2	env2
+cfg	k3	x
+cfg	k4	
+cfg	k5	env2
+cfg	k6	
+cfg	k7	 x 
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_n4
+loaded	/w/files/syntax/n4.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/n4.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	env
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_n5
+loaded	/w/files/syntax/n5.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/n5.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_FALLBACK, expecting TC_VARNAME in /w/files/syntax/n5.ini on line 1
+done
+case	syntax_n6
+loaded	/w/files/syntax/n6.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/n6.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	
+cfg	k1	env
+cfg	k2	env2x
+cfg	k3	envq
+cfg	k4	env
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_n7
+loaded	/w/files/syntax/n7.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/n7.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting '}' in /w/files/syntax/n7.ini on line 1
+done
+case	syntax_n8
+loaded	/w/files/syntax/n8.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/n8.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	(1)
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_n9
+loaded	/w/files/syntax/n9.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/n9.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	on
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_o10
+loaded	/w/files/syntax/o10.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o10.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+item	k0	i0	
+item	k0	i1	x
+item	k0	i5	y
+item	k0	i6	z
+item	k0	i-3	m
+item	k0	i7	n
+item	k0	s007	o
+item	k0	s1.5	p
+item	k0	sx	2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_o11
+loaded	/w/files/syntax/o11.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o11.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+item	k0	i0	a
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_o12
+loaded	/w/files/syntax/o12.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o12.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	s
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_o13
+loaded	/w/files/syntax/o13.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o13.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+item	k0	sx	1
+item	k1	sx	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_o14
+loaded	/w/files/syntax/o14.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o14.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting ']' in /w/files/syntax/o14.ini on line 1
+done
+case	syntax_o15
+loaded	/w/files/syntax/o15.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o15.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting TC_DOLLAR_CURLY or TC_QUOTED_STRING or '"' in /w/files/syntax/o15.ini on line 2
+done
+case	syntax_o16
+loaded	/w/files/syntax/o16.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o16.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting ']' in /w/files/syntax/o16.ini on line 1
+done
+case	syntax_o17
+loaded	/w/files/syntax/o17.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o17.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+item	k0	sx=y	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_o18
+loaded	/w/files/syntax/o18.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o18.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting ']' in /w/files/syntax/o18.ini on line 1
+done
+case	syntax_o19
+loaded	/w/files/syntax/o19.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o19.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+item	k0	sx(	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_o1
+loaded	/w/files/syntax/o1.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o1.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting ']' in /w/files/syntax/o1.ini on line 1
+done
+case	syntax_o20
+loaded	/w/files/syntax/o20.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o20.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+item	k0	i0	1
+item	k0	i1	
+item	k0	i2	3
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_o21
+loaded	/w/files/syntax/o21.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o21.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+item	k0	senvx	1
+item	k1	senv	2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_o22
+err	Segmentation fault (core dumped)
+done
+case	syntax_o23
+loaded	/w/files/syntax/o23.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o23.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+item	k0	s9223372036854775808	a
+item	k0	i0	b
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_o2
+loaded	/w/files/syntax/o2.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o2.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting ']' in /w/files/syntax/o2.ini on line 1
+done
+case	syntax_o3
+loaded	/w/files/syntax/o3.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o3.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE, expecting '=' in /w/files/syntax/o3.ini on line 2
+done
+case	syntax_o4
+loaded	/w/files/syntax/o4.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o4.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_LABEL, expecting '=' in /w/files/syntax/o4.ini on line 1
+done
+case	syntax_o5
+loaded	/w/files/syntax/o5.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o5.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected ']', expecting '=' in /w/files/syntax/o5.ini on line 1
+done
+case	syntax_o6
+loaded	/w/files/syntax/o6.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o6.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected ']', expecting '=' in /w/files/syntax/o6.ini on line 1
+done
+case	syntax_o7
+loaded	/w/files/syntax/o7.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o7.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_LABEL, expecting '=' in /w/files/syntax/o7.ini on line 1
+done
+case	syntax_o8
+loaded	/w/files/syntax/o8.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o8.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_SECTION, expecting '=' in /w/files/syntax/o8.ini on line 1
+done
+case	syntax_o9
+loaded	/w/files/syntax/o9.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/o9.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+item	k0	senv	1
+item	k1	sq	2
+item	k2	i30719	3
+item	k3	sa b 	4
+item	k4	s1|2	5
+item	k5	sr	6
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_q1
+loaded	/w/files/syntax/q1.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/q1.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a"b
+cfg	k1	a\\b
+cfg	k10	a;b
+cfg	k11	a
+cfg	k12	a
+cfg	k13	a\\x
+cfg	k14	\\
+cfg	k15	2
+cfg	k2	a\\nb
+cfg	k3	a\\'b
+cfg	k4	a$b
+cfg	k5	a$b
+cfg	k6	a\\\\b
+cfg	k7	a\\
+cfg	k8	\\\\
+cfg	k9	a;b
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_q2
+loaded	/w/files/syntax/q2.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/q2.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a\\\x0ab
+cfg	k1	2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_q3
+loaded	/w/files/syntax/q3.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/q3.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a\\
+cfg	k1	a\\\\
+cfg	k2	its
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_q4
+loaded	/w/files/syntax/q4.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/q4.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	aenvb
+cfg	k1	a$
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting TC_VARNAME in /w/files/syntax/q4.ini on line 3
+done
+case	syntax_q5
+loaded	/w/files/syntax/q5.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/q5.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a${E}b
+cfg	k1	a\\{
+cfg	k2	a{$E}
+cfg	k3	$E
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_q6
+loaded	/w/files/syntax/q6.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/q6.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	 lead
+cfg	k1	trail 
+cfg	k2	\x09tab\x09
+cfg	k3	
+cfg	k4	
+cfg	k5	xy
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_q7
+loaded	/w/files/syntax/q7.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/q7.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a
+cfg	k1	x
+cfg	k2	x
+cfg	k3	x
+cfg	k4	x
+cfg	k5	
+cfg	k6	
+cfg	k7	
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_r10
+loaded	/w/files/syntax/r10.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/r10.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting TC_FALLBACK or '}' in /w/files/syntax/r10.ini on line 1
+done
+case	syntax_r11
+loaded	/w/files/syntax/r11.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/r11.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_FALLBACK, expecting TC_VARNAME in /w/files/syntax/r11.ini on line 1
+done
+case	syntax_r12
+loaded	/w/files/syntax/r12.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/r12.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting '}' in /w/files/syntax/r12.ini on line 1
+done
+case	syntax_r13
+loaded	/w/files/syntax/r13.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/r13.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	env
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_r14
+loaded	/w/files/syntax/r14.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/r14.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a:-b
+cfg	k1	ab}
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_r15
+loaded	/w/files/syntax/r15.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/r15.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_r1
+loaded	/w/files/syntax/r1.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/r1.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	env2
+cfg	k1	x
+cfg	k2	/home/x
+cfg	k3	x
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_FALLBACK, expecting TC_VARNAME in /w/files/syntax/r1.ini on line 5
+done
+case	syntax_r2
+loaded	/w/files/syntax/r2.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/r2.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_FALLBACK, expecting TC_VARNAME in /w/files/syntax/r2.ini on line 1
+done
+case	syntax_r3
+loaded	/w/files/syntax/r3.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/r3.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	
+cfg	k1	a b
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_r4
+loaded	/w/files/syntax/r4.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/r4.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	q
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_r5
+loaded	/w/files/syntax/r5.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/r5.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	env
+cfg	k1	1
+cfg	k2	5
+cfg	k3	a env b
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_r6
+loaded	/w/files/syntax/r6.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/r6.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	
+cfg	k1	
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_r7
+loaded	/w/files/syntax/r7.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	E	shadow
+cfg	cfg_file_path	/w/files/syntax/r7.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	5
+cfg	k1	5
+cfg	k2	5
+cfg	k3	shadow
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_r8
+err	Out of memory
+done
+case	syntax_r9
+loaded	/w/files/syntax/r9.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/r9.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '}', expecting TC_VARNAME in /w/files/syntax/r9.ini on line 1
+done
+case	syntax_s10
+loaded	/w/files/syntax/s10.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s10.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_s11
+loaded	/w/files/syntax/s11.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s11.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_s12
+loaded	/w/files/syntax/s12.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s12.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_s13
+loaded	/w/files/syntax/s13.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s13.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_s1a
+loaded	/w/files/syntax/s1a.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s1a.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '=' in /w/files/syntax/s1a.ini on line 1
+done
+case	syntax_s1b
+loaded	/w/files/syntax/s1b.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s1b.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected ')' in /w/files/syntax/s1b.ini on line 1
+done
+case	syntax_s1c
+loaded	/w/files/syntax/s1c.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s1c.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '|' in /w/files/syntax/s1c.ini on line 1
+done
+case	syntax_s1d
+loaded	/w/files/syntax/s1d.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s1d.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '"' in /w/files/syntax/s1d.ini on line 1
+done
+case	syntax_s1e
+loaded	/w/files/syntax/s1e.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	'x'	1
+cfg	cfg_file_path	/w/files/syntax/s1e.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_s1f
+loaded	/w/files/syntax/s1f.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s1f.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '$' in /w/files/syntax/s1f.ini on line 1
+done
+case	syntax_s1g
+loaded	/w/files/syntax/s1g.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s1g.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected ']' in /w/files/syntax/s1g.ini on line 1
+done
+case	syntax_s1h
+loaded	/w/files/syntax/s1h.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s1h.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '~' in /w/files/syntax/s1h.ini on line 1
+done
+case	syntax_s1i
+loaded	/w/files/syntax/s1i.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s1i.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '!' in /w/files/syntax/s1i.ini on line 1
+done
+case	syntax_s1
+loaded	/w/files/syntax/s1.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s1.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_s1j
+loaded	/w/files/syntax/s1j.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s1j.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '(' in /w/files/syntax/s1j.ini on line 1
+done
+case	syntax_s1k
+loaded	/w/files/syntax/s1k.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s1k.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '&' in /w/files/syntax/s1k.ini on line 1
+done
+case	syntax_s1l
+loaded	/w/files/syntax/s1l.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s1l.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '^' in /w/files/syntax/s1l.ini on line 1
+done
+case	syntax_s1m
+loaded	/w/files/syntax/s1m.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s1m.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '{' in /w/files/syntax/s1m.ini on line 1
+done
+case	syntax_s1n
+loaded	/w/files/syntax/s1n.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s1n.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '}' in /w/files/syntax/s1n.ini on line 1
+done
+case	syntax_s1o
+loaded	/w/files/syntax/s1o.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s1o.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	k1	2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_s1p
+loaded	/w/files/syntax/s1p.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s1p.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	k1	2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_s1q
+loaded	/w/files/syntax/s1q.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s1q.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	k1	2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_s2
+loaded	/w/files/syntax/s2.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s2.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_s3
+loaded	/w/files/syntax/s3.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s3.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_s4
+loaded	/w/files/syntax/s4.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s4.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_s5
+loaded	/w/files/syntax/s5.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s5.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_s6
+loaded	/w/files/syntax/s6.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s6.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_s7
+loaded	/w/files/syntax/s7.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s7.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_s8
+loaded	/w/files/syntax/s8.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s8.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE in /w/files/syntax/s8.ini on line 3
+done
+case	syntax_s9
+loaded	/w/files/syntax/s9.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/s9.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE in /w/files/syntax/s9.ini on line 3
+done
+case	syntax_t10
+loaded	/w/files/syntax/t10.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t10.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k1	2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	\xc3\xa9k	1
+end
+done
+case	syntax_t11
+loaded	/w/files/syntax/t11.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t11.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	k1	2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	\xc3\xa9k	1
+end
+done
+case	syntax_t12
+loaded	/w/files/syntax/t12.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t12.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	
+cfg	k1	30719
+cfg	k2	1|2
+cfg	k3	abc
+cfg	k4	 
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_t13
+loaded	/w/files/syntax/t13.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t13.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+item	k0	son	1
+item	k1	i30719	2
+item	k2	i0	3
+item	k3	i0	4
+item	k4	sabc	5
+item	k5	s8.5.13	6
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_t14
+err	Out of memory
+done
+case	syntax_t15
+err	Out of memory
+done
+case	syntax_t16
+loaded	/w/files/syntax/t16.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t16.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	ab
+cfg	k1	abab
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_t17
+loaded	/w/files/syntax/t17.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t17.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	env2xenv2
+cfg	k1	xenvy
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_t18
+loaded	/w/files/syntax/t18.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t18.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	env2}
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_t19
+loaded	/w/files/syntax/t19.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t19.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	ab\x0ac
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_t1
+loaded	/w/files/syntax/t1.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t1.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_NUMBER in /w/files/syntax/t1.ini on line 1
+done
+case	syntax_t20
+loaded	/w/files/syntax/t20.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t20.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	30719
+cfg	k1	2048
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_t21
+loaded	/w/files/syntax/t21.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t21.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	8.5.13
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_t22
+loaded	/w/files/syntax/t22.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t22.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	k1	
+cfg	k2	
+cfg	k3	\x0a
+cfg	k4	2.0E-16
+cfg	k5	8
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_t23
+loaded	/w/files/syntax/t23.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t23.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	E_ALL30719E_ALL
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_t24
+loaded	/w/files/syntax/t24.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t24.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected BOOL_TRUE in /w/files/syntax/t24.ini on line 1
+done
+case	syntax_t25
+loaded	/w/files/syntax/t25.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t25.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected BOOL_TRUE in /w/files/syntax/t25.ini on line 1
+done
+case	syntax_t2
+loaded	/w/files/syntax/t2.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t2.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_NUMBER in /w/files/syntax/t2.ini on line 1
+done
+case	syntax_t3
+loaded	/w/files/syntax/t3.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t3.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/t3.ini on line 1
+done
+case	syntax_t4
+loaded	/w/files/syntax/t4.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t4.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/t4.ini on line 1
+done
+case	syntax_t5
+loaded	/w/files/syntax/t5.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t5.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/t5.ini on line 1
+done
+case	syntax_t6
+loaded	/w/files/syntax/t6.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t6.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/t6.ini on line 1
+done
+case	syntax_t7
+loaded	/w/files/syntax/t7.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t7.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_NUMBER in /w/files/syntax/t7.ini on line 1
+done
+case	syntax_t8
+loaded	/w/files/syntax/t8.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t8.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_NUMBER in /w/files/syntax/t8.ini on line 1
+done
+case	syntax_t9
+loaded	/w/files/syntax/t9.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/t9.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_STRING in /w/files/syntax/t9.ini on line 1
+done
+case	syntax_u1
+loaded	/w/files/syntax/u1.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/u1.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+item	k0	snone	1
+item	k1	i0	2
+item	k2	soff	3
+item	k3	i1	4
+item	k4	sx null	5
+item	k5	snull x	6
+item	k6	snull 	7
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_u2
+loaded	/w/files/syntax/u2.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/u2.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+item	k0	sa	1
+item	k0	i0	2
+item	k0	i1	3
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_u3
+loaded	/w/files/syntax/u3.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/u3.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+item	k0	i0	y
+cfg	k1	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_v1
+loaded	/w/files/syntax/v1.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/v1.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a b
+cfg	k1	a b
+cfg	k2	ab
+cfg	k3	ab
+cfg	k4	abc
+cfg	k5	a  b
+cfg	k6	a
+cfg	k7	
+cfg	k8	
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_v2
+loaded	/w/files/syntax/v2.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/v2.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	x.E_ALL
+cfg	k1	aE_ALL
+cfg	k2	1E_ALL
+cfg	k3	-E_ALL
+cfg	k4	E_ALL-1
+cfg	k5	/E_ALL/
+cfg	k6	E_ALL.x
+cfg	k7	E_ALL,E_ALL
+cfg	k8	30719
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_CONSTANT in /w/files/syntax/v2.ini on line 9
+done
+case	syntax_v3
+loaded	/w/files/syntax/v3.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/v3.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	onx
+cfg	k1	on1
+cfg	k2	on_
+cfg	k3	1
+cfg	k4	
+cfg	k5	
+cfg	k6	x on1
+cfg	k7	x.on
+cfg	k8	on.x
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_v4
+loaded	/w/files/syntax/v4.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/v4.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	3
+cfg	k1	2
+cfg	k10	2147483647
+cfg	k2	30719
+cfg	k3	0
+cfg	k4	-2147483648
+cfg	k5	0
+cfg	k6	-1
+cfg	k7	-1
+cfg	k8	-1
+cfg	k9	2147483647
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_v5
+loaded	/w/files/syntax/v5.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/v5.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	-1
+cfg	k1	0
+cfg	k2	1
+cfg	k3	1
+cfg	k4	-1
+cfg	k5	-6
+cfg	k6	1 
+cfg	k7	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '(' in /w/files/syntax/v5.ini on line 8
+done
+case	syntax_v6
+loaded	/w/files/syntax/v6.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/v6.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a env b
+cfg	k1	aenvb
+cfg	k2	envenv
+cfg	k3	env
+cfg	k4	${E}
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_FALLBACK, expecting TC_VARNAME in /w/files/syntax/v6.ini on line 6
+done
+case	syntax_v7
+loaded	/w/files/syntax/v7.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/v7.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a"b
+cfg	k1	a\\b
+cfg	k10	a;b
+cfg	k11	a
+cfg	k12	a
+cfg	k13	a\\x
+cfg	k14	\\
+cfg	k2	a\x0ab
+cfg	k3	a\\'b
+cfg	k4	a$b
+cfg	k5	a$b
+cfg	k6	a\\b
+cfg	k7	a\\
+cfg	k8	\\
+cfg	k9	a;b
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_v8
+loaded	/w/files/syntax/v8.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/v8.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	line1\x0aline2
+cfg	k1	2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_v9
+loaded	/w/files/syntax/v9.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/v9.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a\x0ab
+cfg	k1	2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w10
+loaded	/w/files/syntax/w10.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w10.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a\xe2\x90\x80b
+cfg	k1	2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w11
+loaded	/w/files/syntax/w11.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w11.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	\xe2\x90\x80k1	2
+end
+done
+case	syntax_w12
+loaded	/w/files/syntax/w12.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w12.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	k1	2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w13
+loaded	/w/files/syntax/w13.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w13.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	on x	1
+cfg	onx	2
+cfg	output_buffering	0
+end
+done
+case	syntax_w14
+loaded	/w/files/syntax/w14.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w14.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected BOOL_TRUE in /w/files/syntax/w14.ini on line 1
+done
+case	syntax_w15
+loaded	/w/files/syntax/w15.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w15.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected BOOL_FALSE in /w/files/syntax/w15.ini on line 1
+done
+case	syntax_w16
+loaded	/w/files/syntax/w16.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w16.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected NULL_NULL in /w/files/syntax/w16.ini on line 1
+done
+case	syntax_w17
+loaded	/w/files/syntax/w17.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w17.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	env2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w18
+loaded	/w/files/syntax/w18.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w18.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w19
+loaded	/w/files/syntax/w19.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w19.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '=' in /w/files/syntax/w19.ini on line 2
+done
+case	syntax_w1
+loaded	/w/files/syntax/w1.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w1.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE, expecting '^' or '|' or '&' or ')' in /w/files/syntax/w1.ini on line 2
+done
+case	syntax_w20
+loaded	/w/files/syntax/w20.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w20.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected ']' in /w/files/syntax/w20.ini on line 2
+done
+case	syntax_w21
+loaded	/w/files/syntax/w21.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w21.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w22
+loaded	/w/files/syntax/w22.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w22.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w23
+loaded	/w/files/syntax/w23.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w23.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w24
+loaded	/w/files/syntax/w24.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w24.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w25
+loaded	/w/files/syntax/w25.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w25.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w26
+loaded	/w/files/syntax/w26.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w26.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w27
+loaded	/w/files/syntax/w27.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w27.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w28
+loaded	/w/files/syntax/w28.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w28.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w29
+loaded	/w/files/syntax/w29.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w29.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w2
+loaded	/w/files/syntax/w2.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w2.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w30
+loaded	/w/files/syntax/w30.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w30.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w31
+loaded	/w/files/syntax/w31.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w31.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w32
+loaded	/w/files/syntax/w32.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w32.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w33
+loaded	/w/files/syntax/w33.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w33.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w34
+loaded	/w/files/syntax/w34.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w34.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting ']' in /w/files/syntax/w34.ini on line 1
+done
+case	syntax_w35
+loaded	/w/files/syntax/w35.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w35.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting ']' in /w/files/syntax/w35.ini on line 1
+done
+case	syntax_w36
+loaded	/w/files/syntax/w36.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w36.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting ']' in /w/files/syntax/w36.ini on line 1
+done
+case	syntax_w37
+loaded	/w/files/syntax/w37.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w37.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w38
+loaded	/w/files/syntax/w38.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w38.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w39
+loaded	/w/files/syntax/w39.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w39.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w3
+loaded	/w/files/syntax/w3.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w3.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE in /w/files/syntax/w3.ini on line 1
+done
+case	syntax_w40
+loaded	/w/files/syntax/w40.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w40.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w41
+loaded	/w/files/syntax/w41.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w41.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w42
+loaded	/w/files/syntax/w42.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w42.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w4
+loaded	/w/files/syntax/w4.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w4.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE in /w/files/syntax/w4.ini on line 1
+done
+case	syntax_w5
+loaded	/w/files/syntax/w5.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w5.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '=' in /w/files/syntax/w5.ini on line 1
+done
+case	syntax_w6
+loaded	/w/files/syntax/w6.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w6.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a\x0ab
+cfg	k1	
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '=' in /w/files/syntax/w6.ini on line 2
+done
+case	syntax_w7
+loaded	/w/files/syntax/w7.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w7.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a\x0ab
+cfg	k1	
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '=' in /w/files/syntax/w7.ini on line 3
+done
+case	syntax_w8
+loaded	/w/files/syntax/w8.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w8.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	k1	a
+cfg	k2	x y
+cfg	k3	
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_w9
+loaded	/w/files/syntax/w9.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/w9.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	k1	2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_x10
+loaded	/w/files/syntax/x10.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x10.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected ')' in /w/files/syntax/x10.ini on line 1
+done
+case	syntax_x11
+loaded	/w/files/syntax/x11.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x11.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE, expecting '^' or '|' or '&' or ')' in /w/files/syntax/x11.ini on line 1
+done
+case	syntax_x12
+loaded	/w/files/syntax/x12.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x12.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected BOOL_TRUE, expecting '^' or '|' or '&' or ')' in /w/files/syntax/x12.ini on line 1
+done
+case	syntax_x13
+loaded	/w/files/syntax/x13.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x13.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '(', expecting '^' or '|' or '&' or ')' in /w/files/syntax/x13.ini on line 1
+done
+case	syntax_x14
+loaded	/w/files/syntax/x14.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x14.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1 
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '=' in /w/files/syntax/x14.ini on line 1
+done
+case	syntax_x15
+loaded	/w/files/syntax/x15.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x15.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '=' in /w/files/syntax/x15.ini on line 1
+done
+case	syntax_x16
+loaded	/w/files/syntax/x16.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x16.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1 
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected ')' in /w/files/syntax/x16.ini on line 1
+done
+case	syntax_x17
+loaded	/w/files/syntax/x17.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x17.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected ')' in /w/files/syntax/x17.ini on line 1
+done
+case	syntax_x18
+loaded	/w/files/syntax/x18.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x18.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '|' in /w/files/syntax/x18.ini on line 1
+done
+case	syntax_x19
+loaded	/w/files/syntax/x19.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x19.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '&' in /w/files/syntax/x19.ini on line 1
+done
+case	syntax_x1
+loaded	/w/files/syntax/x1.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x1.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	-2
+cfg	k1	0
+cfg	k10	0
+cfg	k11	1
+cfg	k12	3
+cfg	k2	-2
+cfg	k3	1
+cfg	k4	12
+cfg	k5	12
+cfg	k6	1
+cfg	k7	-1
+cfg	k8	1
+cfg	k9	0
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_CONSTANT in /w/files/syntax/x1.ini on line 13
+done
+case	syntax_x20
+loaded	/w/files/syntax/x20.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x20.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected ')' in /w/files/syntax/x20.ini on line 1
+done
+case	syntax_x21
+loaded	/w/files/syntax/x21.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x21.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file in /w/files/syntax/x21.ini on line 1
+done
+case	syntax_x22
+loaded	/w/files/syntax/x22.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x22.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file in /w/files/syntax/x22.ini on line 1
+done
+case	syntax_x23
+loaded	/w/files/syntax/x23.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x23.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	3
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	syntax_x24
+loaded	/w/files/syntax/x24.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x24.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE, expecting '^' or '|' or '&' or ')' in /w/files/syntax/x24.ini on line 1
+done
+case	syntax_x25
+loaded	/w/files/syntax/x25.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x25.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting TC_FALLBACK or '}' in /w/files/syntax/x25.ini on line 1
+done
+case	syntax_x26
+loaded	/w/files/syntax/x26.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x26.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting ']' in /w/files/syntax/x26.ini on line 1
+done
+case	syntax_x27
+loaded	/w/files/syntax/x27.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x27.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE in /w/files/syntax/x27.ini on line 1
+done
+case	syntax_x28
+loaded	/w/files/syntax/x28.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x28.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE, expecting '^' or '|' or '&' or ')' in /w/files/syntax/x28.ini on line 2
+done
+case	syntax_x29
+loaded	/w/files/syntax/x29.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x29.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE, expecting '^' or '|' or '&' or ')' in /w/files/syntax/x29.ini on line 2
+done
+case	syntax_x2
+loaded	/w/files/syntax/x2.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x2.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE in /w/files/syntax/x2.ini on line 2
+done
+case	syntax_x30
+loaded	/w/files/syntax/x30.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x30.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE, expecting '^' or '|' or '&' or ')' in /w/files/syntax/x30.ini on line 2
+done
+case	syntax_x31
+loaded	/w/files/syntax/x31.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x31.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '|' in /w/files/syntax/x31.ini on line 1
+done
+case	syntax_x32
+loaded	/w/files/syntax/x32.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x32.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE in /w/files/syntax/x32.ini on line 2
+done
+case	syntax_x33
+loaded	/w/files/syntax/x33.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x33.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1 
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '(' in /w/files/syntax/x33.ini on line 1
+done
+case	syntax_x34
+loaded	/w/files/syntax/x34.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x34.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	x 
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '(' in /w/files/syntax/x34.ini on line 1
+done
+case	syntax_x35
+loaded	/w/files/syntax/x35.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x35.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	x 
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected ')' in /w/files/syntax/x35.ini on line 1
+done
+case	syntax_x36
+loaded	/w/files/syntax/x36.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x36.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	x 
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '~' in /w/files/syntax/x36.ini on line 1
+done
+case	syntax_x37
+loaded	/w/files/syntax/x37.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x37.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	x 
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '!' in /w/files/syntax/x37.ini on line 1
+done
+case	syntax_x3
+loaded	/w/files/syntax/x3.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x3.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected ')' in /w/files/syntax/x3.ini on line 1
+done
+case	syntax_x4
+loaded	/w/files/syntax/x4.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x4.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE in /w/files/syntax/x4.ini on line 1
+done
+case	syntax_x5
+loaded	/w/files/syntax/x5.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x5.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected BOOL_TRUE in /w/files/syntax/x5.ini on line 1
+done
+case	syntax_x6
+loaded	/w/files/syntax/x6.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x6.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE in /w/files/syntax/x6.ini on line 2
+done
+case	syntax_x7
+loaded	/w/files/syntax/x7.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x7.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected ')' in /w/files/syntax/x7.ini on line 1
+done
+case	syntax_x8
+loaded	/w/files/syntax/x8.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x8.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE in /w/files/syntax/x8.ini on line 1
+done
+case	syntax_x9
+loaded	/w/files/syntax/x9.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/syntax/x9.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE in /w/files/syntax/x9.ini on line 2
+done
+case	d12_a
+loaded	/w/files/d12/a.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	5
+cfg	cfg_file_path	/w/files/d12/a.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	5
+cfg	user.a	from a
+end
+done
+case	d12_bad1
+loaded	/w/files/d12/bad1.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	5
+cfg	cfg_file_path	/w/files/d12/bad1.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	5
+cfg	this is	
+end
+err	PHP:  syntax error, unexpected '=' in /w/files/d12/bad1.ini on line 2
+done
+case	d12_bad2
+loaded	/w/files/d12/bad2.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	5
+cfg	cfg_file_path	/w/files/d12/bad2.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	5
+end
+err	PHP:  syntax error, unexpected end of file, expecting TC_DOLLAR_CURLY or TC_QUOTED_STRING or '"' in /w/files/d12/bad2.ini on line 4
+done
+case	d12_bad3
+loaded	/w/files/d12/bad3.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	5
+cfg	cfg_file_path	/w/files/d12/bad3.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	5
+end
+err	PHP:  syntax error, unexpected end of file, expecting TC_VARNAME in /w/files/d12/bad3.ini on line 2
+done
+case	d12_bad4
+loaded	/w/files/d12/bad4.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	memory_limit	64M
+ini	precision	5
+cfg	cfg_file_path	/w/files/d12/bad4.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	memory_limit	64M
+cfg	output_buffering	0
+cfg	precision	5
+end
+done
+case	d12_bad5
+loaded	/w/files/d12/bad5.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	memory_limit	64M
+ini	precision	5
+cfg	cfg_file_path	/w/files/d12/bad5.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	memory_limit	64M
+cfg	output_buffering	0
+cfg	precision	5
+end
+done
+case	d12_bad6
+loaded	/w/files/d12/bad6.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	5
+cfg	cfg_file_path	/w/files/d12/bad6.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	5
+end
+err	PHP:  syntax error, unexpected end of file, expecting TC_DOLLAR_CURLY or TC_QUOTED_STRING or '"' in /w/files/d12/bad6.ini on line 4
+done
+case	d12_bad7
+loaded	/w/files/d12/bad7.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	5
+cfg	cfg_file_path	/w/files/d12/bad7.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	5
+end
+err	PHP:  syntax error, unexpected END_OF_LINE, expecting '^' or '|' or '&' or ')' in /w/files/d12/bad7.ini on line 3
+done
+case	d12_bad8
+loaded	/w/files/d12/bad8.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	5
+cfg	cfg_file_path	/w/files/d12/bad8.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	5
+end
+err	PHP:  syntax error, unexpected end of file, expecting ']' in /w/files/d12/bad8.ini on line 2
+done
+case	d12_sec
+loaded	/w/files/d12/sec.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/d12/sec.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	x.a	1
+cfg	x.b	1
+cfg	x.c	1
+cfg	x.d	1
+end
+done
+case	d12_sec2
+loaded	/w/files/d12/sec2.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/d12/sec2.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	x.g	1
+end
+done
+case	d12_syn
+loaded	/w/files/d12/syn.ini
+ini	date.timezone	Europe/Lisbon
+ini	display_errors	
+ini	error_reporting	30711
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	memory_limit	64M
+ini	precision	5
+ini	short_open_tag	
+cfg	UPPER.Key	v
+item	arr	i0	one
+item	arr	i1	two
+item	arr	sk	three
+item	arr	i7	seven
+cfg	b.On2	1
+cfg	b.empty	
+cfg	b.false	
+cfg	b.no	
+cfg	b.none	
+cfg	b.null	
+cfg	b.off	
+cfg	b.on	1
+cfg	b.qempty	
+cfg	b.qoff	off
+cfg	b.true	1
+cfg	b.yes	1
+cfg	c.eall	30711
+cfg	c.eol	\x0a
+cfg	c.int	9223372036854775807
+cfg	c.mixed	30719x
+cfg	c.not	-30720
+cfg	c.or	3
+cfg	c.paren	22527
+cfg	c.undef	NOT_A_CONSTANT
+cfg	c.ver	8.5.13
+cfg	cfg_file_path	/w/files/d12/syn.ini
+cfg	date.timezone	Europe/Lisbon
+cfg	display_errors	
+cfg	e.default	fallback
+cfg	e.home	/home/x
+cfg	e.inner	x/home/xy
+cfg	e.missing	
+cfg	e.ref	
+cfg	e.ref_user	128M
+cfg	e.set_default	/home/x
+cfg	error_reporting	30711
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	memory_limit	64M
+cfg	n.dup	2
+cfg	output_buffering	0
+cfg	precision	5
+cfg	q.bare	hello world
+cfg	q.barehash	hello # rest
+cfg	q.concat	ab c
+cfg	q.concat2	a/home/xb
+cfg	q.dq	a "b" c\\n /home/x \\x41 \\ $
+cfg	q.float	1.50
+cfg	q.lead	007
+cfg	q.neg	-1
+cfg	q.num	128M
+cfg	q.sq	a "b" \\n ${HOME} \\
+cfg	short_open_tag	
+end
+done
+case	d12_badval
+loaded	/w/files/d12/badval.ini
+ini	display_errors	maybe
+ini	error_reporting	garbage
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	abc
+ini	short_open_tag	2
+cfg	cfg_file_path	/w/files/d12/badval.ini
+cfg	display_errors	maybe
+cfg	error_reporting	garbage
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	memory_limit	12Q
+cfg	output_buffering	0
+cfg	precision	abc
+cfg	serialize_precision	-5
+cfg	short_open_tag	2
+end
+err	PHP Warning:  Invalid "memory_limit" setting. Invalid quantity "12Q": unknown multiplier "Q", interpreting as "12" for backwards compatibility in Unknown on line 0
+err	PHP Warning:  Failed to set memory limit to 12 bytes (Current memory usage is 2097152 bytes) in Unknown on line 0
+done
+case	d12_ext
+
+Warning: Failed loading Zend extension 'opcache' (tried: /usr/local/lib/php/extensions/no-debug-non-zts-20250925/opcache (/usr/local/lib/php/extensions/no-debug-non-zts-20250925/opcache: cannot open shared object file: No such file or directory), /usr/local/lib/php/extensions/no-debug-non-zts-20250925/opcache.so (/usr/local/lib/php/extensions/no-debug-non-zts-20250925/opcache.so: cannot open shared object file: No such file or directory)) in Unknown on line 0
+
+Warning: PHP Startup: Unable to load dynamic library 'nope' (tried: /usr/local/lib/php/extensions/no-debug-non-zts-20250925/nope (/usr/local/lib/php/extensions/no-debug-non-zts-20250925/nope: cannot open shared object file: No such file or directory), /usr/local/lib/php/extensions/no-debug-non-zts-20250925/nope.so (/usr/local/lib/php/extensions/no-debug-non-zts-20250925/nope.so: cannot open shared object file: No such file or directory)) in Unknown on line 0
+loaded	/w/files/d12/ext.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	5
+cfg	cfg_file_path	/w/files/d12/ext.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	5
+end
+done
+case	d12_cliforce
+loaded	/w/files/d12/cliforce.ini
+ini	display_errors	0
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/d12/cliforce.ini
+cfg	display_errors	0
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	register_argc_argv	0
+end
+done
+case	d_values
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	(1
+cfg	k1	)1
+cfg	k10	$x
+cfg	k11	env
+cfg	k12	xenv
+cfg	k13	{x}
+cfg	k14	[x]
+cfg	k15	x]
+cfg	k16	x
+cfg	k18	x
+cfg	k19	xy
+cfg	k2	|1
+cfg	k20	#x
+cfg	k21	1,2
+cfg	k22	a.b
+cfg	k23	a/b
+cfg	k24	\xc3\xa9
+cfg	k25	a\\\\b
+cfg	k26	a\\b
+cfg	k27	-1
+cfg	k28	+1
+cfg	k29	a-b
+cfg	k3	3
+cfg	k30	a_b
+cfg	k31	a:b
+cfg	k32	a@b
+cfg	k33	a*b
+cfg	k34	a?b
+cfg	k35	a<b
+cfg	k36	a%b
+cfg	k37	1
+cfg	k38	 on
+cfg	k39	x env
+cfg	k4	~1
+cfg	k40	(1)
+cfg	k41	30719
+cfg	k42	30719
+cfg	k43	1.5
+cfg	k44	-\\
+cfg	k45	$\\
+cfg	k46	#\\
+cfg	k47	.\\
+cfg	k48	_\\
+cfg	k49	\\
+cfg	k5	!1
+cfg	k50	;\\
+cfg	k51	\\\\
+cfg	k52	(a"b
+cfg	k53	(env
+cfg	k54	x
+cfg	k6	&
+cfg	k7	 3
+cfg	k8	3
+cfg	k9	a b
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	d_misc
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	a b	1
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+item	k0	i0	1
+item	k0	i1	2
+item	k0	sx	3
+cfg	k1	30719
+cfg	k2	1
+cfg	k3	
+cfg	k4	 
+cfg	k5	 5 
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	d_refs
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	
+cfg	k1	2
+cfg	k2	2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	d_file_ref
+loaded	/w/files/d12/a.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	5
+cfg	cfg_file_path	/w/files/d12/a.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	from a
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	5
+cfg	user.a	from a
+end
+done
+case	d_newline
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	k1	2
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	d_bool
+loaded	\N
+ini	display_errors	
+ini	error_reporting	22527
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	
+cfg	error_reporting	22527
+cfg	html_errors	1
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	short_open_tag	1
+cfg	x.s	a b
+cfg	x.t	1
+end
+done
+case	d_bad_5725c0
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting TC_DOLLAR_CURLY or TC_QUOTED_STRING or '"' in Unknown on line 8
+done
+case	d_bad_ce55a9
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '(' in Unknown on line 6
+done
+case	d_bad_357e39
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '(' in Unknown on line 6
+done
+case	d_bad_412e58
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '!' in Unknown on line 6
+done
+case	d_bad_55f2a1
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	a
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '=' in Unknown on line 6
+done
+case	d_bad_ff90d3
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected TC_CONSTANT in Unknown on line 6
+done
+case	d_bad_12cf82
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting ']' in Unknown on line 6
+done
+case	d_bad_708aed
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '=' in Unknown on line 6
+done
+case	d_bad_d41d8c
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected '=' in Unknown on line 6
+done
+case	d_bad_88ba13
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting TC_DOLLAR_CURLY or TC_QUOTED_STRING or '"' in Unknown on line 8
+done
+case	d_bad_419654
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected end of file, expecting TC_DOLLAR_CURLY or TC_QUOTED_STRING or '"' in Unknown on line 8
+done
+case	cli_none
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	cli_ini
+loaded	/w/files/d12/cliforce.ini
+ini	display_errors	0
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/d12/cliforce.ini
+cfg	display_errors	0
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	register_argc_argv	0
+end
+done
+case	cli_d
+loaded	\N
+ini	display_errors	0
+ini	max_input_time	60
+ini	output_buffering	4096
+cfg	display_errors	0
+cfg	html_errors	1
+cfg	implicit_flush	0
+cfg	max_execution_time	30
+cfg	max_input_time	60
+cfg	output_buffering	4096
+cfg	register_argc_argv	0
+end
+done
+case	p_none
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	p_c
+loaded	/w/files/d12/a.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	5
+cfg	cfg_file_path	/w/files/d12/a.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	5
+cfg	user.a	from a
+end
+done
+case	p_c_d
+loaded	/w/files/d12/a.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	11
+cfg	cfg_file_path	/w/files/d12/a.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	11
+cfg	user.a	from a
+end
+done
+case	p_d_c
+loaded	/w/files/d12/a.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	11
+cfg	cfg_file_path	/w/files/d12/a.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	11
+cfg	user.a	from a
+end
+done
+case	p_d_twice
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	12
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	12
+end
+done
+case	p_d_user
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	foo	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	user.x	1
+end
+done
+case	p_n
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	p_n_d
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	11
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	11
+end
+done
+case	p_n_c
+loaded	/w/files/d12/a.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	5
+cfg	cfg_file_path	/w/files/d12/a.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	5
+cfg	user.a	from a
+end
+done
+case	p_c_n
+loaded	/w/files/d12/a.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	5
+cfg	cfg_file_path	/w/files/d12/a.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	5
+cfg	user.a	from a
+end
+done
+case	p_scan
+loaded	\N
+scanned	/w/files/d12/scan1/10-x.ini
+scanned	/w/files/d12/scan1/20-y.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	7
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	7
+cfg	user.s	1
+end
+done
+case	p_scan_c
+loaded	/w/files/d12/a.ini
+scanned	/w/files/d12/scan1/10-x.ini
+scanned	/w/files/d12/scan1/20-y.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	7
+cfg	cfg_file_path	/w/files/d12/a.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	7
+cfg	user.a	from a
+cfg	user.s	1
+end
+done
+case	p_scan_multi
+loaded	\N
+scanned	/w/files/d12/scan1/10-x.ini
+scanned	/w/files/d12/scan1/20-y.ini
+scanned	/w/files/d12/scan2/z.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	8
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	8
+cfg	user.s	1
+end
+done
+case	p_n_scan
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	p_scan_d
+loaded	\N
+scanned	/w/files/d12/scan1/10-x.ini
+scanned	/w/files/d12/scan1/20-y.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	11
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	11
+cfg	user.s	1
+end
+done
+case	p_cdir
+loaded	/w/files/d12/dir/php-cli.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	10
+cfg	cfg_file_path	/w/files/d12/dir/php-cli.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	10
+end
+done
+case	p_cdir2
+loaded	/w/files/d12/dir2/php.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	9
+cfg	cfg_file_path	/w/files/d12/dir2/php.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	9
+end
+done
+case	p_cdir3
+loaded	/w/files/d12/dir3/php-cli.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	10
+cfg	cfg_file_path	/w/files/d12/dir3/php-cli.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	10
+end
+done
+case	p_phprc
+loaded	/w/files/d12/a.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	5
+cfg	cfg_file_path	/w/files/d12/a.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	5
+cfg	user.a	from a
+end
+done
+case	p_phprc_c
+loaded	/w/files/d12/dir2/php.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	precision	9
+cfg	cfg_file_path	/w/files/d12/dir2/php.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+cfg	precision	9
+end
+done
+case	p_phprc_n
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	p_phprc_dir
+loaded	/w/files/order/d3/php-cli.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/order/d3/php-cli.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k6	cliini
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	p_phprc_rel
+loaded	/w/files/order/d2/php.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/order/d2/php.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k5	five
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	p_phprc_empty
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	p_c_missing
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	p_c_dots
+loaded	/w/files/order/d2/php.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/order/d2/php.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k5	five
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	p_c_dir_dots
+loaded	/w/files/order/d2/php.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/order/d2/php.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k5	five
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	p_c_slash
+loaded	/w/files/order/d2/php.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/order/d2/php.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k5	five
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	p_c_no_ini
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	p_scan_sort
+loaded	\N
+scanned	/w/files/order/sc/.h.ini
+scanned	/w/files/order/sc/10.ini
+scanned	/w/files/order/sc/9.ini
+scanned	/w/files/order/sc/A.ini
+scanned	/w/files/order/sc/B.ini
+scanned	/w/files/order/sc/_x.ini
+scanned	/w/files/order/sc/a-b.ini
+scanned	/w/files/order/sc/a.ini
+scanned	/w/files/order/sc/aa.ini
+scanned	/w/files/order/sc/sp ace.ini
+scanned	/w/files/order/sc/\xc3\xa9.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+item	k_order	i0	.h.ini
+item	k_order	i1	10.ini
+item	k_order	i2	9.ini
+item	k_order	i3	A.ini
+item	k_order	i4	B.ini
+item	k_order	i5	_x.ini
+item	k_order	i6	a-b.ini
+item	k_order	i7	a.ini
+item	k_order	i8	aa.ini
+item	k_order	i9	sp ace.ini
+item	k_order	i10	\xc3\xa9.ini
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	p_scan_slash
+loaded	\N
+scanned	/w/files/order/sc/.h.ini
+scanned	/w/files/order/sc/10.ini
+scanned	/w/files/order/sc/9.ini
+scanned	/w/files/order/sc/A.ini
+scanned	/w/files/order/sc/B.ini
+scanned	/w/files/order/sc/_x.ini
+scanned	/w/files/order/sc/a-b.ini
+scanned	/w/files/order/sc/a.ini
+scanned	/w/files/order/sc/aa.ini
+scanned	/w/files/order/sc/sp ace.ini
+scanned	/w/files/order/sc/\xc3\xa9.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+item	k_order	i0	.h.ini
+item	k_order	i1	10.ini
+item	k_order	i2	9.ini
+item	k_order	i3	A.ini
+item	k_order	i4	B.ini
+item	k_order	i5	_x.ini
+item	k_order	i6	a-b.ini
+item	k_order	i7	a.ini
+item	k_order	i8	aa.ini
+item	k_order	i9	sp ace.ini
+item	k_order	i10	\xc3\xa9.ini
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	p_scan_slashes
+loaded	\N
+scanned	/w/files/order/sc//.h.ini
+scanned	/w/files/order/sc//10.ini
+scanned	/w/files/order/sc//9.ini
+scanned	/w/files/order/sc//A.ini
+scanned	/w/files/order/sc//B.ini
+scanned	/w/files/order/sc//_x.ini
+scanned	/w/files/order/sc//a-b.ini
+scanned	/w/files/order/sc//a.ini
+scanned	/w/files/order/sc//aa.ini
+scanned	/w/files/order/sc//sp ace.ini
+scanned	/w/files/order/sc//\xc3\xa9.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+item	k_order	i0	.h.ini
+item	k_order	i1	10.ini
+item	k_order	i2	9.ini
+item	k_order	i3	A.ini
+item	k_order	i4	B.ini
+item	k_order	i5	_x.ini
+item	k_order	i6	a-b.ini
+item	k_order	i7	a.ini
+item	k_order	i8	aa.ini
+item	k_order	i9	sp ace.ini
+item	k_order	i10	\xc3\xa9.ini
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	p_scan_rel
+loaded	\N
+scanned	files/order/d1/a.ini
+scanned	files/order/d1/b.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k2	after
+cfg	k3	
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	p_scan_apart
+loaded	/w/files/order/d2/php.ini
+scanned	/w/files/order/d1/a.ini
+scanned	/w/files/order/d1/b.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/order/d2/php.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k2	after
+cfg	k3	five
+cfg	k5	five
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	p_scan_errors
+loaded	\N
+scanned	/w/files/order/mix/a.ini
+scanned	/w/files/order/mix/c.ini
+scanned	/w/files/order/mix/d.ini
+scanned	/w/files/order/mix/e.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k1	1
+cfg	k2	2
+cfg	k5	5
+cfg	k6	6
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE in /w/files/order/mix/b.ini on line 3
+done
+case	p_scan_bad
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected ')' in files/order/bad/e.ini on line 1
+err	PHP:  syntax error, unexpected END_OF_LINE in files/order/bad/php.ini on line 3
+done
+case	p_scan_dots
+loaded	\N
+scanned	/w/files/order/../order/mix/a.ini
+scanned	/w/files/order/../order/mix/c.ini
+scanned	/w/files/order/../order/mix/d.ini
+scanned	/w/files/order/../order/mix/e.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k1	1
+cfg	k2	2
+cfg	k5	5
+cfg	k6	6
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE in /w/files/order/../order/mix/b.ini on line 3
+done
+case	p_scan_twice
+loaded	/w/files/order/d2/php.ini
+scanned	/w/files/order/d2/php.ini
+scanned	/w/files/order/d2/x.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/order/d2/php.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	k5	five
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	p_scan_missing
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	p_bad_php_ini
+loaded	/w/files/order/bad/php.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/order/bad/php.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+err	PHP:  syntax error, unexpected END_OF_LINE in /w/files/order/bad/php.ini on line 3
+done
+case	p_refs
+loaded	/w/files/order/refs.ini
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	cfg_file_path	/w/files/order/refs.ini
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	1
+cfg	k1	
+cfg	k2	
+cfg	k3	
+cfg	k4	0
+cfg	k5	1
+cfg	k6	-1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	s_none
+loaded	\N
+cfg	display_errors	1
+end
+done
+case	s_cdir
+loaded	/w/files/d12/dir/php.ini
+ini	precision	9
+cfg	cfg_file_path	/w/files/d12/dir/php.ini
+cfg	display_errors	1
+cfg	precision	9
+end
+done
+case	s_cdir3
+loaded	/w/files/d12/dir3/php-cli-server.ini
+ini	precision	11
+cfg	cfg_file_path	/w/files/d12/dir3/php-cli-server.ini
+cfg	display_errors	1
+cfg	precision	11
+end
+done
+case	s_force
+loaded	/w/files/d12/cliforce.ini
+ini	display_errors	0
+ini	max_input_time	60
+ini	output_buffering	4096
+cfg	cfg_file_path	/w/files/d12/cliforce.ini
+cfg	display_errors	0
+cfg	html_errors	1
+cfg	implicit_flush	0
+cfg	max_execution_time	30
+cfg	max_input_time	60
+cfg	output_buffering	4096
+cfg	register_argc_argv	0
+end
+done
+case	s_refs
+loaded	/w/files/order/refs.ini
+cfg	cfg_file_path	/w/files/order/refs.ini
+cfg	display_errors	1
+cfg	k0	1
+cfg	k1	
+cfg	k2	
+cfg	k3	
+cfg	k4	
+cfg	k5	1
+end
+done
+case	s_scan
+loaded	\N
+scanned	/w/files/d12/scan1/10-x.ini
+scanned	/w/files/d12/scan1/20-y.ini
+ini	precision	12
+cfg	display_errors	1
+cfg	precision	12
+cfg	user.s	1
+end
+done
+case	s_sec
+loaded	/w/files/d12/srvsec.ini
+ini	precision	9
+cfg	cfg_file_path	/w/files/d12/srvsec.ini
+cfg	display_errors	1
+cfg	precision	9
+end
+done
+case	s_syntax
+loaded	/w/files/d12/bad7.ini
+ini	precision	5
+cfg	cfg_file_path	/w/files/d12/bad7.ini
+cfg	display_errors	1
+cfg	precision	5
+end
+err	PHP:  syntax error, unexpected END_OF_LINE, expecting '^' or '|' or '&' or ')' in /w/files/d12/bad7.ini on line 3
+done
+case	d_bad_raw_open
+loaded	\N
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+cfg	display_errors	1
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	k0	x
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	output_buffering	0
+end
+done
+case	d12_syn_whp
+loaded	/w/files/d12/syn_whp.ini
+ini	date.timezone	Europe/Lisbon
+ini	display_errors	
+ini	error_reporting	30711
+ini	html_errors	0
+ini	implicit_flush	1
+ini	max_execution_time	0
+ini	memory_limit	64M
+ini	precision	5
+ini	short_open_tag	
+cfg	UPPER.Key	v
+item	arr	i0	one
+item	arr	i1	two
+item	arr	sk	three
+item	arr	i7	seven
+cfg	b.On2	1
+cfg	b.empty	
+cfg	b.false	
+cfg	b.no	
+cfg	b.none	
+cfg	b.null	
+cfg	b.off	
+cfg	b.on	1
+cfg	b.qempty	
+cfg	b.qoff	off
+cfg	b.true	1
+cfg	b.yes	1
+cfg	c.eall	30711
+cfg	c.eol	\x0a
+cfg	c.int	9223372036854775807
+cfg	c.mixed	30719x
+cfg	c.not	-30720
+cfg	c.or	3
+cfg	c.undef	NOT_A_CONSTANT
+cfg	cfg_file_path	/w/files/d12/syn_whp.ini
+cfg	date.timezone	Europe/Lisbon
+cfg	display_errors	
+cfg	e.default	fallback
+cfg	e.home	/home/x
+cfg	e.inner	x/home/xy
+cfg	e.missing	
+cfg	e.ref	
+cfg	e.ref_user	128M
+cfg	e.set_default	/home/x
+cfg	error_reporting	30711
+cfg	html_errors	0
+cfg	implicit_flush	1
+cfg	max_execution_time	0
+cfg	max_input_time	-1
+cfg	memory_limit	64M
+cfg	n.dup	2
+cfg	output_buffering	0
+cfg	precision	5
+cfg	q.bare	hello world
+cfg	q.barehash	hello # rest
+cfg	q.concat	ab c
+cfg	q.concat2	a/home/xb
+cfg	q.dq	a "b" c\\n /home/x \\x41 \\ $
+cfg	q.float	1.50
+cfg	q.lead	007
+cfg	q.neg	-1
+cfg	q.num	128M
+cfg	q.sq	a "b" \\n ${HOME} \\
+cfg	short_open_tag	
+end
+done

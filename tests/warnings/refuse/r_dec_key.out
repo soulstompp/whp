@@ -1,0 +1,4 @@
+
+Warning: Undefined array key "k" in @@WHP_CORPUS@@/r_dec_key.php on line 4
+
+Warning: Decrement on type null has no effect, this will change in the next major version of PHP in @@WHP_CORPUS@@/r_dec_key.php on line 4

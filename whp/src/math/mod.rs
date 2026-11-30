@@ -11,7 +11,8 @@
 //! `round`, `is_finite` and `pi` are the built-ins' own; `tests/math/` holds PHP's answers for
 //! every function here and for those.
 //!
-//! `**` and `**=` give [`pow`]'s answers; the other functions are wired in their own step.
+//! `**`, `**=` and `pow()` give [`pow`]'s answers; the built-ins of `builtins/math.rs` call the
+//! rest.
 
 #![allow(dead_code)]
 

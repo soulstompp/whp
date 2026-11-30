@@ -1,0 +1,9 @@
+1: ~a ~b ~val ~cur 
+2: ~a ~w ~v 
+3: ~i ~a 
+4: [fin] ~a 
+5: [fin] ~a ~v 
+6: [t] [f1] ~a 
+7: ~p ~a 
+8: ~a |~r 
+end

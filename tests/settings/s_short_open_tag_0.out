@@ -1,0 +1,2 @@
+a<? echo 1; ?>b<?xml version="1.0"?>c2d3e<?phpx echo 4; ?>f
+'0' false

@@ -1,0 +1,69 @@
+NULL
+bool(true)
+closure 2 Undefined variable $u1 15
+bool(true)
+arrow 2 Undefined variable $u2
+bool(true)
+C::h Undefined variable $u3
+string(4) "C::h"
+C::h Undefined variable $u4
+array(2) {
+  [0]=>
+  string(1) "C"
+  [1]=>
+  string(1) "h"
+}
+m obj Undefined variable $u5
+array(2) {
+  [0]=>
+  object(C)#3 (1) {
+    ["tag"]=>
+    string(3) "obj"
+  }
+  [1]=>
+  string(1) "m"
+}
+invoke Undefined variable $u6
+object(C)#4 (1) {
+  ["tag"]=>
+  string(3) "obj"
+}
+object(C)#4 (1) {
+  ["tag"]=>
+  string(3) "obj"
+}
+named 2 Undefined variable $u7 30
+object(Closure)#5 (2) {
+  ["function"]=>
+  string(5) "named"
+  ["parameter"]=>
+  array(4) {
+    ["$n"]=>
+    string(10) "<required>"
+    ["$s"]=>
+    string(10) "<required>"
+    ["$file"]=>
+    string(10) "<required>"
+    ["$line"]=>
+    string(10) "<required>"
+  }
+}
+C::h Undefined variable $u8
+string(5) "\C::h"
+2
+string(6) "printf"
+
+Warning: Undefined variable $u11 in @@WHP_CORPUS@@/h_callables.php on line 39
+NULL
+NULL
+TypeError: set_error_handler(): Argument #1 ($callback) must be a valid callback or null, function "nope" not found or invalid function name
+TypeError: set_error_handler(): Argument #1 ($callback) must be a valid callback or null, class C does not have a method "nope"
+TypeError: set_error_handler(): Argument #1 ($callback) must be a valid callback or null, class "D" not found
+TypeError: set_error_handler(): Argument #1 ($callback) must be a valid callback or null, class C does not have a method "nope"
+TypeError: set_error_handler(): Argument #1 ($callback) must be a valid callback or null, class C does not have a method "nope"
+TypeError: set_error_handler(): Argument #1 ($callback) must be a valid callback or null, array callback must have exactly two members
+TypeError: set_error_handler(): Argument #1 ($callback) must be a valid callback or null, array callback must have exactly two members
+TypeError: set_error_handler(): Argument #1 ($callback) must be a valid callback or null, first array member is not a valid class name or object
+TypeError: set_error_handler(): Argument #1 ($callback) must be a valid callback or null, no array or string given
+TypeError: set_error_handler(): Argument #1 ($callback) must be a valid callback or null, no array or string given
+end

@@ -20,8 +20,15 @@
 //! request one request, until the process is stopped.
 //!
 //! `whp run -m` prints the extensions loaded, the plugins compiled in among them, as `php -m`
-//! does. Nothing is loaded at run time: a setting given with `-d`, `extension=` and
-//! `zend_extension=` among them, is refused by name, with whp's refusal status.
+//! does.
+//!
+//! Both take PHP's settings as PHP's command line takes them, among whp's own flags before the
+//! page or the directory: `-c <file or directory>`, `-n` and `-d name[=value]`, with `PHPRC` and
+//! `PHP_INI_SCAN_DIR` read as PHP reads them, and no php.ini of whp's own. A directory gives
+//! `php-cli.ini` to `run` and `php-cli-server.ini` to `serve`, then `php.ini`. What whp does not
+//! read as PHP does, or does not honour yet away from PHP's default, is refused by name before
+//! anything runs, with whp's refusal status; nothing is loaded at run time, so `extension=` and
+//! `zend_extension=` among them.
 //!
 //! `whp run` exits with the page's status when the page went out whole (0, or what its `exit`
 //! gave), 3 when whp refused it (the refusal, its page and its line, on stderr), and 2 when it
@@ -44,7 +51,7 @@ mod round;
 
 use std::ffi::OsString;
 use std::net::SocketAddr;
-use std::os::unix::ffi::OsStringExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -64,6 +71,7 @@ pub(crate) struct Args {
     pub concurrent: u64,
     pub workers: Option<usize>,
     pub round: Option<String>,
+    pub ini: Ini,
 }
 
 pub(crate) struct ServeArgs {
@@ -71,6 +79,16 @@ pub(crate) struct ServeArgs {
     pub addr: SocketAddr,
     pub workers: Option<usize>,
     pub round: Option<String>,
+    pub ini: Ini,
+}
+
+/// The settings' flags, as PHP's command line takes them: `-c`'s file or directory, `-n`, and
+/// each `-d` in order.
+#[derive(Default)]
+pub(crate) struct Ini {
+    c: Option<Vec<u8>>,
+    n: bool,
+    d: Vec<Vec<u8>>,
 }
 
 enum Command {
@@ -78,37 +96,101 @@ enum Command {
     Serve(ServeArgs),
     /// `whp run -m`: the extensions loaded, as `php -m` prints them.
     Modules,
-    /// A command line whp refuses by name: what it is.
-    Refused(String),
 }
 
-/// What whp refuses a setting given on its command line (`-d name=value`, or `-dname=value`)
-/// as: `extension=` and `zend_extension=` because nothing is loaded at run time, any other
-/// because whp takes no setting from its command line.
-fn setting_refused(setting: &[u8]) -> String {
-    let name = setting.split(|&c| c == b'=').next().unwrap_or_default();
-    let name = String::from_utf8_lossy(name);
-    match name.trim() {
-        n @ ("extension" | "zend_extension") => {
-            format!("{n}=: whp loads nothing at run time; its plugins are compiled in")
+/// Takes `arg`, and the value after it, where it is `-n`, `-c` or `-d`, the value written after
+/// the flag or as the next argument: whether it was one, or none where its value is missing.
+fn ini_flag(ini: &mut Ini, arg: &[u8], it: &mut impl Iterator<Item = OsString>) -> Option<bool> {
+    if arg == b"-n" {
+        ini.n = true;
+        return Some(true);
+    }
+    if arg.starts_with(b"--") {
+        return Some(false);
+    }
+    let mut value = |rest: &[u8]| match rest {
+        [] => it.next().map(OsStringExt::into_vec),
+        rest => Some(rest.to_vec()),
+    };
+    if let Some(rest) = arg.strip_prefix(b"-c") {
+        ini.c = Some(value(rest)?);
+        return Some(true);
+    }
+    if let Some(rest) = arg.strip_prefix(b"-d") {
+        ini.d.push(value(rest)?);
+        return Some(true);
+    }
+    Some(false)
+}
+
+/// The files of the machine, as PHP reads its php.ini files.
+struct Disk;
+
+impl whp::ini::Files for Disk {
+    fn read(&self, path: &[u8]) -> Option<Vec<u8>> {
+        let path = std::path::Path::new(std::ffi::OsStr::from_bytes(path));
+        if !path.is_file() {
+            return None;
         }
-        n => format!("-d {n}: whp takes no setting from its command line"),
+        std::fs::read(path).ok()
+    }
+
+    fn is_dir(&self, path: &[u8]) -> bool {
+        std::path::Path::new(std::ffi::OsStr::from_bytes(path)).is_dir()
+    }
+
+    fn files_in(&self, dir: &[u8]) -> Vec<Vec<u8>> {
+        let Ok(entries) = std::fs::read_dir(std::ffi::OsStr::from_bytes(dir)) else {
+            return Vec::new();
+        };
+        entries
+            .filter_map(Result::ok)
+            .filter(|e| e.path().is_file())
+            .map(|e| e.file_name().into_vec())
+            .collect()
+    }
+
+    fn real(&self, path: &[u8]) -> Option<Vec<u8>> {
+        std::fs::canonicalize(std::ffi::OsStr::from_bytes(path))
+            .ok()
+            .map(|p| p.into_os_string().into_vec())
     }
 }
 
-/// The setting `-d` gives, where `arg` is one: written after it, or as the next argument.
-fn setting(arg: &[u8], it: &mut impl Iterator<Item = OsString>) -> Option<Option<Vec<u8>>> {
-    match arg.strip_prefix(b"-d") {
-        Some([]) => Some(it.next().map(OsStringExt::into_vec)),
-        Some(rest) => Some(Some(rest.to_vec())),
-        None => None,
+/// The settings the flags, `PHPRC`, `PHP_INI_SCAN_DIR` and their files give a process running
+/// pages `way` from `cwd`, PHP's messages while reading them written to stderr; or the refusal
+/// of what whp does not read as PHP does, or does not honour yet, written there, and whp's
+/// refusal status.
+fn startup(
+    ini: &Ini,
+    way: whp::ini::Way,
+    cwd: &[u8],
+) -> Result<&'static whp::ini::Process, ExitCode> {
+    let env = |name: &[u8]| std::env::var_os(std::ffi::OsStr::from_bytes(name)).map(OsStringExt::into_vec);
+    let host = whp::ini::Host {
+        way,
+        cwd,
+        c: ini.c.as_deref(),
+        n: ini.n,
+        d: &ini.d,
+        env: &env,
+    };
+    let refused = |r: whp::Refusal| {
+        eprintln!("{r}");
+        ExitCode::from(REFUSED)
+    };
+    let started = whp::ini::start(&host, &Disk).map_err(refused)?;
+    for line in &started.stderr {
+        eprintln!("{line}");
     }
+    let process = whp::ini::Process::new(started, way).map_err(refused)?;
+    Ok(Box::leak(Box::new(process)))
 }
 
 fn usage() -> ExitCode {
-    eprintln!("usage: whp run <page.php> [<arg>...]");
+    eprintln!("usage: whp run [-n] [-c <file or dir>] [-d name[=value]]... <page.php> [<arg>...]");
     eprintln!("       whp run -m");
-    eprintln!("       whp serve <dir> [--addr <addr>]");
+    eprintln!("       whp serve [-n] [-c <file or dir>] [-d name[=value]]... <dir> [--addr <addr>]");
     #[cfg(feature = "round")]
     {
         eprintln!(
@@ -163,6 +245,7 @@ fn args() -> Option<Command> {
                 concurrent: 0,
                 workers: None,
                 round: None,
+                ini: Ini::default(),
             };
             // whp's own flags come before the page; everything after it is the page's.
             let mut arg = it.next()?.into_vec();
@@ -170,8 +253,9 @@ fn args() -> Option<Command> {
                 return it.next().is_none().then_some(Command::Modules);
             }
             loop {
-                if let Some(s) = setting(&arg, &mut it) {
-                    return Some(Command::Refused(setting_refused(&s?)));
+                if ini_flag(&mut a.ini, &arg, &mut it)? {
+                    arg = it.next()?.into_vec();
+                    continue;
                 }
                 if !run_flag(&mut a, &arg, &mut it)? {
                     break;
@@ -192,10 +276,12 @@ fn args() -> Option<Command> {
                 addr: SocketAddr::from(([127, 0, 0, 1], 8080)),
                 workers: None,
                 round: None,
+                ini: Ini::default(),
             };
             while let Some(arg) = it.next() {
-                if let Some(s) = setting(arg.as_encoded_bytes(), &mut it) {
-                    return Some(Command::Refused(setting_refused(&s?)));
+                // The settings' flags come before the directory.
+                if dir.is_none() && ini_flag(&mut a.ini, arg.as_encoded_bytes(), &mut it)? {
+                    continue;
                 }
                 let arg = arg.into_string().ok()?;
                 match arg.as_str() {
@@ -243,23 +329,28 @@ pub fn main(plugins: Host) -> ExitCode {
             print!("{}", plugins.modules());
             ExitCode::SUCCESS
         }
-        Some(Command::Refused(what)) => {
-            eprintln!("whp refuses {what}");
-            ExitCode::from(REFUSED)
-        }
         None => usage(),
     }
 }
 
+/// The process's working directory.
+fn cwd() -> Result<PathBuf, ExitCode> {
+    std::env::current_dir().map_err(|e| {
+        eprintln!("whp: no working directory: {e}");
+        ExitCode::from(2)
+    })
+}
+
 fn run(args: Args, plugins: &'static Host) -> ExitCode {
-    let cwd = match std::env::current_dir() {
+    let cwd = match cwd() {
         Ok(d) => d,
-        Err(e) => {
-            eprintln!("whp: no working directory: {e}");
-            return ExitCode::from(2);
-        }
+        Err(code) => return code,
     };
-    let store: &'static FileStore = Box::leak(Box::new(FileStore::new(cwd, plugins)));
+    let settings = match startup(&args.ini, whp::ini::Way::Run, cwd.as_os_str().as_bytes()) {
+        Ok(s) => s,
+        Err(code) => return code,
+    };
+    let store: &'static FileStore = Box::leak(Box::new(FileStore::new(cwd, plugins, settings)));
     let runtime = match runtime(args.workers) {
         Ok(r) => r,
         Err(code) => return code,
@@ -272,6 +363,7 @@ fn run(args: Args, plugins: &'static Host) -> ExitCode {
         args: args.page_args.clone(),
         env,
         plugins,
+        settings,
     }));
     let result = runtime.block_on(async move {
         #[cfg(feature = "round")]
@@ -302,6 +394,12 @@ fn run(args: Args, plugins: &'static Host) -> ExitCode {
 }
 
 fn serve(args: ServeArgs, plugins: &'static Host) -> ExitCode {
+    let settings = match cwd().and_then(|cwd| {
+        startup(&args.ini, whp::ini::Way::Serve, cwd.as_os_str().as_bytes())
+    }) {
+        Ok(s) => s,
+        Err(code) => return code,
+    };
     let dir = match args.dir.canonicalize() {
         Ok(d) if d.is_dir() => d,
         Ok(d) => {
@@ -313,7 +411,7 @@ fn serve(args: ServeArgs, plugins: &'static Host) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let store: &'static FileStore = Box::leak(Box::new(FileStore::new(dir, plugins)));
+    let store: &'static FileStore = Box::leak(Box::new(FileStore::new(dir, plugins, settings)));
     #[cfg(feature = "round")]
     let log = match args.round.as_deref().map(round::Log::create).transpose() {
         Ok(log) => log,
@@ -333,6 +431,7 @@ fn serve(args: ServeArgs, plugins: &'static Host) -> ExitCode {
     let server = serve::Server {
         store,
         plugins,
+        settings,
         addr: args.addr,
         env,
         #[cfg(feature = "round")]

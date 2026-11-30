@@ -1,0 +1,48 @@
+bool(true)
+bool(true)
+bool(true)
+a Undefined variable $u1
+b Undefined variable $u2
+a Undefined variable $u3
+
+Warning: Undefined variable $u4 in @@WHP_CORPUS@@/h_stack.php on line 17
+
+Warning: Undefined variable $u5 in @@WHP_CORPUS@@/h_stack.php on line 19
+NULL
+b Undefined variable $u6
+--- set inside
+k: [Undefined variable $u7]
+NULL
+NULL
+g: [Undefined variable $u8]
+
+Warning: Undefined variable $u8 in @@WHP_CORPUS@@/h_stack.php on line 30
+string(1) "g"
+NULL
+NULL
+--- restored inside
+r: [Undefined variable $u9]
+bool(true)
+g: [Undefined variable $u10]
+
+Warning: Undefined variable $u10 in @@WHP_CORPUS@@/h_stack.php on line 41
+string(1) "g"
+--- restored inside, none kept
+k2: [Undefined variable $u11]
+bool(true)
+string(2) "k2"
+
+Warning: Undefined variable $u12 in @@WHP_CORPUS@@/h_stack.php on line 50
+bool(true)
+NULL
+
+Warning: Undefined variable $u13 in @@WHP_CORPUS@@/h_stack.php on line 53
+--- null inside
+n [Undefined variable $u14]
+NULL
+NULL
+string(1) "n"
+n [Undefined variable $u15]
+NULL
+NULL
+end

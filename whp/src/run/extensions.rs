@@ -34,7 +34,7 @@ struct Loaded {
 
 impl<S: Store + ?Sized> Machine<'_, S> {
     /// Whether the request is served by `whp serve`.
-    fn is_served(&self) -> bool {
+    pub(super) fn is_served(&self) -> bool {
         matches!(self.host, Host::Served(_))
     }
 
@@ -65,6 +65,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         if served {
             all.push(of(ext::server()));
+        }
+        // A function `disable_functions` names is gone from its extension's list.
+        let process = self.process_settings();
+        for e in &mut all {
+            e.functions
+                .retain(|f| !process.disabled(f.to_ascii_lowercase().as_bytes()));
         }
         all
     }
@@ -98,7 +104,14 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// `function_exists()` of the lowercased name `key`, by whp's own truth: a function of an
     /// extension whp lacks is none.
     pub(super) fn function_exists(&self, key: &[u8]) -> bool {
-        if self.functions.contains_key(key) || self.plugin_function(key).is_some() {
+        if self.functions.contains_key(key) {
+            return true;
+        }
+        // A function `disable_functions` names is gone for the process.
+        if self.process_settings().disabled(key) {
+            return false;
+        }
+        if self.plugin_function(key).is_some() {
             return true;
         }
         if ext::lacking_function(key).is_some() {
@@ -175,7 +188,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// A list of names, as a page's array.
     fn names_array(&mut self, names: &[&'static str], line: u32) -> Result<Value, Refusal> {
-        let a = self.blocks.new_array(self.blocks.depth());
+        let a = self.blocks.new_array(self.blocks.current_block());
         for n in names {
             self.blocks.push(a, Value::Str(Str::Page(n.as_bytes())), line)?;
         }

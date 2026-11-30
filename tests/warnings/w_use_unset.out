@@ -1,0 +1,43 @@
+a
+
+Warning: Undefined variable $one in @@WHP_CORPUS@@/inc/use_unset.php on line 7
+
+Warning: Undefined variable $two in @@WHP_CORPUS@@/inc/use_unset.php on line 8
+NULL
+NULL
+bool(false)
+2 Undefined variable $two 8
+NULL
+Undefined variable $three
+
+Warning: Undefined variable $missing in @@WHP_CORPUS@@/inc/use_unset.php on line 21
+array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  NULL
+}
+
+Warning: Undefined variable $q in @@WHP_CORPUS@@/inc/use_unset.php on line 24
+NULL
+
+Warning: Undefined variable $after in @@WHP_CORPUS@@/inc/use_unset.php on line 26
+array(2) {
+  [0]=>
+  NULL
+  [1]=>
+  NULL
+}
+
+Warning: Undefined variable $nothere in @@WHP_CORPUS@@/inc/use_unset.php on line 28
+NULL
+
+Warning: Undefined variable $zz in @@WHP_CORPUS@@/inc/use_unset.php on line 30
+int(3)
+int(3)
+
+Warning: Undefined variable $late in @@WHP_CORPUS@@/inc/use_unset.php on line 32
+NULL
+NULL
+Undefined variable $yy
+end

@@ -1,0 +1,1 @@
+<?php function g() { try { yield 1; } catch (Exception $e) { echo "in: ", $e->getMessage(), "\n"; yield 99; } yield 2; } $g = g(); echo $g->current(), "\n"; $r = $g->throw(new Exception("x")); echo "r=$r\n"; $g->next(); echo $g->current(), "\n";

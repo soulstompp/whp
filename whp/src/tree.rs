@@ -151,10 +151,36 @@ pub fn statements<'a, 's>(stmts: &'a [Stmt<'s>]) -> Vec<&'a Stmt<'s>> {
     out
 }
 
+/// Whether a function's body yields: a `yield` or a `yield from` in it, outside the functions,
+/// classes and closures it declares.
+pub fn yields(stmts: &[Stmt<'_>]) -> bool {
+    let mut stack: Vec<&Stmt<'_>> = stmts.iter().collect();
+    let mut exprs: Vec<&Expr<'_>> = Vec::new();
+    while let Some(s) = stack.pop() {
+        if matches!(s.kind, StmtKind::Function(_) | StmtKind::Class(_)) {
+            continue;
+        }
+        stmt_parts(s, &mut |x| exprs.push(x));
+        stmt_bodies(s, &mut |b| stack.push(b));
+        while let Some(x) = exprs.pop() {
+            if matches!(x, Expr::Yield { .. } | Expr::YieldFrom(..)) {
+                return true;
+            }
+            expr_parts(x, &mut |y| exprs.push(y));
+        }
+    }
+    false
+}
+
 /// The parts of a node with parts of their own, in no order.
 fn children<'a, 's>(n: Node<'a, 's>, out: &mut Vec<Node<'a, 's>>) {
     match n {
-        Node::Expr(e) => expr_parts(e, &mut |c| out.push(Node::Expr(c))),
+        Node::Expr(e) => {
+            expr_parts(e, &mut |c| out.push(Node::Expr(c)));
+            if let Expr::Closure(c) = e {
+                out.extend(c.body.iter().map(Node::Stmt));
+            }
+        }
         Node::Stmt(s) => {
             stmt_parts(s, &mut |c| out.push(Node::Expr(c)));
             stmt_bodies(s, &mut |c| out.push(Node::Stmt(c)));
@@ -281,6 +307,22 @@ pub(crate) fn expr_parts<'a, 's>(x: &'a Expr<'s>, f: &mut impl FnMut(&'a Expr<'s
                 f(w);
             }
         }
+        // A closure's body is statements of its own, outside the expression's parts.
+        Expr::Closure(c) => c.params.iter().flat_map(|p| &p.default).for_each(f),
+        Expr::CallValue { callee, args, .. } => {
+            f(callee);
+            args.iter().for_each(&mut *f);
+        }
+        Expr::Fcc(_) => {}
+        Expr::Yield { key, value, .. } => {
+            if let Some(k) = key {
+                f(k);
+            }
+            if let Some(v) = value {
+                f(v);
+            }
+        }
+        Expr::YieldFrom(a, _) => f(a),
     }
 }
 
@@ -592,6 +634,20 @@ fn take_parts<'s>(x: &mut Expr<'s>, out: &mut Vec<Expr<'s>>) {
                 take(w, out);
             }
         }
+        Expr::Closure(_) | Expr::Fcc(_) => {}
+        Expr::CallValue { callee, args, .. } => {
+            take(callee, out);
+            out.append(args);
+        }
+        Expr::Yield { key, value, .. } => {
+            if let Some(k) = key {
+                take(k, out);
+            }
+            if let Some(v) = value {
+                take(v, out);
+            }
+        }
+        Expr::YieldFrom(a, _) => take(a, out),
     }
 }
 
@@ -642,7 +698,7 @@ pub fn superglobals_as_globals(stmts: &mut [Stmt<'_>]) {
             {
                 *x = superglobal(name, line);
             }
-            expr_parts_mut(x, &mut exprs);
+            expr_parts_mut(x, &mut exprs, &mut bodies);
         }
     }
 }
@@ -663,7 +719,7 @@ pub(crate) fn each_mut<'s>(stmts: &mut [Stmt<'s>], f: &mut impl FnMut(NodeMut<'_
         stmt_parts_mut(s, &mut exprs, &mut bodies);
         while let Some(x) = exprs.pop() {
             f(NodeMut::Expr(&mut *x));
-            expr_parts_mut(x, &mut exprs);
+            expr_parts_mut(x, &mut exprs, &mut bodies);
         }
     }
 }
@@ -816,8 +872,13 @@ fn pattern_parts_mut<'a, 's>(p: &'a mut Pattern<'s>, out: &mut Vec<&'a mut Expr<
     }
 }
 
-/// Each expression an expression holds directly, onto `out`.
-fn expr_parts_mut<'a, 's>(x: &'a mut Expr<'s>, out: &mut Vec<&'a mut Expr<'s>>) {
+/// Each expression an expression holds directly, onto `out`, and the statements of a closure's
+/// body onto `bodies`.
+fn expr_parts_mut<'a, 's>(
+    x: &'a mut Expr<'s>,
+    out: &mut Vec<&'a mut Expr<'s>>,
+    bodies: &mut Vec<&'a mut Stmt<'s>>,
+) {
     fn class<'a, 's>(c: &'a mut ClassRef<'s>, out: &mut Vec<&'a mut Expr<'s>>) {
         if let ClassRef::Dynamic(e) = c {
             out.push(e)
@@ -933,5 +994,20 @@ fn expr_parts_mut<'a, 's>(x: &'a mut Expr<'s>, out: &mut Vec<&'a mut Expr<'s>>) 
             out.push(subject);
             out.extend(with.as_deref_mut());
         }
+        Expr::Closure(c) => {
+            let c = &mut **c;
+            out.extend(c.params.iter_mut().filter_map(|p| p.default.as_mut()));
+            bodies.extend(c.body.iter_mut());
+        }
+        Expr::CallValue { callee, args, .. } => {
+            out.push(callee);
+            out.extend(args.iter_mut());
+        }
+        Expr::Fcc(_) => {}
+        Expr::Yield { key, value, .. } => {
+            out.extend(key.as_deref_mut());
+            out.extend(value.as_deref_mut());
+        }
+        Expr::YieldFrom(a, _) => out.push(a),
     }
 }

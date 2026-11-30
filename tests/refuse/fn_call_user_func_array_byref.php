@@ -1,0 +1,1 @@
+<?php function inc(&$x) { $x++; return $x; } $v = 1; $args = [&$v]; echo "a\n"; var_dump(call_user_func_array('inc', $args)); echo $v, "\n"; $w = 1; var_dump(call_user_func_array('inc', [$w])); echo $w, "\n"; // refused here

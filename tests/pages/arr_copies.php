@@ -1,0 +1,153 @@
+<?php
+// Wave 10c: which functions give back a copy of their first array (its next key and its pointer
+// with it) and which make a new one, read by appending to each result; int keys in recursive merges.
+$a = [5 => 1, 6 => 2];
+$r = array_diff($a, [2]); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_diff_key($a, [6 => 0]); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_diff_assoc($a, [6 => 2]); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_intersect($a, [1]); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_intersect_key($a, [5 => 0]); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_intersect_assoc($a, [5 => 1]); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_unique([5 => 1, 6 => 1]); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_unique([5 => 1, 6 => 1], SORT_REGULAR); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_unique([5 => 1, 6 => 1], SORT_NUMERIC); $r[] = 'x'; echo json_encode($r), "\n";
+$t = [3 => 'a']; unset($t[3]);
+$r = array_replace($t, []); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_replace($t); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_replace_recursive($t, []); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_pad($t, 0, 0); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_pad($a, 1, 0); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_change_key_case($t); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_diff($t, []); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_intersect($t); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_unique($t); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_merge($t); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_chunk([5 => 1], 2, true)[0]; $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_column([[1]], 0, 0); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_combine([5], [1]); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_flip([5 => 9]); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_slice([5 => 1, 6 => 2], 0, 1, true); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_reverse([5 => 1, 6 => 2], true); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_intersect($a, []); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_intersect([], [1]); $r[] = 'x'; echo json_encode($r), "\n";
+$t = [3 => 'a']; unset($t[3]);
+$r = array_intersect($t, [1]); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_diff($a, []); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_diff($a); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_diff($t, [1]); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_unique([5 => 1]); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_unique([5 => 1], SORT_REGULAR); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_unique([5 => 1, 6 => 1], SORT_LOCALE_STRING); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_unique([5 => 'a', 6 => 'A'], SORT_STRING | SORT_FLAG_CASE); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_unique([5 => 1, 6 => 1], 99); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_diff_key($t, [1]); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_intersect_key($t); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_diff_assoc($t); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_intersect_assoc($t, $t); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_diff_key($a); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_intersect_key($a); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_replace([5 => 1], [9 => 2]); $r[] = 'x'; echo json_encode($r), "\n";
+$p = [1, 2, 3]; next($p); $r = array_intersect($p, [1, 2, 3]); var_dump(current($r));
+$p = [1, 2, 3]; next($p); $r = array_replace($p); var_dump(current($r));
+$p = [1, 2, 3]; next($p); $r = array_pad($p, 2, 0); var_dump(current($r));
+$p = [1, 2, 3]; next($p); $r = array_unique($p, SORT_REGULAR); var_dump(current($r));
+$p = [1, 2, 3]; end($p); next($p); $r = array_intersect($p); var_dump(current($r));
+echo json_encode(array_merge_recursive(['a' => [5 => 'x']], ['a' => ['y', 9 => 'z']])), "\n";
+echo json_encode(array_merge_recursive(['a' => [-5 => 'x']], ['a' => ['y']])), "\n";
+echo json_encode(array_merge_recursive(['a' => [-5 => 'x', 'k' => 1]], ['a' => ['k' => [2], 3]])), "\n";
+echo json_encode(array_merge_recursive(['a' => 'p'], ['a' => [7 => 'q']])), "\n";
+$t = [3 => 'a']; unset($t[3]); echo json_encode(array_merge_recursive(['k' => $t], ['k' => ['b']])), "\n";
+echo json_encode(array_replace_recursive(['a' => [5 => 'x']], ['a' => ['y']])), "\n";
+var_dump(array_pad([-5 => 1], 3, 0), array_merge([-5 => 1, -9 => 2]));
+$p = [1, 2, 3]; next($p);
+foreach (['merge', 'merge_recursive', 'chunk', 'unique_s', 'diff', 'diff_key', 'change', 'column', 'combine', 'replace2', 'intersect_key', 'pad3', 'pad5'] as $w) {
+    $q = $p;
+    if ($w === 'merge') $r = array_merge($q);
+    if ($w === 'merge_recursive') $r = array_merge_recursive($q);
+    if ($w === 'chunk') $r = array_chunk($q, 5, true)[0];
+    if ($w === 'unique_s') $r = array_unique($q);
+    if ($w === 'diff') $r = array_diff($q, [9]);
+    if ($w === 'diff_key') $r = array_diff_key($q, [9 => 1]);
+    if ($w === 'change') $r = array_change_key_case($q);
+    if ($w === 'column') $r = array_column([$q], null)[0];
+    if ($w === 'combine') $r = array_combine([0, 1, 2], $q);
+    if ($w === 'replace2') $r = array_replace($q, [5 => 5]);
+    if ($w === 'intersect_key') $r = array_intersect_key($q, $q);
+    if ($w === 'pad3') $r = array_pad($q, 3, 0);
+    if ($w === 'pad5') $r = array_pad($q, 5, 0);
+    echo $w, ' ', var_export(current($r), true), "\n";
+}
+$x = 1; $a = ['p' => &$x, 'q' => 2, 'r' => 1];
+$r1 = array_intersect($a, [1, 2]); $r2 = array_unique($a, SORT_REGULAR); $r3 = array_pad($a, 2, 0); $r4 = array_replace($a, ['q' => 3]); $r5 = array_diff($a, []);
+$x = 9; var_dump($r1, $r2, $r3, $r4, $r5);
+unset($a); $x = 10; var_dump($r1['p'], $r4['p']);
+echo "-- two arrays merged, one empty\n";
+function mr($a, $b) { $r = array_merge_recursive($a, $b); echo json_encode($r), ' ', var_export(current($r), true), ' '; $r[] = 'x'; echo json_encode($r), "\n"; }
+function mg($a, $b) { $r = array_merge($a, $b); echo json_encode($r), ' ', var_export(current($r), true), ' '; $r[] = 'x'; echo json_encode($r), "\n"; }
+$p = [1, 2]; next($p); mr($p, []); mr([], $p); mg($p, []); mg([], $p);
+$s = ['a' => 1, 'b' => 2]; next($s); mr($s, []); mr([], $s); mg($s, []);
+$h = ['a' => 1, 5 => 2]; unset($h[5]); next($h); mr($h, []); mg($h, []);
+$k = [5 => 1]; next($k); mr($k, []); mg($k, []);
+$z = [3 => 'a']; unset($z[3]); mr($z, []); mr([], $z); mg($z, $z);
+$q = [1, 2]; next($q); $r = array_merge_recursive($q, [], []); var_dump(current($r));
+$q = [1, 2]; next($q); $r = array_merge_recursive($q); var_dump(current($r));
+// array_merge of a list given alone, and its pointer
+$p = [1, 2, 3]; next($p); $r = array_merge($p); var_dump(current($r));
+$p = ['a' => 1, 'b' => 2]; next($p); $r = array_merge($p); var_dump(current($r));
+$p = [1, 2, 3]; next($p); $r = array_merge($p, []); var_dump(current($r));
+$p = ['a' => 1, 'b' => 2]; next($p); $r = array_merge($p, []); var_dump(current($r));
+$p = [5 => 1, 6 => 2]; next($p); $r = array_merge($p, []); var_dump(current($r)); echo json_encode($r), "\n";
+$t = [1, 2, 3]; unset($t[1]); $r = array_merge($t, []); $r[] = 'x'; echo json_encode($r), "\n";
+$t = [1, 2, 3]; unset($t[2]); next($t); $r = array_merge($t); var_dump(current($r)); $r[] = 'x'; echo json_encode($r), "\n";
+function tm($p, $first = true) { next($p); $r = $first ? array_merge($p, []) : array_merge([], $p); echo json_encode($r), ' ', var_export(current($r), true), "\n"; }
+tm(['a' => 1, 0 => 2, 1 => 3]);
+tm([0 => 1, 'a' => 2, 1 => 3]);
+tm([1 => 'x', 0 => 'y']);
+tm(['a' => 1, 'b' => 2], false);
+tm([0 => 'a', 2 => 'b']);
+tm([-1 => 'a', 0 => 'b']);
+$q = [1, 2, 3]; unset($q[0]); tm($q);
+$e = []; $e[] = 1; $e[] = 2; tm($e);
+$t = [3 => 'a']; unset($t[3]);
+$r = array_merge($t, []); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_merge([], $t); $r[] = 'x'; echo json_encode($r), "\n";
+$r = array_merge($t, $t); $r[] = 'x'; echo json_encode($r), "\n";
+$p = ['a' => 1]; end($p); next($p); $r = array_merge($p, []); var_dump(current($r));
+$p = [1, 2]; end($p); next($p); $r = array_merge([], $p); var_dump(current($r));
+$p = [1, 2, 3]; array_pop($p); $r = array_merge($p, []); $r[] = 'x'; echo json_encode($r), "\n";
+$p = [1, 2, 3]; unset($p[2]); $p[] = 9; $r = array_merge($p, []); $r[] = 'x'; echo json_encode($r), "\n";
+$p = ['a' => 1, 'b' => 2]; unset($p['b']); $r = array_merge($p, []); $r[] = 'x'; echo json_encode($r), "\n";
+echo "-- the pointer of what each copying function gives back\n";
+function off() { $p = [1, 2, 3]; end($p); next($p); return $p; }
+function mid() { $p = [1, 2, 3]; next($p); return $p; }
+foreach (['off', 'mid'] as $f) {
+  echo $f, ': ';
+  $p = $f === 'off' ? off() : mid(); echo var_export(current(array_replace($p)), true), ' ';
+  $p = $f === 'off' ? off() : mid(); echo var_export(current(array_replace($p, [])), true), ' ';
+  $p = $f === 'off' ? off() : mid(); echo var_export(current(array_replace_recursive($p)), true), ' ';
+  $p = $f === 'off' ? off() : mid(); echo var_export(current(array_replace_recursive($p, [])), true), ' ';
+  $p = $f === 'off' ? off() : mid(); echo var_export(current(array_pad($p, 2, 0)), true), ' ';
+  $p = $f === 'off' ? off() : mid(); echo var_export(current(array_intersect($p)), true), ' ';
+  $p = $f === 'off' ? off() : mid(); echo var_export(current(array_intersect($p, [1, 2, 3])), true), ' ';
+  $p = $f === 'off' ? off() : mid(); echo var_export(current(array_diff($p, [])), true), ' ';
+  $p = $f === 'off' ? off() : mid(); echo var_export(current(array_diff($p)), true), ' ';
+  $p = $f === 'off' ? off() : mid(); echo var_export(current(array_unique($p, SORT_REGULAR)), true), ' ';
+  $p = [1]; if ($f === 'off') { next($p); } echo var_export(current(array_unique($p)), true), ' ';
+  $p = $f === 'off' ? off() : mid(); echo var_export(current(array_replace($p, [1 => 9])), true), ' ';
+  echo "\n";
+}
+// what the shared results do when written: the original stays as it was
+$p = [1, 2]; $r = array_pad($p, 1, 0); $r[] = 3; echo json_encode($p), json_encode($r), "\n";
+$p = [1, 2]; $r = array_diff($p, []); $r[0] = 9; echo json_encode($p), json_encode($r), "\n";
+$p = [1]; $r = array_unique($p); $r[] = 5; echo json_encode($p), json_encode($r), "\n";
+$p = [1, 2]; $r = array_merge($p, []); $r[] = 3; echo json_encode($p), json_encode($r), "\n";
+$p = ['a' => [1]]; $r = array_merge_recursive([], $p); $r['a'][] = 2; echo json_encode($p), json_encode($r), "\n";
+$x = 1; $p = [&$x]; $r = array_pad($p, 1, 0); $r[0] = 7; echo $x, json_encode($p), json_encode($r), "\n";
+$a = ['x' => 1, 'y' => 2]; next($a);
+foreach ([array_diff_assoc($a), array_intersect_assoc($a), array_diff_key($a), array_intersect_key($a), array_diff_assoc($a, []), array_intersect_assoc($a, $a), array_change_key_case($a), array_combine(array_keys($a), $a), array_flip(array_flip($a)), array_fill_keys(array_keys($a), 0), array_chunk($a, 9, true)[0]] as $r) echo var_export(current($r), true), ' ';
+echo "\n";
+$a = [3, 1, 2]; sort($a); next($a); $r = array_merge($a, []); var_dump(current($r));
+$b = range(1, 3); next($b); $r = array_merge([], $b); var_dump(current($r));
+$c = array_values(['x' => 1, 'y' => 2]); next($c); $r = array_merge($c, []); var_dump(current($r));
+$d = [1, 2]; array_unshift($d, 0); next($d); $r = array_merge($d, []); var_dump(current($r));
+$e = [1, 2, 3]; array_shift($e); next($e); $r = array_merge($e, []); var_dump(current($r));

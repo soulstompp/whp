@@ -10,8 +10,8 @@
 //! A request is an iterator over its waits. In PHP a request runs to its end inside the engine,
 //! which blocks at every sleep and every page it loads. Here a page is compiled once
 //! ([`compile_page`]) and kept by its host's [`Store`], and a [`Request`] runs it, writing the
-//! page to a sink the host gives it, until it must wait: `sleep()`, `usleep()`, or a page its
-//! store has not kept. It hands the wait back as a [`Step`], the host does it with whatever Rust
+//! page to a sink the host gives it, until it must wait: `sleep()`, `usleep()`, a page its
+//! store has not kept, or a line for a log file. It hands the wait back as a [`Step`], the host does it with whatever Rust
 //! library suits it, and resumes the request. whp does no I/O of its own: the store, the timer,
 //! the loader and the runtime are the host's. [`run()`] drives one request to its end on the
 //! calling thread.
@@ -40,12 +40,15 @@
 //!     match request.resume(&mut out).unwrap() {
 //!         Step::Done(_) => break,
 //!         Step::Wait(Wait::Sleep(time)) => std::thread::sleep(time),
-//!         Step::Wait(Wait::Page { path, from_dir, cwd }) => {
-//!             let loaded = store.load(&path, &from_dir, &cwd).map_err(|r| request.failed(r));
+//!         Step::Wait(Wait::Page { path, from_dir, cwd, include_path }) => {
+//!             let loaded = store.load_on(&path, &from_dir, &cwd, &include_path);
+//!             let loaded = loaded.map_err(|r| request.failed(r));
 //!             request.loaded(loaded.unwrap());
 //!         }
 //!         // A plugin's wait: a host with a runtime polls it and hands back its answer.
 //!         Step::Wait(Wait::Later(later)) => panic!("{} waits on a runtime", later.function()),
+//!         // A line for a log file: a host appends it and says how that went.
+//!         Step::Wait(Wait::Append { .. }) => request.appended(Ok(())),
 //!     }
 //! }
 //! assert_eq!(out, b"<p>Hello, world</p>\n");
@@ -61,12 +64,15 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod base;
 mod block;
 mod builtins;
 mod compile;
 mod extensions;
 mod family;
+mod hash;
 mod http;
+pub mod ini;
 mod interfaces;
 mod json;
 pub mod lex;
@@ -75,8 +81,13 @@ mod names;
 mod number;
 mod opcache;
 mod parse;
+mod password;
 pub mod plugin;
+mod pcre;
 mod print;
+// PHP's random engines: the functions draw from Mt19937 and the operating system's, the base's
+// classes from every engine.
+mod random;
 mod run;
 mod store;
 mod strings;
@@ -86,13 +97,18 @@ mod tree;
 mod types;
 mod value;
 
-pub use compile::{Page, compile_page};
-pub use http::{BodyForm, Form, HttpRequest, POST_MAX_SIZE, Upload, body_form, read_form};
+pub use compile::{Options, Page, compile_page, compile_page_with};
+pub use http::{
+    BodyForm, Form, HttpRequest, Limits, POST_MAX_SIZE, Upload, body_form, body_form_in, read_form,
+    read_form_in,
+};
 pub use run::{CommandLine, Outcome, Request, Step, Wait, run};
 pub use store::Store;
 
 #[cfg(feature = "count")]
-pub use block::{EndedCells, live_block_bytes, live_cells, live_objects, take_ended_cells};
+pub use block::{
+    EndedCells, HeldBytes, live_block_bytes, live_cells, live_objects, take_ended_cells,
+};
 
 use std::fmt;
 
@@ -109,6 +125,21 @@ pub struct Refusal {
     /// Where PHP throws there: the throwable it throws, which the machine throws in the refusal's
     /// place wherever it can.
     pub(crate) thrown: Option<Box<Throw>>,
+    /// Where PHP stops there with a fatal error: the error, which the machine prints in the
+    /// refusal's place wherever it can.
+    pub(crate) fatal: Option<Box<Fatal>>,
+}
+
+/// A fatal error PHP raises: its message, as PHP writes it after `Fatal error: `, and, once the
+/// machine has placed it where the error was met, the page and the line PHP names and the trace
+/// of the calls in progress PHP writes under it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Fatal {
+    pub message: Vec<u8>,
+    pub at: Option<(Vec<u8>, u32, Vec<u8>)>,
+    /// Whether the trace shows every call in progress: PHP's for running out of memory shows the
+    /// built-in call it ran out in, and `{main}`.
+    pub calls: bool,
 }
 
 /// A throwable PHP's own code throws: its class, by its name, its message and its code.
@@ -127,6 +158,27 @@ impl Refusal {
             file: String::new(),
             line,
             thrown: None,
+            fatal: None,
+        }
+    }
+
+    /// The fatal error PHP raises on `line`, with `message`. Where whp cannot print it, it
+    /// refuses it by its message.
+    pub(crate) fn fatal(message: impl Into<Vec<u8>>, line: u32) -> Self {
+        let message = message.into();
+        Refusal {
+            what: format!(
+                "the fatal error PHP raises there: {}",
+                String::from_utf8_lossy(&message)
+            ),
+            file: String::new(),
+            line,
+            thrown: None,
+            fatal: Some(Box::new(Fatal {
+                message,
+                at: None,
+                calls: true,
+            })),
         }
     }
 
@@ -147,6 +199,7 @@ impl Refusal {
                 message,
                 code: 0,
             })),
+            fatal: None,
         }
     }
 
@@ -174,6 +227,7 @@ impl Refusal {
     pub(crate) fn unthrown(self) -> Self {
         Refusal {
             thrown: None,
+            fatal: None,
             ..self
         }
     }

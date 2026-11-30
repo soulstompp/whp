@@ -1,0 +1,8 @@
+post_max_size = '1K' false
+upload_max_filesize = '2' false
+max_input_vars = '3' false
+max_input_nesting_level = '1' false
+max_file_uploads = '1' false
+file_uploads = '0' false
+enable_post_data_reading = '0' false
+00

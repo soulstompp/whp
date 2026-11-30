@@ -1,0 +1,10 @@
+start
+
+Warning: Array to string conversion in @@WHP_CORPUS@@/substr_replace_array_element.php on line 3
+array(2) {
+  [0]=>
+  string(2) "JH"
+  [1]=>
+  string(6) "JArray"
+}
+end

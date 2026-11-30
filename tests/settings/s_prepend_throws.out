@@ -1,0 +1,8 @@
+[prepended] its own file false
+
+Fatal error: Uncaught RuntimeException: thrown in the prepend's function in @@WHP_CORPUS@@/inc/pre.php:4
+Stack trace:
+#0 @@WHP_CORPUS@@/s_prepend_throws.php(3): pre_fn('an argument')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/inc/pre.php on line 4
+gone: prepended

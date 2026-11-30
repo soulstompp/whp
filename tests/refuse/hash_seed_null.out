@@ -1,0 +1,4 @@
+before
+
+Deprecated: hash(): Passing a seed of a type other than int is deprecated because it is the same as setting the seed to 0 in @@WHP_CORPUS@@/hash_seed_null.php on line 3
+d24ec4f1a98c6e5b

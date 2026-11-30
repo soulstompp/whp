@@ -1,0 +1,5 @@
+start
+
+Warning: strtok(): Both arguments must be provided when starting tokenization in @@WHP_CORPUS@@/strtok_unstarted.php on line 3
+bool(false)
+end

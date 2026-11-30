@@ -1,0 +1,4 @@
+loaded: false
+scanned: false
+user.x: ini_get=false cfg='1'
+foo: ini_get=false cfg='1'

@@ -55,7 +55,10 @@ fn token(t: &str) -> Token {
         ("t", "") => Arg::Bool(true),
         ("f", "") => Arg::Bool(false),
         ("i", v) => Arg::Int(v.parse().unwrap()),
-        ("d", v) => Arg::Float(f64::from_bits(u64::from_str_radix(v, 16).unwrap())),
+        ("d", v) => Arg::Float(
+            f64::from_bits(u64::from_str_radix(v, 16).unwrap()),
+            crate::print::PRECISION,
+        ),
         ("s", v) => return Token::Str(unhex(v)),
         ("A", "0") => Arg::Array { empty: true },
         ("A", "1") => Arg::Array { empty: false },

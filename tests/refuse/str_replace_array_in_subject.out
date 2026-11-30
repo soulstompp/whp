@@ -1,0 +1,10 @@
+start
+
+Warning: Array to string conversion in @@WHP_CORPUS@@/str_replace_array_in_subject.php on line 3
+array(2) {
+  ["x"]=>
+  string(2) "bb"
+  ["y"]=>
+  string(5) "Arrby"
+}
+end

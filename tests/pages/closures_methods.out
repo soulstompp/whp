@@ -1,0 +1,25 @@
+__invoke true true true false false
+bind true true true true true
+bindTo true true true false false
+call true true true false false
+fromCallable true true true true true
+__construct true true false false false
+nope false false false false false
+BINDTO true true true false false
+Array
+(
+    [0] => bind
+    [1] => bindTo
+    [2] => call
+    [3] => fromCallable
+    [4] => getCurrent
+)
+Array
+(
+    [0] => bind
+    [1] => bindTo
+    [2] => call
+    [3] => fromCallable
+    [4] => getCurrent
+)
+true

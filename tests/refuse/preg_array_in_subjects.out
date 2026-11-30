@@ -1,0 +1,4 @@
+["x","b"]
+
+Warning: Array to string conversion in @@WHP_CORPUS@@/preg_array_in_subjects.php on line 3
+["x","Arrxy"]

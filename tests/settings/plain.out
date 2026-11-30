@@ -1,0 +1,20 @@
+precision = '14'
+serialize_precision = '-1'
+memory_limit = '128M'
+display_errors = '1'
+html_errors = '0'
+error_reporting = ''
+short_open_tag = '1'
+include_path = '.:/usr/local/lib/php'
+date.timezone = 'UTC'
+default_charset = 'UTF-8'
+output_buffering = '0'
+max_execution_time = '0'
+implicit_flush = '1'
+zend.assertions = '1'
+opcache.enable = '1'
+opcache.enable_cli = '0'
+30719 .:/usr/local/lib/php
+bool(false)
+bool(false)
+bool(false)

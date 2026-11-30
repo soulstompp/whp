@@ -43,6 +43,9 @@ thread_local! {
     static OVER: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
     /// The most symbols held at once while the page was parsed.
     static PEAK: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// The `precision` a float literal joined to a string as the page is read is written at.
+    static JOIN_PRECISION: std::cell::Cell<i64> =
+        const { std::cell::Cell::new(crate::print::PRECISION) };
     /// Whether the statements being parsed are in a namespace other than the global one.
     static IN_NAMESPACE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The names a `use const` of the block being parsed has imported so far, as written.
@@ -510,6 +513,35 @@ pub struct Function<'s> {
     pub refused: Option<(&'static str, u32)>,
 }
 
+/// A closure, `function (…) use (…) { … }`, or an arrow function, `fn (…) => …`, whose body is
+/// one `return` of its expression.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Closure<'s> {
+    pub params: Vec<Param<'s>>,
+    /// The variables a closure's `use` takes, in order; an arrow function names none.
+    pub uses: Vec<Capture<'s>>,
+    pub returns: Option<TypeDecl<'s>>,
+    pub body: Vec<Stmt<'s>>,
+    pub arrow: bool,
+    pub is_static: bool,
+    /// The line of the `&` before its parameters, when it returns by reference.
+    pub by_ref: Option<u32>,
+    /// The line of its `function` or `fn` keyword.
+    pub line: u32,
+    /// The line of its closing `}`, or of its arrow's body.
+    pub end: u32,
+    /// A part of the declaration whp does not run yet, or PHP rejects, and its line.
+    pub refused: Option<(&'static str, u32)>,
+}
+
+/// A variable a closure's `use` takes: its name, whether by reference, and its line.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Capture<'s> {
+    pub name: &'s [u8],
+    pub by_ref: bool,
+    pub line: u32,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Param<'s> {
     pub name: &'s [u8],
@@ -614,6 +646,8 @@ pub enum UnOp {
     Neg,
     Plus,
     BitNot,
+    /// `@`: what its operand raises is kept out of the page while it runs.
+    Silence,
 }
 
 /// What a cast makes of its operand.
@@ -781,6 +815,24 @@ pub enum Expr<'s> {
     ObjectCast(Box<Expr<'s>>, u32),
     /// `__CLASS__`, `__FUNCTION__`, `__METHOD__` or `__TRAIT__`, and its line.
     Magic(Magic, u32),
+    /// A closure or an arrow function.
+    Closure(Box<Closure<'s>>),
+    /// A call of a value: `$f(args)`, `(expr)(args)`, `f()(args)`, and the line of its `(`.
+    CallValue {
+        callee: Box<Expr<'s>>,
+        args: Vec<Expr<'s>>,
+        line: u32,
+    },
+    /// The `...` of a first-class callable, `f(...)`, its call's only argument, and its line.
+    Fcc(u32),
+    /// `yield`, `yield value` or `yield key => value`, and the line of `yield`.
+    Yield {
+        key: Option<Box<Expr<'s>>>,
+        value: Option<Box<Expr<'s>>>,
+        line: u32,
+    },
+    /// `yield from value`, and the line of `yield`.
+    YieldFrom(Box<Expr<'s>>, u32),
 }
 
 /// The class a `new`, a `::` or an `instanceof` names.
@@ -832,17 +884,27 @@ impl Expr<'_> {
             }
         }
     }
+}
 
-    /// Whether it is a call of any kind, or a `new`.
-    fn is_call(&self) -> bool {
-        matches!(
-            self,
-            Expr::Call { .. }
-                | Expr::MethodCall { .. }
-                | Expr::StaticCall { .. }
-                | Expr::New { .. }
-        )
-    }
+/// Whether PHP calls a value written as `base` followed by `(`: a variable, an element, a
+/// property, a static property, a string, an array, a closure, or what a call gives.
+fn is_callee(base: &Expr<'_>) -> bool {
+    matches!(
+        base,
+        Expr::Var(..)
+            | Expr::VarVar(..)
+            | Expr::Dim(..)
+            | Expr::Prop { .. }
+            | Expr::StaticProp { .. }
+            | Expr::Str(_)
+            | Expr::Interp(..)
+            | Expr::Array(..)
+            | Expr::Closure(_)
+            | Expr::Call { .. }
+            | Expr::MethodCall { .. }
+            | Expr::StaticCall { .. }
+            | Expr::CallValue { .. }
+    )
 }
 
 /// Why a page could not be parsed: the line, and what was found there.
@@ -898,6 +960,12 @@ pub fn parse_page<'s>(toks: &[Tok<'s>]) -> (Vec<Stmt<'s>>, Option<ParseError>) {
 /// once: how deep its code nests, a chain along its first operands not counted.
 pub fn deepest() -> u32 {
     PEAK.with(|p| p.get())
+}
+
+/// Sets the `precision` the pages parsed next on this thread join float literals to strings at,
+/// as PHP's compiler joins them as it reads the page.
+pub(crate) fn join_at(precision: i64) {
+    JOIN_PRECISION.with(|p| p.set(precision));
 }
 
 /// top_statement: the statements of a page's top level, or of a braced namespace's where
@@ -999,13 +1067,39 @@ fn explain(toks: &[Tok<'_>], at: usize) -> ParseError {
         .iter()
         .position(|t| matches!(t.kind, Kind::Char(b';') | Kind::CloseTag))
         .map_or(toks.len(), |p| at + p + 1);
-    for (n, t) in toks[at..end].iter().enumerate() {
-        if let Some(what) = construct(t, toks.get(at + n + 1)) {
-            return ParseError {
-                line: t.line,
-                what: what.to_string(),
-            };
+    let first = |from: usize, to: usize, skip_closures: bool| {
+        toks[from..to].iter().enumerate().find_map(|(n, t)| {
+            construct(t, toks.get(from + n + 1))
+                .filter(|what| !(skip_closures && CLOSURES_UNPARSED.contains(what)))
+                .map(|what| ParseError {
+                    line: t.line,
+                    what: what.to_string(),
+                })
+        })
+    };
+    match first(at, end, false) {
+        // A closure that does not parse is named by what in its body does not, where something
+        // does: its statement read to its end, braces and all.
+        Some(e) if CLOSURES_UNPARSED.contains(&e.what.as_str()) => {
+            let mut depth = 0i64;
+            let whole = toks[at..]
+                .iter()
+                .position(|t| {
+                    match t.kind {
+                        Kind::Char(b'{') | Kind::CurlyOpen | Kind::DollarOpenCurlyBraces => {
+                            depth += 1
+                        }
+                        Kind::Char(b'}') => depth -= 1,
+                        _ => {}
+                    }
+                    depth < 0
+                        || (depth == 0 && matches!(t.kind, Kind::Char(b';') | Kind::CloseTag))
+                })
+                .map_or(toks.len(), |p| at + p + 1);
+            return first(at, whole, true).unwrap_or(e);
         }
+        Some(e) => return e,
+        None => {}
     }
     ParseError {
         line,
@@ -1016,6 +1110,13 @@ fn explain(toks: &[Tok<'_>], at: usize) -> ParseError {
     }
 }
 
+/// What a closure or an arrow function that does not parse is named as, where nothing else in
+/// its statement names why.
+const CLOSURES_UNPARSED: [&str; 2] = [
+    "a closure PHP cannot parse",
+    "an arrow function PHP cannot parse",
+];
+
 /// The constructs outside whp's subset, by the token that starts them and the one after it.
 fn construct(t: &Tok<'_>, next: Option<&Tok<'_>>) -> Option<&'static str> {
     let next_kind = next.map(|n| n.kind);
@@ -1023,16 +1124,18 @@ fn construct(t: &Tok<'_>, next: Option<&Tok<'_>>) -> Option<&'static str> {
         Kind::Keyword(Kw::Static)
             if matches!(next_kind, Some(Kind::Keyword(Kw::Fn | Kw::Function))) =>
         {
-            "closures"
+            "a closure PHP cannot parse"
         }
         Kind::Enum => "enums",
-        Kind::Keyword(Kw::Function) if next_kind == Some(Kind::Char(b'(')) => "closures",
+        Kind::Keyword(Kw::Function) if next_kind == Some(Kind::Char(b'(')) => {
+            "a closure PHP cannot parse"
+        }
         Kind::Keyword(k) => match k {
             Kw::Class | Kw::Interface | Kw::Trait | Kw::Abstract | Kw::Final | Kw::Readonly => {
                 "classes"
             }
             Kw::New | Kw::Clone | Kw::InstanceOf => "objects",
-            Kw::Fn => "arrow functions",
+            Kw::Fn => "an arrow function PHP cannot parse",
             // `static $$name` and `static ${…}`, which PHP cannot parse.
             Kw::Static if next_kind == Some(Kind::Char(b'$')) => {
                 "a variable variable declared static, which PHP cannot parse"
@@ -2629,7 +2732,6 @@ enum Prefix {
     Include(IncludeKind),
     Cast(Cast),
     Throw,
-    Refused(&'static str),
 }
 
 #[derive(Clone, Copy)]
@@ -2700,7 +2802,7 @@ fn prefix(k: Kind) -> Option<(i64, Prefix)> {
         Kind::Op(Op::Inc) => (power::UNARY, Prefix::IncDec(true)),
         Kind::Op(Op::Dec) => (power::UNARY, Prefix::IncDec(false)),
         Kind::Char(b'~') => (power::UNARY, Prefix::Unary(UnOp::BitNot)),
-        Kind::Char(b'@') => (power::UNARY, Prefix::Refused("@")),
+        Kind::Char(b'@') => (power::UNARY, Prefix::Unary(UnOp::Silence)),
         Kind::Keyword(Kw::Throw) => (0, Prefix::Throw),
         Kind::Cast(c) => (power::UNARY, Prefix::Cast(c)),
         Kind::Keyword(Kw::Print) => (power::PRINT, Prefix::Print),
@@ -2845,7 +2947,6 @@ fn fold_prefix<'s>(op: Prefix, a: Expr<'s>, line: u32) -> PResult<Expr<'s>> {
             Expr::Cast(to, Box::new(a), line)
         }
         Prefix::Throw => Expr::Throw(Box::new(a), line),
-        Prefix::Refused(what) => Expr::Refused { what, line },
     })
 }
 
@@ -2892,7 +2993,7 @@ fn literal(x: &Expr<'_>, read: &[Tok<'_>]) -> bool {
 fn literal_bytes(x: &Expr<'_>, out: &mut Vec<u8>) {
     match x {
         Expr::Int(n) => out.extend_from_slice(n.to_string().as_bytes()),
-        Expr::Float(f) => crate::print::echo(*f, out),
+        Expr::Float(f) => crate::print::at_precision(*f, JOIN_PRECISION.with(|p| p.get()), out),
         Expr::Str(s) => out.extend_from_slice(s),
         _ => unreachable!("a literal"),
     }
@@ -2902,15 +3003,19 @@ fn expr_here<'s>(i: &mut In<'_, 's>, min: i64) -> PResult<Expr<'s>> {
     let start: In<'_, 's> = i;
     let mut lhs = match opt(operand).parse_next(i)? {
         Some(e) => e,
-        None => {
-            let Some((t, (power, op))) = i.first().and_then(|t| prefix(t.kind).map(|p| (*t, p)))
-            else {
-                return fail.parse_next(i);
-            };
-            any.parse_next(i)?;
-            let a = within(i, 1, |i: &mut In<'_, 's>| expr_from(i, power))?;
-            fold_prefix(op, a, t.line)?
-        }
+        None => match yield_expr(i)? {
+            Some(y) => y,
+            None => {
+                let Some((t, (power, op))) =
+                    i.first().and_then(|t| prefix(t.kind).map(|p| (*t, p)))
+                else {
+                    return fail.parse_next(i);
+                };
+                any.parse_next(i)?;
+                let a = within(i, 1, |i: &mut In<'_, 's>| expr_from(i, power))?;
+                fold_prefix(op, a, t.line)?
+            }
+        },
     };
     // Whether `lhs` is literals joined by `.`, which PHP joins into one string as it reads them.
     let mut lhs_literal = literal(&lhs, &start[..start.len() - i.len()]);
@@ -3003,6 +3108,47 @@ fn expr_here<'s>(i: &mut In<'_, 's>, min: i64) -> PResult<Expr<'s>> {
     Ok(lhs)
 }
 
+/// `yield`, `yield value`, `yield key => value` or `yield from value`, where one starts here:
+/// what `yield` yields reaches as far as an assignment does, and a `=>` after it makes it a key.
+fn yield_expr<'s>(i: &mut In<'_, 's>) -> PResult<Option<Expr<'s>>> {
+    let Some(t) = i.first().copied() else {
+        return Ok(None);
+    };
+    match t.kind {
+        Kind::YieldFrom => {
+            any.parse_next(i)?;
+            let a = within(i, 1, |i: &mut In<'_, 's>| expr_from(i, power::ASSIGN + 1))?;
+            Ok(Some(Expr::YieldFrom(Box::new(a), t.line)))
+        }
+        Kind::Keyword(Kw::Yield) => {
+            any.parse_next(i)?;
+            let first =
+                opt(|i: &mut In<'_, 's>| within(i, 1, |i| expr_from(i, power::ASSIGN))).parse_next(i)?;
+            let Some(first) = first else {
+                return Ok(Some(Expr::Yield {
+                    key: None,
+                    value: None,
+                    line: t.line,
+                }));
+            };
+            if opt(kind(Kind::Op(Op::DoubleArrow))).parse_next(i)?.is_none() {
+                return Ok(Some(Expr::Yield {
+                    key: None,
+                    value: Some(Box::new(first)),
+                    line: t.line,
+                }));
+            }
+            let value = within(i, 3, |i: &mut In<'_, 's>| expr_from(i, power::ASSIGN))?;
+            Ok(Some(Expr::Yield {
+                key: Some(Box::new(first)),
+                value: Some(Box::new(value)),
+                line: t.line,
+            }))
+        }
+        _ => Ok(None),
+    }
+}
+
 /// After `?`: `then : else`, or `: else` for the short form. Gives back whether it is short.
 fn ternary<'s>(i: &mut In<'_, 's>, cond: Expr<'s>) -> PResult<(Expr<'s>, bool)> {
     let then = opt(value_within(2)).parse_next(i)?;
@@ -3025,7 +3171,10 @@ fn reference_source<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     if !source.is_place()
         && !matches!(
             source,
-            Expr::Call { .. } | Expr::MethodCall { .. } | Expr::StaticCall { .. }
+            Expr::Call { .. }
+                | Expr::MethodCall { .. }
+                | Expr::StaticCall { .. }
+                | Expr::CallValue { .. }
         )
     {
         return fail.parse_next(i);
@@ -3070,17 +3219,21 @@ fn operand<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
                 base = static_member(i, ClassRef::Dynamic(Box::new(base)))?;
                 continue;
             }
-            if t.kind == Kind::Char(b'(') && !base.is_call() {
+            // A value called: a variable, an element, a property in parentheses, a string or an
+            // array, a closure in parentheses, or what a call gives. `new C()` takes its own
+            // arguments, and a `?->` chain is refused before it.
+            if t.kind == Kind::Char(b'(')
+                && !matches!(base, Expr::Refused { .. })
+                && (opens || (!matches!(base, Expr::New { .. }) && is_callee(&base)))
+            {
                 let line = t.line;
-                let what = if matches!(base, Expr::Var(..) | Expr::VarVar(..)) {
-                    "calling a variable"
-                } else {
-                    "calling a value"
+                let args = args_at(i, 1)?;
+                base = Expr::CallValue {
+                    callee: Box::new(base),
+                    args,
+                    line,
                 };
-                ch(b'(').parse_next(i)?;
-                let _: Vec<Expr<'s>> = args_after(i, 1)?;
-                ch(b')').parse_next(i)?;
-                return Ok(Expr::Refused { what, line });
+                continue;
             }
         }
         return Ok(base);
@@ -3211,15 +3364,109 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         Kind::String | Kind::NameFullyQualified | Kind::NameQualified | Kind::NameRelative => {
             name(i)
         }
-        Kind::Keyword(Kw::Function | Kw::Fn) => {
+        Kind::Keyword(Kw::Function | Kw::Fn) => closure(i, false),
+        Kind::Keyword(Kw::Static)
+            if i.get(1).is_some_and(|n| matches!(n.kind, Kind::Keyword(Kw::Function | Kw::Fn))) =>
+        {
             any.parse_next(i)?;
-            Ok(Expr::Refused {
-                what: "closures",
-                line: t.line,
-            })
+            closure(i, true)
         }
         _ => fail.parse_next(i),
     }
+}
+
+/// A closure, `function &(params) use ($a, &$b): T { … }`, or an arrow function,
+/// `fn &(params): T => expr`, `static` where `is_static`; whose `use`, parameters and return
+/// type PHP rejects as it compiles it noted.
+fn closure<'s>(i: &mut In<'_, 's>, is_static: bool) -> PResult<Expr<'s>> {
+    let t = any.parse_next(i)?;
+    let arrow = t.kind == Kind::Keyword(Kw::Fn);
+    let by_ref = amp(i)?;
+    let params: Vec<Param<'s>> = delimited(
+        ch(b'('),
+        terminated(separated(0.., items_within(5, param), ch(b',')), opt(ch(b','))),
+        ch(b')'),
+    )
+    .parse_next(i)?;
+    let mut uses = Vec::new();
+    if !arrow && opt(kw(Kw::Use)).parse_next(i)?.is_some() {
+        let taken: Vec<Capture<'s>> = delimited(
+            ch(b'('),
+            terminated(
+                separated(1.., |i: &mut In<'_, 's>| {
+                    let by_ref = amp(i)?;
+                    let v = kind(Kind::Variable).parse_next(i)?;
+                    Ok(Capture {
+                        name: &v.text[1..],
+                        by_ref: by_ref.is_some(),
+                        line: v.line,
+                    })
+                }, ch(b',')),
+                opt(ch(b',')),
+            ),
+            ch(b')'),
+        )
+        .parse_next(i)?;
+        uses = taken;
+    }
+    let returns = opt(preceded(ch(b':'), type_decl)).parse_next(i)?;
+    let (body, end) = if arrow {
+        let at = kind(Kind::Op(Op::DoubleArrow)).parse_next(i)?.line;
+        let from: In<'_, 's> = i;
+        let value = within(i, 4, expr)?;
+        let read = &from[..from.len() - i.len()];
+        let end = read.last().map_or(at, |t| t.line);
+        let line = if read.first().map(|t| t.line) == Some(end) { end } else { 0 };
+        let ret = Stmt {
+            line: read.first().map_or(at, |t| t.line),
+            kind: StmtKind::Return(Some(value), line),
+            end,
+        };
+        (vec![ret], end)
+    } else {
+        let (body, close): (Vec<Stmt<'s>>, Tok<'s>) = (
+            preceded(ch(b'{'), |i: &mut In<'_, 's>| inner_within(i, 11)),
+            ch(b'}'),
+        )
+            .parse_next(i)?;
+        (body, close.line)
+    };
+    let given: Vec<&Param<'s>> = params.iter().collect();
+    let refused =
+        crate::types::signature_error(&given, returns.as_ref(), &body, t.line, Default::default())
+            .or_else(|| capture_error(&params, &uses));
+    Ok(Expr::Closure(Box::new(Closure {
+        params,
+        uses,
+        returns,
+        body,
+        arrow,
+        is_static,
+        by_ref,
+        line: t.line,
+        end,
+        refused,
+    })))
+}
+
+/// What PHP rejects in a closure's `use` as it compiles it: `$this`, a superglobal, a name also
+/// a parameter's, a name taken twice.
+fn capture_error(params: &[Param<'_>], uses: &[Capture<'_>]) -> Option<(&'static str, u32)> {
+    for (n, c) in uses.iter().enumerate() {
+        if c.name == b"this" {
+            return Some(("$this taken by a closure's use, which PHP rejects", c.line));
+        }
+        if crate::compile::SUPERGLOBALS.contains(&c.name) {
+            return Some(("a superglobal taken by a closure's use, which PHP rejects", c.line));
+        }
+        if params.iter().any(|p| p.name == c.name) {
+            return Some(("a closure's use taking a parameter's name, which PHP rejects", c.line));
+        }
+        if uses[..n].iter().any(|d| d.name == c.name) {
+            return Some(("a closure's use taking a variable twice, which PHP rejects", c.line));
+        }
+    }
+    None
 }
 
 /// A name: a call `name(args)`, a class's member `name::…`, or a constant.
@@ -3302,10 +3549,7 @@ fn argument<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             let line = a.line;
             any.parse_next(i)?;
             if i.first().is_some_and(|t| t.kind == Kind::Char(b')')) {
-                return Ok(Expr::Refused {
-                    what: "first-class callables",
-                    line,
-                });
+                return Ok(Expr::Fcc(line));
             }
             let value = within(i, 1, expr)?;
             return Ok(Expr::Spread(Box::new(value), line));
@@ -4395,7 +4639,7 @@ mod tests {
             ("a class PHP rejects as it is declared".into(), 3)
         );
         assert_eq!(
-            refusal("<?php\nfinal\nclass A implements JsonSerializable {}"),
+            refusal("<?php\nfinal\nclass A implements SplObserver {}"),
             ("classes".into(), 2)
         );
         assert_eq!(
@@ -4403,11 +4647,11 @@ mod tests {
             ("a class PHP rejects as it is declared".into(), 3)
         );
         assert_eq!(
-            refusal("<?php\nif (1) {\n class A implements JsonSerializable {} }"),
+            refusal("<?php\nif (1) {\n class A implements SplObserver {} }"),
             ("classes".into(), 3)
         );
         assert_eq!(
-            refusal("<?php\nenum E implements JsonSerializable { case A; }"),
+            refusal("<?php\nenum E implements SplObserver { case A; }"),
             ("classes".into(), 2)
         );
         assert_eq!(refusal("<?php\n#[X]\nclass A {}"), ("attributes".into(), 2));

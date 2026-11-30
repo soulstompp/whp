@@ -90,11 +90,11 @@ fn run_m_prints_the_modules_as_php_m_does() {
 }
 
 /// Nothing is loaded at run time: `-d extension=` and `-d zend_extension=`, in either of PHP's
-/// spellings, are refused by name with whp's refusal status, and so is any other `-d`, on
-/// `whp run` and `whp serve` alike.
+/// spellings, are refused by name with whp's refusal status, on `whp run` and `whp serve` alike;
+/// and so is a setting whp does not honour yet, given away from PHP's default.
 #[test]
 fn a_setting_on_the_command_line_is_refused_by_name() {
-    let loads = "loads nothing at run time; its plugins are compiled in\n";
+    let loads = "loads nothing at run time; its plugins are compiled in, at -d:0\n";
     for (args, what) in [
         (&["run", "-d", "extension=pdo_sqlite", "html_only.php"][..], "extension="),
         (&["run", "-dextension=sodium.so", "html_only.php"][..], "extension="),
@@ -106,9 +106,17 @@ fn a_setting_on_the_command_line_is_refused_by_name() {
         assert_eq!(err, format!("whp refuses {what}: whp {loads}"), "{args:?}");
         assert_eq!(status, Some(3), "{args:?}");
     }
-    let (_, err, status) = whp(&["run", "-d", "memory_limit=1M", "html_only.php"]);
+    let (_, err, status) = whp(&["run", "-d", "zend.enable_gc=0", "html_only.php"]);
     assert_eq!(
         (err.as_str(), status),
-        ("whp refuses -d memory_limit: whp takes no setting from its command line\n", Some(3))
+        (
+            "whp refuses the setting zend.enable_gc = \"0\", which whp does not honour yet, at \
+             -d:0\n",
+            Some(3)
+        )
     );
+    // At PHP's default, however it is spelled, it is taken.
+    let (out, err, status) = whp(&["run", "-d", "zend.enable_gc=On", "html_only.php"]);
+    assert_eq!((err.as_str(), status), ("", Some(0)));
+    assert_eq!(out, std::fs::read_to_string(corpus().join("html_only.out")).unwrap());
 }

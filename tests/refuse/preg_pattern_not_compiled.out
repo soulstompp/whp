@@ -1,0 +1,5 @@
+1
+
+Warning: preg_match(): Compilation failed: missing closing parenthesis at offset 1 in @@WHP_CORPUS@@/preg_pattern_not_compiled.php on line 3
+bool(false)
+Internal error

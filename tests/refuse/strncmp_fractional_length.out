@@ -1,0 +1,5 @@
+start
+
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/strncmp_fractional_length.php on line 3
+int(0)
+end

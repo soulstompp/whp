@@ -1,0 +1,29 @@
+
+Notice: n1 in @@WHP_CORPUS@@/ctl_trigger.php on line 2
+bool(true)
+
+Warning: w1 in @@WHP_CORPUS@@/ctl_trigger.php on line 3
+bool(true)
+
+Deprecated: d1 in @@WHP_CORPUS@@/ctl_trigger.php on line 4
+bool(true)
+
+Notice: n2 in @@WHP_CORPUS@@/ctl_trigger.php on line 5
+bool(true)
+
+Warning: with <html> & "quotes"
+and a newline in @@WHP_CORPUS@@/ctl_trigger.php on line 6
+
+Notice:  in @@WHP_CORPUS@@/ctl_trigger.php on line 7
+ValueError: trigger_error(): Argument #2 ($error_level) must be one of E_USER_ERROR, E_USER_WARNING, E_USER_NOTICE, or E_USER_DEPRECATED
+ValueError: trigger_error(): Argument #2 ($error_level) must be one of E_USER_ERROR, E_USER_WARNING, E_USER_NOTICE, or E_USER_DEPRECATED
+
+Warning: from fn in @@WHP_CORPUS@@/ctl_trigger.php on line 10
+before fatal
+
+Deprecated: Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in @@WHP_CORPUS@@/ctl_trigger.php on line 13
+
+Fatal error: e1 in @@WHP_CORPUS@@/ctl_trigger.php on line 13
+Stack trace:
+#0 @@WHP_CORPUS@@/ctl_trigger.php(13): trigger_error('e1', 256)
+#1 {main}

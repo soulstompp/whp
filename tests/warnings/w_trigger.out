@@ -1,0 +1,50 @@
+
+Notice: n1 in @@WHP_CORPUS@@/w_trigger.php on line 4
+bool(true)
+
+Warning: w1 in @@WHP_CORPUS@@/w_trigger.php on line 5
+bool(true)
+
+Deprecated: d1 in @@WHP_CORPUS@@/w_trigger.php on line 6
+bool(true)
+
+Notice: n2 in @@WHP_CORPUS@@/w_trigger.php on line 7
+bool(true)
+
+Warning: with <html> & "quotes"
+and a newline in @@WHP_CORPUS@@/w_trigger.php on line 8
+
+Notice:  in @@WHP_CORPUS@@/w_trigger.php on line 9
+ValueError: trigger_error(): Argument #2 ($error_level) must be one of E_USER_ERROR, E_USER_WARNING, E_USER_NOTICE, or E_USER_DEPRECATED
+ValueError: trigger_error(): Argument #2 ($error_level) must be one of E_USER_ERROR, E_USER_WARNING, E_USER_NOTICE, or E_USER_DEPRECATED
+
+Warning: from fn in @@WHP_CORPUS@@/w_trigger.php on line 12
+
+Notice: 5 in @@WHP_CORPUS@@/w_trigger.php on line 14
+bool(true)
+
+Deprecated: 1.5 in @@WHP_CORPUS@@/w_trigger.php on line 15
+bool(true)
+
+Notice: 1 in @@WHP_CORPUS@@/w_trigger.php on line 16
+bool(true)
+
+Warning: s in @@WHP_CORPUS@@/w_trigger.php on line 17
+bool(true)
+ArgumentCountError: trigger_error() expects at least 1 argument, 0 given
+ArgumentCountError: trigger_error() expects at most 2 arguments, 3 given
+TypeError: trigger_error(): Argument #1 ($message) must be of type string, array given
+ValueError: trigger_error(): Argument #2 ($error_level) must be one of E_USER_ERROR, E_USER_WARNING, E_USER_NOTICE, or E_USER_DEPRECATED in @@WHP_CORPUS@@/w_trigger.php:21
+Stack trace:
+#0 @@WHP_CORPUS@@/w_trigger.php(21): trigger_error('w', 2)
+#1 {main}
+@@WHP_CORPUS@@/w_trigger.php
+array(3) {
+  ["type"]=>
+  int(512)
+  ["message"]=>
+  string(1) "s"
+  ["line"]=>
+  int(17)
+}
+end

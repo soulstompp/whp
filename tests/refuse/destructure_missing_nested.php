@@ -1,5 +1,5 @@
 <?php
 echo "a\n";
-[[$a, $b]] = [[1]]; // refused here
+[[$a, $b]] = [[1]];
 var_dump($b);
 echo "b\n";

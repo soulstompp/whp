@@ -13,6 +13,7 @@ pub(crate) type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// One value of a row, as the engine holds it.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(not(any(feature = "sqlite", feature = "pgsql")), allow(dead_code))]
 pub(crate) enum Cell {
     Null,
     Int(i64),
@@ -98,6 +99,7 @@ pub(crate) enum Begin {
 
 /// What a transaction method meets where the engine's state does not allow it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(any(feature = "sqlite", feature = "pgsql")), allow(dead_code))]
 pub(crate) enum TxState {
     Done,
     AlreadyActive,

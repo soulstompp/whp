@@ -1,2 +1,2 @@
 <?php
-$u[]++; // refused here
+$u[]++;

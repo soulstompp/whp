@@ -1,0 +1,52 @@
+b.on: cfg='1' ini_get=false
+b.On2: cfg='1' ini_get=false
+b.yes: cfg='1' ini_get=false
+b.true: cfg='1' ini_get=false
+b.off: cfg='' ini_get=false
+b.no: cfg='' ini_get=false
+b.false: cfg='' ini_get=false
+b.none: cfg='' ini_get=false
+b.null: cfg='' ini_get=false
+b.empty: cfg='' ini_get=false
+b.qempty: cfg='' ini_get=false
+b.qoff: cfg='off' ini_get=false
+q.dq: cfg='a "b" c\\n /home/x \\x41 \\ $' ini_get=false
+q.sq: cfg='a "b" \\n ${HOME} \\' ini_get=false
+q.bare: cfg='hello world' ini_get=false
+q.barehash: cfg='hello # rest' ini_get=false
+q.concat: cfg='ab c' ini_get=false
+q.concat2: cfg='a/home/xb' ini_get=false
+q.num: cfg='128M' ini_get=false
+q.neg: cfg='-1' ini_get=false
+q.float: cfg='1.50' ini_get=false
+q.lead: cfg='007' ini_get=false
+c.eall: cfg='30711' ini_get=false
+c.or: cfg='3' ini_get=false
+c.not: cfg='-30720' ini_get=false
+c.eol: cfg='
+' ini_get=false
+c.int: cfg='9223372036854775807' ini_get=false
+c.undef: cfg='NOT_A_CONSTANT' ini_get=false
+c.mixed: cfg='30719x' ini_get=false
+e.home: cfg='/home/x' ini_get=false
+e.missing: cfg='' ini_get=false
+e.default: cfg='fallback' ini_get=false
+e.set_default: cfg='/home/x' ini_get=false
+e.inner: cfg='x/home/xy' ini_get=false
+e.ref: cfg='' ini_get=false
+e.ref_user: cfg='128M' ini_get=false
+arr: cfg=array (
+  0 => 'one',
+  1 => 'two',
+  'k' => 'three',
+  7 => 'seven',
+) ini_get=false
+UPPER.Key: cfg='v' ini_get=false
+upper.key: cfg=false ini_get=false
+n.dup: cfg='2' ini_get=false
+date.timezone: cfg='Europe/Lisbon' ini_get='Europe/Lisbon'
+p.path: cfg=false ini_get=false
+p.pathsrv: cfg=false ini_get=false
+p.host: cfg=false ini_get=false
+p.host2: cfg=false ini_get=false
+s.after: cfg=false ini_get=false

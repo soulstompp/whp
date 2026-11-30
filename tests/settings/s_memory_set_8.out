@@ -1,0 +1,6 @@
+set '128M' now 8M
+
+Fatal error: Allowed memory size of 8388608 bytes exhausted (tried to allocate 20975616 bytes) in @@WHP_CORPUS@@/s_memory_set_8.php on line 3
+Stack trace:
+#0 @@WHP_CORPUS@@/s_memory_set_8.php(3): str_repeat('x', 20971520)
+#1 {main}

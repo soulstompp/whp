@@ -1,0 +1,4 @@
+
+Fatal error: The "yield" expression can only be used inside a function in @@WHP_CORPUS@@/gen_yield_outside.php on line 1
+Stack trace:
+#0 {main}

@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Instantiation of class Closure is not allowed in @@WHP_CORPUS@@/fn_closure_new.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/fn_closure_new.php on line 1

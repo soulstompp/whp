@@ -1,0 +1,8 @@
+start
+
+Warning: The float 1.0E+30 is not representable as an int, cast occurred in @@WHP_CORPUS@@/substr_replace_offset_past_int.php on line 3
+array(1) {
+  [0]=>
+  string(6) "HelloJ"
+}
+end

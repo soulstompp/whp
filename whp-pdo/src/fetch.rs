@@ -32,6 +32,9 @@ pub(crate) const FETCH_SERIALIZE: i64 = 512;
 /// A fetch mode's kind.
 #[derive(Debug)]
 pub(crate) enum Base {
+    /// `PDO::FETCH_LAZY`: the statement's `PDORow`, which reads the row the statement stands on
+    /// as each member is asked for.
+    Lazy,
     Assoc,
     Num,
     Both,
@@ -59,6 +62,9 @@ pub(crate) enum Base {
     },
     /// Into the object the statement keeps, where one was given.
     Into(Option<Kept>),
+    /// `PDO::FETCH_FUNC`: the value the callable the page gave makes of each row, its columns
+    /// the call's arguments.
+    Func(Data),
 }
 
 /// A fetch mode as a statement keeps it: its kind, and whether rows fetched all at once are
@@ -93,6 +99,7 @@ fn copies(args: &Option<Vec<Data>>) -> Option<Vec<Data>> {
 impl Clone for Base {
     fn clone(&self) -> Self {
         match self {
+            Base::Lazy => Base::Lazy,
             Base::Assoc => Base::Assoc,
             Base::Num => Base::Num,
             Base::Both => Base::Both,
@@ -120,6 +127,7 @@ impl Clone for Base {
                 late: *late,
             },
             Base::Into(k) => Base::Into(*k),
+            Base::Func(f) => Base::Func(f.copied().unwrap_or(Data::Null)),
         }
     }
 }
@@ -176,6 +184,51 @@ pub(crate) const QUERY: Given = Given {
     all: false,
 };
 
+/// `PDO::FETCH_FUNC` with its arguments, as `at` reads them: rows fetched all at once only, by
+/// the callable the one argument after the mode gives, which must be one the page may call; the
+/// flags `PDO::FETCH_GROUP` and `PDO::FETCH_UNIQUE` gather their values by the first column.
+fn func_mode(flags: i64, rest: &[Data], at: Given, call: &mut Call<'_>) -> Result<Mode, Stop> {
+    if !at.all {
+        let m = format!(
+            "{}(): {} PDO::FETCH_FUNC can only be used with PDOStatement::fetchAll()",
+            at.method, at.arg
+        );
+        return Err(Throw::new("ValueError", m).into());
+    }
+    let callable = match rest {
+        [] => {
+            let m = format!(
+                "{}() expects exactly 2 argument for PDO::FETCH_FUNC, {} given",
+                at.method,
+                1 + at.before
+            );
+            return Err(Throw::new("ArgumentCountError", m).into());
+        }
+        [c] => c,
+        [_, extra] if !matches!(extra, Data::Null | Data::List(_) | Data::Map(_)) => {
+            let m = format!(
+                "{}(): Argument #{} must be of type ?array, {} given",
+                at.method,
+                at.before + 3,
+                type_name(extra)
+            );
+            return Err(Throw::new("TypeError", m).into());
+        }
+        _ => return Err(Refusal::at("PDO::FETCH_FUNC given more than its callable", 0).into()),
+    };
+    if let Some(why) = call.callable(callable)? {
+        return Err(Throw::new("TypeError", why).into());
+    }
+    let Some(f) = callable.copied() else {
+        return Err(Refusal::at("PDO::FETCH_FUNC given a callable made in the call", 0).into());
+    };
+    Ok(Mode {
+        base: Base::Func(f),
+        group: flags & FETCH_GROUP != 0,
+        unique: flags & FETCH_UNIQUE != 0,
+    })
+}
+
 /// The type PHP names a value of in a `TypeError`.
 pub(crate) fn type_name(d: &Data) -> &'static str {
     match d {
@@ -223,11 +276,7 @@ pub(crate) fn mode_of(
         return Err(value_error("PDO::FETCH_INTO cannot be used with PDOStatement::fetchAll()"));
     }
     if base == FETCH_FUNC {
-        return Err(Refusal::at(
-            "the fetch mode PDO::FETCH_FUNC, which calls a function for each row, whose closures whp does not run until milestone 8",
-            0,
-        )
-        .into());
+        return func_mode(flags, rest, at, call).map(Some);
     }
     if flags & FETCH_SERIALIZE != 0 {
         return Err(Refusal::at(
@@ -267,11 +316,7 @@ pub(crate) fn mode_of(
         // mode is checked as no mode.
         FETCH_DEFAULT if kept => Err(value_error("must be a bitmask of PDO::FETCH_* constants")),
         FETCH_DEFAULT => plain(Base::Both),
-        FETCH_LAZY => Err(Refusal::at(
-            "the fetch mode PDO::FETCH_LAZY, whose PDORow reads each column as it is asked for, which whp does not make",
-            0,
-        )
-        .into()),
+        FETCH_LAZY => plain(Base::Lazy),
         FETCH_ASSOC => plain(Base::Assoc),
         FETCH_NUM => plain(Base::Num),
         FETCH_BOTH => plain(Base::Both),
@@ -475,6 +520,7 @@ fn named<'a>(names: Names<'a>, row: &'a [Cell], cols: &'a [usize], v: Values) ->
 /// whose class each row names.
 fn shape(base: &Base, names: Names<'_>, row: &[Cell], cols: &[usize], v: Values, class: Option<&str>) -> Data {
     match base {
+        Base::Lazy => unreachable!("a PDORow, which the statement makes"),
         Base::Assoc => Data::Map(named(names, row, cols, v).collect()),
         Base::Num => Data::List(cols.iter().map(|&i| value(&row[i], v)).collect()),
         Base::Both => {
@@ -536,6 +582,10 @@ fn shape(base: &Base, names: Names<'_>, row: &[Cell], cols: &[usize], v: Values,
             Data::Instance(named(names, row, cols, v).fold(o, |o, (k, d)| o.with(k, d)))
         }
         Base::KeyPair | Base::Into(_) => Data::Null,
+        Base::Func(f) => Data::call(
+            f.copied().unwrap_or(Data::Null),
+            cols.iter().map(|&i| value(&row[i], v)).collect(),
+        ),
     }
 }
 
@@ -598,6 +648,7 @@ pub(crate) fn column_ok(c: i64, n: usize) -> Result<(), Stop> {
 pub(crate) fn one(mode: &Mode, names: Names<'_>, row: &[Cell], v: Values, call: &mut Call<'_>) -> Result<Data, Fail> {
     let all: Vec<usize> = (0..row.len()).collect();
     match &mode.base {
+        Base::Lazy => Err(Refusal::at("a PDORow made of a row apart from its statement", 0).into()),
         Base::KeyPair => Err(Refusal::at(
             "PDO::FETCH_KEY_PAIR fetching one row, which PHP's own binary stops on with a crash",
             0,
@@ -634,6 +685,9 @@ pub(crate) fn all(
 ) -> Result<Data, Fail> {
     let n = names.len();
     match &mode.base {
+        Base::Lazy => {
+            return Err(Refusal::at("PDO::FETCH_LAZY fetching all rows, which PHP throws for first", 0).into());
+        }
         Base::KeyPair => {
             if !rows.is_empty() && n != 2 {
                 return Err(Fail::Pdo(KEY_PAIR));
@@ -705,6 +759,13 @@ pub(crate) fn all(
     if objects && mode.group && !mode.unique && !in_order(&pairs) {
         return Err(Refusal::at(
             "objects of rows gathered by PDO::FETCH_GROUP in another order than PHP makes them",
+            0,
+        )
+        .into());
+    }
+    if matches!(mode.base, Base::Func(_)) && mode.group && !mode.unique && !in_order(&pairs) {
+        return Err(Refusal::at(
+            "PDO::FETCH_FUNC's calls of rows gathered by PDO::FETCH_GROUP in another order than PHP makes them",
             0,
         )
         .into());

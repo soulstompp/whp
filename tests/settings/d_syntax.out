@@ -1,0 +1,6 @@
+x.e: cfg='bar' ini_get=false
+x.c: cfg='30711' ini_get=false
+x.k: cfg='1' ini_get=false
+x.s: cfg='a b' ini_get=false
+x.t: cfg='1' ini_get=false
+x.off: cfg='' ini_get=false

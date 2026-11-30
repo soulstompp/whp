@@ -1,0 +1,31 @@
+int(30719)
+int(30717)
+string(5) "30717"
+
+Deprecated: Increment on non-numeric string is deprecated, use str_increment() instead in @@WHP_CORPUS@@/ctl_er_fn.php on line 5
+string(5) "30717"
+int(22527)
+string(5) "22527"
+
+Warning: Undefined variable $u2 in @@WHP_CORPUS@@/ctl_er_fn.php on line 9
+string(5) "22527"
+int(0)
+string(5) "E_ALL"
+int(0)
+int(0)
+int(-1)
+string(2) "-1"
+int(-1)
+@@WHP_CORPUS@@/ctl_er_fn.php
+array(3) {
+  ["type"]=>
+  int(2)
+  ["message"]=>
+  string(22) "Undefined variable $u3"
+  ["line"]=>
+  int(14)
+}
+int(30717)
+int(30717)
+int(8)
+end

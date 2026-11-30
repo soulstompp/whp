@@ -1,0 +1,71 @@
+object(Generator)#2 (1) {
+  ["function"]=>
+  string(2) "g1"
+}
+object(Generator)#4 (1) {
+  ["function"]=>
+  string(4) "K::m"
+}
+object(Generator)#5 (1) {
+  ["function"]=>
+  string(4) "K::s"
+}
+Generator Object
+(
+    [function] => {closure:@@WHP_CORPUS@@/gens_values.php:4}
+)
+
+Generator Object
+(
+    [function] => g1
+)
+
+\Generator::__set_state(array(
+))
+{}
+array(0) {
+}
+array(0) {
+}
+bool(true)
+bool(true)
+bool(false)
+int(0)
+bool(true)
+bool(true)
+bool(false)
+string(9) "Generator"
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+string(6) "object"
+bool(false)
+bool(true)
+bool(true)
+bool(true)
+bool(false)
+bool(true)
+Array
+(
+    [0] => rewind
+    [1] => valid
+    [2] => current
+    [3] => key
+    [4] => next
+    [5] => send
+    [6] => throw
+    [7] => getReturn
+    [8] => __debugInfo
+)
+Array
+(
+    [Iterator] => Iterator
+    [Traversable] => Traversable
+)
+array(1) {
+  [0]=>
+  int(1)
+}
+bool(false)

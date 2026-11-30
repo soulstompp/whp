@@ -1,0 +1,12 @@
+start 475640
+many variables 6748208
+suspended with locals 14304816
+with arguments past the parameters 18538032
+unstarted 20618032
+a yield from chain 23210032
+finished 24112176
+closures that yield 25072560
+made and let go 25072560
+counted again 92185544
+let go 992120
+peak 92185584

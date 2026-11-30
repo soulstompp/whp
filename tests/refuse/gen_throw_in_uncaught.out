@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught LogicException: thrown in in @@WHP_CORPUS@@/gen_throw_in_uncaught.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/gen_throw_in_uncaught.php on line 1

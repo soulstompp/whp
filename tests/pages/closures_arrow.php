@@ -1,0 +1,31 @@
+<?php
+// Arrow functions: what fn captures and when.
+echo "1: "; $x = 1; $f = fn() => $x; $x = 2; echo $f(), "\n";
+echo "2: "; $x = 1; $f = fn() => $x++; echo $f(), $f(), $x, "\n";
+echo "3: "; $a = [1]; $f = fn() => array_push($a, 2); echo $f(), count($a), "\n";
+echo "4: "; $x = 2; $f = fn($y) => $x * $y; echo $f(5), "\n";
+echo "5: "; $x = 1; $f = fn($x) => $x; echo $f(9), $x, "\n";
+echo "6: "; $x = 3; $f = fn() => fn() => $x; $x = 4; echo $f()(), "\n";
+echo "7: "; $x = 3; $f = fn($a) => fn($b) => $a + $b + $x; echo $f(10)(100), "\n";
+echo "8: "; $f = fn() => isset($undef) ? "set" : "unset"; echo $f(), "\n";
+echo "9: "; $late = 1; $f = fn() => $late; $late = 5; echo $f(), "\n";
+echo "10: "; $o = new stdClass; $o->v = 1; $f = fn() => $o->v = 2; $f(); echo $o->v, "\n";
+echo "11: "; $f = fn(int $a): int => $a * 2; echo $f(4), "\n";
+echo "12: "; $f = fn(...$a) => count($a); echo $f(1, 2, 3), "\n";
+echo "13: "; $f = fn(&$r) => $r = 7; $v = 0; $f($v); echo $v, "\n";
+echo "14: "; $f = fn&(array &$a) => $a; $arr = [1]; $r = &$f($arr); $r[] = 2; echo count($arr), "\n";
+echo "15: "; $x = 1; $f = fn() => [$x, $x + 1]; echo implode(",", $f()), "\n";
+echo "16: "; $f = fn() => func_get_args(); echo count($f(1, 2)), "\n";
+echo "17: "; $x = 5; $f = fn() => function () use ($x) { return $x; }; echo $f()(), "\n";
+echo "18: "; $x = 5; $f = function () use ($x) { return fn() => $x * 2; }; echo $f()(), "\n";
+echo "19: "; $f = fn($x) => $x > 1 ? "big" : "small"; echo $f(2), $f(0), "\n";
+echo "20: "; $f = fn($x) => $x and false; var_dump($f(true));
+echo "22: "; $f = fn() => print "p"; echo $f(), "\n";
+echo "23: "; $f = fn() => null; var_dump($f());
+echo "24: "; $f = fn() => static fn() => 1; echo $f()(), "\n";
+echo "25: "; $f = fn($x = 3) => $x; echo $f(), "\n";
+echo "26: "; $f = fn() => ($g = fn() => 2)(); echo $f(), "\n";
+echo "27: "; $f = (fn($x) => $x + 1); echo $f(1), "\n";
+echo "28: "; echo (fn($x) => $x * 3)(3), "\n";
+echo "29: "; echo (function ($x) { return $x - 1; })(3), "\n";
+echo "30: "; $n = 0; $inc = fn() => ++$n; $inc(); $inc(); echo $n, "\n";

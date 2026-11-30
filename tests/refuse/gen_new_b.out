@@ -1,0 +1,4 @@
+array_map(): Argument #2 ($array) must be of type array, Generator given
+array_filter(): Argument #1 ($array) must be of type array, Generator given
+ArgumentCountError: array_map() expects at least 2 arguments, 1 given
+TypeError: array_filter(): Argument #1 ($array) must be of type array, Closure given

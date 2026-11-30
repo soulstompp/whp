@@ -1,0 +1,218 @@
+1: string(6) "bbnbnb"
+2: int(3)
+3: string(4) "b111"
+4: int(5)
+5: array(7) {
+  ["k"]=>
+  string(3) "xxc"
+  [5]=>
+  string(3) "xxx"
+  ["z"]=>
+  string(1) "7"
+  ["n"]=>
+  string(0) ""
+  ["f"]=>
+  string(3) "1.5"
+  ["t"]=>
+  string(1) "1"
+  ["e"]=>
+  string(0) ""
+}
+6: int(5)
+7: TypeError: str_replace(): Argument #2 ($replace) must be of type string when argument #1 ($search) is a string
+8: string(2) "cc"
+9: int(3)
+10: string(3) "abc"
+11: int(0)
+12: string(3) "xbc"
+13: int(1)
+14: string(3) "2bc"
+15: string(6) "xxbBÄä"
+16: int(2)
+17: string(1) "ä"
+18: int(0)
+19: string(2) "xä"
+20: string(2) "aa"
+21: int(2)
+22: string(3) "222"
+23: int(3)
+24: string(2) "12"
+25: string(1) "X"
+26: array(0) {
+}
+27: int(0)
+28: string(3) "abc"
+29: int(0)
+30: string(6) "x x x "
+31: int(3)
+32: string(2) "11"
+33: string(0) ""
+34: string(2) "11"
+35: string(2) "11"
+36: string(0) ""
+37: int(0)
+38: string(0) ""
+39: string(2) "YX"
+40: string(3) "XXb"
+41: string(2) "YX"
+42: int(2)
+43: string(1) "5"
+44: string(3) "1.5"
+45: TypeError: str_replace(): Argument #3 ($subject) must be of type array|string, stdClass given
+46: Error: Object of class stdClass could not be converted to string
+47: string(4) "a0b0"
+48: int(2)
+49: string(1) "a"
+50: string(2) "Ã‰"
+51: string(1) "b"
+52: int(1)
+53: string(2) "bb"
+54: int(3)
+55: string(3) "bbA"
+56: string(2) "ab"
+57: string(0) ""
+58: string(3) "zzz"
+59: int(0)
+60: string(3) "bbb"
+61: int(3)
+62: string(3) "cbc"
+63: int(2)
+64: string(16) "Bye All, Bye All"
+65: int(4)
+66: string(6) "Ho ell"
+67: string(6) "Hi all"
+68: string(14) "Hello everyone"
+69: string(6) "Hi all"
+70: string(2) "11"
+71: string(4) "onex"
+72: TypeError: strtr(): Argument #2 ($from) must be of type array, string given
+73: TypeError: strtr(): Argument #2 ($from) must be of type string, array given
+74: Error: Object of class stdClass could not be converted to string
+75: string(0) ""
+76: string(3) "xbc"
+77: string(3) "abc"
+78: string(3) "xbc"
+79: string(2) "cb"
+80: string(1) "z"
+81: string(4) "aCaC"
+82: string(3) "bbb"
+83: string(3) "xyc"
+84: TypeError: strtr(): Argument #2 ($from) must be of type array, int given
+85: TypeError: strtr(): Argument #2 ($from) must be of type array, stdClass given
+86: string(3) "aÿb"
+87: string(5) "aNULb"
+88: string(2) "HI"
+89: string(3) "923"
+90: string(5) "Jello"
+91: string(5) "HellJ"
+92: string(6) "HelloJ"
+93: string(4) "Jllo"
+94: string(3) "HJo"
+95: string(6) "HelJlo"
+96: string(2) "HJ"
+97: string(6) "HJello"
+98: array(2) {
+  ["a"]=>
+  string(5) "Jello"
+  ["b"]=>
+  string(5) "Jorld"
+}
+99: array(2) {
+  [0]=>
+  string(5) "Jello"
+  [1]=>
+  string(4) "WKld"
+}
+100: array(3) {
+  [0]=>
+  string(5) "Jello"
+  [1]=>
+  string(0) ""
+  [2]=>
+  string(0) ""
+}
+101: array(2) {
+  [0]=>
+  string(2) "HJ"
+  [1]=>
+  string(3) "WoJ"
+}
+102: string(5) "HJllo"
+103: TypeError: substr_replace(): Argument #3 ($offset) cannot be an array when working on a single string
+104: TypeError: substr_replace(): Argument #4 ($length) cannot be an array when working on a single string
+105: TypeError: substr_replace(): Argument #3 ($offset) cannot be an array when working on a single string
+106: array(0) {
+}
+107: array(5) {
+  [0]=>
+  string(2) "JH"
+  [1]=>
+  string(2) "J5"
+  [2]=>
+  string(4) "J1.5"
+  [3]=>
+  string(1) "J"
+  [4]=>
+  string(2) "J1"
+}
+108: array(1) {
+  [0]=>
+  string(4) "ello"
+}
+109: array(2) {
+  [0]=>
+  string(4) "HJlo"
+  [1]=>
+  string(1) "J"
+}
+110: string(4) "HJlo"
+111: array(1) {
+  [0]=>
+  string(2) "HJ"
+}
+112: string(4) "Hllo"
+113: TypeError: substr_replace(): Argument #3 ($offset) cannot be an array when working on a single string
+114: array(1) {
+  [0]=>
+  string(4) "HJlo"
+}
+115: array(1) {
+  [0]=>
+  string(4) "Jllo"
+}
+116: array(1) {
+  [0]=>
+  string(6) "HJello"
+}
+117: array(1) {
+  [0]=>
+  string(6) "HJello"
+}
+118: array(1) {
+  [0]=>
+  string(5) "HJllo"
+}
+119: array(1) {
+  [0]=>
+  string(5) "1ello"
+}
+120: array(1) {
+  [0]=>
+  string(5) "HJllo"
+}
+121: array(1) {
+  [0]=>
+  string(6) "JHello"
+}
+122: string(1) "J"
+123: string(6) "HelloJ"
+124: string(1) "x"
+125: string(4) "abxc"
+126: string(3) "aÿc"
+127: array(2) {
+  [0]=>
+  string(2) "a1"
+  [1]=>
+  string(1) "5"
+}
+128: string(2) "HJ"

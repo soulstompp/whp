@@ -1,0 +1,109 @@
+trailing: int(1)
+["a","a"] | 0 No error
+middle: int(1)
+["ac","a","","c"] | 0 No error
+null: int(1)
+["a","a",null,null] | 0 No error
+offsets: int(1)
+[["ac",1],["a",1],["",-1],["c",2]] | 0 No error
+both: int(1)
+[["a",1],["a",1],[null,-1],[null,-1]] | 0 No error
+none: int(0)
+[] | 0 No error
+empty: int(1)
+[""] | 0 No error
+empty subject: int(1)
+[""] | 0 No error
+alternation: int(1)
+[["b",0]] | 0 No error
+-- names
+P: int(1)
+{"0":"2026-11","year":"2026","1":"2026","mon":"11","2":"11"} | 0 No error
+angle: int(1)
+{"0":"me@","w":"me","1":"me"} | 0 No error
+quote: int(1)
+{"0":"y","a":"","1":"","b":"y","2":"y"} | 0 No error
+angle null: int(1)
+{"0":"a","x":"a","1":"a","y":null,"2":null} | 0 No error
+trailing names: int(1)
+{"0":"a","n":"a","1":"a"} | 0 No error
+J first: int(1)
+{"0":"a","n":"a","1":"a"} | 0 No error
+J second: int(1)
+{"0":"b","n":"b","1":"","2":"b"} | 0 No error
+J null: int(1)
+{"0":"a","n":"a","1":"a","2":null} | 0 No error
+J offsets: int(1)
+{"0":["b",0],"n":["b",0],"1":["",-1],"2":["b",0]} | 0 No error
+branch reset: int(1)
+["b","b"] | 0 No error
+reset names: int(1)
+{"0":"b","n":"b","1":"b"} | 0 No error
+mark: int(1)
+{"0":"b","MARK":"x"} | 0 No error
+mark offsets: int(1)
+{"0":["b",0],"MARK":"x"} | 0 No error
+K: int(1)
+[["b",1]] | 0 No error
+K empty: int(1)
+[["",1]] | 0 No error
+-- offsets
+1: int(1)
+[["a",1]] | 0 No error
+-1: int(1)
+[["a",2]] | 0 No error
+-10: int(1)
+[["a",0]] | 0 No error
+at the end: int(0)
+[] | 0 No error
+past the end: bool(false)
+[] | 1 Internal error
+largest: bool(false)
+[] | 1 Internal error
+least but one: int(1)
+["a"] | 0 No error
+empty, -1: int(0)
+[] | 0 No error
+empty, past: bool(false)
+[] | 1 Internal error
+^ at 1: int(0)
+[] | 0 No error
+\G at 1: int(1)
+["a"] | 0 No error
+behind 1: int(1)
+[["a",1]] | 0 No error
+-- UTF-8
+u: int(1)
+[["\u00e9a",0],["\u00e9",0],["a",2]] | 0 No error
+bad: bool(false)
+[] | 4 Malformed UTF-8 characters, possibly incorrectly encoded
+bad offset: bool(false)
+[] | 5 The offset did not correspond to the beginning of a valid UTF-8 code point
+good after: int(1)
+null | 0 No error
+bad behind: int(1)
+["a"] | 0 No error
+bad behind, looked at: bool(false)
+[] | 4 Malformed UTF-8 characters, possibly incorrectly encoded
+-- flags
+ValueError: preg_match(): Argument #4 ($flags) must be a PREG_* constant | []
+ValueError: preg_match(): Argument #4 ($flags) must be a PREG_* constant | []
+ValueError: preg_match(): Argument #4 ($flags) must be a PREG_* constant | []
+ValueError: preg_match(): Argument #4 ($flags) must be a PREG_* constant | []
+ValueError: preg_match(): Argument #4 ($flags) must be a PREG_* constant | []
+ValueError: preg_match(): Argument #4 ($flags) must be a PREG_* constant | []
+flags 1024: int(1)
+["a"] | 0 No error
+flags 768: int(1)
+[["a",0]] | 0 No error
+flags 65536: int(1)
+["a"] | 0 No error
+ValueError: preg_match(): Argument #5 ($offset) must be greater than -9223372036854775808
+-- where the matches go
+{"m":["b","b"]}
+["c","c"]
+{"0":["b",1],"x":["b",1],"1":["b",1]}
+No error
+["xy","x","y"]
+unset array(0) {
+}

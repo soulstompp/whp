@@ -1,0 +1,5 @@
+
+Fatal error: Allowed memory size of 134217728 bytes exhausted (tried to allocate 134221824 bytes) in @@WHP_CORPUS@@/builtin_range_past_memory.php on line 2
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_range_past_memory.php(2): range(0, 4194304)
+#1 {main}

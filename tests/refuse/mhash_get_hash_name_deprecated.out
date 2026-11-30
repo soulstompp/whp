@@ -1,0 +1,4 @@
+before
+
+Deprecated: Function mhash_get_hash_name() is deprecated since 8.1 in @@WHP_CORPUS@@/mhash_get_hash_name_deprecated.php on line 3
+string(3) "MD5"

@@ -1,0 +1,3 @@
+
+Warning: PHP Startup: Invalid date.timezone value 'Nowhere/X', using 'UTC' instead in Unknown on line 0
+UTC

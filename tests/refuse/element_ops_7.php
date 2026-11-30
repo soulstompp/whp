@@ -1,2 +1,2 @@
 <?php
-$u['k'] += 1; // refused here
+$u['k'] += 1;

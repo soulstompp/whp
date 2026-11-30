@@ -1,0 +1,13 @@
+shown
+object(Random\Randomizer)#1 (1) {
+  ["engine"]=>
+  object(Random\Engine\PcgOneseq128XslRr64)#2 (1) {
+    ["__states"]=>
+    array(2) {
+      [0]=>
+      string(16) "e58c95f8d88594b2"
+      [1]=>
+      string(16) "6928ea174a28b176"
+    }
+  }
+}

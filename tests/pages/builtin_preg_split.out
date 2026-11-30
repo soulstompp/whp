@@ -1,0 +1,45 @@
+basic: ["a","b","","c"] | 0
+limit 2: ["a","b,,c"] | 0
+limit 1: ["a,b,,c"] | 0
+limit 0: ["a","b","","c"] | 0
+limit -1: ["a","b","","c"] | 0
+limit -3: ["a,b,,c"] | 0
+no empty: ["a","b","c"] | 0
+no empty, limit: ["a","b,,c,"] | 0
+delim: ["a",",","b",",","x","c"] | 0
+delim no empty: ["a",",","b",",","x","c"] | 0
+delim empty group: ["a","",",","b"] | 0
+delim empty group, no empty: ["a",",","b"] | 0
+delim unset: ["a","",",","b"] | 0
+delim unset offsets: [["a",0],["",-1],[",",1],["b",2]] | 0
+delim empty offsets: [["a",0],["",1],[",",1],["b",2]] | 0
+offsets: [["a",0],["b",2],["",4],["c",5]] | 0
+offsets delim: [["a",0],[",",1],["b",2]] | 0
+all three: [[",",0],["a",1],[",",2],[",",3],["b",4]] | 0
+limit delim: ["a",",","b,c"] | 0
+limit no empty delim: [",",",","a",",","b,c"] | 0
+other flags: ["a","b"] | 0
+flags -1: [["a",0],["b",2]] | 0
+limit 1, no empty, empty: [] | 0
+limit 1, offsets: [["a,b",0]] | 0
+-- empty matches
+//: ["","a","b","c",""] | 0
+// no empty: ["a","b","c"] | 0
+//u no empty: ["a","\u00e9","c"] | 0
+//u: ["","a","\u00e9","c",""] | 0
+x*: ["","a","","b","c",""] | 0
+x* limit: ["","axbc"] | 0
+empty subject: [""] | 0
+empty subject, no empty: [] | 0
+empty both: ["",""] | 0
+K: ["xa","ya","z"] | 0
+lookahead: ["a","ba","b"] | 0
+$: ["a\nb",""] | 0
+$m: ["a","\nb",""] | 0
+crlf: ["","a","\r","\n","b",""] | 0
+words: ["hypertext","language","programming"] | 0
+chars u: [["h",0],["\u00e9",1],["l",3],["l",4],["o",5]] | 0
+-- errors
+bad: false | 4
+limit 1 resets: ["bab"] | 0
+limit 1 takes it: 2 | 0

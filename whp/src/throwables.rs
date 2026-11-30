@@ -3,15 +3,18 @@
 
 //! PHP's throwables: `Throwable`, `Exception`, `Error` and the classes PHP derives from them,
 //! written as a page of PHP that every request has. Where PHP's own code does what a page cannot
-//! write, the page calls one of whp's own steps ([`Intrinsic`]), which only this page may name.
-//! A class a page declares extends them as it extends one of its own.
+//! write, the page calls one of whp's own steps ([`Intrinsic`]), which only this page may name. A
+//! class a page declares extends them as it extends one of its own. PHP's own classes that hold
+//! state of whp's own are the base's (`crate::base`).
 
 use std::sync::LazyLock;
 
 use crate::compile::{Class, Page, compile_prelude};
 
-/// The page of PHP's throwables.
+/// The page of PHP's throwables, and of PHP's own classes that hold nothing of whp's beside them:
+/// the random extension's throwables and enum, and `RoundingMode`.
 const SOURCE: &str = r#"<?php
+namespace {
 interface Throwable extends Stringable {}
 class Exception implements Stringable, Throwable {
     protected $message = "";
@@ -128,6 +131,28 @@ class ValueError extends Error {}
 class ArithmeticError extends Error {}
 class DivisionByZeroError extends ArithmeticError {}
 class UnhandledMatchError extends Error {}
+enum RoundingMode {
+    case HalfAwayFromZero;
+    case HalfTowardsZero;
+    case HalfEven;
+    case HalfOdd;
+    case TowardsZero;
+    case AwayFromZero;
+    case NegativeInfinity;
+    case PositiveInfinity;
+}
+}
+namespace Random {
+class RandomError extends \Error {}
+class BrokenRandomEngineError extends RandomError {}
+class RandomException extends \Exception {}
+enum IntervalBoundary {
+    case ClosedOpen;
+    case ClosedClosed;
+    case OpenClosed;
+    case OpenOpen;
+}
+}
 "#;
 
 /// One of whp's own steps that the page of throwables calls by name: each takes one value and

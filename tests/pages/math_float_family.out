@@ -1,0 +1,262 @@
+0.0
+  sin cos tan: 0.0 1.0 0.0 
+  asin acos atan: 0.0 1.5707963267948966 0.0 
+  sinh cosh tanh: 0.0 1.0 0.0 
+  asinh acosh atanh: 0.0 NAN 0.0 
+  exp expm1 log10 log1p: 1.0 0.0 -INF 0.0 
+  deg2rad rad2deg log: 0.0 0.0 -INF 
+  is_nan is_infinite: false false 
+-0.0
+  sin cos tan: -0.0 1.0 -0.0 
+  asin acos atan: -0.0 1.5707963267948966 -0.0 
+  sinh cosh tanh: -0.0 1.0 -0.0 
+  asinh acosh atanh: -0.0 NAN -0.0 
+  exp expm1 log10 log1p: 1.0 -0.0 -INF -0.0 
+  deg2rad rad2deg log: -0.0 -0.0 -INF 
+  is_nan is_infinite: false false 
+0.5
+  sin cos tan: 0.479425538604203 0.8775825618903728 0.5463024898437905 
+  asin acos atan: 0.5235987755982989 1.0471975511965979 0.4636476090008061 
+  sinh cosh tanh: 0.5210953054937474 1.1276259652063807 0.46211715726000974 
+  asinh acosh atanh: 0.48121182505960347 NAN 0.5493061443340548 
+  exp expm1 log10 log1p: 1.6487212707001282 0.6487212707001282 -0.3010299956639812 0.4054651081081644 
+  deg2rad rad2deg log: 0.008726646259971648 28.64788975654116 -0.6931471805599453 
+  is_nan is_infinite: false false 
+-0.5
+  sin cos tan: -0.479425538604203 0.8775825618903728 -0.5463024898437905 
+  asin acos atan: -0.5235987755982989 2.0943951023931957 -0.4636476090008061 
+  sinh cosh tanh: -0.5210953054937474 1.1276259652063807 -0.46211715726000974 
+  asinh acosh atanh: -0.48121182505960347 NAN -0.5493061443340548 
+  exp expm1 log10 log1p: 0.6065306597126334 -0.3934693402873666 NAN -0.6931471805599453 
+  deg2rad rad2deg log: -0.008726646259971648 -28.64788975654116 NAN 
+  is_nan is_infinite: false false 
+1.0
+  sin cos tan: 0.8414709848078965 0.5403023058681398 1.5574077246549023 
+  asin acos atan: 1.5707963267948966 0.0 0.7853981633974483 
+  sinh cosh tanh: 1.1752011936438014 1.5430806348152437 0.7615941559557649 
+  asinh acosh atanh: 0.881373587019543 0.0 INF 
+  exp expm1 log10 log1p: 2.718281828459045 1.718281828459045 0.0 0.6931471805599453 
+  deg2rad rad2deg log: 0.017453292519943295 57.29577951308232 0.0 
+  is_nan is_infinite: false false 
+-1.0
+  sin cos tan: -0.8414709848078965 0.5403023058681398 -1.5574077246549023 
+  asin acos atan: -1.5707963267948966 3.141592653589793 -0.7853981633974483 
+  sinh cosh tanh: -1.1752011936438014 1.5430806348152437 -0.7615941559557649 
+  asinh acosh atanh: -0.881373587019543 NAN -INF 
+  exp expm1 log10 log1p: 0.36787944117144233 -0.6321205588285577 NAN -INF 
+  deg2rad rad2deg log: -0.017453292519943295 -57.29577951308232 NAN 
+  is_nan is_infinite: false false 
+2.0
+  sin cos tan: 0.9092974268256817 -0.4161468365471424 -2.185039863261519 
+  asin acos atan: NAN NAN 1.1071487177940904 
+  sinh cosh tanh: 3.626860407847019 3.7621956910836314 0.9640275800758169 
+  asinh acosh atanh: 1.4436354751788103 1.3169578969248166 NAN 
+  exp expm1 log10 log1p: 7.38905609893065 6.38905609893065 0.3010299956639812 1.0986122886681096 
+  deg2rad rad2deg log: 0.03490658503988659 114.59155902616465 0.6931471805599453 
+  is_nan is_infinite: false false 
+1.0E-300
+  sin cos tan: 1.0E-300 1.0 1.0E-300 
+  asin acos atan: 1.0E-300 1.5707963267948966 1.0E-300 
+  sinh cosh tanh: 1.0E-300 1.0 1.0E-300 
+  asinh acosh atanh: 1.0E-300 NAN 1.0E-300 
+  exp expm1 log10 log1p: 1.0 1.0E-300 -300.0 1.0E-300 
+  deg2rad rad2deg log: 1.7453292519943295E-302 5.729577951308232E-299 -690.7755278982137 
+  is_nan is_infinite: false false 
+5.0E-324
+  sin cos tan: 5.0E-324 1.0 5.0E-324 
+  asin acos atan: 5.0E-324 1.5707963267948966 5.0E-324 
+  sinh cosh tanh: 5.0E-324 1.0 5.0E-324 
+  asinh acosh atanh: 5.0E-324 NAN 5.0E-324 
+  exp expm1 log10 log1p: 1.0 5.0E-324 -323.3062153431158 5.0E-324 
+  deg2rad rad2deg log: 0.0 0.0 -744.4400719213812 
+  is_nan is_infinite: false false 
+-5.0E-324
+  sin cos tan: -5.0E-324 1.0 -5.0E-324 
+  asin acos atan: -5.0E-324 1.5707963267948966 -5.0E-324 
+  sinh cosh tanh: -5.0E-324 1.0 -5.0E-324 
+  asinh acosh atanh: -5.0E-324 NAN -5.0E-324 
+  exp expm1 log10 log1p: 1.0 -5.0E-324 NAN -5.0E-324 
+  deg2rad rad2deg log: -0.0 -0.0 NAN 
+  is_nan is_infinite: false false 
+1.0E-10
+  sin cos tan: 1.0E-10 1.0 1.0E-10 
+  asin acos atan: 1.0E-10 1.5707963266948965 1.0E-10 
+  sinh cosh tanh: 1.0E-10 1.0 1.0E-10 
+  asinh acosh atanh: 1.0E-10 NAN 1.0E-10 
+  exp expm1 log10 log1p: 1.0000000001 1.00000000005E-10 -10.0 9.999999999500001E-11 
+  deg2rad rad2deg log: 1.7453292519943296E-12 5.729577951308233E-9 -23.025850929940457 
+  is_nan is_infinite: false false 
+0.1
+  sin cos tan: 0.09983341664682815 0.9950041652780258 0.10033467208545055 
+  asin acos atan: 0.1001674211615598 1.4706289056333368 0.09966865249116204 
+  sinh cosh tanh: 0.10016675001984403 1.0050041680558035 0.09966799462495582 
+  asinh acosh atanh: 0.09983407889920758 NAN 0.10033534773107558 
+  exp expm1 log10 log1p: 1.1051709180756477 0.10517091807564763 -1.0 0.09531017980432487 
+  deg2rad rad2deg log: 0.0017453292519943296 5.729577951308232 -2.3025850929940455 
+  is_nan is_infinite: false false 
+3.0
+  sin cos tan: 0.1411200080598672 -0.9899924966004454 -0.1425465430742778 
+  asin acos atan: NAN NAN 1.2490457723982544 
+  sinh cosh tanh: 10.017874927409903 10.067661995777765 0.9950547536867305 
+  asinh acosh atanh: 1.8184464592320668 1.762747174039086 NAN 
+  exp expm1 log10 log1p: 20.085536923187668 19.085536923187668 0.47712125471966244 1.3862943611198906 
+  deg2rad rad2deg log: 0.05235987755982988 171.88733853924697 1.0986122886681098 
+  is_nan is_infinite: false false 
+10.0
+  sin cos tan: -0.5440211108893698 -0.8390715290764524 0.6483608274590866 
+  asin acos atan: NAN NAN 1.4711276743037347 
+  sinh cosh tanh: 11013.232874703393 11013.232920103324 0.9999999958776927 
+  asinh acosh atanh: 2.99822295029797 2.993222846126381 NAN 
+  exp expm1 log10 log1p: 22026.465794806718 22025.465794806718 1.0 2.3978952727983707 
+  deg2rad rad2deg log: 0.17453292519943295 572.9577951308232 2.302585092994046 
+  is_nan is_infinite: false false 
+100.0
+  sin cos tan: -0.5063656411097588 0.8623188722876839 -0.5872139151569291 
+  asin acos atan: NAN NAN 1.5607966601082315 
+  sinh cosh tanh: 1.3440585709080678E+43 1.3440585709080678E+43 1.0 
+  asinh acosh atanh: 5.298342365610589 5.298292365610484 NAN 
+  exp expm1 log10 log1p: 2.6881171418161356E+43 2.6881171418161356E+43 2.0 4.61512051684126 
+  deg2rad rad2deg log: 1.7453292519943295 5729.577951308232 4.605170185988092 
+  is_nan is_infinite: false false 
+700.0
+  sin cos tan: 0.5439705233633756 -0.8391043258807425 -0.6482751984294827 
+  asin acos atan: NAN NAN 1.5693677563381414 
+  sinh cosh tanh: 5.0711602736750225E+303 5.0711602736750225E+303 1.0 
+  asinh acosh atanh: 7.2442280258070415 7.244227005398878 NAN 
+  exp expm1 log10 log1p: 1.0142320547350045E+304 1.0142320547350045E+304 2.845098040014257 6.55250788703459 
+  deg2rad rad2deg log: 12.217304763960307 40107.04565915763 6.551080335043404 
+  is_nan is_infinite: false false 
+710.0
+  sin cos tan: 6.0288706691585265E-5 0.999999998182636 6.0288706801151796E-5 
+  asin acos atan: NAN NAN 1.5693878770220004 
+  sinh cosh tanh: 1.1169973830808557E+308 1.1169973830808557E+308 1.0 
+  asinh acosh atanh: 7.258412646528284 7.258411654661591 NAN 
+  exp expm1 log10 log1p: INF INF 2.8512583487190755 6.566672429803241 
+  deg2rad rad2deg log: 12.39183768915974 40680.003454288446 6.565264970035361 
+  is_nan is_infinite: false false 
+-745.0
+  sin cos tan: 0.42823715115227945 -0.9036663888697973 -0.47388854606827807 
+  asin acos atan: NAN NAN -1.56945404572184 
+  sinh cosh tanh: -INF INF -1.0 
+  asinh acosh atanh: -7.306531849369361 NAN NAN 
+  exp expm1 log10 log1p: 5.0E-324 -1.0 NAN NAN 
+  deg2rad rad2deg log: -13.002702927357756 -42685.355737246326 NAN 
+  is_nan is_infinite: false false 
+1.0E+300
+  sin cos tan: -0.8178819121159085 -0.5753861119575491 1.4214488238747245 
+  asin acos atan: NAN NAN 1.5707963267948966 
+  sinh cosh tanh: INF INF 1.0 
+  asinh acosh atanh: 691.4686750787736 691.4686750787736 NAN 
+  exp expm1 log10 log1p: INF INF 300.0 690.7755278982137 
+  deg2rad rad2deg log: 1.7453292519943297E+298 5.729577951308233E+301 690.7755278982137 
+  is_nan is_infinite: false false 
+3.141592653589793
+  sin cos tan: 1.2246467991473532E-16 -1.0 -1.2246467991473532E-16 
+  asin acos atan: NAN NAN 1.2626272556789118 
+  sinh cosh tanh: 11.548739357257748 11.591953275521519 0.99627207622075 
+  asinh acosh atanh: 1.8622957433108482 1.811526272460853 NAN 
+  exp expm1 log10 log1p: 23.140692632779267 22.140692632779267 0.4971498726941338 1.4210804127942926 
+  deg2rad rad2deg log: 0.05483113556160755 180.0 1.1447298858494002 
+  is_nan is_infinite: false false 
+1.5707963267948966
+  sin cos tan: 1.0 6.123233995736766E-17 16331239353195370.0 
+  asin acos atan: NAN NAN 1.0038848218538872 
+  sinh cosh tanh: 2.3012989023072947 2.5091784786580567 0.9171523356672744 
+  asinh acosh atanh: 1.233403117511217 1.0232274785475506 NAN 
+  exp expm1 log10 log1p: 4.810477380965351 3.8104773809653514 0.19611987703015263 0.9442157056960554 
+  deg2rad rad2deg log: 0.027415567780803774 90.0 0.4515827052894548 
+  is_nan is_infinite: false false 
+-3.141592653589793
+  sin cos tan: -1.2246467991473532E-16 -1.0 1.2246467991473532E-16 
+  asin acos atan: NAN NAN -1.2626272556789118 
+  sinh cosh tanh: -11.548739357257748 11.591953275521519 -0.99627207622075 
+  asinh acosh atanh: -1.8622957433108482 NAN NAN 
+  exp expm1 log10 log1p: 0.04321391826377226 -0.9567860817362277 NAN NAN 
+  deg2rad rad2deg log: -0.05483113556160755 -180.0 NAN 
+  is_nan is_infinite: false false 
+INF
+  sin cos tan: NAN NAN NAN 
+  asin acos atan: NAN NAN 1.5707963267948966 
+  sinh cosh tanh: INF INF 1.0 
+  asinh acosh atanh: INF INF NAN 
+  exp expm1 log10 log1p: INF INF INF INF 
+  deg2rad rad2deg log: INF INF INF 
+  is_nan is_infinite: false true 
+-INF
+  sin cos tan: NAN NAN NAN 
+  asin acos atan: NAN NAN -1.5707963267948966 
+  sinh cosh tanh: -INF INF -1.0 
+  asinh acosh atanh: -INF NAN NAN 
+  exp expm1 log10 log1p: 0.0 -1.0 NAN NAN 
+  deg2rad rad2deg log: -INF -INF NAN 
+  is_nan is_infinite: false true 
+NAN
+  sin cos tan: NAN NAN NAN 
+  asin acos atan: NAN NAN NAN 
+  sinh cosh tanh: NAN NAN NAN 
+  asinh acosh atanh: NAN NAN NAN 
+  exp expm1 log10 log1p: NAN NAN NAN NAN 
+  deg2rad rad2deg log: NAN NAN NAN 
+  is_nan is_infinite: true false 
+9007199254740992
+  sin cos tan: -0.848925964814655 -0.5285117844130887 1.6062574002155612 
+  asin acos atan: NAN NAN 1.5707963267948966 
+  sinh cosh tanh: INF INF 1.0 
+  asinh acosh atanh: 37.42994775023705 37.42994775023705 NAN 
+  exp expm1 log10 log1p: INF INF 15.954589770191003 36.7368005696771 
+  deg2rad rad2deg log: 157205283378409.78 5.160745025300393E+17 36.7368005696771 
+  is_nan is_infinite: false false 
+9223372036854775807
+  sin cos tan: 0.9999303766734422 0.011800076512800236 84.73931296875567 
+  asin acos atan: NAN NAN 1.5707963267948966 
+  sinh cosh tanh: INF INF 1.0 
+  asinh acosh atanh: 44.3614195558365 44.3614195558365 NAN 
+  exp expm1 log10 log1p: INF INF 18.964889726830815 43.66827237527655 
+  deg2rad rad2deg log: 1.6097821017949162E+17 5.2846029059076024E+20 43.66827237527655 
+  is_nan is_infinite: false false 
+atan2 hypot fpow 1.0 1.0 : 0.7853981633974483 1.4142135623730951 1.0 
+atan2 hypot fpow -1.0 -0.0 : -1.5707963267948966 1.0 1.0 
+atan2 hypot fpow 0.0 -0.0 : 3.141592653589793 0.0 1.0 
+atan2 hypot fpow -0.0 -0.0 : -3.141592653589793 0.0 1.0 
+atan2 hypot fpow 1.0 0.0 : 1.5707963267948966 1.0 1.0 
+atan2 hypot fpow INF INF : 0.7853981633974483 INF INF 
+atan2 hypot fpow -INF 1.0 : -1.5707963267948966 INF -INF 
+atan2 hypot fpow NAN 1.0 : NAN NAN NAN 
+atan2 hypot fpow 3 4 : 0.6435011087932844 5.0 81.0 
+atan2 hypot fpow 1.0E+308 1.0E+308 : 0.7853981633974483 1.4142135623730951E+308 INF 
+atan2 hypot fpow 0.1 0.2 : 0.4636476090008061 0.223606797749979 0.6309573444801932 
+log 8 2 => 3.0 
+log 100 10 => 2.0 
+log 27 3 => 3.0 
+log 1 1 => NAN 
+log 0 2 => -INF 
+log -1 2 => NAN 
+log 2 0.5 => -1.0 
+log INF 2 => INF 
+log 10 INF => 0.0 
+log 1000 10 => 3.0 
+log 5 7 => 0.8270874753469162 
+float(1)
+float(-INF)
+float(NAN)
+float(0)
+float(0)
+bool(false)
+float(0.5984721441039565)
+bool(false)
+float(0.1411200080598672)
+bool(false)
+float(0.8268795405320025)
+bool(false)
+float(0.8414709848078965)
+bool(false)
+float(-0.7568024953079282)
+bool(false)
+float(-0.9589242746631385)
+bool(false)
+ValueError: log(): Argument #2 ($base) must be greater than 0
+ValueError: log(): Argument #2 ($base) must be greater than 0
+TypeError: acos(): Argument #1 ($num) must be of type float, string given
+ArgumentCountError: atan2() expects exactly 2 arguments, 1 given
+ArgumentCountError: sin() expects exactly 1 argument, 2 given
+0.5 0.5 2.718281828459 3 0.46211715726001

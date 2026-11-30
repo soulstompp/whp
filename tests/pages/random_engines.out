@@ -1,0 +1,149 @@
+mt 0: ac0a7f8c 2faac497 75a616b7
+mt mode 0 0: ac0a7f8c
+pcg 0: f1f895e696010701 93449fc540c83e70 fa443a4b915449e5
+xoshiro 0: b4f275cb365fec99 2a455649781f6ebf e0e633499d845f1a
+mt 1: 25f4c16a eb8047ff 8c2f67b8
+mt mode 0 1: 25f4c16a
+pcg 1: fa7b50d32ee375e1 0931280b2a92bfc0 bb8587e621fa0b14
+xoshiro 1: c510c70f6daff2b3 ea4c364796553b85 14452a085697f892
+mt 42: 66dce15f b33deacb 5c0362f3
+mt mode 0 42: 66dce15f
+pcg 42: 5a70f57fe8727428 45b5d04eb090d1bb 8048b10d58e3ceb6
+xoshiro 42: 16c72e0c2e0b7815 7e3a116d86d90461 a199e439325317ae
+mt -1: a369fe18 2241921c 0cec91e9
+mt mode 0 -1: a369fe18
+pcg -1: f367272415d0173b 3e1239db1f168041 a31f169c393e8ad5
+xoshiro -1: 08ad7e2ad520558f 2d80a1ca18a076c4 9e4660d2c031de81
+mt 9223372036854775807: a369fe18 2241921c 0cec91e9
+mt mode 0 9223372036854775807: a369fe18
+pcg 9223372036854775807: e1666f30cae30dbb bda37f77765b5244 a00a246e9e5aa59d
+xoshiro 9223372036854775807: c5c0e8824b2b1c0e 1bd8e0a6277a1619 bd9658d3551a5f7b
+mt -9223372036854775808: ac0a7f8c 2faac497 75a616b7
+mt mode 0 -9223372036854775808: ac0a7f8c
+pcg -9223372036854775808: dae3dcb1ea7c6a58 f86423c374ade9d0 8e7635fe63bf16ad
+xoshiro -9223372036854775808: c398a9449bfa1bd0 620d69ff726b7c79 b180833998af7645
+mt 4294967296: ac0a7f8c 2faac497 75a616b7
+mt mode 0 4294967296: ac0a7f8c
+pcg 4294967296: 2752abd0b90a4110 d188f8842ecee084 08fd9a8301e5c154
+xoshiro 4294967296: e3dca11f2df4ecbc a84b41bcc5eddbdb 4685f3ba526c829a
+mt 4294967297: 25f4c16a eb8047ff 8c2f67b8
+mt mode 0 4294967297: 25f4c16a
+pcg 4294967297: 65af84d9b3315e8a 41cd2aec774fac53 7ce7591d2f37f81e
+xoshiro 4294967297: dc82edaa9058e622 77d39b29be53b089 a77ddce67f258d5e
+pcg string: 33ab451afc58b814 dfdcd56b749d20eb 2b27fbf8c88e910a
+xoshiro string: ca8a25bc528f25bc ca8a25bc528f25bc c303000d4b78a51e
+xoshiro one byte set: 0000000000000000 0000000000000000
+mt numeric string: aff08813 aff08813
+mt float: 6a17018d
+mt after 1300: f9e1e318 e12528a5 6c9de6f1
+pcg jump 0: be71d827c4e1f439
+pcg jump 1: 954a5fff759f0c6e
+pcg jump 2: 6c88100fbaedc832
+pcg jump 1000: 0e957d05a2caa9a2
+pcg jump 9223372036854775807: 1ad08002cd4c387d
+xoshiro jump: ce94eb317f464859 19e60406aa538961
+xoshiro jumpLong: b432e03b6eede81a eec5342074d72563
+Random\Engine\Mt19937: 2 parts, 0 properties, 626 words, first b10a35b9
+  debugInfo: __states 626 the words
+  read back: bf8e7c11 5054fc04 / bf8e7c11 5054fc04
+  clone: 5b1c2baa / 5b1c2baa
+bool(true)
+bool(false)
+bool(true)
+bool(false)
+Random\Engine\PcgOneseq128XslRr64: 2 parts, 0 properties, 2 words, first 6d3d1a26e6214946
+  debugInfo: __states 2 the words
+  read back: 7e7f88ac58915ed0 7141849a06700dee / 7e7f88ac58915ed0 7141849a06700dee
+  clone: 6ef218ba9c7b43b9 / 6ef218ba9c7b43b9
+bool(true)
+bool(false)
+bool(true)
+bool(false)
+Random\Engine\Xoshiro256StarStar: 2 parts, 0 properties, 4 words, first cc4ec57e365af192
+  debugInfo: __states 4 the words
+  read back: 81a0555c5ffe5416 ad1436462868c93e / 81a0555c5ffe5416 ad1436462868c93e
+  clone: 384e49ceae3c9b71 / 384e49ceae3c9b71
+bool(true)
+bool(false)
+bool(true)
+bool(false)
+string(8) "101b27f2"
+int(1)
+int(0)
+mt read back, keys turned: 98061b12 98061b12
+mt read back, upper hex: 98061b12
+object(Random\Engine\Xoshiro256StarStar)#8 (1) {
+  ["__states"]=>
+  array(4) {
+    [0]=>
+    string(16) "ca8a33e272e3736e"
+    [1]=>
+    string(16) "30b0984b6ac674e4"
+    [2]=>
+    string(16) "5f847b8efc19efdb"
+    [3]=>
+    string(16) "9ef8f3260cebe47d"
+  }
+}
+Random\Engine\PcgOneseq128XslRr64 Object
+(
+    [__states] => Array
+        (
+            [0] => 89ea5b18de72f5d5
+            [1] => ae1eb7b7ae0737ba
+        )
+
+)
+
+\Random\Engine\PcgOneseq128XslRr64::__set_state(array(
+))
+array(0) {
+}
+array(0) {
+}
+string(2) "{}"
+Array
+(
+    [0] => __construct
+    [1] => generate
+    [2] => jump
+    [3] => jumpLong
+    [4] => __serialize
+    [5] => __unserialize
+    [6] => __debugInfo
+)
+Array
+(
+    [Random\Engine] => Random\Engine
+)
+bool(true)
+0: ValueError: Random\Engine\Mt19937::__construct(): Argument #2 ($mode) must be either MT_RAND_MT19937 or MT_RAND_PHP
+1: ValueError: Random\Engine\Mt19937::__construct(): Argument #2 ($mode) must be either MT_RAND_MT19937 or MT_RAND_PHP
+2: ValueError: Random\Engine\PcgOneseq128XslRr64::__construct(): Argument #1 ($seed) must be a 16 byte (128 bit) string
+3: ValueError: Random\Engine\PcgOneseq128XslRr64::__construct(): Argument #1 ($seed) must be a 16 byte (128 bit) string
+4: ValueError: Random\Engine\Xoshiro256StarStar::__construct(): Argument #1 ($seed) must not consist entirely of NUL bytes
+5: ValueError: Random\Engine\Xoshiro256StarStar::__construct(): Argument #1 ($seed) must be a 32 byte (256 bit) string
+6: TypeError: Random\Engine\Xoshiro256StarStar::__construct(): Argument #1 ($seed) must be of type string|int|null, array given
+7: TypeError: Random\Engine\Mt19937::__construct(): Argument #1 ($seed) must be of type ?int, array given
+8: TypeError: Random\Engine\Mt19937::__construct(): Argument #1 ($seed) must be of type ?int, string given
+9: ValueError: Random\Engine\PcgOneseq128XslRr64::jump(): Argument #1 ($advance) must be greater than or equal to 0
+10: ArgumentCountError: Random\Engine\Mt19937::generate() expects exactly 0 arguments, 1 given
+11: Exception: Invalid serialization data for Random\Engine\Mt19937 object
+12: Exception: Invalid serialization data for Random\Engine\Mt19937 object
+13: Exception: Invalid serialization data for Random\Engine\Mt19937 object
+14: Exception: Invalid serialization data for Random\Engine\Mt19937 object
+15: Exception: Invalid serialization data for Random\Engine\Mt19937 object
+16: Exception: Invalid serialization data for Random\Engine\Mt19937 object
+17: Exception: Invalid serialization data for Random\Engine\PcgOneseq128XslRr64 object
+18: Exception: Invalid serialization data for Random\Engine\PcgOneseq128XslRr64 object
+19: Exception: Invalid serialization data for Random\Engine\Xoshiro256StarStar object
+20: Exception: Invalid serialization data for Random\Engine\Xoshiro256StarStar object
+21: TypeError: Random\Engine\Mt19937::__unserialize(): Argument #1 ($data) must be of type array, string given
+22: ArgumentCountError: Random\Engine\Mt19937::__unserialize() expects exactly 1 argument, 0 given
+23: ArgumentCountError: Random\Engine\Mt19937::__construct() expects at most 2 arguments, 3 given
+624: Exception: Invalid serialization data for Random\Engine\Mt19937 object
+624: Exception: Invalid serialization data for Random\Engine\Mt19937 object
+624: Exception: Invalid serialization data for Random\Engine\Mt19937 object
+625: Exception: Invalid serialization data for Random\Engine\Mt19937 object
+3: Exception: Invalid serialization data for Random\Engine\Mt19937 object
+3: Exception: Invalid serialization data for Random\Engine\Mt19937 object

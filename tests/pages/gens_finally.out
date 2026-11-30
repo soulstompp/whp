@@ -1,0 +1,16 @@
+1: 12[f1]
+2: 1[f1]|after
+3: |[f1]|unset
+4: ||unset-unstarted
+5: 1[f2]|5
+6: 1[f3a]2[f3b]
+7: 1[f4:1]2[f4:2]
+8: 1[f4:1]|after
+9: [in][out]|null
+10: [f6]bool(false)
+1
+11: 1|7
+12: [leaving][f8]|returned
+13: [f1]|reassigned
+14: |end
+[f1]

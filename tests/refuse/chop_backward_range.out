@@ -1,0 +1,5 @@
+start
+
+Warning: chop(): Invalid '..'-range, '..'-range needs to be incrementing in @@WHP_CORPUS@@/chop_backward_range.php on line 3
+string(2) "ab"
+end

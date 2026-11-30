@@ -1,0 +1,20 @@
+#0 @@WHP_CORPUS@@/s_trace_len3.php(3): f('a l...', 42, 0.33333, Array)
+#1 {main}
+bool(true)
+#0 @@WHP_CORPUS@@/s_trace_len3.php(4): intdiv(1, 0)
+#1 {main}
+Unhandled match case 'abc...'
+Unhandled match case 2.5
+Unhandled match case 7
+Unhandled match case NULL
+Unhandled match case of type array
+string(1) "3"
+bool(false)
+#0 @@WHP_CORPUS@@/s_trace_len3.php(3): f('a lon...', 42, 0.33333, Array)
+#1 {main}
+
+Fatal error: Uncaught RuntimeException: boom in @@WHP_CORPUS@@/s_trace_len3.php:2
+Stack trace:
+#0 @@WHP_CORPUS@@/s_trace_len3.php(10): f('short', 1, 2.0, Array)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/s_trace_len3.php on line 2

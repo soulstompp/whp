@@ -7,22 +7,94 @@
 #   x  name, count of arguments: a call whose errors PHP's trace shows no frame of
 f	abs	1	0	int|float
 p	abs	0	num	int|float	int|float	table	0	0	0	-
+f	acos	1	0	float
+p	acos	0	num	float	float	table	0	0	0	-
+f	acosh	1	0	float
+p	acosh	0	num	float	float	table	0	0	0	-
+f	array_change_key_case	1	0	array
+p	array_change_key_case	0	array	array	array	table	0	0	0	-
+p	array_change_key_case	1	case	int	int	table	1	0	0	"0"
+f	array_chunk	2	0	array
+p	array_chunk	0	array	array	array	table	0	0	0	-
+p	array_chunk	1	length	int	int	table	0	0	0	-
+p	array_chunk	2	preserve_keys	bool	bool	table	1	0	0	"false"
+f	array_column	2	0	array
+p	array_column	0	array	array	array	table	0	0	0	-
+p	array_column	1	column_key	string|int|null	string|int|null	table	0	0	0	-
+p	array_column	2	index_key	string|int|null	string|int|null	table	1	0	0	"NULL"
+f	array_combine	2	0	array
+p	array_combine	0	keys	array	array	table	0	0	0	-
+p	array_combine	1	values	array	array	table	0	0	0	-
+f	array_count_values	1	0	array
+p	array_count_values	0	array	array	array	table	0	0	0	-
+f	array_diff	1	1	array
+p	array_diff	0	array	array	array	table	0	0	0	-
+p	array_diff	1	arrays	array	array	table	1	0	1	-
+f	array_diff_assoc	1	1	array
+p	array_diff_assoc	0	array	array	array	table	0	0	0	-
+p	array_diff_assoc	1	arrays	array	array	table	1	0	1	-
+f	array_diff_key	1	1	array
+p	array_diff_key	0	array	array	array	table	0	0	0	-
+p	array_diff_key	1	arrays	array	array	table	1	0	1	-
 f	array_fill	3	0	array
 p	array_fill	0	start_index	int	int	table	0	0	0	-
 p	array_fill	1	count	int	int	table	0	0	0	-
 p	array_fill	2	value	mixed	mixed	mixed	0	0	0	-
+f	array_fill_keys	2	0	array
+p	array_fill_keys	0	keys	array	array	table	0	0	0	-
+p	array_fill_keys	1	value	mixed	mixed	mixed	0	0	0	-
+f	array_first	1	0	mixed
+p	array_first	0	array	array	array	table	0	0	0	-
+f	array_flip	1	0	array
+p	array_flip	0	array	array	array	table	0	0	0	-
+f	array_intersect	1	1	array
+p	array_intersect	0	array	array	array	table	0	0	0	-
+p	array_intersect	1	arrays	array	array	table	1	0	1	-
+f	array_intersect_assoc	1	1	array
+p	array_intersect_assoc	0	array	array	array	table	0	0	0	-
+p	array_intersect_assoc	1	arrays	array	array	table	1	0	1	-
+f	array_intersect_key	1	1	array
+p	array_intersect_key	0	array	array	array	table	0	0	0	-
+p	array_intersect_key	1	arrays	array	array	table	1	0	1	-
+f	array_is_list	1	0	bool
+p	array_is_list	0	array	array	array	table	0	0	0	-
 f	array_key_exists	2	0	bool
 p	array_key_exists	0	key	-	-	own	0	0	0	-
 p	array_key_exists	1	array	array	array	table	0	0	0	-
+f	array_key_first	1	0	string|int|null
+p	array_key_first	0	array	array	array	table	0	0	0	-
+f	array_key_last	1	0	string|int|null
+p	array_key_last	0	array	array	array	table	0	0	0	-
 f	array_keys	1	0	array
 p	array_keys	0	array	array	array	table	0	0	0	-
 p	array_keys	1	filter_value	mixed	mixed	mixed	1	0	0	-
 p	array_keys	2	strict	bool	bool	table	1	0	0	"false"
+f	array_last	1	0	mixed
+p	array_last	0	array	array	array	table	0	0	0	-
+f	array_merge	0	1	array
+p	array_merge	0	arrays	array	array	table	1	0	1	-
+f	array_merge_recursive	0	1	array
+p	array_merge_recursive	0	arrays	array	array	table	1	0	1	-
+f	array_pad	3	0	array
+p	array_pad	0	array	array	array	table	0	0	0	-
+p	array_pad	1	length	int	int	table	0	0	0	-
+p	array_pad	2	value	mixed	mixed	mixed	0	0	0	-
 f	array_pop	1	0	mixed
 p	array_pop	0	array	array	array	table	0	1	0	-
+f	array_product	1	0	int|float
+p	array_product	0	array	array	array	table	0	0	0	-
 f	array_push	1	1	int
 p	array_push	0	array	array	array	table	0	1	0	-
 p	array_push	1	values	mixed	mixed	mixed	1	0	1	-
+f	array_rand	1	0	array|string|int
+p	array_rand	0	array	array	array	table	0	0	0	-
+p	array_rand	1	num	int	int	table	1	0	0	"1"
+f	array_replace	1	1	array
+p	array_replace	0	array	array	array	table	0	0	0	-
+p	array_replace	1	replacements	array	array	table	1	0	1	-
+f	array_replace_recursive	1	1	array
+p	array_replace_recursive	0	array	array	array	table	0	0	0	-
+p	array_replace_recursive	1	replacements	array	array	table	1	0	1	-
 f	array_reverse	1	0	array
 p	array_reverse	0	array	array	array	table	0	0	0	-
 p	array_reverse	1	preserve_keys	bool	bool	table	1	0	0	"false"
@@ -39,6 +111,9 @@ p	array_slice	2	length	?int	?int	table	1	0	0	"NULL"
 p	array_slice	3	preserve_keys	bool	bool	table	1	0	0	"false"
 f	array_sum	1	0	int|float
 p	array_sum	0	array	array	array	table	0	0	0	-
+f	array_unique	1	0	array
+p	array_unique	0	array	array	array	table	0	0	0	-
+p	array_unique	1	flags	int	int	table	1	0	0	"2"
 f	array_unshift	1	1	int
 p	array_unshift	0	array	array	array	table	0	1	0	-
 p	array_unshift	1	values	mixed	mixed	mixed	1	0	1	-
@@ -47,13 +122,33 @@ p	array_values	0	array	array	array	table	0	0	0	-
 f	arsort	1	0	true
 p	arsort	0	array	array	array	table	0	1	0	-
 p	arsort	1	flags	int	int	table	1	0	0	"0"
+f	asin	1	0	float
+p	asin	0	num	float	float	table	0	0	0	-
+f	asinh	1	0	float
+p	asinh	0	num	float	float	table	0	0	0	-
 f	asort	1	0	true
 p	asort	0	array	array	array	table	0	1	0	-
 p	asort	1	flags	int	int	table	1	0	0	"0"
+f	atan	1	0	float
+p	atan	0	num	float	float	table	0	0	0	-
+f	atan2	2	0	float
+p	atan2	0	y	float	float	table	0	0	0	-
+p	atan2	1	x	float	float	table	0	0	0	-
+f	atanh	1	0	float
+p	atanh	0	num	float	float	table	0	0	0	-
+f	base_convert	3	0	string
+p	base_convert	0	num	string	string	table	0	0	0	-
+p	base_convert	1	from_base	int	int	table	0	0	0	-
+p	base_convert	2	to_base	int	int	table	0	0	0	-
+f	bindec	1	0	int|float
+p	bindec	0	binary_string	string	string	table	0	0	0	-
 f	boolval	1	0	bool
 p	boolval	0	value	mixed	mixed	mixed	0	0	0	-
 f	ceil	1	0	float
 p	ceil	0	num	int|float	int|float	table	0	0	0	-
+f	chop	1	0	string
+p	chop	0	string	string	string	table	0	0	0	-
+p	chop	1	characters	string	string	table	1	0	0	"' \n\r\t\u000b' . \"\\0\" . ''"
 f	chr	1	0	string
 p	chr	0	codepoint	int	int	table	0	0	0	-
 f	class_exists	1	0	bool
@@ -70,26 +165,49 @@ p	class_uses	0	object_or_class	-	object|string	exact	0	0	0	-
 p	class_uses	1	autoload	bool	bool	table	1	0	0	"true"
 f	constant	1	0	mixed
 p	constant	0	name	string	string	table	0	0	0	-
+f	cos	1	0	float
+p	cos	0	num	float	float	table	0	0	0	-
+f	cosh	1	0	float
+p	cosh	0	num	float	float	table	0	0	0	-
 f	count	1	0	int
 p	count	0	value	Countable|array	Countable|array	table	0	0	0	-
 p	count	1	mode	int	int	table	1	0	0	"0"
+f	crc32	1	0	int
+p	crc32	0	string	string	string	table	0	0	0	-
+f	crypt	2	0	string
+p	crypt	0	string	string	string	table	0	0	0	-
+p	crypt	1	salt	string	string	table	0	0	0	-
 f	current	1	0	mixed
 p	current	0	array	object|array	array	table	0	0	0	-
+f	decbin	1	0	string
+p	decbin	0	num	int	int	table	0	0	0	-
+f	dechex	1	0	string
+p	dechex	0	num	int	int	table	0	0	0	-
+f	decoct	1	0	string
+p	decoct	0	num	int	int	table	0	0	0	-
 f	define	2	0	bool
 p	define	0	constant_name	string	string	table	0	0	0	-
 p	define	1	value	mixed	mixed	mixed	0	0	0	-
 p	define	2	case_insensitive	bool	bool	table	1	0	0	"false"
 f	defined	1	0	bool
 p	defined	0	constant_name	string	string	table	0	0	0	-
+f	deg2rad	1	0	float
+p	deg2rad	0	num	float	float	table	0	0	0	-
 f	end	1	0	mixed
 p	end	0	array	object|array	array	table	0	1	0	-
 f	enum_exists	1	0	bool
 p	enum_exists	0	enum	string	string	table	0	0	0	-
 p	enum_exists	1	autoload	bool	bool	table	1	0	0	"true"
+f	exp	1	0	float
+p	exp	0	num	float	float	table	0	0	0	-
 f	explode	2	0	array
 p	explode	0	separator	string	string	table	0	0	0	-
 p	explode	1	string	string	string	table	0	0	0	-
 p	explode	2	limit	int	int	table	1	0	0	"9223372036854775807"
+f	expm1	1	0	float
+p	expm1	0	num	float	float	table	0	0	0	-
+f	extension_loaded	1	0	bool
+p	extension_loaded	0	extension	string	string	table	0	0	0	-
 f	fdiv	2	0	float
 p	fdiv	0	num1	float	float	table	0	0	0	-
 p	fdiv	1	num2	float	float	table	0	0	0	-
@@ -100,6 +218,10 @@ p	floor	0	num	int|float	int|float	table	0	0	0	-
 f	fmod	2	0	float
 p	fmod	0	num1	float	float	table	0	0	0	-
 p	fmod	1	num2	float	float	table	0	0	0	-
+f	fpow	2	0	float
+p	fpow	0	num	float	float	table	0	0	0	-
+p	fpow	1	exponent	float	float	table	0	0	0	-
+f	func_num_args	0	0	int
 f	function_exists	1	0	bool
 p	function_exists	0	function	string	string	table	0	0	0	-
 f	gc_collect_cycles	0	0	int
@@ -115,17 +237,73 @@ p	get_class_methods	0	object_or_class	object|string	object|string	own	0	0	0	-
 f	get_debug_type	1	0	string
 p	get_debug_type	0	value	mixed	mixed	mixed	0	0	0	-
 f	get_declared_classes	0	0	array
+f	get_extension_funcs	1	0	array|false
+p	get_extension_funcs	0	extension	string	string	table	0	0	0	-
+f	get_loaded_extensions	0	0	array
+p	get_loaded_extensions	0	zend_extensions	bool	bool	table	1	0	0	"false"
 f	get_object_vars	1	0	array
 p	get_object_vars	0	object	object	object	table	0	0	0	-
 f	get_parent_class	0	0	string|false
 p	get_parent_class	0	object_or_class	object|string	object|string	own	1	0	0	-
+f	getrandmax	0	0	int
 f	gettype	1	0	string
 p	gettype	0	value	mixed	mixed	mixed	0	0	0	-
+f	hash	2	0	string
+p	hash	0	algo	string	string	table	0	0	0	-
+p	hash	1	data	string	string	table	0	0	0	-
+p	hash	2	binary	bool	bool	table	1	0	0	"false"
+p	hash	3	options	array	array	table	1	0	0	"array (\n)"
+f	hash_algos	0	0	array
+f	hash_copy	1	0	HashContext
+p	hash_copy	0	context	HashContext	HashContext	table	0	0	0	-
+f	hash_equals	2	0	bool
+p	hash_equals	0	known_string	string	string	table	0	0	0	-
+p	hash_equals	1	user_string	string	string	table	0	0	0	-
+f	hash_final	1	0	string
+p	hash_final	0	context	HashContext	HashContext	table	0	0	0	-
+p	hash_final	1	binary	bool	bool	table	1	0	0	"false"
+f	hash_hkdf	2	0	string
+p	hash_hkdf	0	algo	string	string	table	0	0	0	-
+p	hash_hkdf	1	key	string	string	table	0	0	0	-
+p	hash_hkdf	2	length	int	int	table	1	0	0	"0"
+p	hash_hkdf	3	info	string	string	table	1	0	0	"''"
+p	hash_hkdf	4	salt	string	string	table	1	0	0	"''"
+f	hash_hmac	3	0	string
+p	hash_hmac	0	algo	string	string	table	0	0	0	-
+p	hash_hmac	1	data	string	string	table	0	0	0	-
+p	hash_hmac	2	key	string	string	table	0	0	0	-
+p	hash_hmac	3	binary	bool	bool	table	1	0	0	"false"
+f	hash_hmac_algos	0	0	array
+f	hash_init	1	0	HashContext
+p	hash_init	0	algo	string	string	table	0	0	0	-
+p	hash_init	1	flags	int	int	table	1	0	0	"0"
+p	hash_init	2	key	string	string	table	1	0	0	"''"
+p	hash_init	3	options	array	array	table	1	0	0	"array (\n)"
+f	hash_pbkdf2	4	0	string
+p	hash_pbkdf2	0	algo	string	string	table	0	0	0	-
+p	hash_pbkdf2	1	password	string	string	table	0	0	0	-
+p	hash_pbkdf2	2	salt	string	string	table	0	0	0	-
+p	hash_pbkdf2	3	iterations	int	int	table	0	0	0	-
+p	hash_pbkdf2	4	length	int	int	table	1	0	0	"0"
+p	hash_pbkdf2	5	binary	bool	bool	table	1	0	0	"false"
+p	hash_pbkdf2	6	options	array	array	table	1	0	0	"array (\n)"
+f	hash_update	2	0	true
+p	hash_update	0	context	HashContext	HashContext	table	0	0	0	-
+p	hash_update	1	data	string	string	table	0	0	0	-
+f	hash_update_stream	2	0	int
+p	hash_update_stream	0	context	HashContext	HashContext	table	0	0	0	-
+p	hash_update_stream	1	stream	-	resource	exact	0	0	0	-
+p	hash_update_stream	2	length	int	int	own	1	0	0	"-1"
+f	hexdec	1	0	int|float
+p	hexdec	0	hex_string	string	string	table	0	0	0	-
 f	htmlspecialchars	1	0	string
 p	htmlspecialchars	0	string	string	string	table	0	0	0	-
 p	htmlspecialchars	1	flags	int	int	table	1	0	0	"11"
 p	htmlspecialchars	2	encoding	?string	?string	table	1	0	0	"NULL"
 p	htmlspecialchars	3	double_encode	bool	bool	table	1	0	0	"true"
+f	hypot	2	0	float
+p	hypot	0	x	float	float	table	0	0	0	-
+p	hypot	1	y	float	float	table	0	0	0	-
 f	implode	1	0	string
 p	implode	0	separator	array|string	string	own	0	0	0	-
 p	implode	1	array	?array	?array	table	1	0	0	"NULL"
@@ -156,10 +334,14 @@ f	is_finite	1	0	bool
 p	is_finite	0	num	float	float	table	0	0	0	-
 f	is_float	1	0	bool
 p	is_float	0	value	mixed	mixed	mixed	0	0	0	-
+f	is_infinite	1	0	bool
+p	is_infinite	0	num	float	float	table	0	0	0	-
 f	is_int	1	0	bool
 p	is_int	0	value	mixed	mixed	mixed	0	0	0	-
 f	is_iterable	1	0	bool
 p	is_iterable	0	value	mixed	mixed	mixed	0	0	0	-
+f	is_nan	1	0	bool
+p	is_nan	0	num	float	float	table	0	0	0	-
 f	is_numeric	1	0	bool
 p	is_numeric	0	value	mixed	mixed	mixed	0	0	0	-
 f	is_object	1	0	bool
@@ -175,14 +357,29 @@ p	iterator_count	0	iterator	Traversable|array	Traversable|array	table	0	0	0	-
 f	iterator_to_array	1	0	array
 p	iterator_to_array	0	iterator	Traversable|array	Traversable|array	table	0	0	0	-
 p	iterator_to_array	1	preserve_keys	bool	bool	table	1	0	0	"true"
+f	join	1	0	string
+p	join	0	separator	array|string	array|string	own	0	0	0	-
+p	join	1	array	?array	?array	table	1	0	0	"NULL"
+f	json_decode	1	0	mixed
+p	json_decode	0	json	string	string	table	0	0	0	-
+p	json_decode	1	associative	?bool	?bool	table	1	0	0	"NULL"
+p	json_decode	2	depth	int	int	table	1	0	0	"512"
+p	json_decode	3	flags	int	int	table	1	0	0	"0"
 f	json_encode	1	0	string|false
 p	json_encode	0	value	mixed	mixed	mixed	0	0	0	-
 p	json_encode	1	flags	int	int	table	1	0	0	"0"
 p	json_encode	2	depth	int	int	table	1	0	0	"512"
 f	json_last_error	0	0	int
 f	json_last_error_msg	0	0	string
+f	json_validate	1	0	bool
+p	json_validate	0	json	string	string	table	0	0	0	-
+p	json_validate	1	depth	int	int	table	1	0	0	"512"
+p	json_validate	2	flags	int	int	table	1	0	0	"0"
 f	key	1	0	string|int|null
 p	key	0	array	object|array	array	table	0	0	0	-
+f	key_exists	2	0	bool
+p	key_exists	0	key	-	-	own	0	0	0	-
+p	key_exists	1	array	array	array	table	0	0	0	-
 f	krsort	1	0	true
 p	krsort	0	array	array	array	table	0	1	0	-
 p	krsort	1	flags	int	int	table	1	0	0	"0"
@@ -191,18 +388,50 @@ p	ksort	0	array	array	array	table	0	1	0	-
 p	ksort	1	flags	int	int	table	1	0	0	"0"
 f	lcfirst	1	0	string
 p	lcfirst	0	string	string	string	table	0	0	0	-
+f	lcg_value	0	0	float
+f	log	1	0	float
+p	log	0	num	float	float	table	0	0	0	-
+p	log	1	base	float	float	table	1	0	0	"2.718281828459045"
+f	log10	1	0	float
+p	log10	0	num	float	float	table	0	0	0	-
+f	log1p	1	0	float
+p	log1p	0	num	float	float	table	0	0	0	-
 f	ltrim	1	0	string
 p	ltrim	0	string	string	string	table	0	0	0	-
 p	ltrim	1	characters	string	string	table	1	0	0	"' \n\r\t\u000b' . \"\\0\" . ''"
 f	max	1	1	mixed
 p	max	0	value	mixed	mixed	mixed	0	0	0	-
 p	max	1	values	mixed	mixed	mixed	1	0	1	-
+f	md5	1	0	string
+p	md5	0	string	string	string	table	0	0	0	-
+p	md5	1	binary	bool	bool	table	1	0	0	"false"
 f	method_exists	2	0	bool
 p	method_exists	0	object_or_class	-	object|string	exact	0	0	0	-
 p	method_exists	1	method	string	string	table	0	0	0	-
+f	mhash	2	0	string|false
+p	mhash	0	algo	int	int	table	0	0	0	-
+p	mhash	1	data	string	string	table	0	0	0	-
+p	mhash	2	key	?string	?string	table	1	0	0	"NULL"
+f	mhash_count	0	0	int
+f	mhash_get_block_size	1	0	int|false
+p	mhash_get_block_size	0	algo	int	int	table	0	0	0	-
+f	mhash_get_hash_name	1	0	string|false
+p	mhash_get_hash_name	0	algo	int	int	table	0	0	0	-
+f	mhash_keygen_s2k	4	0	string|false
+p	mhash_keygen_s2k	0	algo	int	int	table	0	0	0	-
+p	mhash_keygen_s2k	1	password	string	string	table	0	0	0	-
+p	mhash_keygen_s2k	2	salt	string	string	table	0	0	0	-
+p	mhash_keygen_s2k	3	length	int	int	table	0	0	0	-
 f	min	1	1	mixed
 p	min	0	value	mixed	mixed	mixed	0	0	0	-
 p	min	1	values	mixed	mixed	mixed	1	0	1	-
+f	mt_getrandmax	0	0	int
+f	mt_rand	0	0	int
+p	mt_rand	0	min	int	int	table	1	0	0	-
+p	mt_rand	1	max	int	int	table	1	0	0	-
+f	mt_srand	0	0	void
+p	mt_srand	0	seed	?int	?int	table	1	0	0	"NULL"
+p	mt_srand	1	mode	int	int	table	1	0	0	"0"
 f	next	1	0	mixed
 p	next	0	array	object|array	array	table	0	1	0	-
 f	number_format	1	0	string
@@ -210,11 +439,70 @@ p	number_format	0	num	float	int|float	table	0	0	0	-
 p	number_format	1	decimals	int	int	table	1	0	0	"0"
 p	number_format	2	decimal_separator	?string	?string	table	1	0	0	"'.'"
 p	number_format	3	thousands_separator	?string	?string	table	1	0	0	"','"
+f	octdec	1	0	int|float
+p	octdec	0	octal_string	string	string	table	0	0	0	-
 f	ord	1	0	int
 p	ord	0	character	string	string	table	0	0	0	-
+f	password_algos	0	0	array
+f	password_get_info	1	0	array
+p	password_get_info	0	hash	string	string	table	0	0	0	-
+f	password_hash	2	0	string
+p	password_hash	0	password	string	string	table	0	0	0	-
+p	password_hash	1	algo	string|int|null	string|int|null	table	0	0	0	-
+p	password_hash	2	options	array	array	table	1	0	0	"array (\n)"
+f	password_needs_rehash	2	0	bool
+p	password_needs_rehash	0	hash	string	string	table	0	0	0	-
+p	password_needs_rehash	1	algo	string|int|null	string|int|null	table	0	0	0	-
+p	password_needs_rehash	2	options	array	array	table	1	0	0	"array (\n)"
+f	password_verify	2	0	bool
+p	password_verify	0	password	string	string	table	0	0	0	-
+p	password_verify	1	hash	string	string	table	0	0	0	-
+f	phpversion	0	0	string|false
+p	phpversion	0	extension	?string	?string	table	1	0	0	"NULL"
 f	pi	0	0	float
 f	pos	1	0	mixed
 p	pos	0	array	object|array	array	table	0	0	0	-
+f	pow	2	0	object|int|float
+p	pow	0	num	mixed	mixed	mixed	0	0	0	-
+p	pow	1	exponent	mixed	mixed	mixed	0	0	0	-
+f	preg_filter	3	0	array|string|null
+p	preg_filter	0	pattern	array|string	array|string	table	0	0	0	-
+p	preg_filter	1	replacement	array|string	array|string	own	0	0	0	-
+p	preg_filter	2	subject	array|string	array|string	table	0	0	0	-
+p	preg_filter	3	limit	int	int	table	1	0	0	"-1"
+p	preg_filter	4	count	-	-	mixed	1	1	0	"NULL"
+f	preg_grep	2	0	array|false
+p	preg_grep	0	pattern	string	string	table	0	0	0	-
+p	preg_grep	1	array	array	array	table	0	0	0	-
+p	preg_grep	2	flags	int	int	table	1	0	0	"0"
+f	preg_last_error	0	0	int
+f	preg_last_error_msg	0	0	string
+f	preg_match	2	0	int|false
+p	preg_match	0	pattern	string	string	table	0	0	0	-
+p	preg_match	1	subject	string	string	table	0	0	0	-
+p	preg_match	2	matches	-	-	mixed	1	1	0	"NULL"
+p	preg_match	3	flags	int	int	table	1	0	0	"0"
+p	preg_match	4	offset	int	int	table	1	0	0	"0"
+f	preg_match_all	2	0	int|false
+p	preg_match_all	0	pattern	string	string	table	0	0	0	-
+p	preg_match_all	1	subject	string	string	table	0	0	0	-
+p	preg_match_all	2	matches	-	-	mixed	1	1	0	"NULL"
+p	preg_match_all	3	flags	int	int	table	1	0	0	"0"
+p	preg_match_all	4	offset	int	int	table	1	0	0	"0"
+f	preg_quote	1	0	string
+p	preg_quote	0	str	string	string	table	0	0	0	-
+p	preg_quote	1	delimiter	?string	?string	table	1	0	0	"NULL"
+f	preg_replace	3	0	array|string|null
+p	preg_replace	0	pattern	array|string	array|string	table	0	0	0	-
+p	preg_replace	1	replacement	array|string	array|string	own	0	0	0	-
+p	preg_replace	2	subject	array|string	array|string	table	0	0	0	-
+p	preg_replace	3	limit	int	int	table	1	0	0	"-1"
+p	preg_replace	4	count	-	-	mixed	1	1	0	"NULL"
+f	preg_split	2	0	array|false
+p	preg_split	0	pattern	string	string	table	0	0	0	-
+p	preg_split	1	subject	string	string	table	0	0	0	-
+p	preg_split	2	limit	int	int	table	1	0	0	"-1"
+p	preg_split	3	flags	int	int	table	1	0	0	"0"
 f	prev	1	0	mixed
 p	prev	0	array	object|array	array	table	0	1	0	-
 f	print_r	1	0	string|true
@@ -226,6 +514,20 @@ p	printf	1	values	mixed	mixed	mixed	1	0	1	-
 f	property_exists	2	0	bool
 p	property_exists	0	object_or_class	-	object|string	exact	0	0	0	-
 p	property_exists	1	property	string	string	table	0	0	0	-
+f	rad2deg	1	0	float
+p	rad2deg	0	num	float	float	table	0	0	0	-
+f	rand	0	0	int
+p	rand	0	min	int	int	table	1	0	0	-
+p	rand	1	max	int	int	table	1	0	0	-
+f	random_bytes	1	0	string
+p	random_bytes	0	length	int	int	table	0	0	0	-
+f	random_int	2	0	int
+p	random_int	0	min	int	int	table	0	0	0	-
+p	random_int	1	max	int	int	table	0	0	0	-
+f	range	2	0	array
+p	range	0	start	string|int|float	string|int|float	table	0	0	0	-
+p	range	1	end	string|int|float	string|int|float	table	0	0	0	-
+p	range	2	step	int|float	int|float	table	1	0	0	"1"
 f	reset	1	0	mixed
 p	reset	0	array	object|array	array	table	0	1	0	-
 f	round	1	0	float
@@ -241,6 +543,18 @@ p	rtrim	1	characters	string	string	table	1	0	0	"' \n\r\t\u000b' . \"\\0\" . ''"
 f	settype	2	0	bool
 p	settype	0	var	mixed	mixed	mixed	0	1	0	-
 p	settype	1	type	string	string	table	0	0	0	-
+f	sha1	1	0	string
+p	sha1	0	string	string	string	table	0	0	0	-
+p	sha1	1	binary	bool	bool	table	1	0	0	"false"
+f	shuffle	1	0	true
+p	shuffle	0	array	array	array	table	0	1	0	-
+f	sin	1	0	float
+p	sin	0	num	float	float	table	0	0	0	-
+f	sinh	1	0	float
+p	sinh	0	num	float	float	table	0	0	0	-
+f	sizeof	1	0	int
+p	sizeof	0	value	Countable|array	Countable|array	table	0	0	0	-
+p	sizeof	1	mode	int	int	table	1	0	0	"0"
 f	sleep	1	0	int
 p	sleep	0	seconds	int	int	table	0	0	0	-
 f	sort	1	0	true
@@ -255,12 +569,20 @@ p	sprintf	0	format	string	string	table	0	0	0	-
 p	sprintf	1	values	mixed	mixed	mixed	1	0	1	-
 f	sqrt	1	0	float
 p	sqrt	0	num	float	float	table	0	0	0	-
+f	srand	0	0	void
+p	srand	0	seed	?int	?int	table	1	0	0	"NULL"
+p	srand	1	mode	int	int	table	1	0	0	"0"
 f	str_contains	2	0	bool
 p	str_contains	0	haystack	string	string	table	0	0	0	-
 p	str_contains	1	needle	string	string	table	0	0	0	-
 f	str_ends_with	2	0	bool
 p	str_ends_with	0	haystack	string	string	table	0	0	0	-
 p	str_ends_with	1	needle	string	string	table	0	0	0	-
+f	str_ireplace	3	0	array|string
+p	str_ireplace	0	search	array|string	array|string	table	0	0	0	-
+p	str_ireplace	1	replace	array|string	array|string	own	0	0	0	-
+p	str_ireplace	2	subject	array|string	array|string	table	0	0	0	-
+p	str_ireplace	3	count	-	-	mixed	1	1	0	"NULL"
 f	str_pad	2	0	string
 p	str_pad	0	string	string	string	table	0	0	0	-
 p	str_pad	1	length	int	int	table	0	0	0	-
@@ -269,28 +591,127 @@ p	str_pad	3	pad_type	int	int	table	1	0	0	"1"
 f	str_repeat	2	0	string
 p	str_repeat	0	string	string	string	table	0	0	0	-
 p	str_repeat	1	times	int	int	table	0	0	0	-
+f	str_replace	3	0	array|string
+p	str_replace	0	search	array|string	array|string	table	0	0	0	-
+p	str_replace	1	replace	array|string	array|string	own	0	0	0	-
+p	str_replace	2	subject	array|string	array|string	table	0	0	0	-
+p	str_replace	3	count	-	-	mixed	1	1	0	"NULL"
+f	str_rot13	1	0	string
+p	str_rot13	0	string	string	string	table	0	0	0	-
+f	str_shuffle	1	0	string
+p	str_shuffle	0	string	string	string	table	0	0	0	-
+f	str_split	1	0	array
+p	str_split	0	string	string	string	table	0	0	0	-
+p	str_split	1	length	int	int	table	1	0	0	"1"
 f	str_starts_with	2	0	bool
 p	str_starts_with	0	haystack	string	string	table	0	0	0	-
 p	str_starts_with	1	needle	string	string	table	0	0	0	-
+f	strcasecmp	2	0	int
+p	strcasecmp	0	string1	string	string	table	0	0	0	-
+p	strcasecmp	1	string2	string	string	table	0	0	0	-
+f	strchr	2	0	string|false
+p	strchr	0	haystack	string	string	table	0	0	0	-
+p	strchr	1	needle	string	string	table	0	0	0	-
+p	strchr	2	before_needle	bool	bool	table	1	0	0	"false"
 f	strcmp	2	0	int
 p	strcmp	0	string1	string	string	table	0	0	0	-
 p	strcmp	1	string2	string	string	table	0	0	0	-
+f	strcspn	2	0	int
+p	strcspn	0	string	string	string	table	0	0	0	-
+p	strcspn	1	characters	string	string	table	0	0	0	-
+p	strcspn	2	offset	int	int	table	1	0	0	"0"
+p	strcspn	3	length	?int	?int	table	1	0	0	"NULL"
+f	stripos	2	0	int|false
+p	stripos	0	haystack	string	string	table	0	0	0	-
+p	stripos	1	needle	string	string	table	0	0	0	-
+p	stripos	2	offset	int	int	table	1	0	0	"0"
+f	stristr	2	0	string|false
+p	stristr	0	haystack	string	string	table	0	0	0	-
+p	stristr	1	needle	string	string	table	0	0	0	-
+p	stristr	2	before_needle	bool	bool	table	1	0	0	"false"
 f	strlen	1	0	int
 p	strlen	0	string	string	string	table	0	0	0	-
+f	strnatcasecmp	2	0	int
+p	strnatcasecmp	0	string1	string	string	table	0	0	0	-
+p	strnatcasecmp	1	string2	string	string	table	0	0	0	-
+f	strnatcmp	2	0	int
+p	strnatcmp	0	string1	string	string	table	0	0	0	-
+p	strnatcmp	1	string2	string	string	table	0	0	0	-
+f	strncasecmp	3	0	int
+p	strncasecmp	0	string1	string	string	table	0	0	0	-
+p	strncasecmp	1	string2	string	string	table	0	0	0	-
+p	strncasecmp	2	length	int	int	table	0	0	0	-
+f	strncmp	3	0	int
+p	strncmp	0	string1	string	string	table	0	0	0	-
+p	strncmp	1	string2	string	string	table	0	0	0	-
+p	strncmp	2	length	int	int	table	0	0	0	-
+f	strpbrk	2	0	string|false
+p	strpbrk	0	string	string	string	table	0	0	0	-
+p	strpbrk	1	characters	string	string	table	0	0	0	-
 f	strpos	2	0	int|false
 p	strpos	0	haystack	string	string	table	0	0	0	-
 p	strpos	1	needle	string	string	table	0	0	0	-
 p	strpos	2	offset	int	int	table	1	0	0	"0"
+f	strrchr	2	0	string|false
+p	strrchr	0	haystack	string	string	table	0	0	0	-
+p	strrchr	1	needle	string	string	table	0	0	0	-
+p	strrchr	2	before_needle	bool	bool	table	1	0	0	"false"
+f	strrev	1	0	string
+p	strrev	0	string	string	string	table	0	0	0	-
+f	strripos	2	0	int|false
+p	strripos	0	haystack	string	string	table	0	0	0	-
+p	strripos	1	needle	string	string	table	0	0	0	-
+p	strripos	2	offset	int	int	table	1	0	0	"0"
+f	strrpos	2	0	int|false
+p	strrpos	0	haystack	string	string	table	0	0	0	-
+p	strrpos	1	needle	string	string	table	0	0	0	-
+p	strrpos	2	offset	int	int	table	1	0	0	"0"
+f	strspn	2	0	int
+p	strspn	0	string	string	string	table	0	0	0	-
+p	strspn	1	characters	string	string	table	0	0	0	-
+p	strspn	2	offset	int	int	table	1	0	0	"0"
+p	strspn	3	length	?int	?int	table	1	0	0	"NULL"
+f	strstr	2	0	string|false
+p	strstr	0	haystack	string	string	table	0	0	0	-
+p	strstr	1	needle	string	string	table	0	0	0	-
+p	strstr	2	before_needle	bool	bool	table	1	0	0	"false"
+f	strtok	1	0	string|false
+p	strtok	0	string	string	string	table	0	0	0	-
+p	strtok	1	token	?string	?string	table	1	0	0	"NULL"
 f	strtolower	1	0	string
 p	strtolower	0	string	string	string	table	0	0	0	-
 f	strtoupper	1	0	string
 p	strtoupper	0	string	string	string	table	0	0	0	-
+f	strtr	2	0	string
+p	strtr	0	string	string	string	own	0	0	0	-
+p	strtr	1	from	array|string	array	table	0	0	0	-
+p	strtr	2	to	?string	string	table	1	0	0	"NULL"
 f	strval	1	0	string
 p	strval	0	value	mixed	mixed	mixed	0	0	0	-
 f	substr	2	0	string
 p	substr	0	string	string	string	table	0	0	0	-
 p	substr	1	offset	int	int	table	0	0	0	-
 p	substr	2	length	?int	?int	table	1	0	0	"NULL"
+f	substr_compare	3	0	int
+p	substr_compare	0	haystack	string	string	table	0	0	0	-
+p	substr_compare	1	needle	string	string	table	0	0	0	-
+p	substr_compare	2	offset	int	int	table	0	0	0	-
+p	substr_compare	3	length	?int	?int	table	1	0	0	"NULL"
+p	substr_compare	4	case_insensitive	bool	bool	table	1	0	0	"false"
+f	substr_count	2	0	int
+p	substr_count	0	haystack	string	string	table	0	0	0	-
+p	substr_count	1	needle	string	string	table	0	0	0	-
+p	substr_count	2	offset	int	int	table	1	0	0	"0"
+p	substr_count	3	length	?int	?int	table	1	0	0	"NULL"
+f	substr_replace	3	0	array|string
+p	substr_replace	0	string	array|string	array|string	table	0	0	0	-
+p	substr_replace	1	replace	array|string	array|string	table	0	0	0	-
+p	substr_replace	2	offset	array|int	array|int	own	0	0	0	-
+p	substr_replace	3	length	array|int|null	array|int|null	own	1	0	0	"NULL"
+f	tan	1	0	float
+p	tan	0	num	float	float	table	0	0	0	-
+f	tanh	1	0	float
+p	tanh	0	num	float	float	table	0	0	0	-
 f	trait_exists	1	0	bool
 p	trait_exists	0	trait	string	string	table	0	0	0	-
 p	trait_exists	1	autoload	bool	bool	table	1	0	0	"true"
@@ -299,6 +720,9 @@ p	trim	0	string	string	string	table	0	0	0	-
 p	trim	1	characters	string	string	table	1	0	0	"' \n\r\t\u000b' . \"\\0\" . ''"
 f	ucfirst	1	0	string
 p	ucfirst	0	string	string	string	table	0	0	0	-
+f	uniqid	0	0	string
+p	uniqid	0	prefix	string	string	table	1	0	0	"''"
+p	uniqid	1	more_entropy	bool	bool	table	1	0	0	"false"
 f	usleep	1	0	void
 p	usleep	0	microseconds	int	int	table	0	0	0	-
 f	var_dump	1	1	void
@@ -312,4 +736,5 @@ x	count	1
 x	get_called_class	0
 x	get_class	0
 x	get_class	1
+x	sizeof	1
 x	strlen	1

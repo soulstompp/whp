@@ -1,0 +1,16 @@
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, no array or string given
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, no array or string given
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, array callback must have exactly two members
+set_error_handler() expects at least 1 argument, 0 given
+set_error_handler() expects at most 2 arguments, 3 given
+set_error_handler(): Argument #2 ($error_levels) must be of type int, string given
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, function "missing" not found or invalid function name
+set_error_handler(): Argument #1 ($callback) must be a valid callback or null, function "\missing" not found or invalid function name
+get_error_handler() expects exactly 0 arguments, 1 given
+NULL
+
+Fatal error: Uncaught ArgumentCountError: restore_error_handler() expects exactly 0 arguments, 1 given in @@WHP_CORPUS@@/h_args.php:15
+Stack trace:
+#0 @@WHP_CORPUS@@/h_args.php(15): restore_error_handler(1)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/h_args.php on line 15

@@ -1,0 +1,1 @@
+["-n" "-d" "auto_prepend_file=inc/pre.php" "-d" "auto_append_file=inc/post.php"]

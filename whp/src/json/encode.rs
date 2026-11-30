@@ -43,6 +43,8 @@ pub(crate) enum Failed<S> {
 /// written in its place (`null`, `0` or `""`) and the text goes on; the error kept is the last
 /// one met. An array or object deeper than `depth` is an error once it is closed. The arrays and
 /// objects being written are kept on a list of the walk's own, never on the thread's stack.
+/// Floats are written at PHP's own `serialize_precision`.
+#[cfg(test)]
 pub(crate) fn encode<S: Supply>(
     tree: Tree,
     flags: i64,
@@ -50,10 +52,24 @@ pub(crate) fn encode<S: Supply>(
     supply: &mut S,
     ceiling: usize,
 ) -> Result<Encoded, Failed<S::Stop>> {
+    encode_at(tree, flags, depth, supply, ceiling, crate::print::SERIALIZE_PRECISION)
+}
+
+/// The text of `tree` as [`encode`] writes it, its floats at a `serialize_precision` holding
+/// `precision`.
+pub(crate) fn encode_at<S: Supply>(
+    tree: Tree,
+    flags: i64,
+    depth: i64,
+    supply: &mut S,
+    ceiling: usize,
+    precision: i64,
+) -> Result<Encoded, Failed<S::Stop>> {
     let mut w = Writer {
         flags,
         text: Vec::new(),
         error: None,
+        precision,
     };
     let mut walk: Vec<Open> = Vec::new();
     let mut deepest = 0;
@@ -149,6 +165,8 @@ struct Writer {
     flags: i64,
     text: Vec<u8>,
     error: Option<Error>,
+    /// The `serialize_precision` floats are written at.
+    precision: i64,
 }
 
 impl Writer {
@@ -298,7 +316,7 @@ impl Writer {
         true
     }
 
-    /// A float at `serialize_precision` -1: the fewest digits that read back, `e` for the
+    /// A float at `serialize_precision`: unless set, the fewest digits that read back; `e` for the
     /// exponent, `.0` after a whole number under `JSON_PRESERVE_ZERO_FRACTION`. INF and NAN are an
     /// error PHP writes on through, as `0`.
     fn float(&mut self, x: f64) {
@@ -308,10 +326,10 @@ impl Writer {
             return;
         }
         let start = self.text.len();
-        if self.has(PRESERVE_ZERO_FRACTION) {
-            crate::print::export(x, &mut self.text);
-        } else {
-            crate::print::shortest(x, &mut self.text);
+        crate::print::json_at(x, self.precision, &mut self.text);
+        let fraction = self.text[start..].iter().any(|&c| c == b'.' || c == b'E');
+        if self.has(PRESERVE_ZERO_FRACTION) && !fraction {
+            self.text.extend_from_slice(b".0");
         }
         for c in &mut self.text[start..] {
             if *c == b'E' {

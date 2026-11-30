@@ -1,0 +1,6 @@
+a
+
+Fatal error: Allowed memory size of 134217728 bytes exhausted (tried to allocate 134221824 bytes) in @@WHP_CORPUS@@/builtin_array_pad_past_memory.php on line 3
+Stack trace:
+#0 @@WHP_CORPUS@@/builtin_array_pad_past_memory.php(3): array_pad(Array, 4194305, 0)
+#1 {main}

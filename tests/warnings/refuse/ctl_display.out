@@ -1,0 +1,20 @@
+a
+string(1) "1"
+string(1) "0"
+string(1) "0"
+string(6) "stderr"
+string(6) "stderr"
+
+Warning: Undefined variable $u3 in @@WHP_CORPUS@@/ctl_display.php on line 10
+string(2) "on"
+string(1) "0"
+<br />
+<b>Warning</b>:  Undefined variable $u4 in <b>@@WHP_CORPUS@@/ctl_display.php</b> on line <b>13</b><br />
+string(1) "0"
+<br />
+<b>Warning</b>:  Undefined variable $u5 in <b>@@WHP_CORPUS@@/ctl_display.php</b> on line <b>15</b><br />
+string(0) ""
+[28-Nov-2026 18:32:45 UTC] PHP Warning:  Undefined variable $u6 in @@WHP_CORPUS@@/ctl_display.php on line 17
+<br />
+<b>Warning</b>:  Undefined variable $u6 in <b>@@WHP_CORPUS@@/ctl_display.php</b> on line <b>17</b><br />
+end

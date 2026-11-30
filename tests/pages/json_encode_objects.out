@@ -1,0 +1,85 @@
+{"x":1,"list":[1,2],"nested":{}}
+{"x":1,"list":[1,2],"nested":{}}
+{"x":1,"list":[1,2],"nested":null,"more":"child"}
+{} [{}] [
+    [],
+    {}
+]
+{"a":1,"0":2,"":3,"b":{"0":1,"x":2}}
+{} [{"k":1.0}]
+{
+    "x": 1,
+    "list": [
+        1,
+        2
+    ],
+    "nested": null
+}
+{"0":"H","1":1,"k":"S"}
+bool(false)
+int(11)
+string(46) "Non-backed enums have no default serialization"
+string(5) "[0,1]"
+int(11)
+bool(false)
+string(18) "Recursion detected"
+string(15) "[{"self":null}]"
+string(18) "Recursion detected"
+{"0":{"v":1},"1":{"v":1},"again":[{"v":1}]}
+[a][b][c][d][["two",3],4]
+[e][f][g]{"x":null}
+[h][i]{
+    "k": {
+        "p": 1.5
+    }
+}
+[k][m]bool(false)
+string(18) "Recursion detected"
+[n]bool(false)
+string(18) "Recursion detected"
+[inf]bool(false)
+string(34) "Inf and NaN cannot be JSON encoded"
+[after]bool(false)
+string(34) "Inf and NaN cannot be JSON encoded"
+[partial]string(5) "[0,1]"
+string(34) "Inf and NaN cannot be JSON encoded"
+[deep]bool(false)
+string(28) "Maximum stack depth exceeded"
+[shallow]bool(false)
+string(28) "Maximum stack depth exceeded"
+[same][same][same][5,5,5]
+[obj]{"x":1,"list":[1,2],"nested":null}
+[suit]"S"
+[plain]bool(false)
+int(11)
+[inner][outer]"\"x\""
+[t]
+JsonException: Inf and NaN cannot be JSON encoded 7
+bool(true)
+array(1) {
+  ["JsonSerializable"]=>
+  string(16) "JsonSerializable"
+}
+RuntimeException: not now 85
+#0 [internal function]: Throws->jsonSerialize()
+#1 @@WHP_CORPUS@@/json_encode_objects.php(89): json_encode(Array, 128)
+#2 @@WHP_CORPUS@@/json_encode_objects.php(92): encode(Array, 128)
+#3 {main}
+int(3)
+string(11) "json_encode"
+string(13) "jsonSerialize"
+int(0)
+done
+[1]string(22) "{"a":1,"v":null,"n":1}"
+[s][s]bool(false)
+string(18) "Recursion detected"
+[t][u][t]bool(false)
+string(18) "Recursion detected"
+[w][x][w]bool(false)
+string(18) "Recursion detected"
+[m]bool(false)
+string(18) "Recursion detected"
+[q]bool(false)
+string(18) "Recursion detected"
+[q][q]string(23) "[{"q":null},{"q":null}]"
+string(18) "Recursion detected"

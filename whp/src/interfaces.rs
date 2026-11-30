@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! PHP's own interfaces that whp runs: `Traversable`, `Iterator`, `IteratorAggregate`,
-//! `ArrayAccess`, `Countable` and `Stringable`. A class implements them as it implements one the
-//! page declares, and the machine calls their methods at PHP's moments: `[]` on an
-//! `ArrayAccess` object, `foreach` over a `Traversable` one, `count()` of a `Countable` one, and
-//! an object with `__toString` where it is written as text.
+//! `ArrayAccess`, `Countable`, `Stringable`, `JsonSerializable`, and the random extension's
+//! `Random\Engine` and `Random\CryptoSafeEngine`. A class implements them as it implements one the
+//! page declares, and the machine calls their methods at PHP's moments: `[]` on an `ArrayAccess`
+//! object, `foreach` over a `Traversable` one, `count()` of a `Countable` one, an object with
+//! `__toString` where it is written as text, and `jsonSerialize()` where `json_encode` reaches a
+//! `JsonSerializable` one.
 
 use crate::compile::Returns;
 
@@ -89,6 +91,24 @@ pub static OWN: &[OwnInterface] = &[
         name: b"Stringable",
         extends: &[],
         methods: &[m(b"__toString", b"__tostring", 0, Returns::Str)],
+    },
+    OwnInterface {
+        key: b"jsonserializable",
+        name: b"JsonSerializable",
+        extends: &[],
+        methods: &[m(b"jsonSerialize", b"jsonserialize", 0, Returns::Mixed)],
+    },
+    OwnInterface {
+        key: b"random\\engine",
+        name: b"Random\\Engine",
+        extends: &[],
+        methods: &[m(b"generate", b"generate", 0, Returns::Str)],
+    },
+    OwnInterface {
+        key: b"random\\cryptosafeengine",
+        name: b"Random\\CryptoSafeEngine",
+        extends: &[b"random\\engine"],
+        methods: &[],
     },
 ];
 

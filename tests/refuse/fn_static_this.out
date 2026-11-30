@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught Error: Using $this when not in object context in @@WHP_CORPUS@@/fn_static_this.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/fn_static_this.php(1): C::{closure:C::get():1}()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/fn_static_this.php on line 1

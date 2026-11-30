@@ -1,0 +1,4 @@
+loaded: false
+scanned: false
+date.timezone: ini_get='UTC' cfg=false
+user.a: ini_get=false cfg=false

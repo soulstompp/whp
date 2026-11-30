@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: {closure:@@WHP_CORPUS@@/fn_closure_byref_literal.php:1}(): Argument #1 ($r) could not be passed by reference in @@WHP_CORPUS@@/fn_closure_byref_literal.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/fn_closure_byref_literal.php on line 1

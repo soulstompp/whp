@@ -1,0 +1,7 @@
+a
+
+Notice: Object of class Closure could not be converted to int in @@WHP_CORPUS@@/fn_closure_compare_scalar.php on line 1
+bool(true)
+bool(true)
+bool(false)
+b

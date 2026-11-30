@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Call to undefined method M::nope() in @@WHP_CORPUS@@/fn_call_array_method_missing.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/fn_call_array_method_missing.php on line 1

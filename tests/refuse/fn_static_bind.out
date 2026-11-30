@@ -1,0 +1,5 @@
+a
+
+Warning: Cannot bind an instance to a static closure, this will be an error in PHP 9 in @@WHP_CORPUS@@/fn_static_bind.php on line 1
+NULL
+b

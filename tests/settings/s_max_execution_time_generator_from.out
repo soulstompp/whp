@@ -1,0 +1,8 @@
+limit 1
+0 1
+
+Fatal error: Maximum execution time of 1 second exceeded in @@WHP_CORPUS@@/s_max_execution_time_generator_from.php on line 4
+Stack trace:
+#0 @@WHP_CORPUS@@/s_max_execution_time_generator_from.php(8): inner()
+#1 @@WHP_CORPUS@@/s_max_execution_time_generator_from.php(12): outer()
+#2 {main}

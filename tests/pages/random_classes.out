@@ -1,0 +1,69 @@
+array(4) {
+  [0]=>
+  enum(Random\IntervalBoundary::ClosedOpen)
+  [1]=>
+  enum(Random\IntervalBoundary::ClosedClosed)
+  [2]=>
+  enum(Random\IntervalBoundary::OpenClosed)
+  [3]=>
+  enum(Random\IntervalBoundary::OpenOpen)
+}
+string(10) "OpenClosed"
+array(8) {
+  [0]=>
+  enum(RoundingMode::HalfAwayFromZero)
+  [1]=>
+  enum(RoundingMode::HalfTowardsZero)
+  [2]=>
+  enum(RoundingMode::HalfEven)
+  [3]=>
+  enum(RoundingMode::HalfOdd)
+  [4]=>
+  enum(RoundingMode::TowardsZero)
+  [5]=>
+  enum(RoundingMode::AwayFromZero)
+  [6]=>
+  enum(RoundingMode::NegativeInfinity)
+  [7]=>
+  enum(RoundingMode::PositiveInfinity)
+}
+HalfAwayFromZero: 3/2.5 -3/-2.5 4/3.5 1/1.5 -1/-0.5 1/0.5
+HalfTowardsZero: 2/2.5 -2/-2.5 3/3.5 1/1.4 -0/-0.5 0/0.5
+HalfEven: 2/2.5 -2/-2.5 4/3.5 1/1.4 -0/-0.5 0/0.5
+HalfOdd: 3/2.5 -3/-2.5 3/3.5 1/1.5 -1/-0.5 1/0.5
+bool(true)
+bool(false)
+bool(true)
+bool(false)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+array(2) {
+  ["Random\RandomError"]=>
+  string(18) "Random\RandomError"
+  ["Error"]=>
+  string(5) "Error"
+}
+array(1) {
+  ["Exception"]=>
+  string(9) "Exception"
+}
+bool(true)
+bool(true)
+string(1) "1"
+string(1) "2"
+array(2) {
+  ["Random\CryptoSafeEngine"]=>
+  string(23) "Random\CryptoSafeEngine"
+  ["Random\Engine"]=>
+  string(13) "Random\Engine"
+}
+Random\BrokenRandomEngineError: broken an Error
+Random\RandomException: no source 7
+Random\RandomError 40
+float(5)
+float(-2)

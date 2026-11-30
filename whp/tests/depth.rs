@@ -42,6 +42,7 @@ fn run(source: String) -> (Vec<u8>, Option<Refusal>) {
                     Ok(Step::Wait(Wait::Sleep(_))) => {}
                     Ok(Step::Wait(Wait::Page { .. })) => panic!("the page includes nothing"),
                     Ok(Step::Wait(Wait::Later(_))) => panic!("no plugin is compiled in"),
+                    Ok(Step::Wait(Wait::Append { .. })) => panic!("no page logs to a file"),
                     Err(r) => break Some(r),
                 }
             };
@@ -263,17 +264,20 @@ fn chains_of_objects_are_freed_and_printed_without_the_threads_stack() {
 }
 
 #[test]
-fn calls_run_to_phps_depth_and_no_further() {
+fn calls_run_within_the_count_of_phps_memory_and_no_further() {
     let calls = |n: usize| {
         format!("<?php\nfunction f() {{ static $n = {n}; if (--$n) f(); }} f(); echo \"ok\\n\";\n")
     };
-    let (out, refused_at) = run(calls(915_009));
+    // PHP runs 915,009 and stops at 915,010 for its memory_limit; whp's count of the frames is
+    // never below PHP's, so whp refuses before PHP stops, and runs well short of it.
+    let (out, refused_at) = run(calls(600_000));
     assert_eq!((String::from_utf8_lossy(&out).as_ref(), refused_at), ("ok\n", None));
     let (out, refused_at) = run(calls(915_010));
     let r = refused_at.expect("refused");
-    assert_eq!(
-        (r.what.as_str(), r.line),
-        ("a call deeper than PHP's memory_limit allows", 2)
+    assert!(
+        r.what.starts_with("a request whose memory, as whp counts what PHP would hold,"),
+        "{r}"
     );
+    assert_eq!(r.line, 2);
     assert_eq!(out, b"");
 }

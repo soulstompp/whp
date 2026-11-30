@@ -17,7 +17,23 @@ workspace = true
 
 [features]
 count = []
+# Test builds only, never shipped: a freed block's place is taken back in an order drawn from a
+# fixed seed (`WHP_SCRAMBLE_SEED` at build time picks another), so a call's place is not its depth.
+scramble = []
 
 [dependencies]
+getrandom = "0.4"
 hashbrown = "0.16"
 winnow = "1.0"
+argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
+blowfish = { version = "0.10", features = ["bcrypt"] }
+gost94 = { version = "0.11", default-features = false }
+md-5 = { version = "0.11", default-features = false }
+md2 = { version = "0.11", default-features = false }
+md4 = { version = "0.11", default-features = false }
+ripemd = { version = "0.2", default-features = false }
+sha1 = { version = "0.11", default-features = false }
+sha2 = { version = "0.11", default-features = false }
+sha3 = { version = "0.12", default-features = false }
+tiger = { version = "0.3", default-features = false }
+whirlpool = { version = "0.11", default-features = false }

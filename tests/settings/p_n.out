@@ -1,0 +1,3 @@
+loaded: false
+scanned: false
+date.timezone: ini_get='UTC' cfg=false

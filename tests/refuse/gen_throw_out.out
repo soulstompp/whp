@@ -1,0 +1,8 @@
+a
+1
+
+Fatal error: Uncaught RuntimeException: boom in @@WHP_CORPUS@@/gen_throw_out.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/gen_throw_out.php(1): g()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/gen_throw_out.php on line 1

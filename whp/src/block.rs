@@ -31,15 +31,19 @@ use std::mem::size_of;
 
 use hashbrown::{DefaultHashBuilder, HashMap, HashSet, HashTable};
 
+mod closures;
 mod collect;
+mod generators;
+pub(crate) mod memory;
 
+pub use closures::{Closure, Target};
+pub use generators::{CLOSURE as GEN_CLOSURE, DELEGATE, KEY, RETURN, State, VALUE};
 pub use collect::{CYCLE_COLLECTION, Held, Kept};
+pub(crate) use memory::{CHUNK, GUARD, compiled as compiled_memory, frame as frame_memory};
 
 use crate::Refusal;
 use crate::compile::Class;
-use crate::value::{
-    ARRAY_LIMIT, ArrayRef, CellRef, Key, ObjRef, Piece, STRING_LIMIT, Slot, Span, Str, Value,
-};
+use crate::value::{ArrayRef, CellRef, Key, ObjRef, Piece, Slot, Span, Str, Value};
 
 /// The first chunk of a block's strings, and the most a chunk grows to.
 const CHUNK_FIRST: usize = 256;
@@ -83,13 +87,57 @@ fn gone() -> ! {
     panic!("whp read a value after its block was let go")
 }
 
-/// Where a slot lies: a variable of the scope whose block is at a depth, one named there by a key
+/// A block, by its place in the request's table: where what a call makes goes, a frame's scope,
+/// a cell's or an object's home. The request's own is [`Home::REQUEST`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Home(u32);
+
+impl Home {
+    /// The request's own block, which no call's place ever is.
+    pub const REQUEST: Home = Home(0);
+}
+
+impl std::fmt::Display for Home {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl ArrayRef {
+    /// The block the array lies in.
+    pub fn home(self) -> Home {
+        Home(self.block)
+    }
+}
+
+impl Span {
+    /// The block the string lies in.
+    pub fn home(self) -> Home {
+        Home(self.block)
+    }
+}
+
+impl std::ops::Index<Home> for Vec<Block> {
+    type Output = Block;
+
+    fn index(&self, d: Home) -> &Block {
+        &self[d.0 as usize]
+    }
+}
+
+impl std::ops::IndexMut<Home> for Vec<Block> {
+    fn index_mut(&mut self, d: Home) -> &mut Block {
+        &mut self[d.0 as usize]
+    }
+}
+
+/// Where a slot lies: a variable of the scope whose block is a home, one named there by a key
 /// made while the request ran (`$GLOBALS[$k]` in the request's scope, `$$name` in any), an
 /// element of an array, or a property of an object, by its name.
 #[derive(Clone, Copy, Debug)]
 pub enum At {
-    Var(usize, &'static [u8]),
-    Named(usize, Key),
+    Var(Home, &'static [u8]),
+    Named(Home, Key),
     Elem(ArrayRef, Key),
     /// A property made on an object, not one its class declares.
     Prop(ObjRef, Str),
@@ -165,6 +213,9 @@ pub struct Array {
     /// PHP may hold empty places among the array's elements: one was removed, or an int key was
     /// written past the next one.
     sparse: bool,
+    /// An element was removed from it, or from the array it was made from, so PHP may hold the
+    /// empty place the element left.
+    removed: bool,
     /// PHP surely holds the array as a table of keys rather than a list: a string key was written
     /// to it. It puts every element added after the ones it holds.
     keyed: bool,
@@ -190,6 +241,9 @@ const LOST_POINTER: &str = "an array's pointer, off the array when PHP may have 
 /// longer where that element lands.
 const FIRST_ROOM: usize = 8;
 
+/// The most compiled patterns a request keeps; one past them is compiled at each call.
+const KEPT_PATTERNS: usize = 4096;
+
 /// How `next`, `prev`, `reset` and `end` move an array's pointer.
 #[derive(Clone, Copy)]
 pub enum Move {
@@ -212,6 +266,7 @@ impl Array {
             pos: 0,
             packed: true,
             sparse: false,
+            removed: false,
             keyed: false,
             used: 0,
             twin: false,
@@ -253,6 +308,7 @@ impl Array {
         };
         new.packed = self.packed;
         new.sparse = self.sparse;
+        new.removed = self.removed;
         new.keyed = self.keyed;
         new.used = self.used.max(new.entries.len());
         new.twin = self.twin && !apart;
@@ -285,25 +341,25 @@ impl Array {
     }
 }
 
-/// A reference: the value its holders share, how many slots hold it, and the depth of the block
-/// it lives as long as. A freed cell's generation goes up by one.
+/// A reference: the value its holders share, how many slots hold it, and the block it lives as
+/// long as. A freed cell's generation goes up by one.
 struct Cell {
     value: Value,
     holders: u32,
-    home: u32,
+    home: Home,
     generation: u32,
 }
 
 /// An object: its class, its declared properties in their class's order (none where one is
 /// unset), the array of the properties made on it in the order made, how many slots hold it, the
-/// depth of the block it lives as long as, and its generation, which goes up by one when its
-/// place is freed; and whether its destructor has been queued to run, which it never is twice.
+/// block it lives as long as, and its generation, which goes up by one when its place is freed;
+/// and whether its destructor has been queued to run, which it never is twice.
 struct Object {
     class: &'static Class,
     props: Vec<Option<Slot>>,
     dynamic: Option<ArrayRef>,
     holders: u32,
-    home: u32,
+    home: Home,
     generation: u32,
     destructed: bool,
 }
@@ -513,7 +569,8 @@ enum Settle {
     Cell(CellRef),
 }
 
-/// What a settling walk is inside, waiting on what it holds to be settled.
+/// What a settling walk is inside, waiting on what it holds to be settled, each with the block
+/// it settles into, `to`.
 enum Settling {
     /// An array being copied into the block: its entries, the next to take, the copy so far, the
     /// key it appends after its last, whether another holder keeps it, and the entry whose value
@@ -526,6 +583,7 @@ enum Settling {
         src_next: Option<i64>,
         shared: bool,
         waiting: Option<(u64, Key, Slot)>,
+        to: Home,
     },
     /// An object moved home to the block: the next of its declared properties to settle, how
     /// many it has (that many stands for the array of those made on it), and the property being
@@ -535,14 +593,36 @@ enum Settling {
         next: usize,
         len: usize,
         waiting: Option<(usize, bool)>,
+        to: Home,
     },
     /// A cell moved home to the block, its value settled once started.
-    Cell { c: CellRef, started: bool },
+    Cell { c: CellRef, started: bool, to: Home },
+}
+
+impl Settling {
+    /// The block it settles into.
+    fn to(&self) -> Home {
+        match *self {
+            Settling::Array { to, .. } | Settling::Object { to, .. } | Settling::Cell { to, .. } => {
+                to
+            }
+        }
+    }
 }
 
 struct Block {
-    /// The call that made the block; 0 for the request's own.
+    /// The call that made the block; 0 for the request's own. A freed block keeps it until its
+    /// place is taken again.
     call: u32,
+    /// Whether the block's place is free: its call has returned.
+    freed: bool,
+    /// The block's position on the list of calls in progress, the request's 0: a block of a
+    /// higher rank is younger. A freed block keeps the rank it had. A closure's block, which is
+    /// on no list, ranks as the outermost call of the closure in progress, or past every call
+    /// where none is.
+    rank: u32,
+    /// Whether the block is a closure's own, living as long as its object.
+    owned: bool,
     /// The call's variables; the request's own are the page's.
     vars: HashMap<Name, Slot>,
     chunks: Vec<Vec<u8>>,
@@ -567,9 +647,12 @@ struct Block {
 }
 
 impl Block {
-    fn new(call: u32) -> Self {
+    fn new(call: u32, rank: u32) -> Self {
         Block {
             call,
+            freed: false,
+            rank,
+            owned: false,
             vars: HashMap::new(),
             chunks: Vec::new(),
             small: None,
@@ -582,6 +665,12 @@ impl Block {
             rooted: 0,
             held: 0,
         }
+    }
+
+    /// Whether the block is still the one call `call` made: its place not freed since, nor
+    /// taken again by another call.
+    fn made_by(&self, call: u32) -> bool {
+        !self.freed && self.call == call
     }
 
     fn place(&self, p: Place) -> &Vec<u8> {
@@ -647,6 +736,28 @@ pub fn live_objects() -> usize {
     LIVE_OBJECTS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// The bytes one request's blocks still hold, which its host reads after the request has gone:
+/// 0 once its blocks have gone with it.
+#[cfg(feature = "count")]
+#[derive(Debug, Clone, Default)]
+pub struct HeldBytes(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+#[cfg(feature = "count")]
+impl HeldBytes {
+    /// The bytes the request's blocks hold now.
+    pub fn get(&self) -> usize {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn add(&self, n: usize) {
+        self.0.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn sub(&self, n: usize) {
+        self.0.fetch_sub(n, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 #[cfg(feature = "count")]
 static ENDED_LEFT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -708,13 +819,14 @@ impl Drop for Blocks {
                 self.owed = owed;
                 self.run_owed();
             }
-            self.release_vars(0);
+            self.release_vars(Home::REQUEST);
             for c in std::mem::take(&mut self.statics) {
                 if self.live_cell(c).is_some() {
                     self.release_cell(c);
                 }
             }
-            self.release_arrays(0);
+            self.release_arrays(Home::REQUEST);
+            self.release_owned_cells();
         }
         let live = self.cells.len() - self.free.len();
         ENDED_LEFT.fetch_add(live + self.swept_held, Relaxed);
@@ -723,12 +835,19 @@ impl Drop for Blocks {
         LIVE_CELLS.fetch_sub(live, Relaxed);
         // Objects still live hold one another, and go with the blocks.
         LIVE_OBJECTS.fetch_sub(self.objects.len() - self.free_objects.len(), Relaxed);
+        // Every block goes with them, with all it holds.
+        self.held_bytes.sub(self.live);
     }
 }
 
 /// A request's blocks, its cells, its objects, and the count of the bytes they hold.
 pub struct Blocks {
-    list: Vec<Block>,
+    /// The request's blocks, by place: the request's own at 0, never freed.
+    table: Vec<Block>,
+    /// The places freed, the last freed taken first.
+    free_blocks: Vec<u32>,
+    /// The places of the calls in progress, the request's first and the innermost last.
+    list: Vec<u32>,
     cells: Vec<Cell>,
     /// The cells free to be made again.
     free: Vec<u32>,
@@ -744,6 +863,9 @@ pub struct Blocks {
     /// The cells a call's block freed while a slot still counted as holding them.
     #[cfg(feature = "count")]
     swept_held: usize,
+    /// The bytes the live blocks hold, as the request's host reads them once it has gone.
+    #[cfg(feature = "count")]
+    held_bytes: HeldBytes,
     /// The functions' statics, which the request's table of statics holds until it ends.
     #[cfg(feature = "count")]
     statics: Vec<CellRef>,
@@ -769,6 +891,16 @@ pub struct Blocks {
     fold: bool,
     /// The error the last `json_encode` left, as `json_last_error` gives it.
     json_error: i64,
+    /// What the `jsonSerialize()` of each object the `json_encode` about to run encodes gave, by
+    /// the encoding's number for it.
+    json_given: Vec<(usize, Value)>,
+    /// The error the last `preg_*` call left, as `preg_last_error` gives it.
+    preg_error: i64,
+    /// Each pattern a `preg_*` call compiled, by its text, kept for the rest of the request.
+    patterns: HashMap<Box<[u8]>, std::sync::Arc<crate::pcre::Regex>>,
+    /// The string `strtok` last started on and where its next token is looked for, until the
+    /// tokens run out.
+    tokens: Option<(Vec<u8>, usize)>,
     /// An object whose last holder went and whose destructor is to run before anything else is
     /// released; the queue holds it, with one holder.
     due: Option<ObjRef>,
@@ -799,23 +931,113 @@ pub struct Blocks {
     /// Whether the code writing runs in strict mode, as the machine last set it: a write
     /// through a reference a typed property holds converts in that mode.
     pub strict: bool,
+    /// The request's `precision` and `serialize_precision`, as the machine last set them: the
+    /// digits a float is written with as text, and by `var_dump`, `var_export` and `json_encode`.
+    pub precision: i64,
+    pub serialize_precision: i64,
+    /// The request's `default_charset`, as the machine last set it: the charset a string function
+    /// given none reads its bytes in.
+    pub charset: Vec<u8>,
     /// What `__debugInfo` gave for each argument of the `var_dump` or `print_r` about to run, by
     /// position: none for an argument with no `__debugInfo`.
     debug: Vec<Option<ArrayRef>>,
     /// The Rust state of each object of a plugin's class, by the object's place: freed with the
     /// object.
     states: HashMap<u32, Box<dyn std::any::Any + Send>>,
+    /// The states taken out for a call of their class's, by the object's place, each with what
+    /// PHP holds for it, until the call gives it back.
+    lent: HashMap<u32, u64>,
+    /// The plugins the request's host compiled in, whose classes say what PHP holds for their
+    /// objects' states.
+    plugins: Option<&'static crate::plugin::Host>,
     /// The generation of each place an object of a plugin's class keeps a slot in, by the
     /// object's place: up by one each time the place is let go, so an old name of it never
     /// reaches what is kept there next. Freed with the object.
     kept_generations: HashMap<u32, Vec<u32>>,
+    /// The draw that picks which freed place a call takes next.
+    #[cfg(feature = "scramble")]
+    scramble: u64,
+    /// The request's own Mt19937, which `mt_rand` and its kin draw from, and the generator
+    /// `uniqid` draws its more entropy from, each seeded at its first use.
+    random: crate::random::Global,
+    lcg: Option<crate::random::Lcg>,
+    /// What each closure is, by its object's place: freed with the object, and its block with it.
+    closures: HashMap<u32, closures::Closure>,
+    /// The closures' blocks whose calls are in progress, each with the place of its outermost
+    /// call's block, the innermost last.
+    running: Vec<(u32, Home)>,
+    /// What `var_dump` and `print_r` show of each closure they are about to print, by its
+    /// object's place: made before they run, let go after.
+    shown: HashMap<u32, ArrayRef>,
+    /// The count of what PHP would hold for what the request holds, against `memory_limit`.
+    mem: memory::Memory,
+    /// What each generator is, by its object's place: freed with the object, and its block with
+    /// it.
+    generators: HashMap<u32, generators::Generator>,
 }
 
+/// The seed the places are drawn from: `WHP_SCRAMBLE_SEED` as the build was given it, in decimal,
+/// or a fixed one.
+#[cfg(feature = "scramble")]
+const SCRAMBLE_SEED: u64 = match option_env!("WHP_SCRAMBLE_SEED") {
+    Some(s) => {
+        let s = s.as_bytes();
+        let mut n: u64 = 0;
+        let mut i = 0;
+        while i < s.len() {
+            assert!(s[i].is_ascii_digit(), "WHP_SCRAMBLE_SEED is a decimal number");
+            n = n.wrapping_mul(10).wrapping_add((s[i] - b'0') as u64);
+            i += 1;
+        }
+        n
+    }
+    None => 0x5eed_0001,
+};
+
 impl Blocks {
-    /// A request's blocks: its own, and no call yet.
+    /// A request's blocks: its own, and no call yet. Under `scramble` some places are made freed
+    /// at the start, so even the first call's place is drawn.
     pub fn new() -> Self {
+        #[cfg_attr(not(feature = "scramble"), allow(unused_mut))]
+        let mut b = Self::empty();
+        #[cfg(feature = "scramble")]
+        {
+            let made = 1 + b.draw() % 4;
+            for _ in 0..made {
+                let mut freed = Block::new(u32::MAX, 0);
+                freed.freed = true;
+                b.table.push(freed);
+                b.free_blocks.push((b.table.len() - 1) as u32);
+            }
+        }
+        b
+    }
+
+    /// The next draw from the seed.
+    #[cfg(feature = "scramble")]
+    fn draw(&mut self) -> u64 {
+        self.scramble = self.scramble.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.scramble;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    /// The freed place a new call takes: the last freed, or under `scramble` one drawn among them.
+    fn take_freed(&mut self) -> Option<u32> {
+        #[cfg(feature = "scramble")]
+        if !self.free_blocks.is_empty() {
+            let i = (self.draw() % self.free_blocks.len() as u64) as usize;
+            return Some(self.free_blocks.swap_remove(i));
+        }
+        self.free_blocks.pop()
+    }
+
+    fn empty() -> Self {
         Blocks {
-            list: vec![Block::new(0)],
+            table: vec![Block::new(0, 0)],
+            free_blocks: Vec::new(),
+            list: vec![0],
             cells: Vec::new(),
             free: Vec::new(),
             hasher: DefaultHashBuilder::default(),
@@ -826,6 +1048,8 @@ impl Blocks {
             most_cells: 0,
             #[cfg(feature = "count")]
             swept_held: 0,
+            #[cfg(feature = "count")]
+            held_bytes: HeldBytes::default(),
             #[cfg(feature = "count")]
             statics: Vec::new(),
             objects: Vec::new(),
@@ -838,6 +1062,10 @@ impl Blocks {
             shadow: None,
             fold: false,
             json_error: 0,
+            json_given: Vec::new(),
+            preg_error: 0,
+            patterns: HashMap::new(),
+            tokens: None,
             due: None,
             owed: Owed::default(),
             due_at: Reach::ROOT,
@@ -850,23 +1078,69 @@ impl Blocks {
             cleared: Vec::new(),
             typed_refs: Vec::new(),
             strict: false,
+            precision: crate::print::PRECISION,
+            serialize_precision: crate::print::SERIALIZE_PRECISION,
+            charset: b"UTF-8".to_vec(),
             debug: Vec::new(),
             states: HashMap::new(),
+            lent: HashMap::new(),
+            plugins: None,
             kept_generations: HashMap::new(),
+            #[cfg(feature = "scramble")]
+            scramble: SCRAMBLE_SEED,
+            random: crate::random::Global::default(),
+            lcg: None,
+            closures: HashMap::new(),
+            running: Vec::new(),
+            shown: HashMap::new(),
+            mem: memory::Memory::default(),
+            generators: HashMap::new(),
         }
     }
 
-    /// Gives object `o`, of a plugin's class, its Rust state, in place of any it held.
+    /// The request's own Mt19937.
+    pub fn random(&mut self) -> &mut crate::random::Global {
+        &mut self.random
+    }
+
+    /// The generator `uniqid` draws its more entropy from, seeded at its first use.
+    pub fn lcg(&mut self) -> Result<&mut crate::random::Lcg, crate::random::Failure> {
+        if self.lcg.is_none() {
+            self.lcg = Some(crate::random::Lcg::new()?);
+        }
+        Ok(self.lcg.as_mut().expect("seeded"))
+    }
+
+    /// The plugins the request's host compiled in.
+    pub fn compiled_in(&mut self, plugins: &'static crate::plugin::Host) {
+        self.plugins = Some(plugins);
+    }
+
+    /// Gives object `o`, of a plugin's class, its Rust state, in place of any it held: what PHP
+    /// holds for it is counted as made, or, given back by a call, what it holds past what it
+    /// held when lent.
     pub fn set_state(&mut self, o: ObjRef, state: Box<dyn std::any::Any + Send>) {
         self.object(o);
-        self.states.insert(o.index, state);
+        let size = self.state_size(&*state);
+        let lent = self.lent.remove(&o.index);
+        let new = self.states.insert(o.index, state).is_none();
+        match lent {
+            Some(was) => self.made_bytes(size.saturating_sub(was)),
+            None if new => self.made_bytes(size),
+            None => {}
+        }
     }
 
     /// Takes the Rust state of object `o` out, for a call of its class's to run on; the call
     /// gives it back with [`Blocks::set_state`].
     pub fn take_state(&mut self, o: ObjRef) -> Option<Box<dyn std::any::Any + Send>> {
         self.object(o);
-        self.states.remove(&o.index)
+        let state = self.states.remove(&o.index);
+        if let Some(s) = &state {
+            let size = self.state_size(&**s);
+            self.lent.insert(o.index, size);
+        }
+        state
     }
 
     /// Whether object `o` holds Rust state.
@@ -880,18 +1154,80 @@ impl Blocks {
         self.json_error
     }
 
+    /// What the `jsonSerialize()` calls made for the `json_encode` about to run gave.
+    pub fn json_given(&self) -> &[(usize, Value)] {
+        &self.json_given
+    }
+
+    /// Sets what the `jsonSerialize()` calls made for the `json_encode` about to run gave.
+    pub fn set_json_given(&mut self, given: Vec<(usize, Value)>) {
+        self.json_given = given;
+    }
+
+    /// Takes back what the `jsonSerialize()` calls gave, once their `json_encode` has run.
+    pub fn take_json_given(&mut self) -> Vec<(usize, Value)> {
+        std::mem::take(&mut self.json_given)
+    }
+
     pub fn set_json_error(&mut self, e: i64) {
         self.json_error = e;
     }
 
-    /// The block what is made now goes into: the innermost call's, or the request's (0).
-    pub fn depth(&self) -> usize {
-        self.list.len() - 1
+    /// The error the last `preg_*` call left: 0 where it had none.
+    pub fn preg_error(&self) -> i64 {
+        self.preg_error
+    }
+
+    pub fn set_preg_error(&mut self, e: i64) {
+        self.preg_error = e;
+    }
+
+    /// The pattern a `preg_*` call compiled earlier in the request from exactly this text.
+    pub(crate) fn kept_pattern(&self, text: &[u8]) -> Option<std::sync::Arc<crate::pcre::Regex>> {
+        self.patterns.get(text).cloned()
+    }
+
+    /// Keeps a compiled pattern by its text for the rest of the request, while fewer than
+    /// [`KEPT_PATTERNS`] are kept.
+    pub(crate) fn keep_pattern(&mut self, text: &[u8], re: std::sync::Arc<crate::pcre::Regex>) {
+        if self.patterns.len() < KEPT_PATTERNS {
+            self.patterns.insert(text.into(), re);
+        }
+    }
+
+    /// The string `strtok` goes on with and where, none before one is started or once its tokens
+    /// have run out.
+    pub fn tokens(&mut self) -> &mut Option<(Vec<u8>, usize)> {
+        &mut self.tokens
+    }
+
+    /// The block what is made now goes into: the innermost call's, or the request's.
+    pub fn current_block(&self) -> Home {
+        Home(*self.list.last().expect("the request's block"))
+    }
+
+    /// The block of the call that called the innermost one.
+    pub fn caller(&self) -> Home {
+        Home(self.list[self.list.len() - 2])
+    }
+
+    /// Whether block `a` may go before block `b`, so that `b` holds nothing of it: its call came
+    /// after `b`'s on the list of calls in progress. The request's block goes last of all; a
+    /// closure's block may go before any other, and any other before it, but that the calls of
+    /// the closure in progress go first.
+    pub fn younger(&self, a: Home, b: Home) -> bool {
+        if a == b || a == Home::REQUEST {
+            return false;
+        }
+        if self.table[b].owned {
+            return true;
+        }
+        self.table[a].rank > self.table[b].rank
     }
 
     /// The bytes the request's own block holds.
     pub fn request_bytes(&self) -> usize {
-        self.list[0].held
+        self.table[Home::REQUEST].held
     }
 
     /// The most bytes the blocks held at once.
@@ -904,35 +1240,64 @@ impl Blocks {
         self.call_max
     }
 
-    fn resized(&mut self, d: usize, before: usize, after: usize) {
-        let b = &mut self.list[d];
+    /// What reads the bytes the request's blocks hold once the request has gone.
+    #[cfg(feature = "count")]
+    pub fn held_bytes(&self) -> HeldBytes {
+        self.held_bytes.clone()
+    }
+
+    fn resized(&mut self, d: Home, before: usize, after: usize) {
+        let b = &mut self.table[d];
         if after >= before {
             let n = after - before;
             b.held += n;
             self.live += n;
             self.peak = self.peak.max(self.live);
             #[cfg(feature = "count")]
-            LIVE.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+            {
+                LIVE.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+                self.held_bytes.add(n);
+            }
         } else {
             let n = before - after;
             b.held -= n;
             self.live -= n;
             #[cfg(feature = "count")]
-            LIVE.fetch_sub(n, std::sync::atomic::Ordering::Relaxed);
+            {
+                LIVE.fetch_sub(n, std::sync::atomic::Ordering::Relaxed);
+                self.held_bytes.sub(n);
+            }
         }
     }
 
     /// The block `block` names, if the call that made it is still in progress.
     fn block(&self, block: u32, call: u32) -> &Block {
-        match self.list.get(block as usize) {
-            Some(b) if b.call == call => b,
+        match self.table.get(block as usize) {
+            Some(b) if b.made_by(call) => b,
             _ => gone(),
         }
     }
 
-    /// A new block for a call, numbered `call` among the request's calls.
+    /// A new block for a call, numbered `call` among the request's calls, in the place freed
+    /// last, or a new one.
     pub fn push_call(&mut self, call: u64) {
-        self.list.push(Block::new(call as u32));
+        let rank = self.list.len() as u32;
+        let place = match self.take_freed() {
+            Some(p) => {
+                self.table[p as usize] = Block::new(call as u32, rank);
+                p
+            }
+            None => {
+                self.table.push(Block::new(call as u32, rank));
+                (self.table.len() - 1) as u32
+            }
+        };
+        self.list.push(place);
+    }
+
+    /// The frame of the call just begun takes `bytes` of PHP's memory, until its block goes.
+    pub fn call_frame(&mut self, bytes: u64) {
+        self.push_frame(bytes);
     }
 
     /// Lets the innermost call's block go, with `v`, what the call gives back, settled into the
@@ -942,24 +1307,22 @@ impl Blocks {
     /// array of the block still counted as held gives up its references, and every cell still
     /// homed in the block is freed with it.
     pub fn pop_call(&mut self, v: Value) -> Value {
-        let d = self.depth();
-        let v = self.settle(v, d - 1);
-        let objects = std::mem::take(&mut self.list[d].objects);
+        let d = self.current_block();
+        self.pop_frame();
+        let v = self.settle(v, self.caller());
+        let objects = std::mem::take(&mut self.table[d].objects);
         for o in objects {
             if let Some(obj) = self.live_object(o)
-                && obj.home as usize == d
+                && obj.home == d
             {
-                self.settle_walk(Settle::Object(o), 0);
+                self.settle_walk(Settle::Object(o), Home::REQUEST);
             }
         }
         self.sweeping = true;
         self.release_arrays(d);
-        let homed = std::mem::take(&mut self.list[d].homed);
+        let homed = std::mem::take(&mut self.table[d].homed);
         for c in homed {
-            if self
-                .live_cell(c)
-                .is_some_and(|cell| cell.home as usize == d)
-            {
+            if self.live_cell(c).is_some_and(|cell| cell.home == d) {
                 #[cfg(feature = "count")]
                 {
                     self.swept_held += 1;
@@ -972,11 +1335,11 @@ impl Blocks {
         // goes with: what it holds goes with it, and an object among that PHP keeps until its
         // cycle collection runs.
         let mut met = HashSet::new();
-        for slot in 0..self.list[d].arrays.len() {
-            if self.list[d].arrays[slot].refs > 0 {
+        for slot in 0..self.table[d].arrays.len() {
+            if self.table[d].arrays[slot].refs > 0 {
                 let r = ArrayRef {
-                    block: d as u32,
-                    call: self.list[d].call,
+                    block: d.0,
+                    call: self.table[d].call,
                     slot: slot as u32,
                 };
                 if self.holds_object(Value::Array(r), &mut met) {
@@ -985,21 +1348,35 @@ impl Blocks {
             }
         }
         self.block_goes(d);
-        let left = self.list.pop().expect("a call's block");
+        let place = self.list.pop().expect("a call's block");
+        // The closure whose outermost call this was ranks past every call again.
+        if let Some(&(call, owned)) = self.running.last()
+            && call == place
+        {
+            self.running.pop();
+            self.table[owned].rank = u32::MAX;
+        }
+        let was = &self.table[place as usize];
+        let mut freed = Block::new(was.call, was.rank);
+        freed.freed = true;
+        let left = std::mem::replace(&mut self.table[place as usize], freed);
+        self.free_blocks.push(place);
         self.live -= left.held;
+        #[cfg(feature = "count")]
+        self.held_bytes.sub(left.held);
         self.call_max = self.call_max.max(left.held);
         drop(left);
         v
     }
 
     /// Each array of block `d` still counted as held gives up the references it holds.
-    fn release_arrays(&mut self, d: usize) {
-        for slot in 0..self.list[d].arrays.len() {
-            if self.list[d].arrays[slot].refs == 0 {
+    fn release_arrays(&mut self, d: Home) {
+        for slot in 0..self.table[d].arrays.len() {
+            if self.table[d].arrays[slot].refs == 0 {
                 continue;
             }
-            for pos in 0..self.list[d].arrays[slot].entries.len() {
-                let e = &mut self.list[d].arrays[slot].entries[pos];
+            for pos in 0..self.table[d].arrays[slot].entries.len() {
+                let e = &mut self.table[d].arrays[slot].entries[pos];
                 if let Some((k, Slot::Ref(c))) = *e {
                     *e = Some((k, Slot::Val(Value::Null)));
                     self.release_cell_temp(c);
@@ -1009,20 +1386,20 @@ impl Blocks {
     }
 
     // -----------------------------------------------------------------------------------------
-    // Settling: a value made to lie in a block no deeper than its slot's home
+    // Settling: a value made to lie in a block no younger than its slot's home
 
-    /// `v` with every string and array that lies in a block deeper than `h` copied into block
-    /// `h`, arrays element by element, and every cell and object they hold that is homed deeper
+    /// `v` with every string and array that lies in a block younger than `h` copied into block
+    /// `h`, arrays element by element, and every cell and object they hold that is homed younger
     /// than `h` moved home to `h`, its value or its properties settled too. It takes one holder of
     /// `v` and gives one of what it gives back.
-    pub fn settle(&mut self, v: Value, h: usize) -> Value {
+    pub fn settle(&mut self, v: Value, h: Home) -> Value {
         match v {
             Value::Str(s) => Value::Str(self.settle_str(s, h)),
-            Value::Array(r) if r.block as usize > h => {
+            Value::Array(r) if self.younger(r.home(), h) => {
                 let shared = self.holds_elsewhere(v, 1);
                 self.settle_walk(Settle::Value(v, shared), h)
             }
-            Value::Object(o) if self.object(o).home as usize > h => {
+            Value::Object(o) if self.younger(self.object(o).home, h) => {
                 self.settle_walk(Settle::Object(o), h);
                 v
             }
@@ -1030,9 +1407,9 @@ impl Blocks {
         }
     }
 
-    /// Moves cell `c` home to `h` where it lives deeper, its value settled there.
-    pub fn settle_cell(&mut self, c: CellRef, h: usize) {
-        if self.cell(c).home as usize > h {
+    /// Moves cell `c` home to `h` where it lives younger, its value settled there.
+    pub fn settle_cell(&mut self, c: CellRef, h: Home) {
+        if self.younger(self.cell(c).home, h) {
             self.settle_walk(Settle::Cell(c), h);
         }
     }
@@ -1050,7 +1427,7 @@ impl Blocks {
     /// PHP shares one array between them, and both copies say so. The walk keeps what it is
     /// inside on a list of its own, never on the thread's stack. Gives back what `first` settles
     /// to: the new value, the object, or null for a cell.
-    fn settle_walk(&mut self, first: Settle, h: usize) -> Value {
+    fn settle_walk(&mut self, first: Settle, h: Home) -> Value {
         let mut seen = HashSet::new();
         let mut walk: Vec<Settling> = Vec::new();
         let mut done = self.settle_enter(first, h, &mut seen, &mut walk);
@@ -1058,6 +1435,8 @@ impl Blocks {
             let Some(top) = walk.last_mut() else {
                 return done.unwrap_or(Value::Null);
             };
+            // What a step holds settles where the step settles.
+            let h = top.to();
             let child = match top {
                 Settling::Array {
                     items,
@@ -1102,6 +1481,7 @@ impl Blocks {
                     next,
                     len,
                     waiting,
+                    ..
                 } => {
                     let o = *o;
                     match waiting.take() {
@@ -1145,7 +1525,7 @@ impl Blocks {
                     }
                     child
                 }
-                Settling::Cell { c, started } => {
+                Settling::Cell { c, started, .. } => {
                     if *started {
                         let v = done.take().expect("a settled value");
                         self.cell_mut(*c).value = v;
@@ -1162,7 +1542,8 @@ impl Blocks {
                 Some(start) => self.settle_enter(start, h, &mut seen, &mut walk),
                 None => {
                     let finished = walk.pop().expect("a walk");
-                    Some(self.settle_finish(finished, h))
+                    let to = finished.to();
+                    Some(self.settle_finish(finished, to))
                 }
             };
         }
@@ -1173,13 +1554,13 @@ impl Blocks {
     fn settle_enter(
         &mut self,
         start: Settle,
-        h: usize,
+        h: Home,
         seen: &mut HashSet<u32>,
         walk: &mut Vec<Settling>,
     ) -> Option<Value> {
         match start {
             Settle::Value(Value::Str(s), _) => Some(Value::Str(self.settle_str(s, h))),
-            Settle::Value(Value::Array(r), shared) if r.block as usize > h => {
+            Settle::Value(Value::Array(r), shared) if self.younger(r.home(), h) => {
                 let src = self.array(r);
                 let (next, len) = (src.next, src.len);
                 walk.push(Settling::Array {
@@ -1190,38 +1571,56 @@ impl Blocks {
                     src_next: next,
                     shared,
                     waiting: None,
+                    to: h,
                 });
                 None
             }
             Settle::Value(Value::Object(o), _) | Settle::Object(o) => {
-                if self.object(o).home as usize <= h {
+                let home = self.object(o).home;
+                if !self.younger(home, h) {
                     return Some(Value::Object(o));
                 }
-                self.object_mut(o).home = h as u32;
+                // One a closure holds may be held from its block still: it moves to the request's,
+                // which outlives every closure.
+                let h = if self.table[home].owned { Home::REQUEST } else { h };
+                self.object_mut(o).home = h;
                 self.list_object(h, o);
+                // What a closure or a generator holds lies in its own block, which goes with
+                // it, wherever it is held.
+                let len = match self.own_home(o) {
+                    Some(_) => 0,
+                    None => self.object(o).props.len(),
+                };
                 walk.push(Settling::Object {
                     o,
                     next: 0,
-                    len: self.object(o).props.len(),
+                    len,
                     waiting: None,
+                    to: h,
                 });
                 None
             }
             Settle::Value(v, _) => Some(v),
             Settle::Cell(c) => {
-                if !seen.insert(c.index) || self.cell(c).home as usize <= h {
+                let home = self.cell(c).home;
+                if !seen.insert(c.index) || !self.younger(home, h) {
                     return Some(Value::Null);
                 }
-                self.cell_mut(c).home = h as u32;
+                let h = if self.table[home].owned { Home::REQUEST } else { h };
+                self.cell_mut(c).home = h;
                 self.list_home(h, c);
-                walk.push(Settling::Cell { c, started: false });
+                walk.push(Settling::Cell {
+                    c,
+                    started: false,
+                    to: h,
+                });
                 None
             }
         }
     }
 
     /// The end of settling what a step of the walk was inside, once all it holds is settled.
-    fn settle_finish(&mut self, finished: Settling, h: usize) -> Value {
+    fn settle_finish(&mut self, finished: Settling, h: Home) -> Value {
         match finished {
             Settling::Array {
                 r,
@@ -1247,13 +1646,20 @@ impl Blocks {
         }
     }
 
-    fn settle_str(&mut self, s: Str, h: usize) -> Str {
+    fn settle_str(&mut self, s: Str, h: Home) -> Str {
         match s {
-            Str::Made(sp) if sp.block as usize > h => {
+            Str::Made(sp) if self.younger(sp.home(), h) => {
                 let len = sp.len as usize;
                 let (to, at) = self.reserve(h, len);
-                self.append(h, to, Piece::Str(s));
+                self.append(h, to, &Piece::Str(s));
+                self.made_string(len);
                 self.span(h, to, at, len)
+            }
+            Str::Made(sp) => {
+                if let Place::Buf(_) = Place::of(sp.place) {
+                    self.kept_string(sp);
+                }
+                s
             }
             s => s,
         }
@@ -1288,9 +1694,10 @@ impl Blocks {
         &mut self,
         class: &'static Class,
         props: Vec<Option<Slot>>,
-        home: usize,
+        home: Home,
     ) -> ObjRef {
         let before = self.table_bytes();
+        self.made_object_of(class.info.len().max(props.len()));
         self.prop_bytes += props.capacity() * size_of::<Option<Slot>>();
         let o = match self.free_objects.pop() {
             Some(i) => {
@@ -1299,7 +1706,7 @@ impl Blocks {
                 obj.props = props;
                 obj.dynamic = None;
                 obj.holders = 1;
-                obj.home = home as u32;
+                obj.home = home;
                 obj.destructed = false;
                 ObjRef {
                     index: i,
@@ -1312,7 +1719,7 @@ impl Blocks {
                     props,
                     dynamic: None,
                     holders: 1,
-                    home: home as u32,
+                    home,
                     generation: 0,
                     destructed: false,
                 });
@@ -1326,7 +1733,7 @@ impl Blocks {
             s.make(o.index);
         }
         let after = self.table_bytes();
-        self.resized(0, before, after);
+        self.resized(Home::REQUEST, before, after);
         self.made_object = true;
         self.object_made();
         #[cfg(feature = "count")]
@@ -1338,7 +1745,7 @@ impl Blocks {
     /// A shallow copy of object `o`, homed in block `home`, with one holder: whoever made it. Its
     /// properties share their values with `o`'s, and a reference with `o` where another slot holds
     /// it too; a reference only `o` holds is copied as its value. It takes its id as `new` does.
-    pub fn clone_object(&mut self, o: ObjRef, home: usize) -> ObjRef {
+    pub fn clone_object(&mut self, o: ObjRef, home: Home) -> ObjRef {
         let obj = self.object(o);
         let (class, dynamic) = (obj.class, obj.dynamic);
         let slots = obj.props[..class.info.len()].to_vec();
@@ -1379,6 +1786,7 @@ impl Blocks {
         }
         if let Some(d) = dynamic {
             let made = self.copy_apart(home, d);
+            self.made_properties(class.info.len());
             self.object_mut(copy).dynamic = Some(made);
         }
         copy
@@ -1395,7 +1803,7 @@ impl Blocks {
     /// or walk shows, settled into the object's home as a property is, and let go when the object
     /// goes as its properties are. Its place among the kept slots, and that place's generation.
     pub fn keep(&mut self, o: ObjRef, s: Slot) -> (u32, u32) {
-        let home = self.object(o).home as usize;
+        let home = self.object(o).home;
         let s = match s {
             Slot::Ref(c) => {
                 self.settle_cell(c, home);
@@ -1421,7 +1829,7 @@ impl Blocks {
         let grown = obj.props.capacity() - cap;
         self.prop_bytes += grown * size_of::<Option<Slot>>();
         let after = self.table_bytes();
-        self.resized(0, before, after);
+        self.resized(Home::REQUEST, before, after);
         let generations = self.kept_generations.entry(o.index).or_default();
         if generations.len() <= at {
             generations.resize(at + 1, 0);
@@ -1486,7 +1894,7 @@ impl Blocks {
         if let Some(Slot::Ref(_)) = self.kept(o, n) {
             return self.write(At::Declared(o, (declared + n as usize) as u32), v, line);
         }
-        let home = self.object(o).home as usize;
+        let home = self.object(o).home;
         let v = self.settle(v, home);
         let at = declared + n as usize;
         let old = match self.object_mut(o).props.get_mut(at) {
@@ -1504,18 +1912,15 @@ impl Blocks {
 
     /// Lists object `o` among those homed in block `d`. A full list is first tidied of the objects
     /// since freed or moved out.
-    fn list_object(&mut self, d: usize, o: ObjRef) {
-        let before = self.list[d].objects.capacity();
-        if self.list[d].objects.len() == before && before >= 8 {
-            let mut listed = std::mem::take(&mut self.list[d].objects);
-            listed.retain(|&l| {
-                self.live_object(l)
-                    .is_some_and(|obj| obj.home as usize == d)
-            });
-            self.list[d].objects = listed;
+    fn list_object(&mut self, d: Home, o: ObjRef) {
+        let before = self.table[d].objects.capacity();
+        if self.table[d].objects.len() == before && before >= 8 {
+            let mut listed = std::mem::take(&mut self.table[d].objects);
+            listed.retain(|&l| self.live_object(l).is_some_and(|obj| obj.home == d));
+            self.table[d].objects = listed;
         }
-        self.list[d].objects.push(o);
-        let after = self.list[d].objects.capacity();
+        self.table[d].objects.push(o);
+        let after = self.table[d].objects.capacity();
         if after != before {
             let n = size_of::<ObjRef>();
             self.resized(d, before * n, after * n);
@@ -1531,7 +1936,7 @@ impl Blocks {
         self.prop_bytes -= props.capacity() * size_of::<Option<Slot>>();
         drop(props);
         let after = self.table_bytes();
-        self.resized(0, before, after);
+        self.resized(Home::REQUEST, before, after);
         if self.waits() {
             self.owed.0.push_back(Work::Free(o));
         } else {
@@ -1539,11 +1944,24 @@ impl Blocks {
         }
     }
 
-    /// Frees the place of an object whose properties have gone.
+    /// Frees the place of an object whose properties have gone: a closure's block goes with it.
     fn free_place(&mut self, o: ObjRef) {
         self.forget_root(collect::Root::Object(o));
+        if !self.closures.is_empty()
+            && let Some(c) = self.closures.remove(&o.index)
+        {
+            self.closure_goes(c);
+        }
+        if !self.generators.is_empty()
+            && let Some(g) = self.generators.remove(&o.index)
+        {
+            self.generator_goes(g);
+        }
         if !self.states.is_empty() {
             self.states.remove(&o.index);
+        }
+        if !self.lent.is_empty() {
+            self.lent.remove(&o.index);
         }
         if !self.kept_generations.is_empty() {
             self.kept_generations.remove(&o.index);
@@ -1563,7 +1981,7 @@ impl Blocks {
             s.free(o.index);
         }
         let after = self.table_bytes();
-        self.resized(0, before, after);
+        self.resized(Home::REQUEST, before, after);
         #[cfg(feature = "count")]
         LIVE_OBJECTS.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
     }
@@ -1594,6 +2012,11 @@ impl Blocks {
     /// object table that server keeps is kept beside whp's.
     pub fn serve(&mut self) {
         self.shadow = Some(Shadow::default());
+    }
+
+    /// Whether the request is served by `whp serve`.
+    pub fn served(&self) -> bool {
+        self.shadow.is_some()
     }
 
     /// The object `o`, made last, is one OPcache never makes (`sure`), or may never make, in
@@ -1739,14 +2162,17 @@ impl Blocks {
         line: u32,
     ) -> Result<Option<Slot>, Refusal> {
         let obj = self.object(o);
-        let (class, home, held) = (obj.class, obj.home as usize, obj.dynamic);
+        let (class, home, held) = (obj.class, obj.home, obj.dynamic);
         let key = Key::Str(name);
         if let Some(d) = held
             && self.find(d, key, self.hash_key(key)).is_some()
         {
             return self.set_slot(d, key, s, line);
         }
-        if class.kin.is_readonly || class.kin.kind == crate::parse::ClassKind::Enum {
+        if class.kin.is_readonly
+            || class.kin.kind == crate::parse::ClassKind::Enum
+            || std::ptr::eq(class, &*crate::compile::CLOSURE_CLASS)
+        {
             let mut m = b"Cannot create dynamic property ".to_vec();
             m.extend_from_slice(&class.name);
             m.extend_from_slice(b"::$");
@@ -1763,6 +2189,8 @@ impl Blocks {
             Some(d) => d,
             None => {
                 let d = self.new_array(home);
+                let declared = self.object(o).props.len();
+                self.made_properties(declared);
                 self.object_mut(o).dynamic = Some(d);
                 d
             }
@@ -1793,7 +2221,7 @@ impl Blocks {
     /// An array of the properties object `o` holds, in block `d`, keyed as `(array)` keys them:
     /// a name written as a whole decimal int becomes that int. Values are shared, and references
     /// as [`Blocks::copy`] shares them.
-    pub fn object_to_array(&mut self, o: ObjRef, d: usize, line: u32) -> Result<ArrayRef, Refusal> {
+    pub fn object_to_array(&mut self, o: ObjRef, d: Home, line: u32) -> Result<ArrayRef, Refusal> {
         let props = self.object_props(o);
         self.props_to_array(props, d, line)
     }
@@ -1805,7 +2233,7 @@ impl Blocks {
         &mut self,
         o: ObjRef,
         reached: &dyn Fn(usize) -> bool,
-        d: usize,
+        d: Home,
         line: u32,
     ) -> Result<ArrayRef, Refusal> {
         let obj = self.object(o);
@@ -1828,7 +2256,7 @@ impl Blocks {
     fn props_to_array(
         &mut self,
         props: Vec<(Key, Slot)>,
-        d: usize,
+        d: Home,
         line: u32,
     ) -> Result<ArrayRef, Refusal> {
         let a = self.new_array(d);
@@ -1852,12 +2280,13 @@ impl Blocks {
     /// A `stdClass` object homed in block `d` holding the elements of array `a` as properties,
     /// an int key's name written in decimal. Values are shared, and references as
     /// [`Blocks::copy`] shares them.
-    pub fn array_to_object(&mut self, a: ArrayRef, d: usize, line: u32) -> Result<ObjRef, Refusal> {
+    pub fn array_to_object(&mut self, a: ArrayRef, d: Home, line: u32) -> Result<ObjRef, Refusal> {
         let o = self.new_object(&crate::compile::STD_CLASS, Vec::new(), d);
         if self.len(a) == 0 {
             return Ok(o);
         }
         let props = self.new_array(d);
+        self.made_properties(0);
         self.object_mut(o).dynamic = Some(props);
         for (k, s) in self.slots(a) {
             let name = match k {
@@ -1945,14 +2374,15 @@ impl Blocks {
     }
 
     /// A new cell holding `value`, homed in block `home`, with one holder.
-    fn new_cell(&mut self, value: Value, home: usize) -> CellRef {
+    fn new_cell(&mut self, value: Value, home: Home) -> CellRef {
         let before = self.table_bytes();
+        self.made_cell();
         let c = match self.free.pop() {
             Some(i) => {
                 let cell = &mut self.cells[i as usize];
                 cell.value = value;
                 cell.holders = 1;
-                cell.home = home as u32;
+                cell.home = home;
                 CellRef {
                     index: i,
                     generation: cell.generation,
@@ -1962,7 +2392,7 @@ impl Blocks {
                 self.cells.push(Cell {
                     value,
                     holders: 1,
-                    home: home as u32,
+                    home,
                     generation: 0,
                 });
                 CellRef {
@@ -1972,7 +2402,7 @@ impl Blocks {
             }
         };
         let after = self.table_bytes();
-        self.resized(0, before, after);
+        self.resized(Home::REQUEST, before, after);
         #[cfg(feature = "count")]
         {
             LIVE_CELLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1984,18 +2414,15 @@ impl Blocks {
 
     /// Lists cell `c` among those homed in block `d`. A full list is first tidied of the cells
     /// since freed or moved out.
-    fn list_home(&mut self, d: usize, c: CellRef) {
-        let before = self.list[d].homed.capacity();
-        if self.list[d].homed.len() == before && before >= 8 {
-            let mut homed = std::mem::take(&mut self.list[d].homed);
-            homed.retain(|&h| {
-                self.live_cell(h)
-                    .is_some_and(|cell| cell.home as usize == d)
-            });
-            self.list[d].homed = homed;
+    fn list_home(&mut self, d: Home, c: CellRef) {
+        let before = self.table[d].homed.capacity();
+        if self.table[d].homed.len() == before && before >= 8 {
+            let mut homed = std::mem::take(&mut self.table[d].homed);
+            homed.retain(|&h| self.live_cell(h).is_some_and(|cell| cell.home == d));
+            self.table[d].homed = homed;
         }
-        self.list[d].homed.push(c);
-        let after = self.list[d].homed.capacity();
+        self.table[d].homed.push(c);
+        let after = self.table[d].homed.capacity();
         if after != before {
             let n = size_of::<CellRef>();
             self.resized(d, before * n, after * n);
@@ -2021,7 +2448,7 @@ impl Blocks {
         let before = self.table_bytes();
         self.free.push(c.index);
         let after = self.table_bytes();
-        self.resized(0, before, after);
+        self.resized(Home::REQUEST, before, after);
         #[cfg(feature = "count")]
         LIVE_CELLS.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
         v
@@ -2029,21 +2456,28 @@ impl Blocks {
 
     /// A new cell holding `v`, settled into block `home`, with one holder: the caller's. It takes
     /// one holder of `v`.
-    pub fn new_ref(&mut self, v: Value, home: usize) -> CellRef {
+    pub fn new_ref(&mut self, v: Value, home: Home) -> CellRef {
         let v = self.settle(v, home);
         let c = self.new_cell(v, home);
         // A cell a call makes for an older block is a function's static: the request's table of
         // statics holds it until the request ends.
         #[cfg(feature = "count")]
-        if home < self.depth() {
+        if self.younger(self.current_block(), home) {
             self.statics.push(c);
         }
         c
     }
 
-    /// The depth of the block a cell lives as long as.
-    pub fn cell_home(&self, c: CellRef) -> usize {
-        self.cell(c).home as usize
+    /// A new cell holding `v`, settled into block `home`, with one holder, the caller's, which
+    /// lets go of it before its home goes: a closure's static. It takes one holder of `v`.
+    pub fn new_cell_in(&mut self, v: Value, home: Home) -> CellRef {
+        let v = self.settle(v, home);
+        self.new_cell(v, home)
+    }
+
+    /// The block a cell lives as long as.
+    pub fn cell_home(&self, c: CellRef) -> Home {
+        self.cell(c).home
     }
 
     /// Puts `v`, which lies in the cell's home already, in cell `c`, giving back the value it
@@ -2092,9 +2526,9 @@ impl Blocks {
     /// What the slot at `at` holds, if it is there.
     pub fn slot(&self, at: At) -> Option<Slot> {
         match at {
-            At::Var(d, name) => self.list[d].vars.get(name).copied(),
-            At::Named(d, Key::Str(s)) => self.list[d].vars.get(self.bytes(s)).copied(),
-            At::Named(d, k) => self.list[d].vars.get(&*self.global_name(k)).copied(),
+            At::Var(d, name) => self.table[d].vars.get(name).copied(),
+            At::Named(d, Key::Str(s)) => self.table[d].vars.get(self.bytes(s)).copied(),
+            At::Named(d, k) => self.table[d].vars.get(&*self.global_name(k)).copied(),
             At::Elem(r, key) => {
                 let pos = self.find(r, key, self.hash_key(key))?;
                 self.array(r).entries[pos].map(|(_, s)| s)
@@ -2104,22 +2538,22 @@ impl Blocks {
         }
     }
 
-    /// The depth of the block a value written to the slot at `at` lands in: its cell's home, or
-    /// the slot's own (its scope's, or its array's block).
-    pub fn value_home(&self, at: At) -> usize {
+    /// The block a value written to the slot at `at` lands in: its cell's home, or the slot's
+    /// own (its scope's, or its array's block).
+    pub fn value_home(&self, at: At) -> Home {
         match self.slot(at) {
-            Some(Slot::Ref(c)) => self.cell(c).home as usize,
+            Some(Slot::Ref(c)) => self.cell(c).home,
             _ => self.slot_home(at),
         }
     }
 
-    /// The depth of the block a slot lies in: its scope's, its array's, or its object's home.
-    fn slot_home(&self, at: At) -> usize {
+    /// The block a slot lies in: its scope's, its array's, or its object's home.
+    fn slot_home(&self, at: At) -> Home {
         match at {
             At::Var(d, _) => d,
             At::Named(d, _) => d,
-            At::Elem(r, _) => r.block as usize,
-            At::Prop(o, _) | At::Declared(o, _) => self.object(o).home as usize,
+            At::Elem(r, _) => r.home(),
+            At::Prop(o, _) | At::Declared(o, _) => self.object(o).home,
         }
     }
 
@@ -2140,9 +2574,9 @@ impl Blocks {
                     _ => self.put_var(d, Name::Made(bytes.clone()), s),
                 };
                 // A call lets go of the variables it made by name after its own, in the order made.
-                if old.is_none() && d > 0 {
+                if old.is_none() && d != Home::REQUEST {
                     self.resized(d, 0, bytes.len() + size_of::<Box<[u8]>>());
-                    self.list[d].named.push(bytes);
+                    self.table[d].named.push(bytes);
                 }
                 Ok(old)
             }
@@ -2233,7 +2667,7 @@ impl Blocks {
     /// Where two of them take it converted otherwise, PHP throws.
     fn fit_cell(&mut self, c: CellRef, v: Value, line: u32) -> Result<Value, Refusal> {
         let types = self.ref_types(c);
-        let home = self.cell(c).home as usize;
+        let home = self.cell(c).home;
         let strict = self.strict;
         // A reference to a property typed with a class is refused before it is made.
         let none = |_: &Blocks, _: &crate::types::Declared, _: Value| crate::types::Other::No;
@@ -2319,26 +2753,26 @@ impl Blocks {
         }
     }
 
-    /// Puts `s` in the variable `name` of the scope at depth `d`, giving back what it held. A
-    /// name made at run time is kept, and counted, only where the variable is new.
-    fn put_var(&mut self, d: usize, name: Name, s: Slot) -> Option<Slot> {
-        let vars = &mut self.list[d].vars;
+    /// Puts `s` in the variable `name` of the scope whose block is `d`, giving back what it held.
+    /// A name made at run time is kept, and counted, only where the variable is new.
+    fn put_var(&mut self, d: Home, name: Name, s: Slot) -> Option<Slot> {
+        let vars = &mut self.table[d].vars;
         let before = vars.allocation_size();
         let (old, kept) = match vars.get_mut(name.bytes()) {
             Some(held) => (Some(std::mem::replace(held, s)), 0),
             None => {
                 let kept = name.held();
-                if d == 0 && !self.listed.contains(name.bytes()) {
+                if d == Home::REQUEST && !self.listed.contains(name.bytes()) {
                     let n: Box<[u8]> = name.bytes().into();
                     self.listed.insert(n.clone());
                     self.globals.push(n);
                 }
-                let vars = &mut self.list[d].vars;
+                let vars = &mut self.table[d].vars;
                 vars.insert(name, s);
                 (None, kept)
             }
         };
-        let after = self.list[d].vars.allocation_size() + kept;
+        let after = self.table[d].vars.allocation_size() + kept;
         self.resized(d, before, after);
         old
     }
@@ -2363,7 +2797,7 @@ impl Blocks {
     pub fn unlist_unset_globals(&mut self, names: Vec<Box<[u8]>>) {
         let unset: HashSet<Box<[u8]>> = names
             .into_iter()
-            .filter(|n| !self.list[0].vars.contains_key(&**n))
+            .filter(|n| !self.table[Home::REQUEST].vars.contains_key(&**n))
             .collect();
         if unset.is_empty() {
             return;
@@ -2390,10 +2824,10 @@ impl Blocks {
     /// `$GLOBALS` read whole: an array in block `d` of the request's variables that are set, in
     /// the order they are listed, keyed by their names as `(array)` keys a property's. Values are
     /// shared, and references as [`Blocks::copy`] shares them.
-    pub fn globals_array(&mut self, d: usize, line: u32) -> Result<ArrayRef, Refusal> {
+    pub fn globals_array(&mut self, d: Home, line: u32) -> Result<ArrayRef, Refusal> {
         let mut vars = Vec::new();
         for n in &self.globals {
-            if let Some((name, &s)) = self.list[0].vars.get_key_value(&**n) {
+            if let Some((name, &s)) = self.table[Home::REQUEST].vars.get_key_value(&**n) {
                 vars.push((
                     match name {
                         Name::Page(b) => Ok(*b),
@@ -2416,17 +2850,17 @@ impl Blocks {
         self.props_to_array(props, d, line)
     }
 
-    /// Whether the scope at depth `d` holds a variable `name`.
-    pub fn var_set(&self, d: usize, name: &[u8]) -> bool {
-        self.list[d].vars.contains_key(name)
+    /// Whether the scope whose block is `d` holds a variable `name`.
+    pub fn var_set(&self, d: Home, name: &[u8]) -> bool {
+        self.table[d].vars.contains_key(name)
     }
 
     /// Where the request's variable `name` holds an object nothing else holds, releases it,
     /// giving back whether it did.
     pub fn release_sole_object(&mut self, name: &[u8]) -> bool {
-        match self.list[0].vars.get(name) {
+        match self.table[Home::REQUEST].vars.get(name) {
             Some(&Slot::Val(Value::Object(o))) if self.object(o).holders == 1 => {
-                let s = self.remove_var(0, name).expect("the variable");
+                let s = self.remove_var(Home::REQUEST, name).expect("the variable");
                 self.release_slot_held(s);
                 true
             }
@@ -2508,7 +2942,7 @@ impl Blocks {
 
     /// Appends a slot bound to cell `c` to array `r`, taking the caller's holder of it.
     pub fn push_ref(&mut self, r: ArrayRef, c: CellRef, line: u32) -> Result<(), Refusal> {
-        self.settle_cell(c, r.block as usize);
+        self.settle_cell(c, r.home());
         if let Err(e) = self.push_slot(r, Slot::Ref(c), line) {
             self.release_cell_temp(c);
             return Err(e);
@@ -2519,24 +2953,24 @@ impl Blocks {
     // -----------------------------------------------------------------------------------------
     // Variables
 
-    /// The variable `name` of the scope whose block is at depth `d`.
-    pub fn var(&self, d: usize, name: &[u8]) -> Option<Value> {
-        self.list[d].vars.get(name).map(|s| self.deref(*s))
+    /// The variable `name` of the scope whose block is `d`.
+    pub fn var(&self, d: Home, name: &[u8]) -> Option<Value> {
+        self.table[d].vars.get(name).map(|s| self.deref(*s))
     }
 
-    pub fn has_var(&self, d: usize, name: &[u8]) -> bool {
-        self.list[d].vars.contains_key(name)
+    pub fn has_var(&self, d: Home, name: &[u8]) -> bool {
+        self.table[d].vars.contains_key(name)
     }
 
     /// Sets a variable, through its cell where it holds one. It takes one holder of `v`.
-    pub fn set_var(&mut self, d: usize, name: &'static [u8], v: Value) {
+    pub fn set_var(&mut self, d: Home, name: &'static [u8], v: Value) {
         self.write(At::Var(d, name), v, 0)
             .expect("a variable is always written");
     }
 
     /// Removes a variable, giving back its slot to release.
-    pub fn remove_var(&mut self, d: usize, name: &[u8]) -> Option<Slot> {
-        let (name, s) = self.list[d].vars.remove_entry(name)?;
+    pub fn remove_var(&mut self, d: Home, name: &[u8]) -> Option<Slot> {
+        let (name, s) = self.table[d].vars.remove_entry(name)?;
         let kept = name.held();
         if kept > 0 {
             self.resized(d, kept, 0);
@@ -2544,10 +2978,10 @@ impl Blocks {
         Some(s)
     }
 
-    /// The names of the variables the call at depth `d` made by a name made while it ran, in the
-    /// order made, each once, at the place it was made last.
-    pub fn take_named(&mut self, d: usize) -> Vec<Box<[u8]>> {
-        let named = std::mem::take(&mut self.list[d].named);
+    /// The names of the variables the call whose block is `d` made by a name made while it ran,
+    /// in the order made, each once, at the place it was made last.
+    pub fn take_named(&mut self, d: Home) -> Vec<Box<[u8]>> {
+        let named = std::mem::take(&mut self.table[d].named);
         let mut once: Vec<Box<[u8]>> = Vec::new();
         for (n, name) in named.iter().enumerate() {
             if !named[n + 1..].contains(name) {
@@ -2557,17 +2991,18 @@ impl Blocks {
         once
     }
 
-    /// Whether a variable of the scope at depth `d` holds an object, or an array that holds one.
-    pub fn vars_hold_object(&self, d: usize) -> bool {
-        self.list[d]
+    /// Whether a variable of the scope whose block is `d` holds an object, or an array that holds
+    /// one.
+    pub fn vars_hold_object(&self, d: Home) -> bool {
+        self.table[d]
             .vars
             .values()
             .any(|&s| self.holds_object(self.deref(s), &mut HashSet::new()))
     }
 
     /// Releases every variable of a returning call.
-    pub fn release_vars(&mut self, d: usize) {
-        let vars = std::mem::take(&mut self.list[d].vars);
+    pub fn release_vars(&mut self, d: Home) {
+        let vars = std::mem::take(&mut self.table[d].vars);
         for s in vars.values() {
             self.release_slot_held(*s);
         }
@@ -2587,7 +3022,7 @@ impl Blocks {
         }
     }
 
-    fn piece_len(p: Piece) -> usize {
+    fn piece_len(p: &Piece) -> usize {
         match p {
             Piece::Str(s) => s.len(),
             Piece::Text(t) => t.bytes().len(),
@@ -2595,8 +3030,8 @@ impl Blocks {
     }
 
     /// Room for a string of `len` bytes in block `d`: its place, and where in it.
-    fn reserve(&mut self, d: usize, len: usize) -> (Place, u32) {
-        let blk = &mut self.list[d];
+    fn reserve(&mut self, d: Home, len: usize) -> (Place, u32) {
+        let blk = &mut self.table[d];
         if len > OWN {
             blk.chunks.push(Vec::with_capacity(len));
             let i = blk.chunks.len() - 1;
@@ -2619,10 +3054,10 @@ impl Blocks {
         (Place::Chunk(i), 0)
     }
 
-    fn span(&self, d: usize, place: Place, at: u32, len: usize) -> Str {
+    fn span(&self, d: Home, place: Place, at: u32, len: usize) -> Str {
         Str::Made(Span {
-            block: d as u32,
-            call: self.list[d].call,
+            block: d.0,
+            call: self.table[d].call,
             place: place.code(),
             at,
             len: len as u32,
@@ -2630,18 +3065,20 @@ impl Blocks {
     }
 
     /// Writes `piece` after the bytes of the place `to` in block `d`.
-    fn append(&mut self, d: usize, to: Place, piece: Piece) {
-        let before = self.list[d].place(to).capacity();
+    fn append(&mut self, d: Home, to: Place, piece: &Piece) {
+        let before = self.table[d].place(to).capacity();
         match piece {
-            Piece::Text(t) => self.list[d].place_mut(to).extend_from_slice(t.bytes()),
-            Piece::Str(Str::Page(b)) => self.list[d].place_mut(to).extend_from_slice(b),
+            Piece::Text(t) => self.table[d].place_mut(to).extend_from_slice(t.bytes()),
+            Piece::Str(Str::Page(b)) => self.table[d].place_mut(to).extend_from_slice(b),
             Piece::Str(Str::Made(s)) => {
                 let from = Place::of(s.place);
                 let range = s.at as usize..s.at as usize + s.len as usize;
-                let src_block = s.block as usize;
-                if src_block == d {
-                    let blk = &mut self.list[d];
-                    if blk.call != s.call {
+                // The two blocks by their places in the table, to borrow one while writing the
+                // other.
+                let (src_block, d_at) = (s.block as usize, d.0 as usize);
+                if src_block == d_at {
+                    let blk = &mut self.table[d];
+                    if !blk.made_by(s.call) {
                         gone();
                     }
                     if from == to {
@@ -2650,29 +3087,29 @@ impl Blocks {
                         let (w, r) = blk.two(to, from);
                         w.extend_from_slice(&r[range]);
                     }
-                } else if src_block < d {
-                    let (outer, inner) = self.list.split_at_mut(d);
+                } else if src_block < d_at {
+                    let (outer, inner) = self.table.split_at_mut(d_at);
                     let src = match outer.get(src_block) {
-                        Some(b) if b.call == s.call => b,
+                        Some(b) if b.made_by(s.call) => b,
                         _ => gone(),
                     };
                     inner[0]
                         .place_mut(to)
                         .extend_from_slice(&src.place(from)[range]);
                 } else {
-                    let n = self.list.len();
-                    let (outer, inner) = self.list.split_at_mut(src_block.min(n));
+                    let n = self.table.len();
+                    let (outer, inner) = self.table.split_at_mut(src_block.min(n));
                     let src = match inner.first() {
-                        Some(b) if b.call == s.call => b,
+                        Some(b) if b.made_by(s.call) => b,
                         _ => gone(),
                     };
-                    outer[d]
+                    outer[d_at]
                         .place_mut(to)
                         .extend_from_slice(&src.place(from)[range]);
                 }
             }
         }
-        let after = self.list[d].place(to).capacity();
+        let after = self.table[d].place(to).capacity();
         if after != before {
             self.resized(d, before, after);
         }
@@ -2684,30 +3121,40 @@ impl Blocks {
     /// makes a string of its own length.
     pub fn concat(
         &mut self,
-        d: usize,
+        d: Home,
         pieces: &[Piece],
         grow: bool,
         line: u32,
     ) -> Result<Str, Refusal> {
-        let len: usize = pieces.iter().map(|p| Self::piece_len(*p)).sum();
-        crate::value::string_fits(len, line)?;
+        let len: usize = pieces.iter().map(Self::piece_len).sum();
+        self.string_fits(len, line)?;
         if len == 0 {
             return Ok(Str::Page(b""));
         }
         if let Some(Piece::Str(Str::Made(s))) = pieces.first()
-            && s.block as usize == d
+            && s.home() == d
             && let Place::Buf(i) = Place::of(s.place)
-            && self.list[d].call == s.call
-            && (s.at + s.len) as usize == self.list[d].bufs[i].len()
+            && self.table[d].made_by(s.call)
+            && (s.at + s.len) as usize == self.table[d].bufs[i].len()
         {
+            let old = s.len as usize;
             for p in &pieces[1..] {
-                self.append(d, Place::Buf(i), *p);
+                self.append(d, Place::Buf(i), p);
             }
-            return Ok(self.span(d, Place::Buf(i), s.at, len));
+            let grown = self.span(d, Place::Buf(i), s.at, len);
+            // `.=` grows the string PHP holds; any other concatenation makes PHP a new one.
+            if grow {
+                self.grew_string(old, len, grown);
+            } else {
+                self.made_string(len);
+                self.grown(grown);
+            }
+            return Ok(grown);
         }
+        self.made_string(len);
         let (to, at) = if grow {
-            let room = (2 * len).clamp(32, STRING_LIMIT).max(len);
-            let blk = &mut self.list[d];
+            let room = (2 * len).clamp(32, u32::MAX as usize).max(len);
+            let blk = &mut self.table[d];
             blk.bufs.push(Vec::with_capacity(room));
             let i = blk.bufs.len() - 1;
             let room = blk.bufs[i].capacity();
@@ -2717,33 +3164,39 @@ impl Blocks {
             self.reserve(d, len)
         };
         for p in pieces {
-            self.append(d, to, *p);
+            self.append(d, to, p);
         }
-        Ok(self.span(d, to, at, len))
+        let made = self.span(d, to, at, len);
+        if grow {
+            self.grown(made);
+        }
+        Ok(made)
     }
 
     /// `bytes`, which lie outside the blocks, as a string of block `d`.
-    fn put(&mut self, d: usize, bytes: &[u8]) -> Str {
+    fn put(&mut self, d: Home, bytes: &[u8]) -> Str {
         if bytes.is_empty() {
             return Str::Page(b"");
         }
         let (to, at) = self.reserve(d, bytes.len());
-        self.list[d].place_mut(to).extend_from_slice(bytes);
+        self.table[d].place_mut(to).extend_from_slice(bytes);
+        self.made_string(bytes.len());
         self.span(d, to, at, bytes.len())
     }
 
     /// `out`, which a built-in made, as a string of block `d`. A long one becomes a chunk of its
     /// own, without a copy.
-    pub fn adopt(&mut self, d: usize, out: Vec<u8>) -> Str {
+    pub fn adopt(&mut self, d: Home, out: Vec<u8>) -> Str {
         if out.len() <= OWN {
             return self.put(d, &out);
         }
         let len = out.len();
         let room = out.capacity();
-        let blk = &mut self.list[d];
+        let blk = &mut self.table[d];
         blk.chunks.push(out);
         let i = blk.chunks.len() - 1;
         self.resized(d, 0, room);
+        self.made_string(len);
         self.span(d, Place::Chunk(i), 0, len)
     }
 
@@ -2755,15 +3208,16 @@ impl Blocks {
     }
 
     fn array_mut(&mut self, r: ArrayRef) -> &mut Array {
-        match self.list.get_mut(r.block as usize) {
-            Some(b) if b.call == r.call => &mut b.arrays[r.slot as usize],
+        match self.table.get_mut(r.block as usize) {
+            Some(b) if b.made_by(r.call) => &mut b.arrays[r.slot as usize],
             _ => gone(),
         }
     }
 
-    fn adopt_array(&mut self, d: usize, a: Array) -> ArrayRef {
+    fn adopt_array(&mut self, d: Home, a: Array) -> ArrayRef {
         let bytes = a.bytes();
-        let blk = &mut self.list[d];
+        self.array_grew(0, &a);
+        let blk = &mut self.table[d];
         let before = blk.arrays.capacity() * size_of::<Array>();
         blk.arrays.push(a);
         let slot = blk.arrays.len() - 1;
@@ -2771,14 +3225,14 @@ impl Blocks {
         let call = blk.call;
         self.resized(d, before, after);
         ArrayRef {
-            block: d as u32,
+            block: d.0,
             call,
             slot: slot as u32,
         }
     }
 
     /// A new, empty array in block `d`, with one holder: whoever made it.
-    pub fn new_array(&mut self, d: usize) -> ArrayRef {
+    pub fn new_array(&mut self, d: Home) -> ArrayRef {
         self.adopt_array(d, Array::new(0))
     }
 
@@ -2908,15 +3362,70 @@ impl Blocks {
         self.array(r).packed
     }
 
+    /// The int key the next element appended to the array takes, none where it has held no int
+    /// key (and so takes 0).
+    pub fn next_key(&self, r: ArrayRef) -> Option<i64> {
+        self.array(r).next
+    }
+
+    /// Puts slot `s` under `key` of array `r` in place of what the key held, as PHP replaces an
+    /// element inside its own functions: a reference the key held is let go, never written
+    /// through. A value is settled into the array's block and a cell moved home to it; either
+    /// takes the caller's holder.
+    pub fn replace(&mut self, r: ArrayRef, key: Key, s: Slot, line: u32) -> Result<(), Refusal> {
+        let home = r.home();
+        let s = match s {
+            Slot::Val(v) => Slot::Val(self.settle(v, home)),
+            Slot::Ref(c) => {
+                self.settle_cell(c, home);
+                Slot::Ref(c)
+            }
+        };
+        match self.set_slot(r, key, s, line) {
+            Ok(Some(old)) => {
+                self.release_slot_held(old);
+                Ok(())
+            }
+            Ok(None) => Ok(()),
+            Err(e) => {
+                self.release_slot_temp(s);
+                Err(e)
+            }
+        }
+    }
+
+    /// Whether an element was removed from the array, or from the one it was made from, so PHP
+    /// may hold the empty place it left.
+    pub fn removed(&self, r: ArrayRef) -> bool {
+        self.array(r).removed
+    }
+
     /// An array made from another's elements, which PHP may hold as that one or as a list of its
     /// own: what PHP may hold of it is carried over, its pointer kept on the first element.
     pub fn held_as(&mut self, r: ArrayRef, from: ArrayRef) {
         let (sparse, used) = (self.array(from).sparse, self.array(from).used);
+        let removed = self.array(from).removed;
+        let before = Self::array_size(self.array(r));
         let a = self.array_mut(r);
         a.packed = false;
         a.sparse |= sparse;
+        a.removed |= removed;
         a.used = a.used.max(used);
         a.held = Held::Unsure;
+        self.array_regrew(r, before);
+    }
+
+    /// What PHP holds for array `r`, which may have grown from `before` bytes, counted.
+    fn array_regrew(&mut self, r: ArrayRef, before: u64) {
+        let ArrayRef { block, call, slot } = r;
+        let blk = &self.table[block as usize];
+        if !blk.made_by(call) {
+            gone();
+        }
+        let after = Self::array_size(&blk.arrays[slot as usize]);
+        if after > before {
+            self.made_bytes(after);
+        }
     }
 
     /// Array `r`, nobody else holding it in whp, is about to be written in place. Where PHP shares
@@ -2951,16 +3460,12 @@ impl Blocks {
         let hash = self.hash_key(key);
         let found = self.find(r, key, hash);
         let key = match (found, key) {
-            (None, Key::Str(k)) => Key::Str(self.settle_str(k, r.block as usize)),
+            (None, Key::Str(k)) => Key::Str(self.settle_str(k, r.home())),
             (_, key) => key,
         };
+        let _ = line;
+        let php = Self::array_size(self.array(r));
         let a = self.array_mut(r);
-        if found.is_none() && a.len >= ARRAY_LIMIT {
-            return Err(Refusal::at(
-                "an array with more elements than PHP's memory_limit holds",
-                line,
-            ));
-        }
         if matches!(a.held, Held::Empty | Held::Literal(_)) {
             a.held = Held::Own;
         }
@@ -2993,7 +3498,8 @@ impl Blocks {
         let before = a.bytes();
         a.append(hash, key, s);
         let after = a.bytes();
-        self.resized(r.block as usize, before, after);
+        self.resized(r.home(), before, after);
+        self.array_regrew(r, php);
         Ok(None)
     }
 
@@ -3025,7 +3531,7 @@ impl Blocks {
             self.release_temp(value);
             return Err(full_array(line));
         }
-        let v = self.settle(value, r.block as usize);
+        let v = self.settle(value, r.home());
         self.push_slot(r, Slot::Val(v), line)
     }
 
@@ -3036,6 +3542,7 @@ impl Blocks {
         let a = self.array_mut(r);
         a.packed = false;
         a.sparse = true;
+        a.removed = true;
         Some(old)
     }
 
@@ -3092,6 +3599,7 @@ impl Blocks {
         a.next = Some(ints);
         a.packed = packed;
         a.sparse |= !packed;
+        a.removed |= !packed;
         old
     }
 
@@ -3099,16 +3607,11 @@ impl Blocks {
     /// array's block; the int keys are numbered again from 0, and string keys kept. It takes no
     /// holder of `values`. More elements than PHP holds in one array are refused.
     pub fn unshift(&mut self, r: ArrayRef, values: &[Value], line: u32) -> Result<(), Refusal> {
-        if self.len(r) + values.len() > ARRAY_LIMIT {
-            return Err(Refusal::at(
-                "an array with more elements than PHP's memory_limit holds",
-                line,
-            ));
-        }
+        self.array_fits((self.len(r) + values.len()) as u64, line)?;
         let mut front = Vec::with_capacity(values.len());
         for &v in values {
             self.share(v);
-            front.push(Slot::Val(self.settle(v, r.block as usize)));
+            front.push(Slot::Val(self.settle(v, r.home())));
         }
         let ints = self.renumber(r, front);
         let a = self.array_mut(r);
@@ -3149,7 +3652,8 @@ impl Blocks {
         let before = a.bytes();
         let after = new.bytes();
         *a = new;
-        self.resized(r.block as usize, before, after);
+        self.resized(r.home(), before, after);
+        self.array_regrew(r, 0);
         ints
     }
 
@@ -3181,20 +3685,22 @@ impl Blocks {
         // one it may not.
         new.packed = renumber;
         new.sparse = a.sparse && !renumber;
+        new.removed = a.removed && !renumber;
         new.keyed = a.keyed && !renumber;
         new.used = a.used.max(new.entries.len());
         new.twin = a.twin;
         let before = a.bytes();
         let after = new.bytes();
         *a = new;
-        self.resized(r.block as usize, before, after);
+        self.resized(r.home(), before, after);
+        self.array_regrew(r, 0);
     }
 
     /// A copy of the array in block `d`, for a holder to write: it shares every element value
     /// with it, and every reference held elsewhere too. An element whose cell has no other holder
     /// is copied as its value. A copy apart from another holder puts a pointer that is off the
     /// array on its first element; one of an array nobody else holds keeps it off.
-    pub fn copy(&mut self, d: usize, r: ArrayRef) -> ArrayRef {
+    pub fn copy(&mut self, d: Home, r: ArrayRef) -> ArrayRef {
         let apart = self.array(r).refs > 1;
         let a = self.copy_with(d, r, apart);
         if !apart {
@@ -3208,11 +3714,11 @@ impl Blocks {
 
     /// A copy of the array in block `d`, as [`Blocks::copy`] makes it, that is always apart from
     /// it, as the result of `+` is.
-    pub fn copy_apart(&mut self, d: usize, r: ArrayRef) -> ArrayRef {
+    pub fn copy_apart(&mut self, d: Home, r: ArrayRef) -> ArrayRef {
         self.copy_with(d, r, true)
     }
 
-    fn copy_with(&mut self, d: usize, r: ArrayRef, apart: bool) -> ArrayRef {
+    fn copy_with(&mut self, d: Home, r: ArrayRef, apart: bool) -> ArrayRef {
         let src = self.array(r);
         let (next, len) = (src.next, src.len);
         let items = src.items();
@@ -3244,7 +3750,7 @@ impl Blocks {
     /// as `+` of two arrays does: values are shared, and references as [`Blocks::copy`] shares
     /// them, each settled into `r`'s block.
     pub fn union_into(&mut self, r: ArrayRef, from: ArrayRef, line: u32) -> Result<(), Refusal> {
-        let home = r.block as usize;
+        let home = r.home();
         for (hash, k, s) in self.array(from).items() {
             if self.find(r, k, hash).is_some() {
                 continue;
@@ -3462,10 +3968,18 @@ impl Blocks {
             Value::Object(o) => {
                 let sweeping = self.sweeping;
                 let stopped = self.destructors_stopped;
+                // A generator stopped inside a try statement runs its `finally` as it is
+                // closed, as a destructor runs.
+                let closes = !self.generators.is_empty() && self.generator_closes(o);
                 let obj = self.object_mut(o);
                 let n = obj.holders;
                 debug_assert!(n > 0, "an object released more often than shared");
-                if n == 1 && obj.class.dtor.is_some() && !obj.destructed && !sweeping && !stopped {
+                if n == 1
+                    && (obj.class.dtor.is_some() || closes)
+                    && !obj.destructed
+                    && !sweeping
+                    && !stopped
+                {
                     obj.destructed = true;
                     self.due = Some(o);
                     self.due_at = at;
@@ -3482,8 +3996,11 @@ impl Blocks {
                 if self.sweeping {
                     self.cycle_object = true;
                 }
+                let props = match self.generators.contains_key(&o.index) {
+                    true => self.generator_props(o),
+                    false => std::mem::take(&mut self.object_mut(o).props),
+                };
                 let obj = self.object_mut(o);
-                let props = std::mem::take(&mut obj.props);
                 let dynamic = obj.dynamic.take();
                 let used = at.entered(false);
                 if used > self.free_budget {
@@ -3507,7 +4024,7 @@ impl Blocks {
     pub fn release_at_the_end(&mut self) {
         self.gc_ends();
         self.free_budget = FREE_BUDGET_AT_THE_END;
-        self.release_vars(0);
+        self.release_vars(Home::REQUEST);
         self.free_budget = FREE_BUDGET;
     }
 
@@ -3568,7 +4085,9 @@ impl Blocks {
     pub fn next_destructor(&mut self, from: usize) -> Option<(usize, ObjRef, Owed)> {
         let at = (from..self.objects.len()).find(|&i| {
             let obj = &self.objects[i];
-            obj.holders > 0 && obj.class.dtor.is_some() && !obj.destructed
+            obj.holders > 0
+                && !obj.destructed
+                && (obj.class.dtor.is_some() || self.generator_open(i))
         })?;
         let obj = &mut self.objects[at];
         obj.destructed = true;
@@ -3621,9 +4140,9 @@ impl Tally {
         match s {
             Slot::Val(Value::Array(r)) => {
                 let live = b
-                    .list
+                    .table
                     .get(r.block as usize)
-                    .filter(|blk| blk.call == r.call && (r.slot as usize) < blk.arrays.len());
+                    .filter(|blk| blk.made_by(r.call) && (r.slot as usize) < blk.arrays.len());
                 match live {
                     Some(_) => self.arrays[r.block as usize][r.slot as usize] += 1,
                     None => {
@@ -3666,7 +4185,7 @@ impl Blocks {
     /// home is named too.
     pub fn audit(&self, roots: &[(Slot, &str)]) -> Option<String> {
         let mut t = Tally {
-            arrays: self.list.iter().map(|b| vec![0; b.arrays.len()]).collect(),
+            arrays: self.table.iter().map(|b| vec![0; b.arrays.len()]).collect(),
             cells: vec![0; self.cells.len()],
             objects: vec![0; self.objects.len()],
             stale: None,
@@ -3677,7 +4196,7 @@ impl Blocks {
         for s in self.owed_roots() {
             t.hold(self, s, &|| "the queue of destructors".to_string());
         }
-        for (d, blk) in self.list.iter().enumerate() {
+        for (d, blk) in self.table.iter().enumerate().filter(|(_, b)| !b.freed) {
             for (name, &s) in &blk.vars {
                 t.hold(self, s, &|| {
                     format!("${} of block {d}", String::from_utf8_lossy(name.bytes()))
@@ -3701,9 +4220,16 @@ impl Blocks {
             if obj.holders == 0 {
                 continue;
             }
+            // What a closure or a generator holds lies in its own block.
+            let home = self
+                .own_home(ObjRef {
+                    index: i as u32,
+                    generation: obj.generation,
+                })
+                .unwrap_or(obj.home);
             for (n, s) in obj.props.iter().enumerate() {
                 if let Some(s) = *s {
-                    if let Some(deeper) = self.deeper(s, obj.home as usize) {
+                    if let Some(deeper) = self.deeper(s, home) {
                         return Some(format!("object {}'s property {n} holds {deeper}", i + 1));
                     }
                     t.hold(self, s, &|| format!("object {}'s property {n}", i + 1));
@@ -3711,7 +4237,7 @@ impl Blocks {
             }
             if let Some(d) = obj.dynamic {
                 let s = Slot::Val(Value::Array(d));
-                if let Some(deeper) = self.deeper(s, obj.home as usize) {
+                if let Some(deeper) = self.deeper(s, obj.home) {
                     return Some(format!("object {}'s properties lie in {deeper}", i + 1));
                 }
                 t.hold(self, s, &|| format!("object {}'s properties", i + 1));
@@ -3720,7 +4246,7 @@ impl Blocks {
         if t.stale.is_some() {
             return t.stale;
         }
-        for (d, blk) in self.list.iter().enumerate() {
+        for (d, blk) in self.table.iter().enumerate().filter(|(_, b)| !b.freed) {
             for (slot, a) in blk.arrays.iter().enumerate() {
                 let found = t.arrays[d][slot];
                 if found != a.refs {
@@ -3754,16 +4280,18 @@ impl Blocks {
         None
     }
 
-    /// What a slot holds that lies in a block deeper than `h`, in words.
-    fn deeper(&self, s: Slot, h: usize) -> Option<String> {
+    /// What a slot holds that lies in a block younger than `h`, deeper on the list of calls, in
+    /// words.
+    fn deeper(&self, s: Slot, h: Home) -> Option<String> {
         let at = match s {
-            Slot::Val(Value::Array(r)) => r.block as usize,
-            Slot::Val(Value::Str(Str::Made(sp))) => sp.block as usize,
-            Slot::Val(Value::Object(o)) => self.objects.get(o.index as usize)?.home as usize,
-            Slot::Ref(c) => self.cells.get(c.index as usize)?.home as usize,
-            Slot::Val(_) => 0,
+            Slot::Val(Value::Array(r)) => r.home(),
+            Slot::Val(Value::Str(Str::Made(sp))) => sp.home(),
+            Slot::Val(Value::Object(o)) => self.objects.get(o.index as usize)?.home,
+            Slot::Ref(c) => self.cells.get(c.index as usize)?.home,
+            Slot::Val(_) => Home::REQUEST,
         };
-        (at > h).then(|| format!("{s:?}, in block {at}, deeper than {h}"))
+        self.younger(at, h)
+            .then(|| format!("{s:?}, in block {at}, deeper than {h}"))
     }
 }
 
@@ -3834,13 +4362,13 @@ mod tests {
             let slot = match link {
                 Link::Property => Slot::Val(next),
                 Link::Array => {
-                    let a = b.new_array(0);
+                    let a = b.new_array(Home::REQUEST);
                     b.push(a, next, 0).unwrap();
                     Slot::Val(Value::Array(a))
                 }
-                Link::Reference => Slot::Ref(b.new_cell(next, 0)),
+                Link::Reference => Slot::Ref(b.new_cell(next, Home::REQUEST)),
             };
-            next = Value::Object(b.new_object(class, vec![Some(slot)], 0));
+            next = Value::Object(b.new_object(class, vec![Some(slot)], Home::REQUEST));
         }
         let Value::Object(first) = next else {
             panic!("a chain")
@@ -3887,7 +4415,7 @@ mod tests {
             small_stack(move || {
                 let mut b = Blocks::new();
                 let first = chain(&mut b, node(false), len, Link::Property);
-                b.set_var(0, b"h", Value::Object(first));
+                b.set_var(Home::REQUEST, b"h", Value::Object(first));
                 b.release_at_the_end();
                 b.too_deep()
             })
@@ -3919,15 +4447,15 @@ mod tests {
     #[test]
     fn a_copy_for_a_write_shares_a_cell_held_twice_and_copies_one_held_once() {
         let mut b = Blocks::new();
-        let a = b.new_array(0);
+        let a = b.new_array(Home::REQUEST);
         b.push(a, Value::Int(1), 0).unwrap();
         b.push(a, Value::Int(2), 0).unwrap();
         let twice = b.cell_at(At::Elem(a, Key::Int(0)), 0).unwrap();
-        b.bind(At::Var(0, b"r"), twice, 0).unwrap();
+        b.bind(At::Var(Home::REQUEST, b"r"), twice, 0).unwrap();
         let once = b.cell_at(At::Elem(a, Key::Int(1)), 0).unwrap();
         b.release_cell(once);
         assert_eq!((b.holders(twice), b.holders(once)), (2, 1));
-        let c = b.copy(0, a);
+        let c = b.copy(Home::REQUEST, a);
         assert!(matches!(b.slot(At::Elem(c, Key::Int(0))), Some(Slot::Ref(x)) if x == twice));
         assert!(matches!(
             b.slot(At::Elem(c, Key::Int(1))),
@@ -3940,12 +4468,13 @@ mod tests {
     fn a_calls_block_going_frees_the_cells_homed_there() {
         let mut b = Blocks::new();
         b.push_call(1);
-        b.set_var(1, b"x", Value::Int(7));
-        let c = b.cell_at(At::Var(1, b"x"), 0).unwrap();
-        b.bind(At::Var(1, b"y"), c, 0).unwrap();
+        let call = b.current_block();
+        b.set_var(call, b"x", Value::Int(7));
+        let c = b.cell_at(At::Var(call, b"x"), 0).unwrap();
+        b.bind(At::Var(call, b"y"), c, 0).unwrap();
         assert_eq!(b.holders(c), 2);
-        let a = b.new_array(1);
-        b.set_var(1, b"a", Value::Array(a));
+        let a = b.new_array(call);
+        b.set_var(call, b"a", Value::Array(a));
         let held = b.cell_at(At::Elem(a, Key::Int(0)), 0).unwrap();
         b.release_cell(held);
         // The block goes with its variables still holding both cells.
@@ -3957,21 +4486,71 @@ mod tests {
         assert_eq!(b.free.len(), b.cells.len());
     }
 
+    /// A string made in a call that has returned, read back after another call took its place.
+    fn read_after_the_place_is_taken_again() {
+        let mut b = Blocks::new();
+        b.push_call(1);
+        let call = b.current_block();
+        let old = b.concat(call, &[Piece::Str(Str::Page(b"made in call 1"))], false, 0);
+        b.pop_call(Value::Null);
+        b.push_call(2);
+        let call = b.current_block();
+        let new = b.concat(call, &[Piece::Str(Str::Page(b"made in call 2"))], false, 0);
+        assert_eq!(b.bytes(new.unwrap()), b"made in call 2");
+        b.bytes(old.unwrap());
+    }
+
+    #[test]
+    #[should_panic(expected = "after its block was let go")]
+    fn a_string_of_a_returned_call_stops_the_read_once_its_place_is_taken_again() {
+        read_after_the_place_is_taken_again();
+    }
+
+    #[test]
+    #[should_panic(expected = "after its block was let go")]
+    fn a_string_of_a_returned_call_stops_the_read_while_its_place_is_free() {
+        let mut b = Blocks::new();
+        b.push_call(1);
+        let call = b.current_block();
+        let old = b.concat(call, &[Piece::Str(Str::Page(b"made in call 1"))], false, 0);
+        b.pop_call(Value::Null);
+        b.bytes(old.unwrap());
+    }
+
+    /// Under `scramble` a call's place is drawn, and over a few calls in and out some call's place
+    /// is not its depth.
+    #[cfg(feature = "scramble")]
+    #[test]
+    fn a_calls_place_is_drawn() {
+        let mut b = Blocks::new();
+        let mut differ = 0;
+        for call in 1..=8u64 {
+            b.push_call(call);
+            b.push_call(call + 100);
+            differ += usize::from(b.current_block().0 != 2);
+            b.pop_call(Value::Null);
+            differ += usize::from(b.current_block().0 != 1);
+            b.pop_call(Value::Null);
+        }
+        assert!(differ > 0, "every call's place was its depth");
+    }
+
     #[test]
     fn settle_moves_a_younger_cells_home_outward() {
         let mut b = Blocks::new();
         b.push_call(1);
-        let s = b.concat(1, &[Piece::Str(Str::Page(b"made in the call"))], false, 0);
-        b.set_var(1, b"x", Value::Str(s.unwrap()));
-        let c = b.cell_at(At::Var(1, b"x"), 0).unwrap();
-        let a = b.new_array(0);
+        let call = b.current_block();
+        let s = b.concat(call, &[Piece::Str(Str::Page(b"made in the call"))], false, 0);
+        b.set_var(call, b"x", Value::Str(s.unwrap()));
+        let c = b.cell_at(At::Var(call, b"x"), 0).unwrap();
+        let a = b.new_array(Home::REQUEST);
         b.push_ref(a, c, 0).unwrap();
-        assert_eq!(b.cell(c).home, 0);
+        assert_eq!(b.cell(c).home, Home::REQUEST);
         let Value::Str(Str::Made(sp)) = b.cell_value(c) else {
             panic!("a string")
         };
-        assert_eq!(sp.block, 0);
-        b.release_vars(1);
+        assert_eq!(sp.home(), Home::REQUEST);
+        b.release_vars(call);
         b.pop_call(Value::Null);
         let Some(Slot::Ref(held)) = b.slot(At::Elem(a, Key::Int(0))) else {
             panic!("a reference")

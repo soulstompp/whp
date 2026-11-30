@@ -1,0 +1,4 @@
+0
+
+Deprecated: preg_match(): Passing null to parameter #2 ($subject) of type string is deprecated in @@WHP_CORPUS@@/preg_null_subject.php on line 3
+0

@@ -1,0 +1,1 @@
+<?php function inner() { yield 1; } $i = inner(); foreach ($i as $v) {} function g($i) { $r = yield from $i; yield var_export($r, true); } echo "a\n"; foreach (g($i) as $k => $v) { echo "$k=>$v\n"; } echo "b\n";

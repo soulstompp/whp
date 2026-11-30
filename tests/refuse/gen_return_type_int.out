@@ -1,0 +1,4 @@
+
+Fatal error: Generator return type must be a supertype of Generator, int given in @@WHP_CORPUS@@/gen_return_type_int.php on line 1
+Stack trace:
+#0 {main}

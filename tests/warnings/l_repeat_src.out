@@ -1,0 +1,31 @@
+
+Warning: Undefined variable $u in @@WHP_CORPUS@@/l_repeat_src.php on line 5
+a
+x
+--- silenced between
+--- cleared between
+
+Warning: Undefined variable $u in @@WHP_CORPUS@@/l_repeat_src.php on line 5
+--- another between, silenced
+
+Warning: Undefined variable $u in @@WHP_CORPUS@@/l_repeat_src.php on line 5
+--- a handler between
+h
+--- a handler declining
+g
+g
+--- masked
+
+Warning: Undefined variable $u in @@WHP_CORPUS@@/l_repeat_src.php on line 5
+--- display off between
+
+Warning: Undefined variable $u in @@WHP_CORPUS@@/l_repeat_src.php on line 5
+--- another line, the same text
+
+Warning: Undefined variable $w in @@WHP_CORPUS@@/l_repeat_src.php on line 28
+--- logged
+
+Warning: Undefined variable $u in @@WHP_CORPUS@@/l_repeat_src.php on line 5
+
+Warning: Undefined variable $w in @@WHP_CORPUS@@/l_repeat_src.php on line 32
+end

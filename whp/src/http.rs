@@ -57,6 +57,56 @@ pub(crate) const MAX_INPUT_VARS: usize = 1000;
 /// by default.
 const MAX_NESTING: usize = 64;
 
+/// What PHP's settings let it read off a request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// The most bytes of a `POST` body, `post_max_size`: no limit where it is not above 0.
+    pub post_max_size: u64,
+    /// The most bytes of one file, `upload_max_filesize`: no limit where it is not above 0.
+    pub upload_max_filesize: u64,
+    /// The most files of one body, `max_file_uploads`.
+    pub max_file_uploads: usize,
+    /// The most input variables of one source, `max_input_vars`.
+    pub max_input_vars: usize,
+    /// The most bracket levels of an input variable's name, `max_input_nesting_level`.
+    pub max_input_nesting_level: usize,
+    /// Whether a multipart body's files are read, `file_uploads`.
+    pub file_uploads: bool,
+    /// Whether a `POST`'s form is read at all, `enable_post_data_reading`.
+    pub enable_post_data_reading: bool,
+}
+
+impl Limits {
+    /// As PHP reads a request with no setting given.
+    pub const PHP: Limits = Limits {
+        post_max_size: POST_MAX_SIZE,
+        upload_max_filesize: UPLOAD_MAX_FILESIZE as u64,
+        max_file_uploads: MAX_FILE_UPLOADS,
+        max_input_vars: MAX_INPUT_VARS,
+        max_input_nesting_level: MAX_NESTING,
+        file_uploads: true,
+        enable_post_data_reading: true,
+    };
+
+    /// As the process's settings have PHP read a request.
+    pub fn of(process: &crate::ini::Process) -> Limits {
+        let size = |name: &[u8]| match process.quantity(name) {
+            Some(n) if n > 0 => n as u64,
+            _ => u64::MAX,
+        };
+        let count = |name: &[u8]| process.quantity(name).unwrap_or(0).max(0) as usize;
+        Limits {
+            post_max_size: size(b"post_max_size"),
+            upload_max_filesize: size(b"upload_max_filesize"),
+            max_file_uploads: process.int(b"max_file_uploads").max(0) as usize,
+            max_input_vars: count(b"max_input_vars"),
+            max_input_nesting_level: count(b"max_input_nesting_level"),
+            file_uploads: process.on(b"file_uploads"),
+            enable_post_data_reading: process.on(b"enable_post_data_reading"),
+        }
+    }
+}
+
 /// What a request whose source holds more input variables than PHP takes is refused as: PHP warns
 /// about it before the page.
 pub(crate) const TOO_MANY_VARS: &str = "more input variables than max_input_vars";
@@ -76,7 +126,13 @@ pub(crate) struct Var {
 /// with every `.`, space and `[`. A name that is empty or starts with `[` names nothing, and one
 /// deeper than PHP's nesting limit is dropped. After a `]`, anything but `[` ends the name, and so
 /// does a later `[` that no `]` follows. A bracket empty or holding one whitespace byte appends.
+#[cfg(test)]
 pub(crate) fn read_name(name: &[u8], value: Vec<u8>) -> Option<Var> {
+    read_name_in(name, value, MAX_NESTING)
+}
+
+/// A name read as [`read_name`] reads it, one with more than `nesting` bracket levels dropped.
+pub(crate) fn read_name_in(name: &[u8], value: Vec<u8>, nesting: usize) -> Option<Var> {
     let name = &name[..name.iter().position(|&b| b == 0).unwrap_or(name.len())];
     let start = name.iter().position(|&b| b != b' ').unwrap_or(name.len());
     let name = &name[start..];
@@ -101,7 +157,7 @@ pub(crate) fn read_name(name: &[u8], value: Vec<u8>) -> Option<Var> {
     let mut keys = Vec::new();
     let mut at = open;
     while at < name.len() && name[at] == b'[' {
-        if keys.len() == MAX_NESTING {
+        if keys.len() == nesting {
             return None;
         }
         let Some(len) = name[at + 1..].iter().position(|&b| b == b']') else {
@@ -143,24 +199,33 @@ pub(crate) fn decode(s: &[u8], plus: bool) -> Vec<u8> {
 
 /// The query's variables, as PHP reads them into `$_GET`: split on `&`, each piece's name before
 /// its first `=` and its value after it, both decoded. Every piece that is not empty counts
-/// against `max_input_vars`; past it, none.
-pub(crate) fn query_vars(query: &[u8]) -> Option<Vec<Var>> {
+/// against `max_input_vars`: the first `keep` of them are kept, and PHP warns where more than
+/// `max_input_vars` count, which the second value says.
+pub(crate) fn query_vars_kept(query: &[u8], limits: &Limits, keep: usize) -> (Vec<Var>, bool) {
     let pieces: Vec<&[u8]> = query.split(|&b| b == b'&').filter(|p| !p.is_empty()).collect();
-    if pieces.len() > MAX_INPUT_VARS {
-        return None;
-    }
-    Some(
-        pieces
-            .into_iter()
-            .filter_map(|p| {
-                let (name, value) = match p.iter().position(|&b| b == b'=') {
-                    Some(e) => (&p[..e], &p[e + 1..]),
-                    None => (p, &b""[..]),
-                };
-                read_name(&decode(name, true), decode(value, true))
-            })
-            .collect(),
+    let over = pieces.len() > limits.max_input_vars;
+    let vars = pieces
+        .into_iter()
+        .take(keep)
+        .filter_map(|p| {
+            let (name, value) = match p.iter().position(|&b| b == b'=') {
+                Some(e) => (&p[..e], &p[e + 1..]),
+                None => (p, &b""[..]),
+            };
+            let nesting = limits.max_input_nesting_level;
+            read_name_in(&decode(name, true), decode(value, true), nesting)
+        })
+        .collect();
+    (vars, over)
+}
+
+/// What PHP's request startup warns of a source holding more input variables than it takes.
+pub(crate) fn too_many_vars(limits: &Limits) -> Vec<u8> {
+    format!(
+        "Input variables exceeded {}. To increase the limit change max_input_vars in php.ini.",
+        limits.max_input_vars
     )
+    .into_bytes()
 }
 
 
@@ -174,36 +239,46 @@ const UPLOAD_MAX_FILESIZE: usize = 2 * 1024 * 1024;
 /// The most files PHP takes from one multipart body, its `max_file_uploads` by default.
 const MAX_FILE_UPLOADS: usize = 20;
 
-/// What a `POST` whose `Content-Length` is past [`POST_MAX_SIZE`] is refused as: PHP warns
-/// about it before the page.
-const TOO_LARGE: &str = "a body larger than post_max_size";
+/// What PHP's request startup warns of a multipart body holding more files than it takes.
+const TOO_MANY_FILES: &[u8] = b"Maximum number of allowable file uploads has been exceeded";
 
-/// What a multipart body holding more files than PHP takes is refused as: PHP warns about it.
-const TOO_MANY_FILES: &str = "more files than max_file_uploads";
-
-/// What a multipart `POST` with no boundary is refused as: PHP warns about it.
-const NO_BOUNDARY: &str = "a multipart body without a boundary";
+/// What PHP's request startup warns of a multipart `POST` with no boundary.
+const NO_BOUNDARY: &[u8] = b"Missing boundary in multipart/form-data POST data";
 
 /// What a multipart body written otherwise than the form whp serve reads is refused as: one PHP
 /// finds garbled and warns about, or one it reads by rules whp serve does not hold.
 const UNREAD_MULTIPART: &str = "a multipart body whp serve does not read";
 
 /// How PHP's server reads a request's body into `$_POST` and `$_FILES`: as a urlencoded form,
-/// or as a multipart form with its boundary.
+/// or as a multipart form with its boundary; or not at all, where its `Content-Length` is past
+/// `post_max_size` or a multipart form names no boundary, which PHP warns about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BodyForm {
     /// `application/x-www-form-urlencoded`.
     Urlencoded,
     /// `multipart/form-data`, with its boundary.
     Multipart(Vec<u8>),
+    /// A `POST` of this `Content-Length`, past `post_max_size`: its body is not read.
+    TooLarge(u64),
+    /// `multipart/form-data` with no boundary: its body is not read.
+    NoBoundary,
 }
 
-/// A request's body as PHP's server reads it: the fields of `$_POST` and the files of `$_FILES`.
+impl BodyForm {
+    /// Whether PHP reads none of the body.
+    pub fn unread(&self) -> bool {
+        matches!(self, BodyForm::TooLarge(_) | BodyForm::NoBoundary)
+    }
+}
+
+/// A request's body as PHP's server reads it: the fields of `$_POST` and the files of `$_FILES`,
+/// and the warnings PHP's request startup gave reading it.
 #[derive(Debug, Clone, Default)]
 pub struct Form {
     pub(crate) fields: Vec<Var>,
     /// Each file part, in the order the parts came.
     pub uploads: Vec<Upload>,
+    pub(crate) warnings: Vec<Vec<u8>>,
 }
 
 /// One file part of a multipart body, as `$_FILES` holds it.
@@ -224,17 +299,27 @@ pub struct Upload {
 }
 
 /// How PHP's server reads the body of a request with `method` and `headers`, as they were sent:
-/// only a `POST`, and only a urlencoded or multipart form. Refuses, before any of it is read, a
-/// `POST` whose `Content-Length` is past `post_max_size` and a multipart `POST` with no boundary,
-/// which PHP warns about.
+/// only a `POST`, and only a urlencoded or multipart form; none of a `POST` whose
+/// `Content-Length` is past `post_max_size` or a multipart `POST` with no boundary, which PHP
+/// warns about. As PHP reads it with no setting given.
 pub fn body_form(method: &[u8], headers: &[(Vec<u8>, Vec<u8>)]) -> Result<Option<BodyForm>, Refusal> {
-    if method != b"POST" {
+    body_form_in(method, headers, &Limits::PHP)
+}
+
+/// How PHP's server reads the body of a request, as [`body_form`] says, under `limits`: no
+/// body at all where `enable_post_data_reading` is off.
+pub fn body_form_in(
+    method: &[u8],
+    headers: &[(Vec<u8>, Vec<u8>)],
+    limits: &Limits,
+) -> Result<Option<BodyForm>, Refusal> {
+    if method != b"POST" || !limits.enable_post_data_reading {
         return Ok(None);
     }
     let length = header(headers, b"content-length")
         .and_then(|l| std::str::from_utf8(&l).ok()?.trim().parse::<u64>().ok());
-    if length.is_some_and(|l| l > POST_MAX_SIZE) {
-        return Err(Refusal::at(TOO_LARGE, 0));
+    if let Some(l) = length.filter(|&l| l > limits.post_max_size) {
+        return Ok(Some(BodyForm::TooLarge(l)));
     }
     let Some(content_type) = header(headers, b"content-type") else {
         return Ok(None);
@@ -275,18 +360,43 @@ pub fn body_form(method: &[u8], headers: &[(Vec<u8>, Vec<u8>)]) -> Result<Option
         }
         return Ok(Some(BodyForm::Multipart(boundary.to_vec())));
     }
-    Err(Refusal::at(NO_BOUNDARY, 0))
+    Ok(Some(BodyForm::NoBoundary))
 }
 
-/// The form a body holds, read as `form` says. Refuses a body holding more input variables or
-/// more files than PHP takes, and a multipart body written otherwise than whp serve reads.
+/// The form a body holds, read as `form` says, with PHP's warnings: a urlencoded body past
+/// `max_input_vars` keeps one variable more than it, as PHP keeps it, and a multipart body past
+/// `max_file_uploads` keeps the files before it. Refuses a multipart body holding more input
+/// variables than PHP takes, and one written otherwise than whp serve reads. As PHP reads it with
+/// no setting given.
 pub fn read_form(form: &BodyForm, body: &[u8]) -> Result<Form, Refusal> {
+    read_form_in(form, body, &Limits::PHP)
+}
+
+/// The form a body holds, read as [`read_form`] reads it, under `limits`: a multipart body's
+/// files left out where `file_uploads` is off.
+pub fn read_form_in(form: &BodyForm, body: &[u8], limits: &Limits) -> Result<Form, Refusal> {
+    let warned = |w: Vec<u8>| Form {
+        warnings: vec![w],
+        ..Form::default()
+    };
     match form {
-        BodyForm::Urlencoded => Ok(Form {
-            fields: query_vars(body).ok_or_else(|| Refusal::at(TOO_MANY_VARS, 0))?,
-            uploads: Vec::new(),
-        }),
-        BodyForm::Multipart(boundary) => multipart(boundary, body),
+        BodyForm::Urlencoded => {
+            let (fields, over) = query_vars_kept(body, limits, limits.max_input_vars + 1);
+            Ok(Form {
+                fields,
+                uploads: Vec::new(),
+                warnings: over.then(|| too_many_vars(limits)).into_iter().collect(),
+            })
+        }
+        BodyForm::Multipart(boundary) => multipart(boundary, body, limits),
+        BodyForm::TooLarge(length) => Ok(warned(
+            format!(
+                "POST Content-Length of {length} bytes exceeds the limit of {} bytes",
+                limits.post_max_size
+            )
+            .into_bytes(),
+        )),
+        BodyForm::NoBoundary => Ok(warned(NO_BOUNDARY.to_vec())),
     }
 }
 
@@ -405,8 +515,9 @@ fn leading_int(v: &[u8]) -> i64 {
 /// A multipart body as PHP reads it into `$_POST` and `$_FILES` (RFC 7578): what comes before the
 /// first delimiter skipped, each part's header lines up to an empty line, its bytes up to the line
 /// end before the next delimiter, and what comes after the closing delimiter skipped. A part with
-/// no `Content-Disposition` is skipped; one with a `filename` is a file, any other a field.
-fn multipart(boundary: &[u8], body: &[u8]) -> Result<Form, Refusal> {
+/// no `Content-Disposition` is skipped; one with a `filename` is a file, skipped where `limits`
+/// reads no files, and any other a field.
+fn multipart(boundary: &[u8], body: &[u8], limits: &Limits) -> Result<Form, Refusal> {
     let unread = || Refusal::at(UNREAD_MULTIPART, 0);
     let mut form = Form::default();
     if body.is_empty() {
@@ -454,17 +565,21 @@ fn multipart(boundary: &[u8], body: &[u8]) -> Result<Form, Refusal> {
             continue;
         };
         let (name, filename) = disposition(disposition_value).ok_or_else(unread)?;
+        let nesting = limits.max_input_nesting_level;
         let Some(filename) = filename else {
             fields += 1;
-            if fields > MAX_INPUT_VARS {
+            if fields > limits.max_input_vars {
                 return Err(Refusal::at(TOO_MANY_VARS, 0));
             }
             if name == b"MAX_FILE_SIZE" {
                 max_file_size = leading_int(&body[data.clone()]);
             }
-            form.fields.extend(read_name(&name, body[data].to_vec()));
+            form.fields.extend(read_name_in(&name, body[data].to_vec(), nesting));
             continue;
         };
+        if !limits.file_uploads {
+            continue;
+        }
         if name.is_empty() {
             return Err(unread());
         }
@@ -485,13 +600,16 @@ fn multipart(boundary: &[u8], body: &[u8]) -> Result<Form, Refusal> {
         };
         if !filename.is_empty() {
             files += 1;
-            if files > MAX_FILE_UPLOADS {
-                return Err(Refusal::at(TOO_MANY_FILES, 0));
+            if files > limits.max_file_uploads {
+                if files == limits.max_file_uploads + 1 {
+                    form.warnings.push(TOO_MANY_FILES.to_vec());
+                }
+                continue;
             }
             let base = filename.iter().rposition(|&b| b == b'/' || b == b'\\');
             upload.name = filename[base.map_or(0, |b| b + 1)..].to_vec();
             upload.full_path = filename;
-            upload.error = if size > UPLOAD_MAX_FILESIZE {
+            upload.error = if size as u64 > limits.upload_max_filesize {
                 1
             } else if max_file_size != 0 && size as i64 > max_file_size {
                 2
@@ -509,7 +627,7 @@ fn multipart(boundary: &[u8], body: &[u8]) -> Result<Form, Refusal> {
             upload.size = size;
             upload.data = data;
         }
-        let Some(at_name) = read_name(&name, Vec::new()) else {
+        let Some(at_name) = read_name_in(&name, Vec::new(), nesting) else {
             continue;
         };
         upload.at = at_name;
@@ -520,8 +638,9 @@ fn multipart(boundary: &[u8], body: &[u8]) -> Result<Form, Refusal> {
 
 /// The `Cookie` header's variables, as PHP reads them into `$_COOKIE`: split on `;`, the spaces
 /// and tabs before each name skipped, the name as sent and the value `%XX`-decoded with `+` kept.
-/// A piece with no name is skipped; every other counts against `max_input_vars`; past it, none.
-pub(crate) fn cookie_vars(header: &[u8]) -> Option<Vec<Var>> {
+/// A piece with no name is skipped; every other counts against `max_input_vars`: the first
+/// `max_input_vars` are kept, and PHP warns where more count, which the second value says.
+pub(crate) fn cookie_vars_kept(header: &[u8], limits: &Limits) -> (Vec<Var>, bool) {
     let mut vars = Vec::new();
     let mut counted = 0;
     for piece in header.split(|&b| b == b';') {
@@ -538,12 +657,12 @@ pub(crate) fn cookie_vars(header: &[u8]) -> Option<Vec<Var>> {
             continue;
         }
         counted += 1;
-        if counted > MAX_INPUT_VARS {
-            return None;
+        if counted > limits.max_input_vars {
+            return (vars, true);
         }
-        vars.extend(read_name(name, decode(value, false)));
+        vars.extend(read_name_in(name, decode(value, false), limits.max_input_nesting_level));
     }
-    Some(vars)
+    (vars, false)
 }
 
 /// The request's headers as `$_SERVER` keys them, in PHP's order: the lines of one name, in any
@@ -725,12 +844,32 @@ mod tests {
     #[test]
     fn the_query_and_cookies_count_their_pieces() {
         let q = |n: usize, tail: &str| format!("{}{tail}", "a=1&".repeat(n));
-        assert!(query_vars(q(1000, "").as_bytes()).is_some());
-        assert!(query_vars(q(1000, "&&").as_bytes()).is_some());
-        assert!(query_vars(q(1000, "=x").as_bytes()).is_none());
+        let php = &Limits::PHP;
+        let over = |q: &str, l: &Limits| query_vars_kept(q.as_bytes(), l, l.max_input_vars).1;
+        assert!(!over(&q(1000, ""), php));
+        assert!(!over(&q(1000, "&&"), php));
+        assert!(over(&q(1000, "=x"), php));
         let c = |n: usize, tail: &str| format!("{}{tail}", "a=1; ".repeat(n));
-        assert!(cookie_vars(c(1000, " ; ;=x").as_bytes()).is_some());
-        assert!(cookie_vars(c(1000, "d").as_bytes()).is_none());
+        assert!(!cookie_vars_kept(c(1000, " ; ;=x").as_bytes(), php).1);
+        assert!(cookie_vars_kept(c(1000, "d").as_bytes(), php).1);
+        let three = &Limits {
+            max_input_vars: 3,
+            max_input_nesting_level: 1,
+            ..Limits::PHP
+        };
+        assert!(!over(&q(3, ""), three));
+        assert!(over(&q(4, ""), three));
+        // Past the limit, the first are kept: as many as the limit, or one more of a body's.
+        let names = |vars: Vec<Var>| vars.into_iter().map(|v| v.top).collect::<Vec<_>>();
+        let (kept, _) = query_vars_kept(b"a=1&b=2&c=3&d=4&e=5", three, 3);
+        assert_eq!(names(kept), [b"a", b"b", b"c"]);
+        let (kept, _) = cookie_vars_kept(b"a=1; b=2; c=3; d=4", three);
+        assert_eq!(names(kept), [b"a", b"b", b"c"]);
+        let body = read_form_in(&BodyForm::Urlencoded, b"a=1&b=2&c=3&d=4&e=5", three).unwrap();
+        assert_eq!(names(body.fields), [b"a", b"b", b"c", b"d"]);
+        assert_eq!(body.warnings, [too_many_vars(three)]);
+        let nested = query_vars_kept(b"a[x]=1&b[x][y]=2", three, 3).0;
+        assert_eq!(nested.len(), 1);
     }
 
     #[test]
@@ -821,13 +960,18 @@ mod tests {
         assert_eq!(form("POST", &ct("multipart/form-data; boundary=\"Q B\"")), mp("Q B"));
         assert_eq!(form("POST", &ct("multipart/form-data; boundary=B,x")), mp("B"));
         assert_eq!(form("POST", &ct("multipart/form-data; boundary=B; charset=x")), mp("B"));
-        let refused = |r: Result<Option<BodyForm>, Refusal>| r.unwrap_err().what;
-        assert_eq!(refused(form("POST", &ct("multipart/form-data"))), NO_BOUNDARY);
+        assert_eq!(form("POST", &ct("multipart/form-data")), Ok(Some(BodyForm::NoBoundary)));
         assert_eq!(form("PUT", &ct("multipart/form-data")), Ok(None));
         let length = |l: &'static str| [("Content-Type", "text/plain"), ("Content-Length", l)];
         assert_eq!(form("POST", &length("8388608")), Ok(None));
-        assert_eq!(refused(form("POST", &length("8388609"))), TOO_LARGE);
+        assert_eq!(form("POST", &length("8388609")), Ok(Some(BodyForm::TooLarge(8388609))));
         assert_eq!(form("PUT", &length("8388609")), Ok(None));
+        let warned = |f: BodyForm| read_form(&f, b"").unwrap().warnings;
+        assert_eq!(
+            warned(BodyForm::TooLarge(8388609)),
+            [b"POST Content-Length of 8388609 bytes exceeds the limit of 8388608 bytes".to_vec()]
+        );
+        assert_eq!(warned(BodyForm::NoBoundary), [NO_BOUNDARY.to_vec()]);
     }
 
     /// A multipart body of `parts`, each its header lines and its bytes, with the boundary `B`.
@@ -869,7 +1013,7 @@ mod tests {
 
     #[test]
     fn a_multipart_body_is_read_as_phps_server_reads_it() {
-        let read = |body: &[u8]| multipart(b"B", body);
+        let read = |body: &[u8]| multipart(b"B", body, &Limits::PHP);
         let cd = |p: &str| format!("Content-Disposition: form-data; {p}");
         let body = mp(&[
             (&cd("name=\"a\""), "1"),
@@ -923,7 +1067,7 @@ mod tests {
 
     #[test]
     fn a_multipart_body_keeps_phps_limits() {
-        let read = |body: &[u8]| multipart(b"B", body);
+        let read = |body: &[u8]| multipart(b"B", body, &Limits::PHP);
         let file = |n: &str, d: &str| (format!("Content-Disposition: form-data; name=\"{n}\"; filename=\"{n}.txt\""), d.to_string());
         let field = |n: &str, d: &str| (format!("Content-Disposition: form-data; name=\"{n}\""), d.to_string());
         let body = |parts: Vec<(String, String)>| {
@@ -946,7 +1090,13 @@ mod tests {
         assert_eq!(errors(vec![file(&deep, "d"), file("g", "e")]), vec![(0, 1)]);
         let files = |n: usize| (1..=n).map(|i| file(&format!("f{i}"), "1")).collect::<Vec<_>>();
         assert_eq!(read(&body(files(MAX_FILE_UPLOADS))).unwrap().uploads.len(), MAX_FILE_UPLOADS);
-        assert_eq!(read(&body(files(MAX_FILE_UPLOADS + 1))).unwrap_err().what, TOO_MANY_FILES);
+        assert!(read(&body(files(MAX_FILE_UPLOADS))).unwrap().warnings.is_empty());
+        let mut past = files(MAX_FILE_UPLOADS + 2);
+        past.push(field("kept", "1"));
+        let past = read(&body(past)).unwrap();
+        assert_eq!(past.uploads.len(), MAX_FILE_UPLOADS);
+        assert_eq!(past.fields.len(), 1);
+        assert_eq!(past.warnings, [TOO_MANY_FILES.to_vec()]);
         let mut empties: Vec<_> = (0..=MAX_FILE_UPLOADS)
             .map(|i| (format!("Content-Disposition: form-data; name=\"e{i}\"; filename=\"\""), String::new()))
             .collect();
@@ -955,5 +1105,20 @@ mod tests {
         let fields = |n: usize| (1..=n).map(|i| field(&format!("m{i}"), "1")).collect::<Vec<_>>();
         assert_eq!(read(&body(fields(MAX_INPUT_VARS))).unwrap().fields.len(), MAX_INPUT_VARS);
         assert_eq!(read(&body(fields(MAX_INPUT_VARS + 1))).unwrap_err().what, TOO_MANY_VARS);
+        // Under the settings: a smaller file limit, and no files read at all.
+        let small = Limits {
+            upload_max_filesize: 2,
+            ..Limits::PHP
+        };
+        let form = multipart(b"B", &body(vec![file("a", "zzz"), file("b", "zz")]), &small).unwrap();
+        let sizes: Vec<_> = form.uploads.iter().map(|u| (u.error, u.size)).collect();
+        assert_eq!(sizes, vec![(1, 0), (0, 2)]);
+        let none = Limits {
+            file_uploads: false,
+            ..Limits::PHP
+        };
+        let form = multipart(b"B", &body(vec![file("a", "z"), field("m", "1")]), &none).unwrap();
+        assert!(form.uploads.is_empty());
+        assert_eq!(form.fields.len(), 1);
     }
 }

@@ -48,6 +48,27 @@ impl Drive {
     pub(super) fn made(&self) -> bool {
         matches!(self.then, Then::Made)
     }
+
+    /// Whether the call it waits on is a call of a callable a plugin's answer holds.
+    pub(super) fn applied(&self) -> bool {
+        matches!(self.then, Then::Applied { .. })
+    }
+
+    /// Whether the call it waits on is the `generate()` of a page's engine a base's draw made.
+    pub(super) fn generated(&self) -> bool {
+        matches!(self.then, Then::Generated)
+    }
+
+    /// Whether the call it waits on is one `iterator_to_array()`, `iterator_count()` or a
+    /// spread makes of an iterator.
+    pub(super) fn collecting(&self) -> bool {
+        matches!(self.then, Then::Collect(..))
+    }
+
+    /// Whether the call it waits on is the error handler's.
+    pub(super) fn handled(&self) -> bool {
+        matches!(self.then, Then::Handled)
+    }
 }
 
 /// Where a `foreach` over an `Iterator` puts what each step finds: its variables, by name, or
@@ -136,6 +157,17 @@ enum Then {
     /// The constructor of an object a plugin's answer made has returned: its late properties
     /// are given their values, and the next one's constructor runs.
     Made,
+    /// `jsonSerialize()`'s answer, for the `json_encode` about to run: the instruction then runs
+    /// again.
+    Json,
+    /// A call of a callable a plugin's answer holds has returned: its value takes its place in
+    /// the answer's array at the key, and the next call is made.
+    Applied { array: ArrayRef, key: Key },
+    /// The `generate()` of a page's engine a base's draw made has returned: the base's call runs
+    /// again with what it gave.
+    Generated,
+    /// The error handler's answer for the message it was called with.
+    Handled,
 }
 
 /// Where `iterator_to_array()` and `iterator_count()` stand: `getIterator`, `rewind` or `next`,
@@ -233,6 +265,28 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.after(Then::Made, line);
     }
 
+    /// Leaves what follows a `jsonSerialize()` for the `json_encode` about to run.
+    pub(super) fn after_json(&mut self, line: u32) {
+        self.after(Then::Json, line);
+    }
+
+    /// What the machine does once the call of a callable a plugin's answer holds has returned:
+    /// its value set in `array` at `key`.
+    pub(super) fn after_applied(&mut self, array: ArrayRef, key: Key, line: u32) {
+        self.after(Then::Applied { array, key }, line);
+    }
+
+    /// What the machine does once the `generate()` of a page's engine a base's draw made has
+    /// returned: the base's call run again.
+    pub(super) fn after_generated(&mut self, line: u32) {
+        self.after(Then::Generated, line);
+    }
+
+    /// Leaves what follows the error handler's call.
+    pub(super) fn after_handled(&mut self, line: u32) {
+        self.after(Then::Handled, line);
+    }
+
     /// Calls the method lowercased `key` names on the object under its `argc` arguments on the
     /// stack, as the machine calls a method of PHP's interfaces: the call's frame holds the
     /// object in its place, and its value is pushed where `keep`, else let go.
@@ -247,6 +301,14 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let Value::Object(o) = self.stack[at - 1] else {
             unreachable!("an object to call a method on")
         };
+        // A generator's methods are its own, and resume it.
+        if self.blocks.generator(o).is_some() {
+            debug_assert_eq!(argc, 0, "an iterator's method takes nothing");
+            let base = self.stack.remove(at - 1);
+            let done = self.generator_own(o, key, keep, line);
+            self.blocks.release_temp(base);
+            return done;
+        }
         let class = self.blocks.class_of(o);
         let m = class.method(key).expect("a method of an interface its class implements");
         let (page, func) = self.func_at(class, m.at);
@@ -468,10 +530,25 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         Ok(false)
     }
 
+    /// `foreach` by reference over generator `o`, which yields by reference, held by cell `c`:
+    /// walked as an `Iterator` is, each value's cell bound to the loop's variable.
+    pub(super) fn own_walk_ref(&mut self, c: CellRef, o: ObjRef, line: u32) -> Result<(), Refusal> {
+        let keeper = self.keeper_for(o);
+        self.walks.push(Walk {
+            on: On::Iter(o),
+            pos: 0,
+            cell: Some(c),
+            keeper,
+            aggregate: None,
+        });
+        self.dup(Value::Object(o));
+        self.call_own(b"rewind", 0, false, line)
+    }
+
     /// The object PHP makes for a walk over an `Iterator`, once it has the iterator: nothing
     /// reaches it, and it takes an id as any object made does.
     fn keeper(&mut self) -> ObjRef {
-        let d = self.blocks.depth();
+        let d = self.blocks.current_block();
         self.blocks.new_object(&STD_CLASS, Vec::new(), d)
     }
 
@@ -494,6 +571,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// What `foreach` by reference over `v` meets where it is a `Traversable` object.
     pub(super) fn own_walk_by_ref(&self, v: Value, line: u32) -> Result<(), Refusal> {
+        if let Value::Object(o) = v
+            && self.blocks.generator(o).is_some()
+        {
+            return self.generator_by_ref(o, line);
+        }
         if self.own_object(v, b"iterator").is_some() {
             return Err(Refusal::throws(
                 ERROR,
@@ -591,7 +673,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     it
                 }
                 (true, false) => {
-                    let to = self.blocks.new_array(self.blocks.depth());
+                    let to = self.blocks.new_array(self.blocks.current_block());
                     let mut pos = 0;
                     loop {
                         let (entry, n) = self.blocks.at(a, pos);
@@ -621,7 +703,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         let (made, collecting) = match what {
             true => (
-                Value::Array(self.blocks.new_array(self.blocks.depth())),
+                Value::Array(self.blocks.new_array(self.blocks.current_block())),
                 Collecting::Array { keys },
             ),
             false => (Value::Int(0), Collecting::Count),
@@ -637,7 +719,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// value its walk gives sent where it goes as it gives it, the values passed once it ends.
     pub(super) fn spread_walk(&mut self, it: Value, plain: u32, line: u32) -> Result<(), Refusal> {
         self.spread_begins(plain);
-        let made = self.blocks.new_array(self.blocks.depth());
+        let made = self.blocks.new_array(self.blocks.current_block());
         self.stack.push(it);
         self.stack.push(Value::Array(made));
         self.blocks.share(it);
@@ -782,7 +864,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 let r = match op {
                     BinOp::Concat => text_piece(&self.blocks, old, line).and_then(|a| {
                         let b = text_piece(&self.blocks, v, line)?;
-                        let d = self.blocks.depth();
+                        let d = self.blocks.current_block();
                         Ok(Value::Str(self.blocks.concat(d, &[a, b], false, line)?))
                     }),
                     op => self.binary(op, old, v, line),
@@ -802,6 +884,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 }
             }
             Then::Made => self.made_step(line)?,
+            Then::Json => {
+                let r = self.pop();
+                self.json_serialized(r);
+            }
+            Then::Applied { array, key } => self.applied_step(array, key, line)?,
+            Then::Generated => self.generated_step(line)?,
+            Then::Handled => {
+                let r = self.pop();
+                self.handled(r)?;
+            }
             Then::Count => {
                 let r = self.pop();
                 let n = to_int(&self.blocks, r, line);
@@ -890,7 +982,19 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Puts::Vars { key, value } => {
                 let f = *self.frames.last().expect("a frame");
                 let name = |i: u32| -> &'static [u8] { &f.page.names[i as usize] };
-                self.blocks.write(At::Var(f.scope, name(value)), v, line)?;
+                // By reference over a generator: the variable is bound to the cell it yielded.
+                let by_ref = self.walks.last().filter(|w| w.cell.is_some()).and_then(|w| match w.on {
+                    On::Iter(o) => self.blocks.generator_slot(o, crate::block::VALUE),
+                    _ => None,
+                });
+                match by_ref {
+                    Some(Slot::Ref(c)) => {
+                        self.blocks.release_temp(v);
+                        self.blocks.share_cell(c);
+                        self.blocks.bind(At::Var(f.scope, name(value)), c, line)?;
+                    }
+                    _ => self.blocks.write(At::Var(f.scope, name(value)), v, line)?,
+                }
                 if let (Some(key), Some(k)) = (key, k) {
                     self.blocks.write(At::Var(f.scope, name(key)), k, line)?;
                 }
@@ -1020,7 +1124,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 Ok(match text_piece(&self.blocks, v, line)? {
                     Piece::Str(s) => Value::Str(s),
                     Piece::Text(t) => {
-                        let d = self.blocks.depth();
+                        let d = self.blocks.current_block();
                         Value::Str(self.blocks.adopt(d, t.bytes().to_vec()))
                     }
                 })
@@ -1066,7 +1170,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             return Ok(false);
         };
         if !self.texting.contains(&a) {
-            let copy = self.blocks.copy_apart(self.blocks.depth(), a);
+            let copy = self.blocks.copy_apart(self.blocks.current_block(), a);
             let old = std::mem::replace(&mut self.stack[at], Value::Array(copy));
             self.blocks.release_temp(old);
             self.texting.push(copy);
@@ -1092,7 +1196,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if !matches!(
             self.pending.last(),
             Some(Pending {
-                callee: Callee::Builtin(_),
+                callee: Callee::Builtin(_)
+                    | Callee::ByRef(builtins::ByRef::Out { .. } | builtins::ByRef::Refs { .. }, _),
                 ..
             })
         ) {
@@ -1202,8 +1307,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// What object `o` used as an array meets where whp does not call its methods: PHP throws
-    /// for an object of a class that does not implement `ArrayAccess`.
+    /// for an object of a class that does not implement `ArrayAccess`; an offset of one whose
+    /// class answers for its members, reached as a place, is refused by name.
     pub(super) fn as_array(&self, o: ObjRef, line: u32) -> Refusal {
+        let class = self.blocks.class_of(o);
+        if class.kin.answers {
+            return super::answers::through(&class.name, line);
+        }
         match self.own_object(Value::Object(o), b"arrayaccess") {
             Some(_) => Refusal::at(OWN_ELEMENT, line),
             None => {

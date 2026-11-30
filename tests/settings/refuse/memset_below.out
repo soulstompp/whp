@@ -1,0 +1,4 @@
+a
+
+Warning: Failed to set memory limit to 1048576 bytes (Current memory usage is 2097152 bytes) in @@WHP_CORPUS@@/memset_below.php on line 3
+b

@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use auto-global as lexical variable in @@WHP_CORPUS@@/fn_use_superglobal.php on line 1
+Stack trace:
+#0 {main}

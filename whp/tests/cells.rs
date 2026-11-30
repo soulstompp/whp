@@ -108,6 +108,62 @@ fn every_request_leaves_no_cell_no_object_and_no_block_bytes() {
     );
 }
 
+/// The bytes a page's request's blocks hold by its own count once the request has gone, run to
+/// its end or to its refusal; none where the page does not compile.
+fn held_after(page: &Path) -> Option<usize> {
+    let dir = page.parent().unwrap().canonicalize().unwrap();
+    let entry = Disk
+        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        .ok()?;
+    let mut request = whp::Request::new(&Disk, entry);
+    let held = request.held_bytes();
+    loop {
+        match request.resume(&mut Vec::new()) {
+            Ok(whp::Step::Done(_)) | Err(_) => break,
+            Ok(whp::Step::Wait(whp::Wait::Page {
+                path,
+                from_dir,
+                cwd,
+                ..
+            })) => match Disk.load(&path, &from_dir, &cwd) {
+                Ok(p) => request.loaded(p),
+                Err(_) => break,
+            },
+            Ok(whp::Step::Wait(whp::Wait::Sleep(_))) => {}
+            Ok(whp::Step::Wait(whp::Wait::Later(_))) => panic!("no plugin is compiled in"),
+            Ok(whp::Step::Wait(whp::Wait::Append { .. })) => panic!("no page logs to a file"),
+        }
+    }
+    drop(request);
+    Some(held.get())
+}
+
+/// A request's own count of the bytes its blocks hold, which its host reads once it has gone,
+/// is 0 then on every page: each block that went, a call's, a closure's or a generator's, was
+/// taken off it as it went.
+#[test]
+fn every_request_s_own_count_of_its_block_bytes_ends_at_0() {
+    let _counted = COUNTED.lock().unwrap_or_else(|e| e.into_inner());
+    let mut pages: Vec<PathBuf> = ["../tests/pages", "../tests/refuse"]
+        .iter()
+        .flat_map(|d| {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(d);
+            std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path())
+        })
+        .filter(|p| p.extension() == Some(OsStr::new("php")))
+        .collect();
+    pages.sort();
+    let mut left = Vec::new();
+    for page in &pages {
+        if let Some(bytes) = held_after(page)
+            && bytes != 0
+        {
+            left.push(format!("{}: {bytes} bytes", page.display()));
+        }
+    }
+    assert!(left.is_empty(), "{}", left.join("\n"));
+}
+
 /// The cells a page's request still holds when it ends, read before the request goes: a page
 /// that unsets every variable it made holds none.
 fn cells_at_end(page: &Path) -> usize {
@@ -123,11 +179,13 @@ fn cells_at_end(page: &Path) -> usize {
                     path,
                     from_dir,
                     cwd,
+                    ..
                 }) => {
                 request.loaded(Disk.load(&path, &from_dir, &cwd).expect("the page compiles"))
             }
             whp::Step::Wait(whp::Wait::Sleep(_)) => {}
             whp::Step::Wait(whp::Wait::Later(_)) => panic!("no plugin is compiled in"),
+            whp::Step::Wait(whp::Wait::Append { .. }) => panic!("no page logs to a file"),
         }
     }
 }

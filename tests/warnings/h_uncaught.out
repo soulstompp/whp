@@ -1,0 +1,7 @@
+
+Fatal error: Uncaught Exception: from h: Undefined variable $u in @@WHP_CORPUS@@/h_uncaught.php:3
+Stack trace:
+#0 @@WHP_CORPUS@@/h_uncaught.php(5): h(2, 'Undefined varia...', '@@WHP_CORPUS:15@@...', 5)
+#1 @@WHP_CORPUS@@/h_uncaught.php(6): f()
+#2 {main}
+  thrown in @@WHP_CORPUS@@/h_uncaught.php on line 3

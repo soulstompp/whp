@@ -73,6 +73,8 @@ pub enum Kind {
     PrivateSet,
     ProtectedSet,
     PublicSet,
+    /// `yield from`, one token with the blanks and comments between its words.
+    YieldFrom,
 }
 
 macro_rules! names {
@@ -284,6 +286,7 @@ impl fmt::Display for NameOf {
             Kind::PrivateSet => "T_PRIVATE_SET",
             Kind::ProtectedSet => "T_PROTECTED_SET",
             Kind::PublicSet => "T_PUBLIC_SET",
+            Kind::YieldFrom => "T_YIELD_FROM",
             Kind::AmpVar => "T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG",
             Kind::AmpNotVar => "T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG",
             Kind::Char(c) => return write!(f, "{}", c as char),
@@ -376,14 +379,20 @@ fn names_enum(s: &[u8]) -> bool {
     rest.first().is_some_and(|&b| ident_start(b)) && !starts(b"extends") && !starts(b"implements")
 }
 
-/// Lexes a whole page.
+/// Lexes a whole page, as PHP does with no setting given.
 pub fn lex(src: &[u8]) -> Result<Vec<Token>, LexError> {
+    lex_with(src, true)
+}
+
+/// Lexes a whole page, `<?` alone opening code where `short_open_tag` says so.
+pub fn lex_with(src: &[u8], short_open_tag: bool) -> Result<Vec<Token>, LexError> {
     let mut lx = Lexer {
         src,
         pos: 0,
         line: 1,
         out: Vec::new(),
         modes: vec![Mode::Html],
+        short_open_tag,
     };
     lx.run()?;
     Ok(lx.out)
@@ -395,6 +404,30 @@ struct Lexer<'s> {
     line: u32,
     out: Vec<Token>,
     modes: Vec<Mode>,
+    /// Whether `<?` alone opens code, as `short_open_tag` says.
+    short_open_tag: bool,
+}
+
+/// The length of the tag opening code at the start of `rest`, where one does: `<?php` and the
+/// whitespace after it, or the end of the page; `<?=`; `<?` alone where `short` says so.
+fn open_tag(rest: &[u8], short: bool) -> Option<(Kind, usize)> {
+    if !rest.starts_with(b"<?") {
+        return None;
+    }
+    if starts_with_ci(rest, b"<?php") && (rest.len() == 5 || is_ws(rest[5])) {
+        let len = if rest.len() == 5 {
+            5
+        } else if rest[5] == b'\r' && rest.get(6) == Some(&b'\n') {
+            7
+        } else {
+            6
+        };
+        return Some((Kind::OpenTag, len));
+    }
+    if rest.starts_with(b"<?=") {
+        return Some((Kind::OpenTagWithEcho, 3));
+    }
+    short.then_some((Kind::OpenTag, 2))
 }
 
 impl<'s> Lexer<'s> {
@@ -453,29 +486,16 @@ impl<'s> Lexer<'s> {
     /// HTML up to the next open tag, then the tag.
     fn html(&mut self) {
         let rest = self.rest();
-        let at = rest
-            .windows(2)
-            .position(|w| w == b"<?")
+        let short = self.short_open_tag;
+        let at = (0..rest.len())
+            .find(|&i| open_tag(&rest[i..], short).is_some())
             .unwrap_or(rest.len());
         if at > 0 {
             self.emit(Kind::InlineHtml, at);
             return;
         }
-        let rest = self.rest();
-        if starts_with_ci(rest, b"<?php") && (rest.len() == 5 || is_ws(rest[5])) {
-            let len = if rest.len() == 5 {
-                5
-            } else if rest[5] == b'\r' && rest.get(6) == Some(&b'\n') {
-                7
-            } else {
-                6
-            };
-            self.emit(Kind::OpenTag, len);
-        } else if rest.starts_with(b"<?=") {
-            self.emit(Kind::OpenTagWithEcho, 3);
-        } else {
-            self.emit(Kind::OpenTag, 2);
-        }
+        let (kind, len) = open_tag(rest, short).expect("an open tag");
+        self.emit(kind, len);
         self.set_mode(Mode::Code);
     }
 
@@ -599,6 +619,10 @@ impl<'s> Lexer<'s> {
                 Kind::Keyword(Kw::Private) if set => (Kind::PrivateSet, n + 5),
                 Kind::Keyword(Kw::Protected) if set => (Kind::ProtectedSet, n + 5),
                 Kind::Keyword(Kw::Public) if set => (Kind::PublicSet, n + 5),
+                Kind::Keyword(Kw::Yield) => match yield_from(&rest[n..]) {
+                    Some(m) => (Kind::YieldFrom, n + m),
+                    None => (kind, n),
+                },
                 k => (k, n),
             };
             self.emit(kind, n);
@@ -1015,6 +1039,33 @@ fn cast(s: &[u8]) -> Option<(usize, Cast)> {
     i += n;
     i += blanks(&s[i..]);
     (s.get(i) == Some(&b')')).then_some((i + 1, *c))
+}
+
+/// After `yield`, the length of the blanks and comments then the word `from` that make one
+/// `yield from` token with it, where they follow.
+fn yield_from(s: &[u8]) -> Option<usize> {
+    let mut i = 0;
+    loop {
+        let rest = &s[i..];
+        let skip = if rest.first().is_some_and(|&b| is_ws(b)) {
+            rest.iter().take_while(|&&b| is_ws(b)).count()
+        } else if rest.starts_with(b"/*") {
+            2 + rest[2..].windows(2).position(|w| w == b"*/")? + 2
+        } else if rest.starts_with(b"//") || (rest.starts_with(b"#") && !rest.starts_with(b"#[")) {
+            rest.iter().take_while(|&&b| b != b'\n').count()
+        } else {
+            break;
+        };
+        i += skip;
+    }
+    if i == 0 || !starts_with_ci(&s[i..], b"from") {
+        return None;
+    }
+    let end = i + 4;
+    match s.get(end) {
+        Some(&b) if ident_byte(b) => None,
+        _ => Some(end),
+    }
 }
 
 /// A word in code: a keyword, a magic constant, or a name.

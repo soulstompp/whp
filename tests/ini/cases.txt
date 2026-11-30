@@ -1,0 +1,2137 @@
+# The census's cases, each run on the oracle with show.php and by whp's reader and order on the
+# same files (settings.nu census; whp/src/ini/census.rs). A case: `case <name>`, then `way run`
+# (the default) or `way serve`, an `env NAME=value` and an `arg <one argument>` a line, `refuse
+# <words>` where whp must refuse what PHP takes otherwise, then `end`. In env and arg values `\n`,
+# `\t` and `\\` are a newline, a tab and a backslash. Every case runs from /w, this directory,
+# with HOME=/home/x E=env EE=env2 EMPTY= and PHP_INI_SCAN_DIR= unless it sets it.
+
+case syntax_c1
+arg -n
+arg -c
+arg files/syntax/c1.ini
+end
+case syntax_c2
+arg -n
+arg -c
+arg files/syntax/c2.ini
+end
+case syntax_c3
+arg -n
+arg -c
+arg files/syntax/c3.ini
+end
+case syntax_c4
+arg -n
+arg -c
+arg files/syntax/c4.ini
+end
+case syntax_crash1
+arg -n
+arg -c
+arg files/syntax/crash1.ini
+refuse appended to after
+end
+case syntax_crash2
+arg -n
+arg -c
+arg files/syntax/crash2.ini
+end
+case syntax_d10
+arg -n
+arg -c
+arg files/syntax/d10.ini
+end
+case syntax_d11
+arg -n
+arg -c
+arg files/syntax/d11.ini
+end
+case syntax_d12
+arg -n
+arg -c
+arg files/syntax/d12.ini
+end
+case syntax_d13
+arg -n
+arg -c
+arg files/syntax/d13.ini
+end
+case syntax_d14
+arg -n
+arg -c
+arg files/syntax/d14.ini
+end
+case syntax_d15
+arg -n
+arg -c
+arg files/syntax/d15.ini
+end
+case syntax_d16
+arg -n
+arg -c
+arg files/syntax/d16.ini
+end
+case syntax_d17
+arg -n
+arg -c
+arg files/syntax/d17.ini
+end
+case syntax_d18
+arg -n
+arg -c
+arg files/syntax/d18.ini
+end
+case syntax_d19
+arg -n
+arg -c
+arg files/syntax/d19.ini
+end
+case syntax_d1
+arg -n
+arg -c
+arg files/syntax/d1.ini
+end
+case syntax_d20
+arg -n
+arg -c
+arg files/syntax/d20.ini
+end
+case syntax_d21
+arg -n
+arg -c
+arg files/syntax/d21.ini
+end
+case syntax_d22
+arg -n
+arg -c
+arg files/syntax/d22.ini
+end
+case syntax_d23
+arg -n
+arg -c
+arg files/syntax/d23.ini
+end
+case syntax_d24
+arg -n
+arg -c
+arg files/syntax/d24.ini
+end
+case syntax_d25
+arg -n
+arg -c
+arg files/syntax/d25.ini
+end
+case syntax_d26
+arg -n
+arg -c
+arg files/syntax/d26.ini
+end
+case syntax_d27
+arg -n
+arg -c
+arg files/syntax/d27.ini
+end
+case syntax_d28
+arg -n
+arg -c
+arg files/syntax/d28.ini
+end
+case syntax_d29
+arg -n
+arg -c
+arg files/syntax/d29.ini
+end
+case syntax_d2
+arg -n
+arg -c
+arg files/syntax/d2.ini
+end
+case syntax_d30
+arg -n
+arg -c
+arg files/syntax/d30.ini
+end
+case syntax_d31
+arg -n
+arg -c
+arg files/syntax/d31.ini
+end
+case syntax_d32
+arg -n
+arg -c
+arg files/syntax/d32.ini
+end
+case syntax_d33
+arg -n
+arg -c
+arg files/syntax/d33.ini
+end
+case syntax_d34
+arg -n
+arg -c
+arg files/syntax/d34.ini
+end
+case syntax_d35
+arg -n
+arg -c
+arg files/syntax/d35.ini
+end
+case syntax_d36
+arg -n
+arg -c
+arg files/syntax/d36.ini
+end
+case syntax_d37
+arg -n
+arg -c
+arg files/syntax/d37.ini
+end
+case syntax_d38
+arg -n
+arg -c
+arg files/syntax/d38.ini
+end
+case syntax_d39
+arg -n
+arg -c
+arg files/syntax/d39.ini
+end
+case syntax_d3
+arg -n
+arg -c
+arg files/syntax/d3.ini
+end
+case syntax_d40
+arg -n
+arg -c
+arg files/syntax/d40.ini
+end
+case syntax_d41
+arg -n
+arg -c
+arg files/syntax/d41.ini
+end
+case syntax_d42
+arg -n
+arg -c
+arg files/syntax/d42.ini
+end
+case syntax_d43
+arg -n
+arg -c
+arg files/syntax/d43.ini
+end
+case syntax_d44
+arg -n
+arg -c
+arg files/syntax/d44.ini
+end
+case syntax_d4
+arg -n
+arg -c
+arg files/syntax/d4.ini
+end
+case syntax_d5
+arg -n
+arg -c
+arg files/syntax/d5.ini
+end
+case syntax_d6
+arg -n
+arg -c
+arg files/syntax/d6.ini
+end
+case syntax_d7
+arg -n
+arg -c
+arg files/syntax/d7.ini
+end
+case syntax_d8
+arg -n
+arg -c
+arg files/syntax/d8.ini
+end
+case syntax_d9
+arg -n
+arg -c
+arg files/syntax/d9.ini
+end
+case syntax_e1
+arg -n
+arg -c
+arg files/syntax/e1.ini
+end
+case syntax_e2
+arg -n
+arg -c
+arg files/syntax/e2.ini
+end
+case syntax_e3
+arg -n
+arg -c
+arg files/syntax/e3.ini
+end
+case syntax_e4
+arg -n
+arg -c
+arg files/syntax/e4.ini
+end
+case syntax_e5
+arg -n
+arg -c
+arg files/syntax/e5.ini
+end
+case syntax_e6
+arg -n
+arg -c
+arg files/syntax/e6.ini
+end
+case syntax_e7
+arg -n
+arg -c
+arg files/syntax/e7.ini
+end
+case syntax_k11
+arg -n
+arg -c
+arg files/syntax/k11.ini
+end
+case syntax_k12
+arg -n
+arg -c
+arg files/syntax/k12.ini
+end
+case syntax_k13
+arg -n
+arg -c
+arg files/syntax/k13.ini
+end
+case syntax_k16
+arg -n
+arg -c
+arg files/syntax/k16.ini
+end
+case syntax_k17
+arg -n
+arg -c
+arg files/syntax/k17.ini
+end
+case syntax_k18
+arg -n
+arg -c
+arg files/syntax/k18.ini
+end
+case syntax_k19
+arg -n
+arg -c
+arg files/syntax/k19.ini
+end
+case syntax_k21
+arg -n
+arg -c
+arg files/syntax/k21.ini
+end
+case syntax_k22
+arg -n
+arg -c
+arg files/syntax/k22.ini
+end
+case syntax_k23
+arg -n
+arg -c
+arg files/syntax/k23.ini
+end
+case syntax_k24
+arg -n
+arg -c
+arg files/syntax/k24.ini
+end
+case syntax_k25
+arg -n
+arg -c
+arg files/syntax/k25.ini
+end
+case syntax_k28
+arg -n
+arg -c
+arg files/syntax/k28.ini
+end
+case syntax_k35
+arg -n
+arg -c
+arg files/syntax/k35.ini
+end
+case syntax_k36
+arg -n
+arg -c
+arg files/syntax/k36.ini
+end
+case syntax_k38
+arg -n
+arg -c
+arg files/syntax/k38.ini
+end
+case syntax_k39
+arg -n
+arg -c
+arg files/syntax/k39.ini
+end
+case syntax_k40
+arg -n
+arg -c
+arg files/syntax/k40.ini
+end
+case syntax_k45
+arg -n
+arg -c
+arg files/syntax/k45.ini
+end
+case syntax_k46
+arg -n
+arg -c
+arg files/syntax/k46.ini
+end
+case syntax_k47
+arg -n
+arg -c
+arg files/syntax/k47.ini
+end
+case syntax_k48
+arg -n
+arg -c
+arg files/syntax/k48.ini
+end
+case syntax_k49
+arg -n
+arg -c
+arg files/syntax/k49.ini
+end
+case syntax_k50
+arg -n
+arg -c
+arg files/syntax/k50.ini
+end
+case syntax_k51
+arg -n
+arg -c
+arg files/syntax/k51.ini
+end
+case syntax_k52
+arg -n
+arg -c
+arg files/syntax/k52.ini
+end
+case syntax_k57
+arg -n
+arg -c
+arg files/syntax/k57.ini
+end
+case syntax_k8
+arg -n
+arg -c
+arg files/syntax/k8.ini
+end
+case syntax_l10
+arg -n
+arg -c
+arg files/syntax/l10.ini
+end
+case syntax_l11
+arg -n
+arg -c
+arg files/syntax/l11.ini
+end
+case syntax_l12
+arg -n
+arg -c
+arg files/syntax/l12.ini
+end
+case syntax_l13
+arg -n
+arg -c
+arg files/syntax/l13.ini
+end
+case syntax_l14
+arg -n
+arg -c
+arg files/syntax/l14.ini
+end
+case syntax_l15
+arg -n
+arg -c
+arg files/syntax/l15.ini
+end
+case syntax_l16
+arg -n
+arg -c
+arg files/syntax/l16.ini
+end
+case syntax_l17
+arg -n
+arg -c
+arg files/syntax/l17.ini
+end
+case syntax_l18
+arg -n
+arg -c
+arg files/syntax/l18.ini
+end
+case syntax_l1
+arg -n
+arg -c
+arg files/syntax/l1.ini
+end
+case syntax_l2
+arg -n
+arg -c
+arg files/syntax/l2.ini
+end
+case syntax_l3
+arg -n
+arg -c
+arg files/syntax/l3.ini
+end
+case syntax_l4
+arg -n
+arg -c
+arg files/syntax/l4.ini
+end
+case syntax_l5
+arg -n
+arg -c
+arg files/syntax/l5.ini
+end
+case syntax_l6
+arg -n
+arg -c
+arg files/syntax/l6.ini
+end
+case syntax_l7
+arg -n
+arg -c
+arg files/syntax/l7.ini
+end
+case syntax_l8
+arg -n
+arg -c
+arg files/syntax/l8.ini
+end
+case syntax_l9
+arg -n
+arg -c
+arg files/syntax/l9.ini
+end
+case syntax_n10
+arg -n
+arg -c
+arg files/syntax/n10.ini
+end
+case syntax_n11
+arg -n
+arg -c
+arg files/syntax/n11.ini
+end
+case syntax_n12
+arg -n
+arg -c
+arg files/syntax/n12.ini
+end
+case syntax_n1
+arg -n
+arg -c
+arg files/syntax/n1.ini
+end
+case syntax_n2
+arg -n
+arg -c
+arg files/syntax/n2.ini
+end
+case syntax_n3
+arg -n
+arg -c
+arg files/syntax/n3.ini
+end
+case syntax_n4
+arg -n
+arg -c
+arg files/syntax/n4.ini
+end
+case syntax_n5
+arg -n
+arg -c
+arg files/syntax/n5.ini
+end
+case syntax_n6
+arg -n
+arg -c
+arg files/syntax/n6.ini
+end
+case syntax_n7
+arg -n
+arg -c
+arg files/syntax/n7.ini
+end
+case syntax_n8
+arg -n
+arg -c
+arg files/syntax/n8.ini
+end
+case syntax_n9
+arg -n
+arg -c
+arg files/syntax/n9.ini
+end
+case syntax_o10
+arg -n
+arg -c
+arg files/syntax/o10.ini
+end
+case syntax_o11
+arg -n
+arg -c
+arg files/syntax/o11.ini
+end
+case syntax_o12
+arg -n
+arg -c
+arg files/syntax/o12.ini
+end
+case syntax_o13
+arg -n
+arg -c
+arg files/syntax/o13.ini
+end
+case syntax_o14
+arg -n
+arg -c
+arg files/syntax/o14.ini
+end
+case syntax_o15
+arg -n
+arg -c
+arg files/syntax/o15.ini
+end
+case syntax_o16
+arg -n
+arg -c
+arg files/syntax/o16.ini
+end
+case syntax_o17
+arg -n
+arg -c
+arg files/syntax/o17.ini
+end
+case syntax_o18
+arg -n
+arg -c
+arg files/syntax/o18.ini
+end
+case syntax_o19
+arg -n
+arg -c
+arg files/syntax/o19.ini
+end
+case syntax_o1
+arg -n
+arg -c
+arg files/syntax/o1.ini
+end
+case syntax_o20
+arg -n
+arg -c
+arg files/syntax/o20.ini
+end
+case syntax_o21
+arg -n
+arg -c
+arg files/syntax/o21.ini
+end
+case syntax_o22
+arg -n
+arg -c
+arg files/syntax/o22.ini
+refuse appended to after
+end
+case syntax_o23
+arg -n
+arg -c
+arg files/syntax/o23.ini
+end
+case syntax_o2
+arg -n
+arg -c
+arg files/syntax/o2.ini
+end
+case syntax_o3
+arg -n
+arg -c
+arg files/syntax/o3.ini
+end
+case syntax_o4
+arg -n
+arg -c
+arg files/syntax/o4.ini
+end
+case syntax_o5
+arg -n
+arg -c
+arg files/syntax/o5.ini
+end
+case syntax_o6
+arg -n
+arg -c
+arg files/syntax/o6.ini
+end
+case syntax_o7
+arg -n
+arg -c
+arg files/syntax/o7.ini
+end
+case syntax_o8
+arg -n
+arg -c
+arg files/syntax/o8.ini
+end
+case syntax_o9
+arg -n
+arg -c
+arg files/syntax/o9.ini
+end
+case syntax_q1
+arg -n
+arg -c
+arg files/syntax/q1.ini
+end
+case syntax_q2
+arg -n
+arg -c
+arg files/syntax/q2.ini
+end
+case syntax_q3
+arg -n
+arg -c
+arg files/syntax/q3.ini
+end
+case syntax_q4
+arg -n
+arg -c
+arg files/syntax/q4.ini
+end
+case syntax_q5
+arg -n
+arg -c
+arg files/syntax/q5.ini
+end
+case syntax_q6
+arg -n
+arg -c
+arg files/syntax/q6.ini
+end
+case syntax_q7
+arg -n
+arg -c
+arg files/syntax/q7.ini
+end
+case syntax_r10
+arg -n
+arg -c
+arg files/syntax/r10.ini
+end
+case syntax_r11
+arg -n
+arg -c
+arg files/syntax/r11.ini
+end
+case syntax_r12
+arg -n
+arg -c
+arg files/syntax/r12.ini
+end
+case syntax_r13
+arg -n
+arg -c
+arg files/syntax/r13.ini
+end
+case syntax_r14
+arg -n
+arg -c
+arg files/syntax/r14.ini
+end
+case syntax_r15
+arg -n
+arg -c
+arg files/syntax/r15.ini
+end
+case syntax_r1
+arg -n
+arg -c
+arg files/syntax/r1.ini
+end
+case syntax_r2
+arg -n
+arg -c
+arg files/syntax/r2.ini
+end
+case syntax_r3
+arg -n
+arg -c
+arg files/syntax/r3.ini
+end
+case syntax_r4
+arg -n
+arg -c
+arg files/syntax/r4.ini
+end
+case syntax_r5
+arg -n
+arg -c
+arg files/syntax/r5.ini
+end
+case syntax_r6
+arg -n
+arg -c
+arg files/syntax/r6.ini
+end
+case syntax_r7
+arg -n
+arg -c
+arg files/syntax/r7.ini
+end
+case syntax_r8
+arg -n
+arg -c
+arg files/syntax/r8.ini
+refuse naming an array
+end
+case syntax_r9
+arg -n
+arg -c
+arg files/syntax/r9.ini
+end
+case syntax_s10
+arg -n
+arg -c
+arg files/syntax/s10.ini
+end
+case syntax_s11
+arg -n
+arg -c
+arg files/syntax/s11.ini
+end
+case syntax_s12
+arg -n
+arg -c
+arg files/syntax/s12.ini
+end
+case syntax_s13
+arg -n
+arg -c
+arg files/syntax/s13.ini
+end
+case syntax_s1a
+arg -n
+arg -c
+arg files/syntax/s1a.ini
+end
+case syntax_s1b
+arg -n
+arg -c
+arg files/syntax/s1b.ini
+end
+case syntax_s1c
+arg -n
+arg -c
+arg files/syntax/s1c.ini
+end
+case syntax_s1d
+arg -n
+arg -c
+arg files/syntax/s1d.ini
+end
+case syntax_s1e
+arg -n
+arg -c
+arg files/syntax/s1e.ini
+end
+case syntax_s1f
+arg -n
+arg -c
+arg files/syntax/s1f.ini
+end
+case syntax_s1g
+arg -n
+arg -c
+arg files/syntax/s1g.ini
+end
+case syntax_s1h
+arg -n
+arg -c
+arg files/syntax/s1h.ini
+end
+case syntax_s1i
+arg -n
+arg -c
+arg files/syntax/s1i.ini
+end
+case syntax_s1
+arg -n
+arg -c
+arg files/syntax/s1.ini
+end
+case syntax_s1j
+arg -n
+arg -c
+arg files/syntax/s1j.ini
+end
+case syntax_s1k
+arg -n
+arg -c
+arg files/syntax/s1k.ini
+end
+case syntax_s1l
+arg -n
+arg -c
+arg files/syntax/s1l.ini
+end
+case syntax_s1m
+arg -n
+arg -c
+arg files/syntax/s1m.ini
+end
+case syntax_s1n
+arg -n
+arg -c
+arg files/syntax/s1n.ini
+end
+case syntax_s1o
+arg -n
+arg -c
+arg files/syntax/s1o.ini
+end
+case syntax_s1p
+arg -n
+arg -c
+arg files/syntax/s1p.ini
+end
+case syntax_s1q
+arg -n
+arg -c
+arg files/syntax/s1q.ini
+end
+case syntax_s2
+arg -n
+arg -c
+arg files/syntax/s2.ini
+end
+case syntax_s3
+arg -n
+arg -c
+arg files/syntax/s3.ini
+end
+case syntax_s4
+arg -n
+arg -c
+arg files/syntax/s4.ini
+end
+case syntax_s5
+arg -n
+arg -c
+arg files/syntax/s5.ini
+end
+case syntax_s6
+arg -n
+arg -c
+arg files/syntax/s6.ini
+end
+case syntax_s7
+arg -n
+arg -c
+arg files/syntax/s7.ini
+end
+case syntax_s8
+arg -n
+arg -c
+arg files/syntax/s8.ini
+end
+case syntax_s9
+arg -n
+arg -c
+arg files/syntax/s9.ini
+end
+case syntax_t10
+arg -n
+arg -c
+arg files/syntax/t10.ini
+end
+case syntax_t11
+arg -n
+arg -c
+arg files/syntax/t11.ini
+end
+case syntax_t12
+arg -n
+arg -c
+arg files/syntax/t12.ini
+end
+case syntax_t13
+arg -n
+arg -c
+arg files/syntax/t13.ini
+refuse the constant
+end
+case syntax_t14
+arg -n
+arg -c
+arg files/syntax/t14.ini
+refuse given an array
+end
+case syntax_t15
+arg -n
+arg -c
+arg files/syntax/t15.ini
+refuse naming an array
+end
+case syntax_t16
+arg -n
+arg -c
+arg files/syntax/t16.ini
+end
+case syntax_t17
+arg -n
+arg -c
+arg files/syntax/t17.ini
+end
+case syntax_t18
+arg -n
+arg -c
+arg files/syntax/t18.ini
+end
+case syntax_t19
+arg -n
+arg -c
+arg files/syntax/t19.ini
+end
+case syntax_t1
+arg -n
+arg -c
+arg files/syntax/t1.ini
+end
+case syntax_t20
+arg -n
+arg -c
+arg files/syntax/t20.ini
+refuse the constant
+end
+case syntax_t21
+arg -n
+arg -c
+arg files/syntax/t21.ini
+refuse the constant
+end
+case syntax_t22
+arg -n
+arg -c
+arg files/syntax/t22.ini
+end
+case syntax_t23
+arg -n
+arg -c
+arg files/syntax/t23.ini
+end
+case syntax_t24
+arg -n
+arg -c
+arg files/syntax/t24.ini
+end
+case syntax_t25
+arg -n
+arg -c
+arg files/syntax/t25.ini
+end
+case syntax_t2
+arg -n
+arg -c
+arg files/syntax/t2.ini
+end
+case syntax_t3
+arg -n
+arg -c
+arg files/syntax/t3.ini
+end
+case syntax_t4
+arg -n
+arg -c
+arg files/syntax/t4.ini
+end
+case syntax_t5
+arg -n
+arg -c
+arg files/syntax/t5.ini
+end
+case syntax_t6
+arg -n
+arg -c
+arg files/syntax/t6.ini
+end
+case syntax_t7
+arg -n
+arg -c
+arg files/syntax/t7.ini
+end
+case syntax_t8
+arg -n
+arg -c
+arg files/syntax/t8.ini
+end
+case syntax_t9
+arg -n
+arg -c
+arg files/syntax/t9.ini
+end
+case syntax_u1
+arg -n
+arg -c
+arg files/syntax/u1.ini
+end
+case syntax_u2
+arg -n
+arg -c
+arg files/syntax/u2.ini
+end
+case syntax_u3
+arg -n
+arg -c
+arg files/syntax/u3.ini
+end
+case syntax_v1
+arg -n
+arg -c
+arg files/syntax/v1.ini
+end
+case syntax_v2
+arg -n
+arg -c
+arg files/syntax/v2.ini
+end
+case syntax_v3
+arg -n
+arg -c
+arg files/syntax/v3.ini
+end
+case syntax_v4
+arg -n
+arg -c
+arg files/syntax/v4.ini
+end
+case syntax_v5
+arg -n
+arg -c
+arg files/syntax/v5.ini
+end
+case syntax_v6
+arg -n
+arg -c
+arg files/syntax/v6.ini
+end
+case syntax_v7
+arg -n
+arg -c
+arg files/syntax/v7.ini
+end
+case syntax_v8
+arg -n
+arg -c
+arg files/syntax/v8.ini
+end
+case syntax_v9
+arg -n
+arg -c
+arg files/syntax/v9.ini
+end
+case syntax_w10
+arg -n
+arg -c
+arg files/syntax/w10.ini
+end
+case syntax_w11
+arg -n
+arg -c
+arg files/syntax/w11.ini
+end
+case syntax_w12
+arg -n
+arg -c
+arg files/syntax/w12.ini
+end
+case syntax_w13
+arg -n
+arg -c
+arg files/syntax/w13.ini
+end
+case syntax_w14
+arg -n
+arg -c
+arg files/syntax/w14.ini
+end
+case syntax_w15
+arg -n
+arg -c
+arg files/syntax/w15.ini
+end
+case syntax_w16
+arg -n
+arg -c
+arg files/syntax/w16.ini
+end
+case syntax_w17
+arg -n
+arg -c
+arg files/syntax/w17.ini
+end
+case syntax_w18
+arg -n
+arg -c
+arg files/syntax/w18.ini
+end
+case syntax_w19
+arg -n
+arg -c
+arg files/syntax/w19.ini
+end
+case syntax_w1
+arg -n
+arg -c
+arg files/syntax/w1.ini
+end
+case syntax_w20
+arg -n
+arg -c
+arg files/syntax/w20.ini
+end
+case syntax_w21
+arg -n
+arg -c
+arg files/syntax/w21.ini
+end
+case syntax_w22
+arg -n
+arg -c
+arg files/syntax/w22.ini
+end
+case syntax_w23
+arg -n
+arg -c
+arg files/syntax/w23.ini
+end
+case syntax_w24
+arg -n
+arg -c
+arg files/syntax/w24.ini
+end
+case syntax_w25
+arg -n
+arg -c
+arg files/syntax/w25.ini
+end
+case syntax_w26
+arg -n
+arg -c
+arg files/syntax/w26.ini
+end
+case syntax_w27
+arg -n
+arg -c
+arg files/syntax/w27.ini
+end
+case syntax_w28
+arg -n
+arg -c
+arg files/syntax/w28.ini
+end
+case syntax_w29
+arg -n
+arg -c
+arg files/syntax/w29.ini
+end
+case syntax_w2
+arg -n
+arg -c
+arg files/syntax/w2.ini
+end
+case syntax_w30
+arg -n
+arg -c
+arg files/syntax/w30.ini
+end
+case syntax_w31
+arg -n
+arg -c
+arg files/syntax/w31.ini
+end
+case syntax_w32
+arg -n
+arg -c
+arg files/syntax/w32.ini
+end
+case syntax_w33
+arg -n
+arg -c
+arg files/syntax/w33.ini
+end
+case syntax_w34
+arg -n
+arg -c
+arg files/syntax/w34.ini
+end
+case syntax_w35
+arg -n
+arg -c
+arg files/syntax/w35.ini
+end
+case syntax_w36
+arg -n
+arg -c
+arg files/syntax/w36.ini
+end
+case syntax_w37
+arg -n
+arg -c
+arg files/syntax/w37.ini
+end
+case syntax_w38
+arg -n
+arg -c
+arg files/syntax/w38.ini
+end
+case syntax_w39
+arg -n
+arg -c
+arg files/syntax/w39.ini
+end
+case syntax_w3
+arg -n
+arg -c
+arg files/syntax/w3.ini
+end
+case syntax_w40
+arg -n
+arg -c
+arg files/syntax/w40.ini
+end
+case syntax_w41
+arg -n
+arg -c
+arg files/syntax/w41.ini
+end
+case syntax_w42
+arg -n
+arg -c
+arg files/syntax/w42.ini
+end
+case syntax_w4
+arg -n
+arg -c
+arg files/syntax/w4.ini
+end
+case syntax_w5
+arg -n
+arg -c
+arg files/syntax/w5.ini
+end
+case syntax_w6
+arg -n
+arg -c
+arg files/syntax/w6.ini
+end
+case syntax_w7
+arg -n
+arg -c
+arg files/syntax/w7.ini
+end
+case syntax_w8
+arg -n
+arg -c
+arg files/syntax/w8.ini
+end
+case syntax_w9
+arg -n
+arg -c
+arg files/syntax/w9.ini
+end
+case syntax_x10
+arg -n
+arg -c
+arg files/syntax/x10.ini
+end
+case syntax_x11
+arg -n
+arg -c
+arg files/syntax/x11.ini
+end
+case syntax_x12
+arg -n
+arg -c
+arg files/syntax/x12.ini
+end
+case syntax_x13
+arg -n
+arg -c
+arg files/syntax/x13.ini
+end
+case syntax_x14
+arg -n
+arg -c
+arg files/syntax/x14.ini
+end
+case syntax_x15
+arg -n
+arg -c
+arg files/syntax/x15.ini
+end
+case syntax_x16
+arg -n
+arg -c
+arg files/syntax/x16.ini
+end
+case syntax_x17
+arg -n
+arg -c
+arg files/syntax/x17.ini
+end
+case syntax_x18
+arg -n
+arg -c
+arg files/syntax/x18.ini
+end
+case syntax_x19
+arg -n
+arg -c
+arg files/syntax/x19.ini
+end
+case syntax_x1
+arg -n
+arg -c
+arg files/syntax/x1.ini
+end
+case syntax_x20
+arg -n
+arg -c
+arg files/syntax/x20.ini
+end
+case syntax_x21
+arg -n
+arg -c
+arg files/syntax/x21.ini
+end
+case syntax_x22
+arg -n
+arg -c
+arg files/syntax/x22.ini
+end
+case syntax_x23
+arg -n
+arg -c
+arg files/syntax/x23.ini
+end
+case syntax_x24
+arg -n
+arg -c
+arg files/syntax/x24.ini
+end
+case syntax_x25
+arg -n
+arg -c
+arg files/syntax/x25.ini
+end
+case syntax_x26
+arg -n
+arg -c
+arg files/syntax/x26.ini
+end
+case syntax_x27
+arg -n
+arg -c
+arg files/syntax/x27.ini
+end
+case syntax_x28
+arg -n
+arg -c
+arg files/syntax/x28.ini
+end
+case syntax_x29
+arg -n
+arg -c
+arg files/syntax/x29.ini
+end
+case syntax_x2
+arg -n
+arg -c
+arg files/syntax/x2.ini
+end
+case syntax_x30
+arg -n
+arg -c
+arg files/syntax/x30.ini
+end
+case syntax_x31
+arg -n
+arg -c
+arg files/syntax/x31.ini
+end
+case syntax_x32
+arg -n
+arg -c
+arg files/syntax/x32.ini
+end
+case syntax_x33
+arg -n
+arg -c
+arg files/syntax/x33.ini
+end
+case syntax_x34
+arg -n
+arg -c
+arg files/syntax/x34.ini
+end
+case syntax_x35
+arg -n
+arg -c
+arg files/syntax/x35.ini
+end
+case syntax_x36
+arg -n
+arg -c
+arg files/syntax/x36.ini
+end
+case syntax_x37
+arg -n
+arg -c
+arg files/syntax/x37.ini
+end
+case syntax_x3
+arg -n
+arg -c
+arg files/syntax/x3.ini
+end
+case syntax_x4
+arg -n
+arg -c
+arg files/syntax/x4.ini
+end
+case syntax_x5
+arg -n
+arg -c
+arg files/syntax/x5.ini
+end
+case syntax_x6
+arg -n
+arg -c
+arg files/syntax/x6.ini
+end
+case syntax_x7
+arg -n
+arg -c
+arg files/syntax/x7.ini
+end
+case syntax_x8
+arg -n
+arg -c
+arg files/syntax/x8.ini
+end
+case syntax_x9
+arg -n
+arg -c
+arg files/syntax/x9.ini
+end
+case d12_a
+arg -n
+arg -c
+arg files/d12/a.ini
+end
+case d12_bad1
+arg -n
+arg -c
+arg files/d12/bad1.ini
+end
+case d12_bad2
+arg -n
+arg -c
+arg files/d12/bad2.ini
+end
+case d12_bad3
+arg -n
+arg -c
+arg files/d12/bad3.ini
+end
+case d12_bad4
+arg -n
+arg -c
+arg files/d12/bad4.ini
+end
+case d12_bad5
+arg -n
+arg -c
+arg files/d12/bad5.ini
+end
+case d12_bad6
+arg -n
+arg -c
+arg files/d12/bad6.ini
+end
+case d12_bad7
+arg -n
+arg -c
+arg files/d12/bad7.ini
+end
+case d12_bad8
+arg -n
+arg -c
+arg files/d12/bad8.ini
+end
+case d12_sec
+arg -n
+arg -c
+arg files/d12/sec.ini
+end
+case d12_sec2
+arg -n
+arg -c
+arg files/d12/sec2.ini
+end
+case d12_syn
+arg -n
+arg -c
+arg files/d12/syn.ini
+refuse the constant
+end
+case d12_badval
+arg -n
+arg -c
+arg files/d12/badval.ini
+refuse which PHP warns about
+end
+case d12_ext
+arg -n
+arg -c
+arg files/d12/ext.ini
+refuse loads nothing at run time
+end
+case d12_cliforce
+arg -n
+arg -c
+arg files/d12/cliforce.ini
+end
+case d_values
+arg -n
+arg -d
+arg k0=(1
+arg -d
+arg k1=)1
+arg -d
+arg k2=|1
+arg -d
+arg k3=1|2
+arg -d
+arg k4=~1
+arg -d
+arg k5=!1
+arg -d
+arg k6=&
+arg -d
+arg k7= 3
+arg -d
+arg k8=3 
+arg -d
+arg k9=a b
+arg -d
+arg k10=$x
+arg -d
+arg k11=${E}
+arg -d
+arg k12=x${E}
+arg -d
+arg k13={x}
+arg -d
+arg k14=[x]
+arg -d
+arg k15=x]
+arg -d
+arg k16='x'
+arg -d
+arg k18="x"
+arg -d
+arg k19=x"y"
+arg -d
+arg k20=#x
+arg -d
+arg k21=1,2
+arg -d
+arg k22=a.b
+arg -d
+arg k23=a/b
+arg -d
+arg k24=é
+arg -d
+arg k25=a\\\\b
+arg -d
+arg k26=a\\b
+arg -d
+arg k27=-1
+arg -d
+arg k28=+1
+arg -d
+arg k29=a-b
+arg -d
+arg k30=a_b
+arg -d
+arg k31=a:b
+arg -d
+arg k32=a@b
+arg -d
+arg k33=a*b
+arg -d
+arg k34=a?b
+arg -d
+arg k35=a<b
+arg -d
+arg k36=a%b
+arg -d
+arg k37=on
+arg -d
+arg k38= on
+arg -d
+arg k39=x ${E}
+arg -d
+arg k40=(1)
+arg -d
+arg k41=E_ALL|1
+arg -d
+arg k42=E_ALL | 1
+arg -d
+arg k43=1.5
+arg -d
+arg k44=-\\\\
+arg -d
+arg k45=$\\\\
+arg -d
+arg k46=#\\\\
+arg -d
+arg k47=.\\\\
+arg -d
+arg k48=_\\\\
+arg -d
+arg k49=\\\\
+arg -d
+arg k50=;\\\\
+arg -d
+arg k51='\\\\'
+arg -d
+arg k52=(a\\"b
+arg -d
+arg k53=(${E}
+arg -d
+arg k54=x;y
+end
+case d_misc
+arg -n
+arg -d
+arg k0[]=1
+arg -d
+arg k0[]=2
+arg -d
+arg k0[x]=3
+arg -d
+arg a b=1
+arg -d
+arg k1=E_ALL
+arg -d
+arg k2
+arg -d
+arg k3=
+arg -d
+arg k4= 
+arg -d
+arg  k5 = 5 
+end
+case d_refs
+arg -n
+arg -d
+arg k0=${k1}
+arg -d
+arg k1=2
+arg -d
+arg k2=${k1}
+end
+case d_file_ref
+arg -n
+arg -c
+arg files/d12/a.ini
+arg -d
+arg k0=${user.a}
+end
+case d_newline
+arg -n
+arg -d
+arg k0=1\nk1=2
+end
+case d_bool
+arg -n
+arg -d
+arg display_errors=off
+arg -d
+arg html_errors=1
+arg -d
+arg short_open_tag=yes
+arg -d
+arg error_reporting=E_ALL & ~E_DEPRECATED
+arg -d
+arg x.s="a b"
+arg -d
+arg x.t
+end
+case d_bad_5725c0
+arg -n
+arg -d
+arg precision=5"
+arg -d
+arg k9=9
+refuse which PHP reads as malformed
+end
+case d_bad_ce55a9
+arg -n
+arg -d
+arg k0=1(
+arg -d
+arg k9=9
+refuse which PHP reads as malformed
+end
+case d_bad_357e39
+arg -n
+arg -d
+arg k0=a(b
+arg -d
+arg k9=9
+refuse which PHP reads as malformed
+end
+case d_bad_412e58
+arg -n
+arg -d
+arg k0=a!b
+arg -d
+arg k9=9
+refuse which PHP reads as malformed
+end
+case d_bad_55f2a1
+arg -n
+arg -d
+arg k0=a=b
+arg -d
+arg k9=9
+refuse which PHP reads as malformed
+end
+case d_bad_ff90d3
+arg -n
+arg -d
+arg k0=on x
+arg -d
+arg k9=9
+refuse which PHP reads as malformed
+end
+case d_bad_12cf82
+arg -n
+arg -d
+arg [PATH=/w]
+arg -d
+arg k9=9
+refuse which PHP reads as malformed
+end
+case d_bad_708aed
+arg -n
+arg -d
+arg =1
+arg -d
+arg k9=9
+refuse which PHP reads as malformed
+end
+case d_bad_d41d8c
+arg -n
+arg -d
+arg 
+arg -d
+arg k9=9
+refuse which PHP reads as malformed
+end
+case d_bad_88ba13
+arg -n
+arg -d
+arg k0="x
+arg -d
+arg k9=9
+refuse which PHP reads as malformed
+end
+case d_bad_419654
+arg -n
+arg -d
+arg k0="\\\\
+arg -d
+arg k9=9
+refuse which PHP reads as malformed
+end
+case cli_none
+arg -n
+end
+case cli_ini
+arg -n
+arg -c
+arg files/d12/cliforce.ini
+end
+case cli_d
+arg -n
+arg -d
+arg display_errors=0
+arg -d
+arg html_errors=1
+arg -d
+arg implicit_flush=0
+arg -d
+arg max_execution_time=30
+arg -d
+arg register_argc_argv=0
+arg -d
+arg output_buffering=4096
+arg -d
+arg max_input_time=60
+end
+case p_none
+end
+case p_c
+arg -c
+arg files/d12/a.ini
+end
+case p_c_d
+arg -c
+arg files/d12/a.ini
+arg -d
+arg precision=11
+end
+case p_d_c
+arg -d
+arg precision=11
+arg -c
+arg files/d12/a.ini
+end
+case p_d_twice
+arg -d
+arg precision=11
+arg -d
+arg precision=12
+end
+case p_d_user
+arg -d
+arg user.x=1
+arg -d
+arg foo
+end
+case p_n
+arg -n
+end
+case p_n_d
+arg -n
+arg -d
+arg precision=11
+end
+case p_n_c
+arg -n
+arg -c
+arg files/d12/a.ini
+end
+case p_c_n
+arg -c
+arg files/d12/a.ini
+arg -n
+end
+case p_scan
+env PHP_INI_SCAN_DIR=/w/files/d12/scan1
+end
+case p_scan_c
+env PHP_INI_SCAN_DIR=/w/files/d12/scan1
+arg -c
+arg files/d12/a.ini
+end
+case p_scan_multi
+env PHP_INI_SCAN_DIR=/w/files/d12/scan1:/w/files/d12/scan2
+end
+case p_n_scan
+env PHP_INI_SCAN_DIR=/w/files/d12/scan1
+arg -n
+end
+case p_scan_d
+env PHP_INI_SCAN_DIR=/w/files/d12/scan1
+arg -d
+arg precision=11
+end
+case p_cdir
+arg -c
+arg files/d12/dir
+end
+case p_cdir2
+arg -c
+arg files/d12/dir2
+end
+case p_cdir3
+arg -c
+arg files/d12/dir3
+end
+case p_phprc
+env PHPRC=/w/files/d12/a.ini
+end
+case p_phprc_c
+env PHPRC=/w/files/d12/a.ini
+arg -c
+arg files/d12/dir2
+end
+case p_phprc_n
+env PHPRC=/w/files/d12/a.ini
+arg -n
+end
+case p_phprc_dir
+env PHPRC=/w/files/order/d3
+end
+case p_phprc_rel
+env PHPRC=files/order/d2
+end
+case p_phprc_empty
+env PHPRC=
+end
+case p_c_missing
+arg -c
+arg files/nope.ini
+end
+case p_c_dots
+arg -c
+arg files/order/../order/d2/php.ini
+end
+case p_c_dir_dots
+arg -c
+arg ./files/order/../order/d2
+end
+case p_c_slash
+arg -c
+arg files/order/d2/
+end
+case p_c_no_ini
+arg -c
+arg files/order/sc
+end
+case p_scan_sort
+env PHP_INI_SCAN_DIR=/w/files/order/sc
+end
+case p_scan_slash
+env PHP_INI_SCAN_DIR=/w/files/order/sc/
+end
+case p_scan_slashes
+env PHP_INI_SCAN_DIR=/w/files/order/sc//
+end
+case p_scan_rel
+env PHP_INI_SCAN_DIR=files/order/d1
+end
+case p_scan_apart
+env PHP_INI_SCAN_DIR=/w/files/order/d1
+arg -c
+arg files/order/d2
+end
+case p_scan_errors
+env PHP_INI_SCAN_DIR=/w/files/order/mix
+end
+case p_scan_bad
+env PHP_INI_SCAN_DIR=files/order/bad
+end
+case p_scan_dots
+env PHP_INI_SCAN_DIR=/w/files/order/../order/mix
+end
+case p_scan_twice
+env PHP_INI_SCAN_DIR=/w/files/order/d2
+arg -c
+arg files/order/d2
+end
+case p_scan_missing
+env PHP_INI_SCAN_DIR=/w/nope
+end
+case p_bad_php_ini
+arg -n
+arg -c
+arg files/order/bad
+end
+case p_refs
+arg -n
+arg -c
+arg files/order/refs.ini
+arg -d
+arg k4=${html_errors}
+arg -d
+arg k5=${display_errors}
+arg -d
+arg k6=${max_input_time}
+end
+case s_none
+way serve
+arg -n
+end
+case s_cdir
+way serve
+arg -c
+arg files/d12/dir
+end
+case s_cdir3
+way serve
+arg -c
+arg files/d12/dir3
+end
+case s_force
+way serve
+arg -n
+arg -c
+arg files/d12/cliforce.ini
+end
+case s_refs
+way serve
+arg -n
+arg -c
+arg files/order/refs.ini
+arg -d
+arg k4=${html_errors}
+arg -d
+arg k5=${display_errors}
+end
+case s_scan
+way serve
+env PHP_INI_SCAN_DIR=/w/files/d12/scan1
+arg -d
+arg precision=12
+end
+case s_sec
+way serve
+arg -n
+arg -c
+arg files/d12/srvsec.ini
+end
+case s_syntax
+way serve
+arg -n
+arg -c
+arg files/d12/bad7.ini
+end
+case d_bad_raw_open
+arg -n
+arg -d
+arg k0=x'
+arg -d
+arg k9=9
+refuse which PHP reads as malformed
+end
+case d12_syn_whp
+env HOME=/home/x
+arg -n
+arg -c
+arg files/d12/syn_whp.ini
+end

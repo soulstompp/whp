@@ -259,7 +259,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         &mut self,
         t: &PropType,
         v: Value,
-        home: usize,
+        home: Home,
         strict: bool,
         line: u32,
     ) -> Result<Value, Refusal> {
@@ -279,7 +279,7 @@ pub(crate) fn fit_value(
     b: &mut Blocks,
     t: &PropType,
     v: Value,
-    (home, strict): (usize, bool),
+    (home, strict): (Home, bool),
     line: u32,
     other: &dyn Fn(&Blocks, &types::Declared, Value) -> Other,
 ) -> Result<Value, Refusal> {

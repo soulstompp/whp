@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught Exception: Cannot get return value of a generator that hasn't returned in @@WHP_CORPUS@@/gen_getreturn_early.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/gen_getreturn_early.php(1): Generator->getReturn()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/gen_getreturn_early.php on line 1

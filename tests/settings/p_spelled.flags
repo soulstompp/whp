@@ -1,0 +1,1 @@
+["-d" "memory_limit=128m" "-d" "display_errors=On" "-d" "precision=014" "-d" "error_reporting=E_ALL" "-d" "html_errors=Off" "-d" "short_open_tag=yes"]

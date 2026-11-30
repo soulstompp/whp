@@ -1,0 +1,61 @@
+4: object(Closure)#1 (2) {
+  ["function"]=>
+  string(6) "strlen"
+  ["parameter"]=>
+  array(1) {
+    ["$string"]=>
+    string(10) "<required>"
+  }
+}
+5: object(Closure)#1 (2) {
+  ["function"]=>
+  string(5) "named"
+  ["parameter"]=>
+  array(1) {
+    ["$a"]=>
+    string(10) "<required>"
+  }
+}
+6: bool(true)
+bool(true)
+7: bool(false)
+bool(false)
+8: bool(true)
+bool(false)
+9: bool(true)
+bool(true)
+bool(true)
+string(6) "object"
+10: Closure
+11: 46
+12: v
+13: bool(false)
+bool(false)
+15: \Closure::__set_state(array(
+))
+16: bool(true)
+20: bool(true)
+22: AB
+23: object(Closure)#3 (2) {
+  ["function"]=>
+  string(5) "named"
+  ["parameter"]=>
+  array(1) {
+    ["$a"]=>
+    string(10) "<required>"
+  }
+}
+24: bool(true)
+bool(false)
+25: object(Closure)#1 (2) {
+  ["function"]=>
+  string(4) "K::m"
+  ["this"]=>
+  object(K)#3 (0) {
+  }
+}
+object(Closure)#1 (1) {
+  ["function"]=>
+  string(4) "K::s"
+}
+28: bool(true)

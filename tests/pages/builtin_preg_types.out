@@ -1,0 +1,37 @@
+int subject: "1[\"1\"]"
+float subject: 1
+bool subject: 1
+string flags: "1[[\"a\",0]]"
+float offset: "1[\"a\"]"
+bool flags: "2[[\"a\",\"a\"]]"
+int subject replaced: "x2x"
+float replacement: "2.5"
+bool pattern array: "1"
+int split: ["2","3","4"]
+string limit: ["a","b,c"]
+int quote: "3\\.25"
+int delimiter: "a\\1b"
+grep ints: [12,23]
+[/b/][abc]stringable match: "1[\"b\"]"
+[abcb]stringable all: 2
+[/b/][x][abc]stringable replace: "axc"
+[b]stringable filter: "x"
+[/b/][abc]stringable split: ["a","c"]
+[a.b][/]stringable quote: "a\\.b"
+[/b/]stringable grep: ["abc"]
+TypeError: preg_match(): Argument #1 ($pattern) must be of type string, array given
+TypeError: preg_match(): Argument #2 ($subject) must be of type string, array given
+TypeError: preg_match(): Argument #4 ($flags) must be of type int, string given
+TypeError: preg_match(): Argument #5 ($offset) must be of type int, string given
+TypeError: preg_replace(): Argument #3 ($subject) must be of type array|string, stdClass given
+TypeError: preg_replace(): Argument #1 ($pattern) must be of type array|string, stdClass given
+TypeError: preg_split(): Argument #3 ($limit) must be of type int, array given
+TypeError: preg_quote(): Argument #2 ($delimiter) must be of type ?string, array given
+TypeError: preg_grep(): Argument #2 ($array) must be of type array, string given
+ArgumentCountError: preg_last_error() expects exactly 0 arguments, 1 given
+ArgumentCountError: preg_match() expects at least 2 arguments, 1 given
+ArgumentCountError: preg_replace() expects at least 3 arguments, 2 given
+ArgumentCountError: preg_match() expects at most 5 arguments, 6 given
+Error: Unknown named parameter $nope
+#0 @@WHP_CORPUS@@/builtin_preg_types.php(55): preg_match('/(a)/', 'a', Array, 3)
+#1 {main}

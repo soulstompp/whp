@@ -1,0 +1,8 @@
+bool(false)
+a
+
+Fatal error: Uncaught Error: Generator passed to yield from was aborted without proper return and is unable to continue in @@WHP_CORPUS@@/gen_from_finished_by_next.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/gen_from_finished_by_next.php(1): g(Object(Generator))
+#1 {main}
+  thrown in @@WHP_CORPUS@@/gen_from_finished_by_next.php on line 1

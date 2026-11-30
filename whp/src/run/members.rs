@@ -125,6 +125,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         line: u32,
     ) -> Result<Option<At>, Refusal> {
         let class = self.blocks.class_of(o);
+        // Its class answers for its members where PHP's engine asks it; nothing reaches a slot.
+        if class.kin.answers {
+            return Err(super::answers::through(&class.name, line));
+        }
         let find = |k: &[u8]| self.declared_class(k);
         match family::find_prop(&find, self.scope_class(), class, self.blocks.bytes(name)) {
             Prop::Declared(i) => Ok(Some(At::Declared(o, i as u32))),
@@ -359,7 +363,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 continue;
             };
             let v = self.eval(default, class, line).and_then(|v| match &s.ty {
-                Some(t) => self.fit(t, v, 0, true, line),
+                Some(t) => self.fit(t, v, Home::REQUEST, true, line),
                 None => Ok(v),
             });
             let v = match v {
@@ -371,9 +375,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     return Err(e);
                 }
             };
-            values.push(Some(self.blocks.settle(v, 0)));
+            values.push(Some(self.blocks.settle(v, Home::REQUEST)));
         }
-        let a = self.blocks.new_array(0);
+        let a = self.blocks.new_array(Home::REQUEST);
         for (s, v) in class.statics.iter().zip(values) {
             if let Some(v) = v {
                 self.blocks.set(a, Key::Str(Str::Page(&s.name)), v, line)?;
@@ -454,7 +458,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             (v, _) => v,
         };
-        let v = self.blocks.settle(v?, 0);
+        let v = self.blocks.settle(v?, Home::REQUEST);
         self.consts.insert(id, v);
         self.blocks.share(v);
         Ok(v)
@@ -481,7 +485,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         Ok(match x {
             CExpr::Lit(l) => lit(l),
             CExpr::Array(items) => {
-                let d = self.blocks.depth();
+                let d = self.blocks.current_block();
                 let a = self.blocks.new_array(d);
                 for (k, v) in items {
                     let key = match k {
@@ -578,7 +582,19 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                         return Err(e);
                     }
                 };
-                let v = self.element(a, k, Read::Loud, line);
+                // Where a constant expression's warning falls whp has not read.
+                let missing = match a {
+                    Value::Array(arr) => crate::value::to_key(&self.blocks, k, line)
+                        .is_ok_and(|key| self.blocks.get(arr, key).is_none()),
+                    _ => false,
+                };
+                let v = match missing {
+                    true => Err(Refusal::at(
+                        "reading an array key that is not set in a constant expression",
+                        line,
+                    )),
+                    false => self.element(a, k, Read::Loud, line),
+                };
                 if let Ok(v) = v {
                     self.blocks.share(v);
                 }

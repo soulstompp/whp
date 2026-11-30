@@ -273,7 +273,7 @@ struct Json;
 
 impl Class for Json {
     const NAME: &'static str = "Json";
-    const INTERFACES: &'static [&'static str] = &["JsonSerializable"];
+    const INTERFACES: &'static [&'static str] = &["SplObserver"];
 }
 
 whp::extension! {
@@ -309,7 +309,7 @@ fn a_plugin_class_names_only_what_whp_has() {
     assert!(why.contains("Orphan extends Missing"), "{why}");
     let serial = std::panic::catch_unwind(|| Host::new().with(Serial)).unwrap_err();
     let why = serial.downcast_ref::<String>().unwrap();
-    assert!(why.contains("implements JsonSerializable"), "{why}");
+    assert!(why.contains("implements SplObserver"), "{why}");
 }
 
 /// A page's class extends a plugin's only on a page compiled for the host, and declares a
@@ -497,6 +497,7 @@ fn every_holder_count_is_exact_on_every_page() {
                 }
                 whp::Step::Wait(whp::Wait::Sleep(d)) => std::thread::sleep(d),
                 whp::Step::Wait(whp::Wait::Page { .. }) => panic!("{name} includes nothing"),
+                whp::Step::Wait(whp::Wait::Append { .. }) => panic!("{name} logs to no file"),
             }
         }
         let want = std::fs::read(pages().join(format!("{name}.out"))).unwrap();
@@ -619,4 +620,144 @@ fn a_reference_let_go_is_never_reached_again() {
     }
     let fine = "<?php\n$h = new Kept\\Stale();\n$a = 1;\n$h->watch($a);\n$b = 2;\n$h->watch($b);\necho 'ok';\n";
     assert_eq!(run_on(Host::new().with(Keeping), fine).unwrap(), b"ok");
+}
+
+/// whp's base is in every host: PHP's own classes that hold state run on a host with plugins as
+/// on a request given none, and no page learns of the base as an extension.
+#[test]
+fn the_base_is_in_every_host() {
+    let page = "<?php\n$e = new Random\\Engine\\Mt19937(7);\n$r = new Random\\Randomizer($e);\n\
+                echo $r->getInt(1, 1000), ' ', strlen($e->generate()), ' ', get_class($r->engine), \"\\n\";\n\
+                $c = clone $e;\necho strlen($c->generate()), ' ', json_encode($r), \"\\n\";\n\
+                $h = hash_init('md5');\nhash_update($h, 'a');\n$k = clone $h;\necho hash_final($k), \"\\n\";\n\
+                echo json_encode([in_array('base', get_loaded_extensions()), extension_loaded('base')]), \"\\n\";\n";
+    let alone = run_with(Host::new(), page).unwrap();
+    assert_eq!(run_on(both(), page).unwrap(), alone);
+    assert_eq!(
+        String::from_utf8(alone).unwrap(),
+        "616 4 Random\\Engine\\Mt19937\n4 {\"engine\":{}}\n0cc175b9c0f1b6a831c399e269772661\n[false,false]\n"
+    );
+    assert!(Host::new().names().is_empty());
+    assert_eq!(both().names(), ["whp_test", "whp_test_more"]);
+}
+
+/// A plugin's class that clones its state.
+struct Cloning;
+
+impl Class for Cloning {
+    const NAME: &'static str = "Own\\Cloning";
+    const CLONES: bool = true;
+}
+
+/// A plugin's class whose constructor is private.
+struct Private;
+
+impl Class for Private {
+    const NAME: &'static str = "Own\\Private";
+    const CONSTRUCTS: bool = false;
+    const PRIVATE_CONSTRUCTOR: bool = true;
+}
+
+/// A plugin's class with a magic method only the base declares.
+struct Magic;
+
+impl Magic {
+    fn info(&mut self, _: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
+        Ok(Data::Null.into())
+    }
+}
+
+impl Class for Magic {
+    const NAME: &'static str = "Own\\Magic";
+    const METHODS: &'static [Method<Self>] = &[Method::new("__debugInfo", &[], Magic::info)];
+}
+
+/// A plugin's class taking the name of one of PHP's own the base declares.
+struct Taken;
+
+impl Class for Taken {
+    const NAME: &'static str = "Random\\Randomizer";
+}
+
+/// A plugin's class taking the name of one of the base's extensions' classes whp lacks yet.
+struct Later;
+
+impl Class for Later {
+    const NAME: &'static str = "DateTime";
+}
+
+whp::extension! {
+    /// Each of the classes only the base may declare, by its kind.
+    struct OnlyBase;
+    name: "only_base",
+    version: "1.0.0",
+    requires: [],
+    settings: [],
+    constants: [],
+    functions: [],
+    classes: [Cloning],
+}
+
+whp::extension! {
+    struct OnlyBasePrivate;
+    name: "only_base_private",
+    version: "1.0.0",
+    requires: [],
+    settings: [],
+    constants: [],
+    functions: [],
+    classes: [Private],
+}
+
+whp::extension! {
+    struct OnlyBaseMagic;
+    name: "only_base_magic",
+    version: "1.0.0",
+    requires: [],
+    settings: [],
+    constants: [],
+    functions: [],
+    classes: [Magic],
+}
+
+whp::extension! {
+    struct OnlyBaseTaken;
+    name: "only_base_taken",
+    version: "1.0.0",
+    requires: [],
+    settings: [],
+    constants: [],
+    functions: [],
+    classes: [Taken],
+}
+
+whp::extension! {
+    struct OnlyBaseLater;
+    name: "only_base_later",
+    version: "1.0.0",
+    requires: [],
+    settings: [],
+    constants: [],
+    functions: [],
+    classes: [Later],
+}
+
+/// What the base may declare a plugin may not: state that clones, a private constructor, PHP's
+/// magic methods, PHP's own class names.
+#[test]
+fn a_plugin_declares_nothing_only_the_base_may() {
+    let why = |f: fn() -> Host| {
+        let stop = std::panic::catch_unwind(f).unwrap_err();
+        stop.downcast_ref::<String>().unwrap().clone()
+    };
+    let w = why(|| Host::new().with(OnlyBase));
+    assert!(w.contains("only whp's base declares"), "{w}");
+    let w = why(|| Host::new().with(OnlyBasePrivate));
+    assert!(w.contains("only whp's base declares"), "{w}");
+    let w = why(|| Host::new().with(OnlyBaseMagic));
+    assert!(w.contains("__debugInfo() is not a name it may take"), "{w}");
+    let w = why(|| Host::new().with(OnlyBaseTaken));
+    assert!(w.contains("Random\\Randomizer takes a name whp or a plugin compiled in has"), "{w}");
+    let w = why(|| Host::new().with(OnlyBaseLater));
+    assert!(w.contains("DateTime is one of PHP's own"), "{w}");
 }

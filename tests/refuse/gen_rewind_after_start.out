@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught Exception: Cannot rewind a generator that was already run in @@WHP_CORPUS@@/gen_rewind_after_start.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/gen_rewind_after_start.php(1): Generator->rewind()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/gen_rewind_after_start.php on line 1

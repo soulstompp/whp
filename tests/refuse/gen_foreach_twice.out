@@ -1,0 +1,7 @@
+12
+a
+
+Fatal error: Uncaught Exception: Cannot traverse an already closed generator in @@WHP_CORPUS@@/gen_foreach_twice.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/gen_foreach_twice.php on line 1

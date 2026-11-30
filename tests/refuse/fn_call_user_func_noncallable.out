@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught TypeError: call_user_func(): Argument #1 ($callback) must be a valid callback, function "nope" not found or invalid function name in @@WHP_CORPUS@@/fn_call_user_func_noncallable.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/fn_call_user_func_noncallable.php on line 1

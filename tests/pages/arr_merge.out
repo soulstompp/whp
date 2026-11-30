@@ -1,0 +1,330 @@
+-- array_merge
+array(0) {
+}
+array(2) {
+  [0]=>
+  string(1) "x"
+  [1]=>
+  string(1) "y"
+}
+array(6) {
+  ["a"]=>
+  array(1) {
+    [0]=>
+    int(8)
+  }
+  [0]=>
+  int(2)
+  [1]=>
+  int(3)
+  [2]=>
+  int(5)
+  ["b"]=>
+  int(6)
+  [3]=>
+  int(7)
+}
+array(0) {
+}
+array(1) {
+  ["a"]=>
+  NULL
+}
+-- array_replace
+array(3) {
+  ["a"]=>
+  int(3)
+  [5]=>
+  int(9)
+  [6]=>
+  int(4)
+}
+array(1) {
+  [0]=>
+  int(1)
+}
+array(2) {
+  [5]=>
+  string(1) "x"
+  [-1]=>
+  string(1) "y"
+}
+-- array_merge_recursive
+array(4) {
+  ["a"]=>
+  array(3) {
+    [0]=>
+    int(1)
+    [1]=>
+    int(2)
+    [2]=>
+    int(5)
+  }
+  ["b"]=>
+  array(4) {
+    [0]=>
+    int(1)
+    ["k"]=>
+    array(2) {
+      [0]=>
+      int(2)
+      [1]=>
+      int(4)
+    }
+    [1]=>
+    int(3)
+    [2]=>
+    string(1) "z"
+  }
+  [0]=>
+  int(3)
+  [1]=>
+  int(4)
+}
+array(1) {
+  ["a"]=>
+  array(1) {
+    ["x"]=>
+    array(2) {
+      [0]=>
+      int(1)
+      [1]=>
+      string(1) "y"
+    }
+  }
+}
+array(1) {
+  ["a"]=>
+  array(2) {
+    [0]=>
+    NULL
+    [1]=>
+    NULL
+  }
+}
+array(1) {
+  ["a"]=>
+  array(1) {
+    [0]=>
+    int(1)
+  }
+}
+array(1) {
+  ["a"]=>
+  array(1) {
+    [0]=>
+    int(1)
+  }
+}
+array(1) {
+  [0]=>
+  string(1) "x"
+}
+array(0) {
+}
+array(1) {
+  ["a"]=>
+  array(1) {
+    ["b"]=>
+    array(3) {
+      ["c"]=>
+      array(2) {
+        [0]=>
+        int(1)
+        [1]=>
+        int(2)
+      }
+      ["d"]=>
+      int(3)
+      [0]=>
+      int(4)
+    }
+  }
+}
+array(1) {
+  ["k"]=>
+  array(2) {
+    [0]=>
+    string(1) "v"
+    ["k"]=>
+    string(1) "w"
+  }
+}
+-- array_replace_recursive
+array(2) {
+  ["a"]=>
+  array(3) {
+    [0]=>
+    int(9)
+    [1]=>
+    int(2)
+    ["k"]=>
+    string(1) "x"
+  }
+  ["b"]=>
+  array(1) {
+    [0]=>
+    int(1)
+  }
+}
+array(1) {
+  ["a"]=>
+  int(1)
+}
+array(1) {
+  ["a"]=>
+  array(1) {
+    ["b"]=>
+    array(3) {
+      ["c"]=>
+      int(3)
+      ["d"]=>
+      int(2)
+      ["e"]=>
+      int(4)
+    }
+  }
+}
+array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  array(2) {
+    [0]=>
+    int(2)
+    [1]=>
+    int(9)
+  }
+}
+-- references
+array(5) {
+  [0]=>
+  array(2) {
+    ["x"]=>
+    &int(5)
+    ["y"]=>
+    int(2)
+  }
+  [1]=>
+  array(2) {
+    ["x"]=>
+    &int(5)
+    ["y"]=>
+    int(2)
+  }
+  [2]=>
+  array(2) {
+    ["x"]=>
+    &int(5)
+    ["y"]=>
+    int(2)
+  }
+  [3]=>
+  array(2) {
+    ["x"]=>
+    &int(5)
+    ["y"]=>
+    int(2)
+  }
+  [4]=>
+  array(2) {
+    ["x"]=>
+    &int(5)
+    ["y"]=>
+    int(2)
+  }
+}
+array(1) {
+  ["a"]=>
+  int(5)
+}
+array(1) {
+  ["a"]=>
+  int(5)
+}
+int(1)
+array(1) {
+  ["a"]=>
+  array(1) {
+    [0]=>
+    int(5)
+  }
+}
+array(1) {
+  ["a"]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    int(5)
+  }
+}
+array(1) {
+  [0]=>
+  int(1)
+}
+array(1) {
+  ["a"]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    int(5)
+  }
+}
+int(1)
+array(1) {
+  ["a"]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    int(5)
+  }
+}
+array(1) {
+  ["a"]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    &int(5)
+  }
+}
+array(1) {
+  ["a"]=>
+  array(2) {
+    [0]=>
+    &int(5)
+    [1]=>
+    int(2)
+  }
+}
+array(1) {
+  ["a"]=>
+  array(2) {
+    [0]=>
+    &int(5)
+    [1]=>
+    int(2)
+  }
+}
+array(1) {
+  ["a"]=>
+  array(1) {
+    [0]=>
+    &int(5)
+  }
+}
+array(2) {
+  [0]=>
+  object(stdClass)#1 (1) {
+    ["p"]=>
+    int(1)
+  }
+  ["k"]=>
+  object(stdClass)#1 (1) {
+    ["p"]=>
+    int(1)
+  }
+}

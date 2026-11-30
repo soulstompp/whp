@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught TypeError: Cannot access offset of type Closure on array in @@WHP_CORPUS@@/fn_closure_array_key.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/fn_closure_array_key.php on line 1

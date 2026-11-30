@@ -1,0 +1,8 @@
+inside
+
+Warning: include(): open_basedir restriction in effect. File(@@WHP_CORPUS@@/outside.php) is not within the allowed path(s): (inc) in @@WHP_CORPUS@@/include_outside.php on line 3
+
+Warning: include(@@WHP_CORPUS@@/outside.php): Failed to open stream: Operation not permitted in @@WHP_CORPUS@@/include_outside.php on line 3
+
+Warning: include(): Failed opening 'outside.php' for inclusion (include_path='.:/usr/local/lib/php') in @@WHP_CORPUS@@/include_outside.php on line 3
+after

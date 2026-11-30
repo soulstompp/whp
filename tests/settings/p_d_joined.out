@@ -1,0 +1,4 @@
+loaded: '@@WHP_CORPUS@@/ini/a.ini'
+scanned: false
+date.timezone: ini_get='Asia/Tokyo' cfg='Asia/Tokyo'
+user.a: ini_get=false cfg='from a'

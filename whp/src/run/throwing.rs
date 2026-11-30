@@ -53,13 +53,65 @@ pub(super) struct Fast {
 }
 
 /// Where a `finally` goes when it ends: back to an instruction, or on with a throw, one holder
-/// of which the record holds.
+/// of which the record holds; or on closing a generator, from the try statement that begins at
+/// the instruction it names.
 enum FastThen {
     Back(usize),
     Throw(ObjRef),
+    Close(u32),
+}
+
+impl Fast {
+    /// What the record holds, for a generator's slots while its frame is stopped.
+    pub(super) fn held(&self) -> Vec<Value> {
+        let mut out: Vec<Value> = self.value.into_iter().collect();
+        if let FastThen::Throw(o) = self.then {
+            out.push(Value::Object(o));
+        }
+        out
+    }
+
+    /// The value a return keeps through it, settled with `f`.
+    pub(super) fn settle_value(&mut self, f: impl FnOnce(Value) -> Value) {
+        if let Some(v) = self.value.take() {
+            self.value = Some(f(v));
+        }
+    }
 }
 
 impl<S: Store + ?Sized> Machine<'_, S> {
+    /// Takes out the `finally`s running in frame `fi`, for a generator's frame that stops.
+    pub(super) fn take_fasts(&mut self, fi: usize) -> Vec<Fast> {
+        let (mine, others): (Vec<Fast>, Vec<Fast>) =
+            std::mem::take(&mut self.fasts).into_iter().partition(|f| f.frame == fi);
+        self.fasts = others;
+        mine
+    }
+
+    /// Puts back the `finally`s of a generator's frame that runs again, as the frame `fi`.
+    pub(super) fn restore_fasts(&mut self, fasts: Vec<Fast>, fi: usize) {
+        for mut f in fasts {
+            f.frame = fi;
+            self.fasts.push(f);
+        }
+    }
+
+    /// A generator's frame `fi`, closing, runs the `finally` of try statement `region`, which
+    /// begins at `start`: once it ends, the close goes on from there.
+    pub(super) fn close_fast(&mut self, fi: usize, region: u32, start: u32) {
+        self.fasts.push(Fast {
+            frame: fi,
+            region,
+            then: FastThen::Close(start),
+            value: None,
+        });
+    }
+
+    /// Discards the `finally` of `region` running in frame `fi`, its close passing out of it.
+    pub(super) fn close_discard(&mut self, fi: usize, region: u32, line: u32) -> Result<(), Refusal> {
+        self.fast_discard(fi, region, None, line)
+    }
+
     /// How long the lists of what instructions have under way are now.
     pub(super) fn marks(&self) -> Marks {
         Marks {
@@ -67,13 +119,17 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             lists: self.lists.len() as u32,
             cloning: self.cloning.len() as u32,
             debugged: self.debugged.len() as u32,
+            jsoned: self.jsoned.len() as u32,
             texting: self.texting.len() as u32,
+            silences: self.silences.len() as u32,
         }
     }
 
     /// What instructions had under way since `m` let go: the calls whose arguments were running,
-    /// the lists being written, the copies `clone` and the printers were making.
+    /// the lists being written, the copies `clone` and the printers were making; and the `@`s
+    /// begun since end.
     fn cut_to(&mut self, m: Marks) {
+        self.silences_left(m.silences as usize);
         for p in self.pending.split_off(m.pending as usize) {
             for (_, c) in p.cells {
                 self.blocks.release_cell_temp(c);
@@ -85,6 +141,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.cloning.truncate(m.cloning as usize);
         for d in self.debugged.split_off(m.debugged as usize) {
             if let Some(v) = d.given {
+                self.blocks.release_temp(v);
+            }
+        }
+        for j in self.jsoned.split_off(m.jsoned as usize) {
+            for (_, v) in j.given {
                 self.blocks.release_temp(v);
             }
         }
@@ -188,6 +249,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         line: u32,
     ) -> Result<(), Refusal> {
         let top = self.frames.len() - 1;
+        if self.inside_collected() {
+            return Err(Refusal::at(
+                "a throwable made inside a generator iterator_to_array(), iterator_count() or a spread walks, whose trace whp does not give",
+                line,
+            ));
+        }
         if self.frames.iter().any(|f| f.unseen == Some(true)) {
             return Err(Refusal::at(
                 "a throwable made inside a built-in's walk over a plugin's class that iterates, whose trace whp does not give",
@@ -195,9 +262,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             ));
         }
         let (page, at) = self.thrown_at(top, line);
-        let d = self.blocks.depth();
+        let d = self.blocks.current_block();
         let trace = self.blocks.new_array(d);
         let key = |k: &'static [u8]| Key::Str(Str::Page(k));
+        // Under `zend.exception_ignore_args` a call's entry holds no arguments; an include's
+        // still names its page.
+        let ignore_args = self.setting_on(b"zend.exception_ignore_args");
         if let Some((class, name, given)) = call {
             let entry = self.blocks.new_array(d);
             self.blocks
@@ -211,17 +281,23 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.blocks
                     .set(entry, key(b"type"), Value::Str(Str::Page(how)), line)?;
             }
-            let args = self.blocks.new_array(d);
-            for &v in given {
-                self.blocks.share(v);
-                self.blocks.push(args, v, line)?;
+            if !ignore_args {
+                let args = self.blocks.new_array(d);
+                for &v in given {
+                    self.blocks.share(v);
+                    self.blocks.push(args, v, line)?;
+                }
+                self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
             }
-            self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
             self.blocks.push(trace, Value::Array(entry), line)?;
         }
         for i in (0..=top).rev() {
             let fr = self.frames[i];
-            if fr.kind == FrameKind::Main || fr.leaving || fr.unwound || fr.unseen.is_some() {
+            // A page `auto_prepend_file` or `auto_append_file` names runs as a page of its own,
+            // as the entry page does.
+            let own = fr.kind == FrameKind::Include && fr.included.is_none();
+            if fr.kind == FrameKind::Main || own || fr.leaving || fr.unwound || fr.unseen.is_some()
+            {
                 continue;
             }
             let caller = (0..i)
@@ -231,7 +307,17 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     !c.leaving && !(c.unwound && c.kind != FrameKind::Main) && c.unseen.is_none()
                 });
             let entry = self.blocks.new_array(d);
-            if let Some(c) = caller {
+            // A `jsonSerialize()` that `json_encode` called shows no line, and the
+            // `json_encode` beside it the line it was called on; so does a generator one of its
+            // own methods resumed, beside that method. A `generate()` a randomizer's draw called
+            // shows no line either.
+            let json = self.json_call_at(i).map(<[Value]>::to_vec);
+            let via = fr.generating.and_then(|g| g.via);
+            if let Some(c) = caller
+                && json.is_none()
+                && !self.generated_at(i)
+                && via.is_none()
+            {
                 let at = c.code.lines[c.pc.saturating_sub(1)];
                 self.blocks
                     .set(entry, key(b"file"), Value::Str(Str::Page(&c.page.path)), line)?;
@@ -259,9 +345,24 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 if let Some(class) = fr.class {
                     self.blocks
                         .set(entry, key(b"class"), Value::Str(Str::Page(&class.name)), line)?;
-                    let kind: &'static [u8] = if func.is_static { b"::" } else { b"->" };
+                    // A closure's frame shows `->` where it is bound to an object.
+                    let is_static = match fr.closure {
+                        Some(_) => !matches!(
+                            self.blocks.var(fr.scope, b"this"),
+                            Some(Value::Object(_))
+                        ),
+                        None => func.is_static,
+                    };
+                    let kind: &'static [u8] = if is_static { b"::" } else { b"->" };
                     self.blocks
                         .set(entry, key(b"type"), Value::Str(Str::Page(kind)), line)?;
+                }
+                if ignore_args {
+                    self.blocks.push(trace, Value::Array(entry), line)?;
+                    if let Some(via) = via {
+                        self.via_entry(trace, caller, via, ignore_args, line)?;
+                    }
+                    continue;
                 }
                 if argc as usize > func.params.len() && !func.variadic {
                     return Err(Refusal::at(
@@ -302,6 +403,27 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
             }
             self.blocks.push(trace, Value::Array(entry), line)?;
+            if let Some(via) = via {
+                self.via_entry(trace, caller, via, ignore_args, line)?;
+            }
+            if let Some(given) = json {
+                let entry = self.blocks.new_array(d);
+                if let Some(c) = caller {
+                    let at = c.code.lines[c.pc.saturating_sub(1)];
+                    self.blocks
+                        .set(entry, key(b"file"), Value::Str(Str::Page(&c.page.path)), line)?;
+                    self.blocks.set(entry, key(b"line"), Value::Int(at as i64), line)?;
+                }
+                self.blocks
+                    .set(entry, key(b"function"), Value::Str(Str::Page(b"json_encode")), line)?;
+                let args = self.blocks.new_array(d);
+                for v in given {
+                    self.blocks.share(v);
+                    self.blocks.push(args, v, line)?;
+                }
+                self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
+                self.blocks.push(trace, Value::Array(entry), line)?;
+            }
         }
         let file = Value::Str(Str::Page(&page.path));
         self.blocks.write(At::Declared(o, throwables::FILE), file, line)?;
@@ -309,6 +431,43 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             .write(At::Declared(o, throwables::LINE), Value::Int(at as i64), line)?;
         self.blocks
             .write(At::Declared(o, throwables::TRACE), Value::Array(trace), line)
+    }
+
+    /// A trace's entry for the method of `Generator` that resumed the generator whose entry is the
+    /// trace's last, `via`, called from frame `caller`.
+    fn via_entry(
+        &mut self,
+        trace: ArrayRef,
+        caller: Option<Frame>,
+        (name, arg): (&'static [u8], Option<Value>),
+        ignore_args: bool,
+        line: u32,
+    ) -> Result<(), Refusal> {
+        let d = self.blocks.current_block();
+        let key = |k: &'static [u8]| Key::Str(Str::Page(k));
+        let entry = self.blocks.new_array(d);
+        if let Some(c) = caller {
+            let at = c.code.lines[c.pc.saturating_sub(1)];
+            self.blocks
+                .set(entry, key(b"file"), Value::Str(Str::Page(&c.page.path)), line)?;
+            self.blocks.set(entry, key(b"line"), Value::Int(at as i64), line)?;
+        }
+        self.blocks
+            .set(entry, key(b"function"), Value::Str(Str::Page(name)), line)?;
+        self.blocks
+            .set(entry, key(b"class"), Value::Str(Str::Page(b"Generator")), line)?;
+        self.blocks
+            .set(entry, key(b"type"), Value::Str(Str::Page(b"->")), line)?;
+        if !ignore_args {
+            let args = self.blocks.new_array(d);
+            if let Some(v) = arg {
+                self.blocks.share(v);
+                let v = self.blocks.settle(v, d);
+                self.blocks.push(args, v, line)?;
+            }
+            self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
+        }
+        self.blocks.push(trace, Value::Array(entry), line).map(|_| ())
     }
 
     /// What PHP's own code throws on `line`, which refusal `r` names: an object of its class, made
@@ -325,7 +484,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             throwables::class(&t.class.to_ascii_lowercase()).expect("one of PHP's throwables");
         let o = self.instantiate(class, line)?;
         self.made_throwable(o, call, line)?;
-        let d = self.blocks.depth();
+        let d = self.blocks.current_block();
         let message = self.blocks.adopt(d, t.message.clone());
         self.blocks
             .write(At::Declared(o, throwables::MESSAGE), Value::Str(message), line)?;
@@ -372,7 +531,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 if let Err(r) = made {
                     return Err(r.in_file(file));
                 }
-                let d = self.blocks.depth();
+                let d = self.blocks.current_block();
                 let s = self.blocks.adopt(d, out);
                 if step == Intrinsic::Text {
                     self.blocks
@@ -415,7 +574,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if matches!(v, Value::Null) && !nullable {
             return refuse("null given to a throwable's constructor, a deprecation PHP prints");
         }
-        let d = self.blocks.depth();
+        let d = self.blocks.current_block();
         // The arguments are taken in the mode of the code that called the constructor.
         let strict = self.frames.last().is_some_and(|f| f.strict_call);
         match self.fit(&t, v, d, strict, line) {
@@ -509,7 +668,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// The end of a `finally`: back where it was run from, its value pushed again, or its throw
     /// thrown on.
-    pub(super) fn fast_ret(&mut self, region: u32) {
+    pub(super) fn fast_ret(&mut self, region: u32, line: u32) -> Result<(), Refusal> {
         let f = self.fasts.pop().expect("a finally running");
         debug_assert!(f.region == region && f.frame == self.frames.len() - 1);
         match f.then {
@@ -520,7 +679,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.frame().pc = pc;
             }
             FastThen::Throw(o) => self.raise(o),
+            FastThen::Close(start) => {
+                return self.close_from(start, region as usize, line);
+            }
         }
+        Ok(())
     }
 
     /// A `finally` left for good, by a return or by a throw from inside it: what it ran for is
@@ -623,7 +786,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// What frame `f` holds above `stack` operands and `walks` walks of its own let go, and what
     /// its instructions had under way.
-    fn cut_frame(&mut self, f: &Frame, stack: usize, walks: usize) {
+    pub(super) fn cut_frame(&mut self, f: &Frame, stack: usize, walks: usize) {
         let held: Vec<Value> = self.stack.drain((f.base + stack).min(self.stack.len())..).collect();
         for v in held {
             self.blocks.release_temp(v);
@@ -690,6 +853,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             return Err(Refusal::at(UNKNOWN_ORDER, line));
         }
         self.blocks.release_vars(f.scope);
+        self.release_extra_args(fi + 1);
         if let Some(this) = this {
             match f.kind {
                 FrameKind::Destructor => self.blocks.release_slot_temp(this),
@@ -715,6 +879,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         match f.kind {
             FrameKind::Include => self.include_ends(f.page),
+            // A throw out of a generator's frame ends the generator, and goes on into the frame
+            // under it.
+            FrameKind::Function if f.generating.is_some() => {
+                self.live_calls -= 1;
+                self.generator_left(&f, None, true, line)?;
+            }
             FrameKind::Function | FrameKind::Destructor | FrameKind::Collected => {
                 self.live_calls -= 1;
                 let t = self.throws.last().expect("a throw").obj;
@@ -723,6 +893,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     unreachable!("a throwable")
                 };
                 self.throws.last_mut().expect("a throw").obj = t;
+                self.call_gone(&f);
                 if f.kind == FrameKind::Destructor {
                     let (o, owed) = self.dying.pop().expect("a running destructor");
                     self.blocks.after_destructor(o, owed);
@@ -734,7 +905,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// A throw out of the innermost frame, which went: it is at the caller.
-    fn throw_left(&mut self, line: u32) -> Result<Flow, Refusal> {
+    pub(super) fn throw_left(&mut self, line: u32) -> Result<Flow, Refusal> {
         let t = self.throws.last_mut().expect("a throw");
         t.depth -= 1;
         t.landing = None;
@@ -754,6 +925,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             unreachable!("a throwable")
         };
         self.throws.last_mut().expect("a throw").obj = t;
+        self.call_gone(&f);
         match f.kind {
             FrameKind::Destructor => {
                 let (o, owed) = self.dying.pop().expect("a running destructor");
@@ -803,10 +975,41 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         line: u32,
         sink: &mut dyn Write,
     ) -> Result<Flow, Refusal> {
-        let out = self.uncaught_text(o, text);
-        self.out_bytes += out.len() as u64;
-        sink.write_all(&out)
-            .map_err(|e| Refusal::at(format!("writing the page out: {e}"), line))?;
+        use super::traces::Form;
+        // The throw left every `@` under way.
+        self.silences_left(0);
+        // An uncaught throwable is a fatal error: shown, logged, or neither, as the errors'
+        // settings say now. PHP's server answers 500 for one not shown, reported or not, before
+        // any of the page went out.
+        let display = self.display_errors();
+        if display == Display::Off {
+            self.server_error = !self.headers_sent();
+        }
+        if self.reported(crate::ini::E_ERROR) {
+            if self.setting_on(b"log_errors") {
+                let mut logged = self.uncaught_text(o, text, Form::Logged);
+                if logged.last() == Some(&b'\n') {
+                    logged.pop();
+                }
+                self.log(logged, line)?;
+            }
+            match display {
+                Display::Off => {}
+                // PHP's server shows an error on stderr in the page, as on stdout.
+                Display::Stderr if !self.html_errors && !self.is_served() => {
+                    let shown = self.uncaught_text(o, text, Form::Stderr);
+                    self.shown_on_stderr(shown);
+                }
+                Display::Stdout | Display::Stderr => {
+                    let form = if self.html_errors { Form::Html } else { Form::Plain };
+                    let around = |name: &[u8]| self.setting(name).unwrap_or_default().to_vec();
+                    let mut out = around(b"error_prepend_string");
+                    out.extend_from_slice(&self.uncaught_text(o, text, form));
+                    out.extend_from_slice(&around(b"error_append_string"));
+                    self.shown(out, sink, line)?;
+                }
+            }
+        }
         self.status = UNCAUGHT_STATUS;
         self.blocks.release(Value::Object(o));
         match self.frames.first_mut() {

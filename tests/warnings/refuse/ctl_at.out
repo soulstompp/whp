@@ -1,0 +1,26 @@
+1 er=30719
+@@WHP_CORPUS@@/ctl_at.php
+array(3) {
+  ["type"]=>
+  int(2)
+  ["message"]=>
+  string(23) "Undefined array key "k""
+  ["line"]=>
+  int(5)
+}
+in warns: er=4437
+2 er=30719
+3
+int(1)
+
+Warning: Undefined array key "k2" in @@WHP_CORPUS@@/ctl_at.php on line 15
+4
+int(4437)
+5 er=2
+int(0)
+caught: Call to undefined function undefined_fn()
+6 er=30719
+7 er=30711
+8 er=22527
+dflt
+end

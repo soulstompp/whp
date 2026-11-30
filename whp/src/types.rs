@@ -5,7 +5,7 @@
 //! it, what PHP rejects as it reads one in a function's signature, and the table that converts a
 //! value into one, in the mode of the code that hands the value over.
 
-use crate::block::Blocks;
+use crate::block::{Blocks, Home};
 use crate::compile::{Konst, Lit, konst};
 use crate::parse::{Expr, Param, Stmt, StmtKind, TypeDecl};
 use crate::value::{INT_RANGE, Numeric, Piece, Text, Value, numeric, stringable, text_piece, truthy};
@@ -631,7 +631,7 @@ pub fn convert(
     t: &Declared,
     v: Value,
     strict: bool,
-    home: usize,
+    home: Home,
     other: &dyn Fn(&Blocks, &Declared, Value) -> Other,
 ) -> Fit {
     match decide(b, t, v, strict, other) {

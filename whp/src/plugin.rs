@@ -27,7 +27,11 @@
 //! ([`Call::keep_ref`]), the object holds in the request as one of the variable's holders, and
 //! the plugin holds only its name ([`Kept`]), reading and writing it through later calls of the
 //! object's methods. A class that iterates as PHP's own do ([`Class::ITERATES`]) gives PHP's
-//! `InternalIterator` ([`Call::iterator`]), which steps it ([`Class::step`]). A call that must wait gives back a future ([`Later`]); the request hands it
+//! `InternalIterator` ([`Call::iterator`]), which steps it ([`Class::step`]). A class whose
+//! objects read their members their own way, as PDO's `PDORow` does, answers for them itself
+//! ([`Class::ANSWERS`]), where PHP's engine asks its own such classes; an object made to keep the
+//! one whose method made it ([`Call::keeping`]) is found again by a name that holds nothing of it
+//! ([`Watch`]). A call that must wait gives back a future ([`Later`]); the request hands it
 //! to its host as a wait and resumes with its answer, so the thread runs other requests
 //! meanwhile.
 //!
@@ -65,7 +69,7 @@ use std::task::{Context, Poll};
 use crate::Refusal;
 use crate::block::Blocks;
 use crate::builtins;
-use crate::compile::{Class as Compiled, Page, Returns, compile_page};
+use crate::compile::{Class as Compiled, Page, Returns};
 use crate::types::{self, Decided, Declared, Other};
 use crate::value::{Key as Held, Value};
 
@@ -447,6 +451,20 @@ pub enum Data {
     /// the call, as PHP's own code keeps an object it made: made by [`Data::holding`]. A method
     /// gives one back; an argument is never one.
     Held(Box<(Object, Data)>),
+    /// A value given back as a call of a callable the page passed makes it: an element of a list
+    /// or a map of an answer, made by [`Data::call`]. An argument is never one.
+    Applied(Box<Applied>),
+}
+
+/// A call of a callable a page passed to a plugin (a closure, an object with `__invoke`, a
+/// function's name, an array naming a method), with arguments: made once the answer holding it
+/// is pushed, the calls of one answer in the order it holds them, each call's value taking its
+/// place in the answer, as PHP's own code calls a callback (`PDO::FETCH_FUNC`). A throw out of
+/// one goes on from the plugin's call, the calls after it unmade.
+#[derive(Debug)]
+pub struct Applied {
+    pub(crate) callable: Data,
+    pub(crate) args: Vec<Data>,
 }
 
 /// An object of the request's passed to a plugin's call: its class, and, where it is an object
@@ -632,8 +650,15 @@ impl Data {
                 obj: g.obj,
                 state: None,
             }),
-            Data::Object(_) | Data::Instance(_) | Data::Held(_) => return None,
+            Data::Object(_) | Data::Instance(_) | Data::Held(_) | Data::Applied(_) => return None,
         })
+    }
+
+    /// The value the call of `callable`, a callable the page passed, with `args` makes, taking
+    /// this place in the answer once the answer is pushed ([`Applied`]). Whether a value is a
+    /// callable the page may call is [`Call::callable`]'s to say.
+    pub fn call(callable: Data, args: Vec<Data>) -> Data {
+        Data::Applied(Box::new(Applied { callable, args }))
     }
 
     /// The answer `then`, given back by a method once `object` is made, before `then` is, and
@@ -659,6 +684,8 @@ pub struct Object {
     state: Box<dyn Any + Send>,
     props: Vec<(&'static str, Data)>,
     construct: Option<Vec<Data>>,
+    /// The object it keeps once made, where [`Call::keeping`] made it so: the method's own.
+    keeps: Option<crate::value::ObjRef>,
 }
 
 impl Object {
@@ -671,6 +698,7 @@ impl Object {
             state: Box::new(state),
             props: Vec::new(),
             construct: None,
+            keeps: None,
         }
     }
 
@@ -1100,6 +1128,9 @@ pub(crate) trait Reach {
     fn write_back(&mut self, n: usize, value: Data) -> Result<(), Refusal>;
     /// The class of full name `name` the request has, where it has one.
     fn class(&mut self, name: &str) -> Option<PageClass>;
+    /// Why `value`, an argument of the call, is no callable the running code may call, in PHP's
+    /// words; none where it is one.
+    fn callable(&mut self, value: &Data) -> Result<Option<String>, Refusal>;
     /// The variable parameter `n` of the running method, taken by reference, kept by the
     /// method's object.
     fn keep_ref(&mut self, n: usize) -> Result<Kept, Refusal>;
@@ -1116,6 +1147,27 @@ pub(crate) trait Reach {
     fn step_kept(&mut self, k: Kept) -> Result<Option<Data>, Stop>;
     /// Object `o`, one the running call reaches, kept by the running method's object.
     fn keep_given(&mut self, o: crate::value::ObjRef) -> Result<Kept, Refusal>;
+    /// The value of the property `name` of object `o`, or of the running method's own object
+    /// where none, as the base's code reads it: an object it holds the call may give back.
+    fn base_property(&mut self, o: Option<crate::value::ObjRef>, name: &str) -> Result<Data, Refusal>;
+    /// The state object `o` holds, taken out for the base's call to run on, given back by
+    /// [`Reach::base_return`].
+    fn base_lend(&mut self, o: crate::value::ObjRef) -> Option<Box<dyn Any + Send>>;
+    /// The state lent by [`Reach::base_lend`] given back to object `o`.
+    fn base_return(&mut self, o: crate::value::ObjRef, state: Box<dyn Any + Send>);
+    /// Whether argument `n` of the base's call running is an array an element was removed from.
+    fn base_removed(&mut self, n: usize) -> bool;
+    /// What the base's call running drew from a page's engine, once the draw is done, taken.
+    fn base_drawn(&mut self) -> Option<Result<crate::random::Drawn, crate::random::Failure>>;
+    /// The `generate()` of engine `o`, a page's object, to be called once the base's call
+    /// running has ended, for the draw `pending`, which goes on with each string it returns;
+    /// once the draw is done, the call runs again and is given what it drew.
+    fn base_generate(&mut self, o: crate::value::ObjRef, pending: crate::random::Pending);
+    /// The object whose method or step runs, where one does.
+    fn running(&self) -> Option<crate::value::ObjRef>;
+    /// The object `w` names, where it is still the one its name reaches, as an object the call
+    /// may give back.
+    fn watched(&mut self, w: Watch) -> Option<Data>;
 }
 
 /// What a plugin's object keeps past the call that gave it: a page's variable, held by
@@ -1131,6 +1183,54 @@ pub struct Kept {
     /// The generation of its place: a name of a place let go never reaches what is kept there
     /// next.
     pub(crate) kept: u32,
+}
+
+/// A name of an object of the request's that holds nothing of it: the object goes when its last
+/// holder goes, and the name then reaches nothing, never the object made next in its place
+/// ([`Call::watched`]). An object made by [`Call::keeping`] is handed its own ([`Class::made`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Watch {
+    pub(crate) index: u32,
+    pub(crate) generation: u32,
+}
+
+/// A member of an object whose class answers for its members ([`Class::ANSWERS`]) as the page
+/// reaches it: a property by its name, as `$o->name` gives it (`$o->{0}` as `"0"`), or an offset
+/// by the key `$o[key]` gives, as the page wrote it: an int, a float, a string, a bool or null.
+#[derive(Debug, Clone, Copy)]
+pub enum Member<'a> {
+    /// `$o->name`.
+    Property(&'a [u8]),
+    /// `$o[key]`.
+    Offset(&'a Data),
+}
+
+/// What a page asks of a member of an object whose class answers for its members, beside its
+/// value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Has {
+    /// Whether `isset` finds it.
+    Set,
+    /// Whether `empty` finds it full: `empty`'s answer is its negation.
+    Filled,
+    /// Whether `property_exists` finds it, a property the class does not declare.
+    Exists,
+}
+
+/// A change a page makes to a member of an object whose class answers for its members, which
+/// PHP's own such classes throw for ([`Class::changed`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    /// A property written, by `=`, a compound assignment, `++`, `--` or `??=`.
+    WriteProperty,
+    /// An offset written, by `=`, a compound assignment or `??=`.
+    WriteOffset,
+    /// `[]` appended to.
+    Append,
+    /// A property unset.
+    UnsetProperty,
+    /// An offset unset.
+    UnsetOffset,
 }
 
 /// What a call meets reaching its request where it runs with none: a destructor run as its
@@ -1242,6 +1342,13 @@ impl Call<'_> {
         self.reach.as_deref_mut()?.class(name)
     }
 
+    /// Whether `value`, an argument the call was given, is a callable the running code may call
+    /// ([`Data::call`]): none where it is, and where it is not, why, in PHP's words
+    /// (`function "f" not found or invalid function name`, `no array or string given`).
+    pub fn callable(&mut self, value: &Data) -> Result<Option<String>, Stop> {
+        self.reach()?.callable(value).map_err(Stop::from)
+    }
+
     /// The variable the caller passed to parameter `n`, one the method takes by reference
     /// ([`Param::by_ref`]), kept by the method's object past the call ([`Kept`]): a later call of
     /// the object's methods reads it ([`Call::kept`]) as the variable is then, and writes it
@@ -1286,6 +1393,75 @@ impl Call<'_> {
     /// lives, and cannot be rewound once it has moved.
     pub fn iterator(&mut self, first: Option<Data>) -> Result<Data, Stop> {
         self.reach()?.iterator(first).map_err(Stop::from)
+    }
+
+    /// Object `o`, a new object of a plugin's class the method gives back or steps to, made to
+    /// keep the method's own object once it is made, until it goes, as PHP's own objects keep
+    /// the one that made them (a `PDORow` keeps its statement): the method's object goes no
+    /// sooner than it. Once made, it is handed its own name ([`Class::made`]), which holds
+    /// nothing of it, for the method's object to find it again by ([`Call::watched`]).
+    pub fn keeping(&mut self, o: Object) -> Result<Object, Stop> {
+        let Some(owner) = self.reach()?.running() else {
+            return Err(Refusal::at("an object made to keep the method's own where no method runs", 0).into());
+        };
+        Ok(Object {
+            keeps: Some(owner),
+            ..o
+        })
+    }
+
+    /// The object `w` names, where it is still the one its name reached ([`Watch`]): the same
+    /// object, which the call may give back. None once it has gone.
+    pub fn watched(&mut self, w: Watch) -> Result<Option<Data>, Stop> {
+        Ok(self.reach()?.watched(w))
+    }
+
+    /// The base's alone: the value of property `name` of object `of`, or of the method's own
+    /// object where none.
+    pub(crate) fn property(&mut self, of: Option<&Given>, name: &str) -> Result<Data, Stop> {
+        let o = of.map(|g| g.obj);
+        self.reach()?.base_property(o, name).map_err(Stop::from)
+    }
+
+    /// The base's alone: runs `f` on the state object `g` holds, none where it holds none.
+    pub(crate) fn with_state<R>(
+        &mut self,
+        g: &Given,
+        f: impl FnOnce(Option<&mut (dyn Any + Send)>) -> R,
+    ) -> Result<R, Stop> {
+        let reach = self.reach()?;
+        match reach.base_lend(g.obj) {
+            Some(mut state) => {
+                let r = f(Some(&mut *state));
+                reach.base_return(g.obj, state);
+                Ok(r)
+            }
+            None => Ok(f(None)),
+        }
+    }
+
+    /// The base's alone: whether argument `n` is an array an element was removed from.
+    pub(crate) fn removed(&mut self, n: usize) -> Result<bool, Stop> {
+        Ok(self.reach()?.base_removed(n))
+    }
+
+    /// The base's alone: what this call drew from a page's engine, once the draw is done, taken.
+    pub(crate) fn drawn(
+        &mut self,
+    ) -> Result<Option<Result<crate::random::Drawn, crate::random::Failure>>, Stop> {
+        Ok(self.reach()?.base_drawn())
+    }
+
+    /// The base's alone: the `generate()` of the page's engine `g` called once this call has
+    /// ended, for the draw `pending`, which goes on with each string it returns; once it is
+    /// done, the call runs again from its start and is given what it drew.
+    pub(crate) fn generate_next(
+        &mut self,
+        g: &Given,
+        pending: crate::random::Pending,
+    ) -> Result<(), Stop> {
+        self.reach()?.base_generate(g.obj, pending);
+        Ok(())
     }
 }
 
@@ -1537,6 +1713,14 @@ pub trait Class: Sized + Send + 'static {
         Err(Refusal::at("a plugin's class with no constructor of its own constructed", 0).into())
     }
 
+    /// The object its constructor makes of `new`'s arguments, where it constructs: by default
+    /// one holding the state [`Class::construct`] makes, its properties at their defaults. A
+    /// constructor that also gives its properties their values ([`Object::with`]), read-only
+    /// ones among them, as PHP's own constructors do, makes the object here.
+    fn construct_object(args: &Args, call: &mut Call<'_>) -> Result<Object, Stop> {
+        Self::construct(args, call).map(Object::new)
+    }
+
     /// Whether its constructor waits: makes the object's state with a wait
     /// ([`Class::construct_waiting`]) rather than at once ([`Class::construct`]), as a connection
     /// is opened.
@@ -1588,6 +1772,85 @@ pub trait Class: Sized + Send + 'static {
     /// call of its methods lets go of it ([`Call::let_go`]). An object that keeps nothing so
     /// lets the place go only when it goes.
     fn holds(&mut self, _k: Kept) {}
+
+    /// Whether its constructor is a private one that makes nothing, as PHP's own classes whose
+    /// objects only PHP's functions make have: whp's base alone declares one, and a plugin's
+    /// host refuses it.
+    const PRIVATE_CONSTRUCTOR: bool = false;
+
+    /// Whether `clone` copies its objects, their state copied by [`Class::copy`]: whp's base
+    /// alone declares one that clones, and a plugin's host refuses it.
+    const CLONES: bool = false;
+
+    /// The state of a copy `clone` makes of the object, where it clones ([`Class::CLONES`]), or
+    /// the throwable PHP throws there.
+    fn copy(&self) -> Result<Self, Stop> {
+        Err(Refusal::at("a plugin's class cloned that does not clone", 0).into())
+    }
+
+    /// The state an object `new` made holds when one of its methods first runs, where the
+    /// class has no constructor of its own ([`Class::CONSTRUCTS`]) and every object of it holds
+    /// the same: none for a class whose objects hold none until made otherwise.
+    fn unmade() -> Option<Self> {
+        None
+    }
+
+    /// Hands an object [`Call::keeping`] made its own name, once it is made.
+    fn made(&mut self, _w: Watch) {}
+
+    /// What `new` of the class throws, where PHP makes its objects only by its own code and
+    /// throws for `new` with no constructor a page sees (PDO's `PDORow`): the throwable's class,
+    /// one of PHP's whp has or a plugin's throwable class, and its message. The object `new`
+    /// makes goes once the throwable is made.
+    const NEW_THROWS: Option<(&'static str, &'static str)> = None;
+
+    /// Whether its objects answer the page's reads of their members themselves, as PHP's own
+    /// classes that read their members their own way do (PDO's `PDORow`): `$o->name`, `$o[key]`,
+    /// `isset`, `empty`, `??` and `property_exists` on them ask [`Class::answer`] and
+    /// [`Class::has`], a write or an unset throws what [`Class::changed`] says, and `var_dump`
+    /// and `print_r` show what [`Class::shown`] gives. Its declared properties hold nothing a
+    /// page reads: such a class is final, and declares none but typed ones with no default,
+    /// which `foreach`, `(array)`, `get_object_vars`, `var_export` and `json_encode` pass over
+    /// as unset. A reference to one of its members, or a write through one, is refused by name.
+    const ANSWERS: bool = false;
+
+    /// The value of member `at`, where the class answers for its members.
+    fn answer(&self, _at: Member<'_>) -> Result<Data, Stop> {
+        Err(Refusal::at("a member of a plugin's class read that does not answer for them", 0).into())
+    }
+
+    /// What `isset`, `empty` or `property_exists` finds of member `at` ([`Has`]), where the class
+    /// answers for its members.
+    fn has(&self, _at: Member<'_>, _how: Has) -> Result<bool, Stop> {
+        Err(Refusal::at("a member of a plugin's class asked after that does not answer for them", 0).into())
+    }
+
+    /// What `var_dump` and `print_r` show of an object of the class, where it answers for its
+    /// members: its members by name, in order, a string key kept as a string.
+    fn shown(&self) -> Result<Vec<(Key, Data)>, Stop> {
+        Err(Refusal::at("an object of a plugin's class printed that does not answer for its members", 0).into())
+    }
+
+    /// What a page's change to a member of an object of the class meets, where it answers for
+    /// its members: the throwable PHP throws.
+    fn changed(_what: Change) -> Stop {
+        Refusal::at("a member of a plugin's class changed that answers for its members", 0).into()
+    }
+
+    /// What PHP's memory holds for an object of the class as it stands, beside the object and
+    /// its properties, in bytes, never less than PHP's own count of it: what `memory_limit` holds
+    /// the request to counts it so. [`string_held`] gives what PHP holds for a string. Read each
+    /// time one of the class's methods has run on the object; none where the class does not say,
+    /// and whp counts 4,096 bytes.
+    fn memory(&self) -> Option<u64> {
+        None
+    }
+}
+
+/// What PHP's memory holds for a string of `len` bytes, as a class counts what its object holds
+/// ([`Class::memory`]).
+pub fn string_held(len: usize) -> u64 {
+    crate::block::memory::string(len)
 }
 
 /// A plugin's class as an extension lists it: made by [`ClassDecl::of`].
@@ -1717,6 +1980,18 @@ trait Erased: Send + Sync {
     fn iterates(&self) -> bool;
     fn step(&self, state: &mut (dyn Any + Send), call: &mut Call<'_>) -> Result<Option<Data>, Stop>;
     fn holds(&self, state: &mut (dyn Any + Send), k: Kept);
+    fn private_constructor(&self) -> bool;
+    fn clones(&self) -> bool;
+    fn copy(&self, state: &(dyn Any + Send)) -> Result<Box<dyn Any + Send>, Stop>;
+    fn unmade(&self) -> Option<Box<dyn Any + Send>>;
+    fn made(&self, state: &mut (dyn Any + Send), w: Watch);
+    fn new_throws(&self) -> Option<(&'static str, &'static str)>;
+    fn answers(&self) -> bool;
+    fn answer(&self, state: &(dyn Any + Send), at: Member<'_>) -> Result<Data, Stop>;
+    fn has(&self, state: &(dyn Any + Send), at: Member<'_>, how: Has) -> Result<bool, Stop>;
+    fn shown(&self, state: &(dyn Any + Send)) -> Result<Vec<(Key, Data)>, Stop>;
+    fn changed(&self, what: Change) -> Stop;
+    fn memory(&self, state: &(dyn Any + Send)) -> Option<u64>;
 }
 
 struct Of<T>(PhantomData<fn() -> T>);
@@ -1790,7 +2065,7 @@ impl<T: Class> Erased for Of<T> {
         if T::CONSTRUCT_WAITS {
             return T::construct_waiting(args, call).map(Answer::Later);
         }
-        T::construct(args, call).map(|s| Answer::Data(Data::Object(Object::new(s))))
+        T::construct_object(args, call).map(|o| Answer::Data(Data::Object(o)))
     }
 
     fn call(
@@ -1822,6 +2097,60 @@ impl<T: Class> Erased for Of<T> {
         if let Some(state) = state.downcast_mut::<T>() {
             state.holds(k);
         }
+    }
+
+    fn private_constructor(&self) -> bool {
+        T::PRIVATE_CONSTRUCTOR
+    }
+
+    fn clones(&self) -> bool {
+        T::CLONES
+    }
+
+    fn copy(&self, state: &(dyn Any + Send)) -> Result<Box<dyn Any + Send>, Stop> {
+        let state = state.downcast_ref::<T>().expect("an object's own state");
+        state.copy().map(|s| Box::new(s) as Box<dyn Any + Send>)
+    }
+
+    fn unmade(&self) -> Option<Box<dyn Any + Send>> {
+        T::unmade().map(|s| Box::new(s) as Box<dyn Any + Send>)
+    }
+
+    fn made(&self, state: &mut (dyn Any + Send), w: Watch) {
+        if let Some(state) = state.downcast_mut::<T>() {
+            state.made(w);
+        }
+    }
+
+    fn new_throws(&self) -> Option<(&'static str, &'static str)> {
+        T::NEW_THROWS
+    }
+
+    fn answers(&self) -> bool {
+        T::ANSWERS
+    }
+
+    fn answer(&self, state: &(dyn Any + Send), at: Member<'_>) -> Result<Data, Stop> {
+        let state = state.downcast_ref::<T>().expect("an object's own state");
+        state.answer(at)
+    }
+
+    fn has(&self, state: &(dyn Any + Send), at: Member<'_>, how: Has) -> Result<bool, Stop> {
+        let state = state.downcast_ref::<T>().expect("an object's own state");
+        state.has(at, how)
+    }
+
+    fn shown(&self, state: &(dyn Any + Send)) -> Result<Vec<(Key, Data)>, Stop> {
+        let state = state.downcast_ref::<T>().expect("an object's own state");
+        state.shown()
+    }
+
+    fn changed(&self, what: Change) -> Stop {
+        T::changed(what)
+    }
+
+    fn memory(&self, state: &(dyn Any + Send)) -> Option<u64> {
+        state.downcast_ref::<T>().and_then(T::memory)
     }
 }
 
@@ -1991,6 +2320,17 @@ macro_rules! extension {
 struct Installed {
     ext: Box<dyn Extension>,
     settings: Vec<(&'static str, Vec<u8>)>,
+    /// Whether it is whp's base, which no page learns of as an extension.
+    base: bool,
+}
+
+/// How an extension is compiled into a host: a plugin; whp's base, its classes on the base's
+/// one page; or whp's base as that page is written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Adding {
+    Plugin,
+    Base,
+    BaseWritten,
 }
 
 /// A plugin's class compiled in: its extension, its class, its place on the host's page of
@@ -1998,7 +2338,9 @@ struct Installed {
 pub(crate) struct PluginClass {
     pub ext: usize,
     decl: ClassDecl,
+    /// Its place on its page: the base's page where `base`, the host's own otherwise.
     at: usize,
+    base: bool,
     methods: HashMap<Box<[u8]>, usize>,
     statics: HashMap<Box<[u8]>, usize>,
     /// The constants other extensions add to it, in the order they were compiled in.
@@ -2052,8 +2394,13 @@ pub struct Host {
     /// The notice PHP prints reading each deprecated constant compiled in that is not a class's,
     /// by its key.
     deprecated_constants: HashMap<Box<[u8]>, String>,
-    /// The page whp wrote for every plugin class compiled in, in the host's order.
+    /// The page whp wrote for every plugin class compiled in, in the host's order, the base's
+    /// classes apart: those are on the base's one page, which every host shares.
     page: Option<&'static Page>,
+    /// How many of its classes are the base's: its first.
+    base: usize,
+    /// Whether any class compiled in answers for its members.
+    answers: bool,
 }
 
 impl Default for Host {
@@ -2065,9 +2412,40 @@ impl Default for Host {
 impl fmt::Debug for Host {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list()
-            .entries(self.extensions.iter().map(|e| e.ext.name()))
+            .entries(self.extensions.iter().filter(|e| !e.base).map(|e| e.ext.name()))
             .finish()
     }
+}
+
+/// The page whp writes once for the base's classes, which every host shares.
+static BASE_PAGE: std::sync::LazyLock<&'static Page> = std::sync::LazyLock::new(|| {
+    Host::bare()
+        .add(crate::base::Base, Adding::BaseWritten)
+        .page
+        .expect("the base's page")
+});
+
+/// The host of a request given no plugins: whp's base alone.
+static BASE_HOST: std::sync::LazyLock<Host> = std::sync::LazyLock::new(Host::new);
+
+/// The page of the base's classes.
+fn base_page() -> &'static Page {
+    *BASE_PAGE
+}
+
+/// The host a request given no plugins has: whp's base alone.
+pub(crate) fn base_host() -> &'static Host {
+    &BASE_HOST
+}
+
+/// Whether `class` is one of the base's.
+pub(crate) fn is_base(class: &Compiled) -> bool {
+    base_page().classes.iter().any(|c| std::ptr::eq(c, class))
+}
+
+/// The base's class the lowercased full name `key` names, as every request runs it.
+pub(crate) fn base_class(key: &[u8]) -> Option<&'static Compiled> {
+    base_page().classes.iter().find(|c| *c.key == *key)
 }
 
 /// Whether a lowercased name is one whp has as a function of its own, which no plugin may take.
@@ -2301,13 +2679,28 @@ fn class_source(c: &PluginClass) -> String {
     }
     if d.constructs() {
         s.push_str("    public function __construct(...$args) { \\__whp_plugin(...$args); }\n");
-    } else if d.name() == INTERNAL {
-        // PHP's own, which only a class that iterates makes.
+    } else if d.name() == INTERNAL || d.private_constructor() {
+        // PHP's own, whose objects only PHP's own code makes.
         s.push_str("    private function __construct() {}\n");
     }
     let theirs = interface_methods(&implemented(&**d));
-    for (m, params) in d.methods() {
+    for (i, (m, params)) in d.methods().into_iter().enumerate() {
         let key = m.to_ascii_lowercase();
+        // A magic method of the base's, written with as many parameters as PHP checks it by,
+        // its arguments handed on whole, so its own declaration reads them.
+        if key.starts_with("__") && key != "__tostring" {
+            let (returns, _) = d.method_marks(i);
+            let ret = returns.map(|r| format!(": {}", r.text)).unwrap_or_default();
+            let give = if returns.is_some_and(|r| r.text == "void") { "" } else { "return " };
+            let (taken, passed) = match params.len() {
+                0 => ("", ""),
+                _ => ("...$args", "...$args"),
+            };
+            s.push_str(&format!(
+                "    public function {m}({taken}){ret} {{ {give}\\__whp_plugin({passed}); }}\n"
+            ));
+            continue;
+        }
         let Some(own) = theirs.iter().find(|o| *o.key == *key.as_bytes()) else {
             // A method taking a parameter by reference names each of its parameters, so the
             // variable the caller passes is bound to it; the call hands on as many as were given.
@@ -2368,12 +2761,39 @@ fn class_source(c: &PluginClass) -> String {
     s
 }
 
+/// The magic methods whp's base may declare, by lowercased name, which a plugin's class may not.
+const BASE_MAGIC: [&str; 4] = ["__debuginfo", "__serialize", "__unserialize", "__clone"];
+
 /// Whether class `decl`, to be compiled in after the classes `before` (by lowercased name) and
 /// beside `beside`, those of its own extension listed before it, is one whp writes: why not where
-/// it is not.
-fn check_class(decl: &ClassDecl, before: &dyn Fn(&str) -> bool) -> Result<(), String> {
+/// it is not. Where `base`, it is one of whp's base's, which may declare what a plugin's may not:
+/// a private constructor, state that clones, and PHP's magic methods of [`BASE_MAGIC`].
+fn check_class(decl: &ClassDecl, before: &dyn Fn(&str) -> bool, base: bool) -> Result<(), String> {
     let d = &decl.0;
     let name = d.name();
+    if !base && (d.private_constructor() || d.clones()) {
+        return Err(format!(
+            "its class {name} has a private constructor or clones its state, which only whp's \
+             base declares"
+        ));
+    }
+    if d.private_constructor() && d.constructs() {
+        return Err(format!("its class {name} has a private constructor and one of its own"));
+    }
+    if d.new_throws().is_some() && (d.constructs() || d.private_constructor()) {
+        return Err(format!("its class {name} throws for new and has a constructor"));
+    }
+    if d.answers()
+        && (!d.is_final()
+            || d.iterates()
+            || !d.interfaces().is_empty()
+            || d.properties().iter().any(|p| p.ty.is_none() || p.default.is_some()))
+    {
+        return Err(format!(
+            "its class {name} answers for its members and is not final, iterates, implements an \
+             interface, or declares a property that is untyped or has a default"
+        ));
+    }
     if let Some(p) = d.parent() {
         let k = key_of(p);
         if crate::throwables::class(k.as_bytes()).is_none() && !before(&k) {
@@ -2421,7 +2841,8 @@ fn check_class(decl: &ClassDecl, before: &dyn Fn(&str) -> bool) -> Result<(), St
     let mut keys: Vec<String> = Vec::new();
     for (m, params) in d.methods() {
         let k = m.to_ascii_lowercase();
-        if !plain(m) || (k.starts_with("__") && k != "__tostring") || keys.contains(&k) {
+        let magic = k.starts_with("__") && k != "__tostring";
+        if !plain(m) || (magic && !(base && BASE_MAGIC.contains(&k.as_str()))) || keys.contains(&k) {
             return Err(format!("its method {name}::{m}() is not a name it may take"));
         }
         if let Some(own) = theirs.iter().find(|o| *o.key == *k.as_bytes())
@@ -2461,8 +2882,14 @@ fn check_class(decl: &ClassDecl, before: &dyn Fn(&str) -> bool) -> Result<(), St
 }
 
 impl Host {
-    /// A host with no plugin compiled in.
+    /// A host with no plugin compiled in: whp's base alone, PHP's own classes that hold state of
+    /// whp's own, which every host has.
     pub fn new() -> Self {
+        Host::bare().add(crate::base::Base, Adding::Base)
+    }
+
+    /// A host with nothing compiled in, not even the base.
+    fn bare() -> Self {
         Host {
             extensions: Vec::new(),
             functions: Vec::new(),
@@ -2472,6 +2899,8 @@ impl Host {
             added: Vec::new(),
             deprecated_constants: HashMap::new(),
             page: None,
+            base: 0,
+            answers: false,
         }
     }
 
@@ -2479,9 +2908,20 @@ impl Host {
     /// extend a plugin's class. A host's store compiles its pages so, once every extension is
     /// compiled in.
     pub fn compile_page(&self, path: &[u8], source: &[u8]) -> Result<Page, Refusal> {
+        self.compile_page_with(path, source, crate::compile::Options::PHP)
+    }
+
+    /// Compiles one page for this host as [`Host::compile_page`] does, under the settings
+    /// `options` holds, as [`crate::compile_page_with`] does.
+    pub fn compile_page_with(
+        &self,
+        path: &[u8],
+        source: &[u8],
+        options: crate::compile::Options,
+    ) -> Result<Page, Refusal> {
         match self.page {
-            Some(host) => crate::compile::compile_for(path, source, host),
-            None => compile_page(path, source),
+            Some(host) => crate::compile::compile_for(path, source, host, options),
+            None => crate::compile::compile_page_with(path, source, options),
         }
     }
 
@@ -2492,7 +2932,13 @@ impl Host {
     /// Where the extension cannot be compiled in, naming why: its name is taken, it requires an
     /// extension the host does not have, or one of its functions, classes, constants or
     /// settings takes a name whp or another extension has. A host stops at its start.
-    pub fn with(mut self, extension: impl Extension) -> Self {
+    pub fn with(self, extension: impl Extension) -> Self {
+        self.add(extension, Adding::Plugin)
+    }
+
+    /// The host with `extension` compiled in, after those it has, as `how` says.
+    fn add(mut self, extension: impl Extension, how: Adding) -> Self {
+        let base = how != Adding::Plugin;
         let ext = extension.name();
         let stop = |why: String| -> ! {
             panic!("the extension {ext} cannot be compiled in: {why}")
@@ -2535,8 +2981,11 @@ impl Host {
             if whp_class(key.as_bytes()) || self.class_keys.contains_key(key.as_bytes()) {
                 stop(format!("its class {name} {TAKEN}"));
             }
+            if !base && crate::extensions::base_class(key.as_bytes()) {
+                stop(format!("its class {name} is one of PHP's own, which only whp's base declares"));
+            }
             let before = |k: &str| self.class_keys.contains_key(k.as_bytes());
-            check_class(&decl, &before).unwrap_or_else(|w| stop(w));
+            check_class(&decl, &before, base).unwrap_or_else(|w| stop(w));
             let methods = decl
                 .0
                 .methods()
@@ -2556,12 +3005,16 @@ impl Host {
             self.classes.push(PluginClass {
                 ext: n,
                 decl,
-                at: self.classes.len(),
+                at: self.classes.len() - self.base,
+                base: how == Adding::Base,
                 methods,
                 statics,
                 added_consts: Vec::new(),
                 added: HashMap::new(),
             });
+        }
+        if how == Adding::Base {
+            self.base = self.classes.len();
         }
         // PHP's `InternalIterator`, which the classes that iterate give, written once, with the
         // first extension that has one.
@@ -2581,7 +3034,8 @@ impl Host {
             self.classes.push(PluginClass {
                 ext: n,
                 decl,
-                at: self.classes.len(),
+                at: self.classes.len() - self.base,
+                base: false,
                 methods,
                 statics: HashMap::new(),
                 added_consts: Vec::new(),
@@ -2624,14 +3078,18 @@ impl Host {
                 adds,
             });
         }
-        // Every class compiled in is written on one page, so a class may extend one listed
-        // before it, of its own extension or of another.
-        if self.classes.len() > first_class || adds_any {
+        // Every plugin class compiled in is written on one page, so a class may extend one listed
+        // before it, of its own extension or of another; the base's are on the base's page.
+        if how != Adding::Base && (self.classes.len() > first_class || adds_any) {
             let mut source = String::from("<?php\n");
-            for c in &self.classes {
+            for c in self.classes.iter().filter(|c| !c.base) {
                 source.push_str(&class_source(c));
             }
-            let mut page = crate::compile::compile_host(b"[plugins]", source.as_bytes())
+            let path: &[u8] = match how {
+                Adding::BaseWritten => b"[base]",
+                _ => b"[plugins]",
+            };
+            let mut page = crate::compile::compile_host(path, source.as_bytes())
                 .unwrap_or_else(|r| stop(format!("its classes: {r}")));
             for c in &self.classes[first_class..] {
                 let compiled = &page.classes[c.at];
@@ -2642,6 +3100,10 @@ impl Host {
                     stop(format!("its class {} is one PHP rejects", c.name()));
                 }
             }
+            for c in self.classes.iter().filter(|c| !c.base) {
+                page.classes[c.at].kin.answers = c.decl.0.answers();
+            }
+            self.answers = self.classes.iter().any(|c| c.decl.0.answers());
             self.sign(&mut page).unwrap_or_else(|w| stop(w));
             self.page = Some(Box::leak(Box::new(page)));
         }
@@ -2686,6 +3148,7 @@ impl Host {
         self.extensions.push(Installed {
             ext: Box::new(extension),
             settings,
+            base,
         });
         self
     }
@@ -2713,7 +3176,7 @@ impl Host {
     fn sign(&self, page: &mut Page) -> Result<(), String> {
         let mut source = String::from("<?php\n");
         let mut marks = Vec::new();
-        for (n, c) in self.classes.iter().enumerate() {
+        for (n, c) in self.classes.iter().filter(|c| !c.base).enumerate() {
             let (s, m) = signature_source(c, n);
             source.push_str(&s);
             marks.push(m);
@@ -2721,7 +3184,7 @@ impl Host {
         let signed = crate::compile::compile_host(b"[signatures]", source.as_bytes())
             .map_err(|r| format!("its methods' signatures: {r}"))?;
         let signed: &'static Page = Box::leak(Box::new(signed));
-        for (n, c) in self.classes.iter().enumerate() {
+        for (n, c) in self.classes.iter().filter(|c| !c.base).enumerate() {
             let sig = &signed.classes[n];
             if !sig.key.ends_with(signature_class(n).as_bytes()) {
                 return Err(format!("the signatures of {} were not written as declared", c.name()));
@@ -2807,12 +3270,18 @@ impl Host {
 
     /// The names of the extensions compiled in, in order.
     pub fn names(&self) -> Vec<&'static str> {
-        self.extensions.iter().map(|e| e.ext.name()).collect()
+        self.installed().map(|e| e.name()).collect()
     }
 
-    /// The extensions compiled in, in the order the host added them.
+    /// The extensions compiled in, in the order the host added them: the plugins, never whp's
+    /// base, whose classes are PHP's own extensions'.
     pub(crate) fn installed(&self) -> impl Iterator<Item = &dyn Extension> {
-        self.extensions.iter().map(|e| &*e.ext)
+        self.extensions.iter().filter(|e| !e.base).map(|e| &*e.ext)
+    }
+
+    /// Whether the extension at place `n` is whp's base.
+    pub(crate) fn is_base_extension(&self, n: usize) -> bool {
+        self.extensions[n].base
     }
 
     /// What `php -m` prints on PHP's command line, for a command line with this host's plugins
@@ -2863,19 +3332,27 @@ impl Host {
             .map(|&i| &self.classes[i as usize])
     }
 
-    /// The page whp wrote for every plugin class compiled in.
+    /// The page whp wrote for every plugin class compiled in, the base's apart.
     pub(crate) fn page(&self) -> Option<&'static Page> {
         self.page
     }
 
-    /// Plugin class `c` as the request runs it.
-    pub(crate) fn compiled(&self, c: &PluginClass) -> &'static Compiled {
-        &self.page.expect("a host's page of plugin classes").classes[c.at]
+    /// The page plugin class `c` is on: the base's, or the host's own.
+    fn page_of(&self, c: &PluginClass) -> &'static Page {
+        match c.base {
+            true => base_page(),
+            false => self.page.expect("a host's page of plugin classes"),
+        }
     }
 
-    /// Every class compiled in, as the request runs it.
-    pub(crate) fn classes(&self) -> impl Iterator<Item = &'static Compiled> + '_ {
-        self.classes.iter().map(|c| self.compiled(c))
+    /// Plugin class `c` as the request runs it.
+    pub(crate) fn compiled(&self, c: &PluginClass) -> &'static Compiled {
+        &self.page_of(c).classes[c.at]
+    }
+
+    /// Every class compiled in, as the request runs it, with the page it is on.
+    pub(crate) fn classes(&self) -> impl Iterator<Item = (&'static Compiled, &'static Page)> + '_ {
+        self.classes.iter().map(|c| (self.compiled(c), self.page_of(c)))
     }
 
     /// The place of a class whp runs, where it is a plugin's.
@@ -2884,9 +3361,39 @@ impl Host {
         std::ptr::eq(self.compiled(&self.classes[i as usize]), class).then_some(i)
     }
 
-    /// Whether `page` is the one whp wrote for the plugin classes.
+    /// Whether `page` is one whp wrote for the plugin classes: the host's own, or the base's.
     pub(crate) fn owns_page(&self, page: &Page) -> bool {
         self.page.is_some_and(|p| std::ptr::eq(p, page))
+            || (self.base > 0 && std::ptr::eq(base_page(), page))
+    }
+
+    /// Whether `clone` copies objects of plugin class `class`.
+    pub(crate) fn clones(&self, class: u32) -> bool {
+        self.classes[class as usize].decl.0.clones()
+    }
+
+    /// The state of a copy `clone` makes of an object of plugin class `class` holding `state`.
+    pub(crate) fn copy(
+        &self,
+        class: u32,
+        state: &(dyn Any + Send),
+    ) -> Result<Box<dyn Any + Send>, Stop> {
+        self.classes[class as usize].decl.0.copy(state)
+    }
+
+    /// The state an object of plugin class `class` holds when a method first meets it holding
+    /// none, where every object of it holds the same.
+    pub(crate) fn unmade(&self, class: u32) -> Option<Box<dyn Any + Send>> {
+        self.classes[class as usize].decl.0.unmade()
+    }
+
+    /// What PHP's memory holds for an object's state `state`, as its class says
+    /// ([`Class::memory`]): none where no class compiled in holds such state, or its class does
+    /// not say.
+    pub(crate) fn state_memory(&self, state: &(dyn Any + Send)) -> Option<u64> {
+        let t = state.type_id();
+        let c = self.classes.iter().find(|c| c.decl.0.state() == t)?;
+        c.decl.0.memory(state)
     }
 
     /// The method `key`, lowercased, of class `class`, by its place: `__construct` and
@@ -3091,6 +3598,49 @@ impl Host {
         }
     }
 
+    /// Hands `state`, of an object of class `class` made to keep the method's own object, its
+    /// own name.
+    pub(crate) fn made(&self, class: u32, state: &mut (dyn Any + Send), w: Watch) {
+        self.classes[class as usize].decl.0.made(state, w);
+    }
+
+    /// What `new` of plugin class `class` throws, where it throws.
+    pub(crate) fn new_throws(&self, class: u32) -> Option<(&'static str, &'static str)> {
+        self.classes[class as usize].decl.0.new_throws()
+    }
+
+    /// Whether any class compiled in answers for its members.
+    pub(crate) fn answers_any(&self) -> bool {
+        self.answers
+    }
+
+    /// The value of member `at` of an object of plugin class `class` holding `state`.
+    pub(crate) fn answer(&self, class: u32, state: &(dyn Any + Send), at: Member<'_>) -> Result<Data, Stop> {
+        self.classes[class as usize].decl.0.answer(state, at)
+    }
+
+    /// What `isset`, `empty` or `property_exists` finds of member `at` of an object of plugin
+    /// class `class` holding `state`.
+    pub(crate) fn has(
+        &self,
+        class: u32,
+        state: &(dyn Any + Send),
+        at: Member<'_>,
+        how: Has,
+    ) -> Result<bool, Stop> {
+        self.classes[class as usize].decl.0.has(state, at, how)
+    }
+
+    /// What the printers show of an object of plugin class `class` holding `state`.
+    pub(crate) fn shown(&self, class: u32, state: &(dyn Any + Send)) -> Result<Vec<(Key, Data)>, Stop> {
+        self.classes[class as usize].decl.0.shown(state)
+    }
+
+    /// What a change to a member of an object of plugin class `class` meets.
+    pub(crate) fn changed(&self, class: u32, what: Change) -> Stop {
+        self.classes[class as usize].decl.0.changed(what)
+    }
+
     /// Whether plugin class `class` iterates.
     pub(crate) fn iterates(&self, class: u32) -> bool {
         self.classes[class as usize].decl.0.iterates()
@@ -3284,6 +3834,19 @@ pub(crate) fn object_parts(o: Object) -> Parts {
 /// The arguments the constructor of an object given back is to run with, where it is to run.
 pub(crate) fn object_construct(o: &mut Object) -> Option<Vec<Data>> {
     o.construct.take()
+}
+
+/// The object an object given back is to keep once made, where [`Call::keeping`] made it so.
+pub(crate) fn object_keeps(o: &mut Object) -> Option<crate::value::ObjRef> {
+    o.keeps.take()
+}
+
+/// The name [`Class::made`] hands object `o`.
+pub(crate) fn watch_of(o: crate::value::ObjRef) -> Watch {
+    Watch {
+        index: o.index,
+        generation: o.generation,
+    }
 }
 
 /// The type of state class `c` holds.

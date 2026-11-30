@@ -1,0 +1,274 @@
+object(PDORow)#3 (4) {
+  ["queryString"]=>
+  string(37) "select id, name, n from t order by id"
+  ["id"]=>
+  int(1)
+  ["name"]=>
+  string(3) "one"
+  ["n"]=>
+  float(1.5)
+}
+-- its class
+string(6) "PDORow"
+bool(true)
+bool(false)
+bool(false)
+bool(false)
+bool(false)
+bool(false)
+array(0) {
+}
+array(0) {
+}
+bool(false)
+bool(false)
+bool(false)
+bool(true)
+bool(false)
+bool(false)
+bool(true)
+-- by name
+int(1)
+string(3) "one"
+float(1.5)
+int(1)
+string(3) "one"
+float(1.5)
+-- by place
+int(1)
+string(3) "one"
+float(1.5)
+int(1)
+string(3) "one"
+int(1)
+float(1.5)
+-- whole numbers in strings
+string(3) "one"
+string(3) "one"
+string(3) "one"
+string(3) "one"
+string(3) "one"
+string(3) "one"
+-- other keys
+string(3) "one"
+NULL
+NULL
+string(3) "one"
+NULL
+int(1)
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+-- no such column
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+-- queryString
+string(37) "select id, name, n from t order by id"
+string(37) "select id, name, n from t order by id"
+-- ??
+int(1)
+string(4) "none"
+int(1)
+string(4) "none"
+string(3) "one"
+-- a string read through
+string(1) "n"
+string(1) "o"
+string(4) "none"
+bool(true)
+bool(false)
+string(4) "none"
+bool(false)
+bool(false)
+-- interpolated
+one one one
+-- list
+int(1)
+string(3) "one"
+float(1.5)
+string(3) "one"
+int(1)
+float(1.5)
+-- id: [true,false,true,true,false]
+-- name: [true,false,true,true,false]
+-- n: [true,false,true,true,false]
+-- queryString: [false,true,true,false,true]
+-- nope: [false,true,false,false,true]
+-- 0: [true,false,true,true,false]
+-- 2: [true,false,true,true,false]
+--  1: [true,false,true,true,false]
+-- : [false,true,false,false,true]
+-- [0]: [true,false]
+-- [1]: [true,false]
+-- [2]: [true,false]
+-- [3]: [false,true]
+-- [-1]: [false,true]
+-- [9223372036854775807]: [false,true]
+-- other keys set: [true,true,false,false,true,false,false,true]
+-- property_exists of the class
+bool(true)
+bool(false)
+-- print_r
+PDORow Object
+(
+    [queryString] => select id, name, n from t order by id
+    [id] => 1
+    [name] => one
+    [n] => 1.5
+)
+
+Array
+(
+    [0] => PDORow Object
+        (
+            [queryString] => select id, name, n from t order by id
+            [id] => 1
+            [name] => one
+            [n] => 1.5
+        )
+
+    [k] => PDORow Object
+        (
+            [queryString] => select id, name, n from t order by id
+            [id] => 1
+            [name] => one
+            [n] => 1.5
+        )
+
+)
+-- var_export
+\PDORow::__set_state(array(
+))
+array (
+  0 => 
+  \PDORow::__set_state(array(
+  )),
+)
+-- json_encode
+{} {"0":{},"k":{}}
+-- (array)
+array(0) {
+}
+-- get_object_vars
+array(0) {
+}
+-- foreach over it
+-- array_column
+array(1) {
+  [0]=>
+  int(9)
+}
+-- compared
+bool(true)
+bool(true)
+bool(false)
+int(0)
+bool(false)
+bool(true)
+bool(true)
+bool(false)
+bool(false)
+bool(false)
+bool(false)
+bool(false)
+bool(false)
+int(1)
+int(1)
+bool(false)
+bool(false)
+-- two PDORows
+bool(false)
+bool(true)
+bool(false)
+bool(false)
+bool(false)
+bool(false)
+int(1)
+int(1)
+int(3)
+int(1)
+-- writes
+-- $r->id = 5
+Error: Cannot write to PDORow property
+-- $r->zz = 5
+Error: Cannot write to PDORow property
+-- $r['id'] = 5
+Error: Cannot write to PDORow offset
+-- $r[] = 5
+Error: Cannot append to PDORow offset
+-- $r->queryString
+Error: Cannot write to PDORow property
+-- $r->id .= x
+Error: Cannot write to PDORow property
+-- $r['id'] .= x
+Error: Cannot write to PDORow offset
+-- $r->id += 1
+Error: Cannot write to PDORow property
+-- $r->name -= 1, a string that is no number
+TypeError: Unsupported operand types: string - int
+-- $r->id++
+Error: Cannot write to PDORow property
+-- --$r->id
+Error: Cannot write to PDORow property
+-- $r->id ??= 9, set
+int(1)
+-- $r['name'] ??= 9, set
+string(3) "one"
+-- $r->nope ??= 9
+Error: Cannot write to PDORow property
+-- $r['nope'] ??= 9
+Error: Cannot write to PDORow offset
+-- unset($r->id)
+Error: Cannot unset PDORow property
+-- unset($r->nope)
+Error: Cannot unset PDORow property
+-- unset($r['id'])
+Error: Cannot unset PDORow offset
+-- unset($r[0])
+Error: Cannot unset PDORow offset
+(the value is made first) -- the value before the throw
+Error: Cannot write to PDORow property
+-- unchanged
+int(1)
+string(3) "one"
+-- what PHP throws for
+-- clone
+Error: Trying to clone an uncloneable object of class PDORow
+-- count
+TypeError: count(): Argument #1 ($value) must be of type Countable|array, PDORow given
+-- echo
+Error: Object of class PDORow could not be converted to string
+-- iterator_to_array
+TypeError: iterator_to_array(): Argument #1 ($iterator) must be of type Traversable|array, PDORow given
+-- a method
+Error: Call to undefined method PDORow::nothing()
+-- new PDORow
+PDOException: You may not create a PDORow manually
+-- its code, line, trace and errorInfo
+int(0)
+int(100)
+array(0) {
+}
+NULL
+-- the ids: the object made, then the throwable
+int(7)
+int(9)
+-- new PDORow(1, 2)
+PDOException: You may not create a PDORow manually
+-- new PDORow in a function
+PDOException: You may not create a PDORow manually
+-- its trace
+int(1)
+-- the object new made has gone
+int(8)

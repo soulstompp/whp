@@ -2,28 +2,76 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The two ways PHP writes a float. Echo's, for `echo`, `print`, interpolation, `.`, `strval`,
-//! `(string)`, `implode`, `print_r` and `%s`: fourteen significant digits. The shortest, for
-//! `var_dump` and `var_export`: the fewest digits that read back to the same float. Both lay the
-//! digits out alike: plainly, or as `1.0E+14` once the decimal exponent is below -4 or reaches the
-//! printer's limit.
+//! `(string)`, `implode`, `print_r`, `%s` and a comparison with a string, at the `precision`
+//! setting's significant digits: fourteen unless set. `var_dump`'s, `var_export`'s and
+//! `json_encode`'s, at `serialize_precision`'s: unless set, the shortest, the fewest digits that
+//! read back to the same float. All lay the digits out alike: plainly, or as `1.0E+14` once the
+//! decimal exponent is below -4 or reaches the printer's limit.
 
-/// The decimal exponent from which echo's printer writes the exponent form.
-const ECHO_LIMIT: i32 = 14;
+/// `precision` as PHP holds it with no setting given, echo's digits.
+pub const PRECISION: i64 = 14;
+
+/// `serialize_precision` as PHP holds it with no setting given: the shortest.
+pub const SERIALIZE_PRECISION: i64 = -1;
 
 /// The decimal exponent from which the shortest printer writes the exponent form.
 const SHORTEST_LIMIT: i32 = 17;
 
-/// A float as echo writes it.
+/// A precision past every digit of a double's exact decimal value.
+const EXACT_DIGITS: i32 = 800;
+
+/// A float as echo writes it at PHP's own `precision`.
 pub fn echo(x: f64, out: &mut Vec<u8>) {
+    at_precision(x, PRECISION, out);
+}
+
+/// A float as PHP writes it under a precision setting holding `precision`: that many significant
+/// digits, a precision of 0 as 1, with the exponent form once the decimal exponent is below -4 or
+/// reaches the precision; and the shortest where the setting, held as a C `int`, is below zero.
+pub fn at_precision(x: f64, precision: i64, out: &mut Vec<u8>) {
+    digits_at(x, precision, false, out);
+}
+
+/// A float as `json_encode` writes it under `serialize_precision` holding `precision`: as
+/// [`at_precision`] writes it, but at a precision of 0 in the exponent form from an exponent of
+/// 0 up.
+pub fn json_at(x: f64, precision: i64, out: &mut Vec<u8>) {
+    digits_at(x, precision, true, out);
+}
+
+fn digits_at(x: f64, precision: i64, json: bool, out: &mut Vec<u8>) {
+    let held = precision as i32;
+    if held < 0 {
+        shortest(x, out);
+        return;
+    }
+    if json && held == 0 && x == 0.0 {
+        out.extend_from_slice(if x.is_sign_negative() { b"-0.0E+0" } else { b"0.0E+0" });
+        return;
+    }
     if special(x, out) {
         return;
     }
-    let text = format!("{:.13e}", x.abs());
+    // A precision past every digit a double holds writes them all.
+    let n = held.clamp(1, EXACT_DIGITS);
+    let limit = if json { held.min(EXACT_DIGITS) } else { n };
+    let text = format!("{:.*e}", n as usize - 1, x.abs());
     let (mut digits, exp) = split(&text);
-    if !(exp == ECHO_LIMIT && tie_kept(x)) {
+    if !(exp == n && tie_kept(x, n as usize)) {
         trim(&mut digits);
     }
-    layout(x < 0.0, &digits, exp, ECHO_LIMIT, out);
+    layout(x < 0.0, &digits, exp, limit, out);
+}
+
+/// A float as `var_export` writes it under `serialize_precision` holding `precision`: as
+/// [`at_precision`] writes it, with `.0` after a whole number.
+pub fn export_at(x: f64, precision: i64, out: &mut Vec<u8>) {
+    let start = out.len();
+    at_precision(x, precision, out);
+    let written = &out[start..];
+    if x.is_finite() && !written.iter().any(|&b| b == b'.' || b == b'E') {
+        out.extend_from_slice(b".0");
+    }
 }
 
 /// A float as `var_dump` writes it: the fewest digits that read back. Where the float lies exactly
@@ -43,14 +91,11 @@ pub fn shortest(x: f64, out: &mut Vec<u8>) {
     layout(x < 0.0, &digits, exp, SHORTEST_LIMIT, out);
 }
 
-/// A float as `var_export` writes it: the shortest, with `.0` after a whole number.
+/// A float as `var_export` writes it at PHP's own `serialize_precision`: the shortest, with `.0`
+/// after a whole number.
+#[cfg(test)]
 pub fn export(x: f64, out: &mut Vec<u8>) {
-    let start = out.len();
-    shortest(x, out);
-    let written = &out[start..];
-    if x.is_finite() && !written.iter().any(|&b| b == b'.' || b == b'E') {
-        out.extend_from_slice(b".0");
-    }
+    export_at(x, SERIALIZE_PRECISION, out);
 }
 
 /// NAN, the infinities and the zeros, which have no digits to lay out.
@@ -83,14 +128,15 @@ fn trim(digits: &mut Vec<u8>) {
     }
 }
 
-/// Whether echo keeps its trailing zeros: the float lies exactly halfway between two fourteen-digit
-/// numbers, and rounded down to the even one.
-fn tie_kept(x: f64) -> bool {
-    let text = format!("{:.25e}", x.abs());
+/// Whether the printer keeps its trailing zeros: the float lies exactly halfway between two numbers
+/// of `n` digits, and rounded down to the even one. Its digits are written out far enough that
+/// every one past the `n` it keeps is seen.
+fn tie_kept(x: f64, n: usize) -> bool {
+    let text = format!("{:.*e}", n + 64, x.abs());
     let (digits, _) = split(&text);
-    digits[14] == b'5'
-        && digits[15..].iter().all(|&d| d == b'0')
-        && (digits[13] - b'0').is_multiple_of(2)
+    digits[n] == b'5'
+        && digits[n + 1..].iter().all(|&d| d == b'0')
+        && (digits[n - 1] - b'0').is_multiple_of(2)
 }
 
 fn layout(negative: bool, digits: &[u8], exp: i32, limit: i32, out: &mut Vec<u8>) {

@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use whp::Refusal;
 use whp::plugin::{
-    Answer, Args, Call, Class, Constant, Data, Function, Kept, Key, Later, Method, Object,
-    Param, Property, ReturnType, Scalar, Stop, Throw, Type,
+    Answer, Args, Call, Change, Class, Constant, Data, Function, Has, Kept, Key, Later, Member,
+    Method, Object, Param, Property, ReturnType, Scalar, Stop, Throw, Type, Watch, string_held,
 };
 
 use crate::bind::{self, Bound, Held};
@@ -451,6 +451,7 @@ pub(crate) fn driver_of(dsn: &[u8], method: &str) -> Result<(&'static dyn Driver
         )));
     };
     let (name, rest) = (&dsn[..at], &dsn[at + 1..]);
+    #[cfg_attr(not(any(feature = "sqlite", feature = "pgsql")), allow(unused_variables))]
     let rest = String::from_utf8(rest.to_vec()).map_err(|_| {
         Stop::from(Refusal::at("a DSN that is not UTF-8", 0))
     })?;
@@ -983,6 +984,12 @@ pub(crate) struct StmtCore {
     explain: i64,
     /// The name the driver gave the statement, where it names one.
     name: Option<String>,
+    /// The `PDORow` `PDO::FETCH_LAZY` made of it last, which it does not hold: given again while
+    /// it lives.
+    row: Option<Watch>,
+    /// Whether an `execute()` has begun since it last ran, on which the engine stands on no row
+    /// whp knows of.
+    running: bool,
 }
 
 /// The state of a `PDOStatement`: its statement, and what the page bound to it, its parameters
@@ -1033,10 +1040,19 @@ fn prepared(
         done: false,
         closed: false,
         explain: 0,
+        row: None,
+        running: false,
     }
 }
 
 impl StmtCore {
+    /// The row the engine stands on, by its place: the first once the statement has run, then
+    /// the one fetched last; none past the last, or once `closeCursor()` has reset it.
+    fn standing(&self) -> Option<usize> {
+        (self.executed && !self.closed && !self.done && !self.rows.is_empty())
+            .then(|| self.at.max(1) - 1)
+    }
+
     /// The statement run: its rows, and what the engine refused past the last, its columns'
     /// names folded under `case`; its columns the run's where the engine gives them only as it
     /// runs, and its row count the engine's change counter where the driver counts every
@@ -1054,6 +1070,7 @@ impl StmtCore {
         self.at = 0;
         self.executed = true;
         self.closed = false;
+        self.running = false;
         self.error = ErrorInfo::Clear;
     }
 }
@@ -1782,6 +1799,7 @@ impl Statement {
     fn execute(&mut self, args: &Args, call: &mut Call<'_>) -> Result<Answer, Stop> {
         let (st, db) = self.st_db()?;
         let counted = pgsql(&db);
+        lock(&st).running = true;
         if let Some(given) = args.get(0).as_map() {
             // The array's values take the place of every parameter bound, each bound as text.
             let mut made = Vec::with_capacity(given.len());
@@ -2034,6 +2052,7 @@ impl Statement {
             StmtMode::Set(m) => {
                 let cannot = match m.base {
                     Base::Into(_) if at.all => Some("PDO::FETCH_INTO"),
+                    Base::Lazy if at.all => Some("PDO::FETCH_LAZY"),
                     _ => None,
                 };
                 if let Some(name) = cannot {
@@ -2146,6 +2165,14 @@ impl Statement {
         mode: &Mode,
         call: &mut Call<'_>,
     ) -> Result<Option<Data>, Stop> {
+        let lazy = matches!(mode.base, Base::Lazy);
+        if lazy && pgsql(db) {
+            return Err(Refusal::at(
+                "PDO::FETCH_LAZY on pdo_pgsql, whose PDORow whp reads on SQLite alone",
+                0,
+            )
+            .into());
+        }
         let Some(row) = Self::next_cells(st, db)? else {
             return Ok(None);
         };
@@ -2153,6 +2180,9 @@ impl Statement {
         let names = lock(st).names.clone();
         let values = lock(db).attrs.values();
         self.write_columns(&names, &row, values, call)?;
+        if lazy {
+            return lazy_row(st, call).map(Some);
+        }
         match fetch::one(mode, &names, &row, values, call) {
             Ok(d) => Ok(Some(d)),
             Err(Fail::Stop(s)) => Err(s),
@@ -2362,8 +2392,7 @@ impl Statement {
             .into());
         };
         let col = col as usize;
-        // The row the engine stands on: the first once it has run, then the one fetched last.
-        let row = (!s.done && !s.rows.is_empty()).then(|| s.at.max(1) - 1);
+        let row = s.standing();
         let cell = row.and_then(|r| s.rows.get(r)).map(|r| &r[col]);
         let (native, pdo_type) = match cell {
             None | Some(Cell::Null) => ("null", 0),
@@ -2628,7 +2657,60 @@ impl Class for Statement {
         let (st, db) = self.st_db()?;
         self.iter_row(&st, &db, call)
     }
+
+    /// What PHP holds for a statement: its own, its text, its columns, each with its name, the
+    /// parameters bound, each with its name and a value of its own, the columns bound to the
+    /// page's variables, and its last error. A row read holds nothing of PHP's: PHP reads each
+    /// as a fetch asks for it.
+    fn memory(&self) -> Option<u64> {
+        let mut n = STATEMENT_HELD;
+        if let Some(st) = &self.st {
+            let s = lock(st);
+            n += string_held(s.query.len());
+            n += s.columns.iter().map(|c| COLUMN_HELD + string_held(c.len())).sum::<u64>();
+            if let ErrorInfo::Is { state, message, .. } = &s.error {
+                n += string_held(state.len()) + message.as_ref().map_or(0, |m| string_held(m.len()));
+            }
+        }
+        if !self.params.is_empty() {
+            n += PARAMS_HELD;
+            for p in &self.params {
+                n += PARAM_HELD;
+                if let bind::Key::Name(name) = &p.key {
+                    n += 2 * string_held(name.len());
+                }
+                if let Held::Value(Data::Bytes(b)) = &p.held {
+                    n += string_held(b.len());
+                }
+            }
+        }
+        if !self.columns.is_empty() {
+            n += BOUND_COLUMNS_HELD;
+            for c in &self.columns {
+                n += BOUND_COLUMN_HELD;
+                if let bind::At::Name(name) = &c.at {
+                    n += string_held(name.len());
+                }
+            }
+        }
+        Some(n)
+    }
 }
+
+/// What PHP holds for a statement beside the rest: its own, with its fetch mode.
+const STATEMENT_HELD: u64 = 320;
+/// What PHP holds for each column a statement gives, beside its name.
+const COLUMN_HELD: u64 = 64;
+/// What PHP holds for a statement's parameters once one is bound, and for each, beside its name
+/// and its value.
+const PARAMS_HELD: u64 = 640;
+const PARAM_HELD: u64 = 288;
+/// What PHP holds for a statement's columns bound to the page's variables once one is, and for
+/// each, beside its name.
+const BOUND_COLUMNS_HELD: u64 = 512;
+const BOUND_COLUMN_HELD: u64 = 160;
+/// What PHP holds for a `PDORow` beside the object and its property.
+const ROW_HELD: u64 = 8;
 
 /// The state of a `PDOException`: none of its own.
 pub struct PdoException;
@@ -2641,12 +2723,208 @@ impl Class for PdoException {
         &[Property::new("errorInfo", Type::Array).nullable().or(Scalar::Null)];
 }
 
-/// The state of a `PDORow`: none, until `PDO::FETCH_LAZY` makes one.
-pub struct PdoRow;
+/// The `PDORow` of statement `st` a fetch in `PDO::FETCH_LAZY` gives: the one it made last,
+/// where that still lives, or a new one, which keeps the statement's object.
+fn lazy_row(st: &Shared<StmtCore>, call: &mut Call<'_>) -> Result<Data, Stop> {
+    let kept = lock(st).row;
+    if let Some(w) = kept
+        && let Some(d) = call.watched(w)?
+    {
+        return Ok(d);
+    }
+    let row = call.keeping(Object::new(PdoRow { st: st.clone() }))?;
+    Ok(Data::Object(row))
+}
+
+/// The state of a `PDORow`: the statement whose row it reads, the one the engine stands on, as
+/// each member is asked for.
+pub struct PdoRow {
+    st: Shared<StmtCore>,
+}
+
+/// What a `PDORow` reaches a column by: its place, or its name.
+enum Column<'a> {
+    At(i64),
+    Named(&'a [u8]),
+}
+
+/// The int a string is, as PHP reads a whole number in a string: white space around it, a sign,
+/// digits, and no more; none past an int's range.
+fn int_text(b: &[u8]) -> Option<i64> {
+    let ws = |c: &u8| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
+    let start = b.iter().position(|c| !ws(c))?;
+    let end = b.iter().rposition(|c| !ws(c))? + 1;
+    let t = &b[start..end];
+    let (neg, digits) = match t {
+        [b'-', rest @ ..] => (true, rest),
+        [b'+', rest @ ..] => (false, rest),
+        _ => (false, t),
+    };
+    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    digits.iter().try_fold(0i64, |n, d| {
+        let d = i64::from(d - b'0');
+        let n = n.checked_mul(10)?;
+        if neg { n.checked_sub(d) } else { n.checked_add(d) }
+    })
+}
+
+/// Whether a value is true as PHP reads it.
+fn truthy(d: &Data) -> bool {
+    match d {
+        Data::Null => false,
+        Data::Bool(b) => *b,
+        Data::Int(i) => *i != 0,
+        Data::Float(x) => *x != 0.0,
+        Data::Bytes(b) => !(b.is_empty() || b == b"0"),
+        _ => true,
+    }
+}
+
+impl PdoRow {
+    /// The column a string reaches: by its place where it is a whole number, else by its name.
+    fn by_text(text: &[u8]) -> Column<'_> {
+        match int_text(text) {
+            Some(i) => Column::At(i),
+            None => Column::Named(text),
+        }
+    }
+
+    /// The text an offset other than an int is read as, as PHP makes a string of it.
+    fn offset_text(key: &Data) -> Result<Vec<u8>, Stop> {
+        match key {
+            Data::Float(x) if x.is_nan() => Err(Refusal::at(
+                "a NAN offset of a PDORow, which PHP warns was coerced to string",
+                0,
+            )
+            .into()),
+            other => whp::plugin::text(other)
+                .ok_or_else(|| Refusal::at("an offset of a PDORow that is no scalar", 0).into()),
+        }
+    }
+
+    /// The value of column `c` in the row the statement stands on, as a fetch gives it now:
+    /// none for a column the result has not, null where it stands on no row.
+    fn cell(&self, c: Column<'_>) -> Result<Option<Data>, Stop> {
+        let s = lock(&self.st);
+        if s.running {
+            return Err(Refusal::at(
+                "a PDORow read once its statement's execute() has failed, which PHP reads as the engine stands",
+                0,
+            )
+            .into());
+        }
+        let at = match c {
+            Column::At(i) => usize::try_from(i).ok().filter(|&i| i < s.names.len()),
+            Column::Named(n) => s.names.iter().position(|k| k == n),
+        };
+        let Some(at) = at else {
+            return Ok(None);
+        };
+        let Some(r) = s.standing() else {
+            return Ok(Some(Data::Null));
+        };
+        let cell = s.rows[r][at].clone();
+        let db = s.db.clone().ok_or_else(|| Stop::from(Refusal::at(UNPREPARED, 0)))?;
+        drop(s);
+        let values = lock(&db).attrs.values();
+        if values.stringify && matches!(cell, Cell::Real(x) if x.is_nan()) {
+            return Err(Refusal::at(
+                "a NAN read under PDO::ATTR_STRINGIFY_FETCHES, which PHP warns was coerced to string",
+                0,
+            )
+            .into());
+        }
+        Ok(Some(fetch::value(&cell, values)))
+    }
+
+    /// The statement's text, as `queryString` reads.
+    fn query(&self) -> Data {
+        Data::bytes(lock(&self.st).query.clone())
+    }
+}
 
 impl Class for PdoRow {
     const NAME: &'static str = "PDORow";
     const FINAL: bool = true;
     const CONSTRUCTS: bool = false;
     const PROPERTIES: &'static [Property] = &[Property::new("queryString", Type::String)];
+    const NEW_THROWS: Option<(&'static str, &'static str)> =
+        Some(("PDOException", "You may not create a PDORow manually"));
+    const ANSWERS: bool = true;
+
+    fn made(&mut self, w: Watch) {
+        lock(&self.st).row = Some(w);
+    }
+
+    /// What PHP holds for a row beside the object: the statement it reads.
+    fn memory(&self) -> Option<u64> {
+        Some(ROW_HELD)
+    }
+
+    /// `queryString` reads the statement's text, before any column of that name; any other
+    /// name, or an offset, reads a column by its place where it is a whole number, by its name
+    /// otherwise, its first of that name, and null where the result has none.
+    fn answer(&self, at: Member<'_>) -> Result<Data, Stop> {
+        let text = match at {
+            Member::Property(name) if name == b"queryString" => return Ok(self.query()),
+            Member::Offset(Data::Bytes(b)) if b == b"queryString" => return Ok(self.query()),
+            Member::Offset(Data::Int(i)) => return Ok(self.cell(Column::At(*i))?.unwrap_or(Data::Null)),
+            Member::Property(name) => name.to_vec(),
+            Member::Offset(key) => Self::offset_text(key)?,
+        };
+        Ok(self.cell(Self::by_text(&text))?.unwrap_or(Data::Null))
+    }
+
+    /// A column the member reaches is set where its value is not null, and full where its value
+    /// is true, as `property_exists` finds it too; an int offset is set wherever the result has
+    /// a column there.
+    fn has(&self, at: Member<'_>, how: Has) -> Result<bool, Stop> {
+        let text = match at {
+            Member::Offset(Data::Int(i)) => {
+                let found = self.cell(Column::At(*i))?;
+                return Ok(match how {
+                    Has::Set => found.is_some(),
+                    _ => found.as_ref().is_some_and(truthy),
+                });
+            }
+            Member::Property(name) => name.to_vec(),
+            Member::Offset(key) => Self::offset_text(key)?,
+        };
+        let found = self.cell(Self::by_text(&text))?;
+        Ok(match how {
+            Has::Set => found.is_some_and(|d| !d.is_null()),
+            Has::Filled | Has::Exists => found.as_ref().is_some_and(truthy),
+        })
+    }
+
+    /// `queryString` first, then each column by its name, a name met again taking the later
+    /// column's value where the first stood, and a column named `queryString` passed over.
+    fn shown(&self) -> Result<Vec<(Key, Data)>, Stop> {
+        let names = lock(&self.st).names.clone();
+        let mut out: Vec<(Key, Data)> = vec![(Key::Bytes(b"queryString".to_vec()), self.query())];
+        for (i, n) in names.iter().enumerate() {
+            if n == b"queryString" {
+                continue;
+            }
+            let v = self.cell(Column::At(i as i64))?.unwrap_or(Data::Null);
+            match out.iter_mut().find(|(k, _)| matches!(k, Key::Bytes(b) if b == n)) {
+                Some((_, old)) => *old = v,
+                None => out.push((Key::Bytes(n.clone()), v)),
+            }
+        }
+        Ok(out)
+    }
+
+    fn changed(what: Change) -> Stop {
+        let m = match what {
+            Change::WriteProperty => "Cannot write to PDORow property",
+            Change::WriteOffset => "Cannot write to PDORow offset",
+            Change::Append => "Cannot append to PDORow offset",
+            Change::UnsetProperty => "Cannot unset PDORow property",
+            Change::UnsetOffset => "Cannot unset PDORow offset",
+        };
+        Throw::new("Error", m).into()
+    }
 }

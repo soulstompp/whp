@@ -12,6 +12,7 @@ use hashbrown::{HashMap, HashSet};
 
 use super::{Frame, Machine};
 use crate::Refusal;
+use crate::block::Home;
 use crate::compile::{Class, ClassSpec, Page};
 use crate::opcache::{EARLY_CLASS, RELEASE_ORDER, SHARED_CONST_LOOKUP, SHARED_LOOKUP, TRAIT_CALL};
 use crate::store::Store;
@@ -145,7 +146,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         for n in listed {
             let unnamed = page.main.unnamed.iter().any(|&u| page.names[u as usize] == *n);
-            if unnamed && self.blocks.var_set(0, n) {
+            if unnamed && self.blocks.var_set(Home::REQUEST, n) {
                 self.opcache.unnamed.push(n.clone());
             }
         }
@@ -168,7 +169,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// The request's variables are about to be let go at its end, as [`Self::opcache_lets_go`]
     /// lets a call's go.
     pub(super) fn opcache_request_ends(&self, line: u32) -> Result<(), Refusal> {
-        match self.opcache.unnamed.iter().any(|n| self.blocks.var_set(0, n)) {
+        match self.opcache.unnamed.iter().any(|n| self.blocks.var_set(Home::REQUEST, n)) {
             true => Err(Refusal::at(RELEASE_ORDER, line)),
             false => Ok(()),
         }

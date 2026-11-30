@@ -1,0 +1,34 @@
+1: int(1)
+string(1) "a"
+2: int(2)
+string(1) "b"
+3: bool(false)
+NULL
+NULL
+4: bool(true)
+5: [made][s]
+6: [made][s]
+7: [s]bool(false)
+8: [s][x=A]|r=2
+9: [s][x=A]|r=2
+10: [s][x=A][y=B]|r=NULL|ret=9
+11: <p><q>bool(false)
+12: first|got X|last
+13: got Y
+14: [s]1[x=]2[y=]|ret=9
+15: 1
+16: bool(false)
+NULL
+NULL
+17: [s][x=][y=]|ret=9
+18: NULL
+19: a
+20: 1[r=NULL]2
+21: [10,20]
+22: bool(false)
+5
+23: NULL
+24: NULL
+25: firstfirst|got 
+26: only
+27: 7

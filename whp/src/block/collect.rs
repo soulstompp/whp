@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use hashbrown::{HashMap, HashSet};
 
-use super::{Blocks, Reach, Work};
+use super::{Blocks, Home, Reach, Work};
 use crate::Refusal;
 use crate::value::{ArrayRef, CellRef, Key, ObjRef, Slot, Str, Value};
 
@@ -359,7 +359,7 @@ impl Blocks {
         let used = gc.slots.len() as u64;
         gc.grow(used);
         if let Root::Array(r) = root {
-            self.list[r.block as usize].rooted += 1;
+            self.table[r.block as usize].rooted += 1;
         }
     }
 
@@ -377,7 +377,7 @@ impl Blocks {
         gc.free.push(slot);
         gc.roots -= 1;
         if let Root::Array(r) = root {
-            self.list[r.block as usize].rooted -= 1;
+            self.table[r.block as usize].rooted -= 1;
         }
         if self.sweeping {
             self.doubted();
@@ -396,13 +396,13 @@ impl Blocks {
         };
         self.gc.slots[slot as usize] = Some(Root::Array(new));
         self.gc.at.insert(Root::Array(new), slot);
-        self.list[old.block as usize].rooted -= 1;
-        self.list[new.block as usize].rooted += 1;
+        self.table[old.block as usize].rooted -= 1;
+        self.table[new.block as usize].rooted += 1;
     }
 
     /// Block `d` goes: an array of it still in the buffer goes with it, though PHP keeps it.
-    pub(super) fn block_goes(&mut self, d: usize) {
-        if self.list[d].rooted == 0 {
+    pub(super) fn block_goes(&mut self, d: Home) {
+        if self.table[d].rooted == 0 {
             return;
         }
         let gone: Vec<Root> = self
@@ -410,7 +410,7 @@ impl Blocks {
             .at
             .keys()
             .copied()
-            .filter(|r| matches!(r, Root::Array(a) if a.block as usize == d))
+            .filter(|r| matches!(r, Root::Array(a) if a.home() == d))
             .collect();
         let sweeping = std::mem::replace(&mut self.sweeping, true);
         for r in gone {
@@ -624,7 +624,7 @@ impl Blocks {
     fn empty_buffer(&mut self) {
         for r in std::mem::take(&mut self.gc.at).into_keys() {
             if let Root::Array(a) = r {
-                self.list[a.block as usize].rooted -= 1;
+                self.table[a.block as usize].rooted -= 1;
             }
         }
         self.gc.slots.clear();
@@ -658,9 +658,9 @@ impl Blocks {
             Value::Object(o) => self.live_object(o).map(|_| Node::Obj(o)),
             Value::Array(r) => {
                 let alive = self
-                    .list
+                    .table
                     .get(r.block as usize)
-                    .is_some_and(|b| b.call == r.call && (r.slot as usize) < b.arrays.len());
+                    .is_some_and(|b| b.made_by(r.call) && (r.slot as usize) < b.arrays.len());
                 if !alive {
                     return None;
                 }
@@ -935,7 +935,7 @@ impl Blocks {
                 let dynamic = obj.dynamic.take();
                 self.prop_bytes -= props.capacity() * size_of::<Option<Slot>>();
                 let after = self.table_bytes();
-                self.resized(0, before, after);
+                self.resized(Home::REQUEST, before, after);
                 let mut out: Vec<Slot> = props.into_iter().flatten().collect();
                 if let Some(d) = dynamic {
                     if self.array(d).refs > 1 {
@@ -1009,7 +1009,7 @@ impl Blocks {
             (b"destructor_time", secs(gc.destructor_time)),
             (b"free_time", secs(gc.free_time)),
         ];
-        let a = self.new_array(self.depth());
+        let a = self.new_array(self.current_block());
         for (k, v) in entries {
             self.set(a, Key::Str(Str::Page(k)), v, line)?;
         }

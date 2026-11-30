@@ -1,0 +1,11 @@
+a
+Warning: Undefined variable $u1 in @@WHP_CORPUS@@/form_basic.php on line 3
+b
+
+Warning: Undefined variable $u2 in @@WHP_CORPUS@@/form_basic.php on line 5
+c
+Warning: Undefined variable $u3 in @@WHP_CORPUS@@/form_basic.php on line 7
+
+Warning: Undefined variable $u4 in @@WHP_CORPUS@@/form_basic.php on line 7
+
+end

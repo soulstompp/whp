@@ -1,0 +1,12 @@
+the page goes out whole
+string(4) "4096"
+string(1) "0"
+bool(false)
+string(1) "0"
+before
+
+Fatal error: Uncaught Exception: a <b> & "q" 'r' in @@WHP_CORPUS@@/inc/uncaught.php:4
+Stack trace:
+#0 @@WHP_CORPUS@@/s_output_buffering.php(4): include()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/inc/uncaught.php on line 4

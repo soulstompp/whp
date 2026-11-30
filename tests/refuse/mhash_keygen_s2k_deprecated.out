@@ -1,0 +1,4 @@
+before
+
+Deprecated: Function mhash_keygen_s2k() is deprecated since 8.1 in @@WHP_CORPUS@@/mhash_keygen_s2k_deprecated.php on line 3
+int(8)

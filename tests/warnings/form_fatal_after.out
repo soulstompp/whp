@@ -1,0 +1,8 @@
+
+Warning: Undefined variable $u in @@WHP_CORPUS@@/form_fatal_after.php on line 2
+between
+
+Fatal error: Uncaught Error: Call to undefined function undefined_fn() in @@WHP_CORPUS@@/form_fatal_after.php:4
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/form_fatal_after.php on line 4

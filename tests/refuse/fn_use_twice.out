@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use variable $x twice in @@WHP_CORPUS@@/fn_use_twice.php on line 1
+Stack trace:
+#0 {main}

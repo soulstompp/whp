@@ -1,0 +1,19 @@
+hash(): Argument #2 ($data) must be of type string, int given
+md5(): Argument #1 ($string) must be of type string, float given
+sha1(): Argument #2 ($binary) must be of type bool, int given
+crc32(): Argument #1 ($string) must be of type string, true given
+hash_hmac(): Argument #3 ($key) must be of type string, int given
+hash_pbkdf2(): Argument #4 ($iterations) must be of type int, string given
+hash_hkdf(): Argument #3 ($length) must be of type int, float given
+hash_init(): Argument #2 ($flags) must be of type int, string given
+json_decode(): Argument #2 ($associative) must be of type ?bool, int given
+json_decode(): Argument #1 ($json) must be of type string, int given
+json_validate(): Argument #2 ($depth) must be of type int, string given
+password_hash(): Argument #2 ($algo) must be of type string|int|null, float given
+password_hash(): Argument #2 ($algo) must be of type string|int|null, array given
+password_verify(): Argument #1 ($password) must be of type string, int given
+crypt(): Argument #2 ($salt) must be of type string, int given
+hash_equals(): Argument #2 ($user_string) must be of type string, int given
+ArgumentCountError: hash() expects at least 2 arguments, 1 given
+ArgumentCountError: hash_algos() expects exactly 0 arguments, 1 given
+0cc175b9c0f1b6a831c399e269772661 40 {"a":1}

@@ -1,0 +1,5 @@
+start
+
+Warning: strtr(): Ignoring replacement of empty string in @@WHP_CORPUS@@/strtr_empty_key.php on line 3
+string(6) "Hi yll"
+end

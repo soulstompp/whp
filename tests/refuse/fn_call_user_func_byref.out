@@ -1,0 +1,5 @@
+a
+
+Warning: inc(): Argument #1 ($x) must be passed by reference, value given in @@WHP_CORPUS@@/fn_call_user_func_byref.php on line 1
+int(2)
+1

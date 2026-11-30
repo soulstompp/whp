@@ -1,0 +1,10 @@
+a
+
+Fatal error: Uncaught Exception: x in @@WHP_CORPUS@@/w_at_uncaught.php:4
+Stack trace:
+#0 @@WHP_CORPUS@@/w_at_uncaught.php(7): th()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/w_at_uncaught.php on line 4
+dtor er=30719
+
+Warning: Undefined variable $in_dtor in @@WHP_CORPUS@@/w_at_uncaught.php on line 3

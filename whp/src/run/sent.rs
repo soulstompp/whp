@@ -143,7 +143,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         match p.callee {
             Callee::Own(page, func)
             | Callee::Method(page, func)
-            | Callee::Static { page, func, .. } => {
+            | Callee::Static { page, func, .. }
+            | Callee::Closure(page, func, _) => {
                 let last = func.params.len().wrapping_sub(1);
                 match func
                     .params
@@ -398,6 +399,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Callee::Own(..)
                 | Callee::Method(..)
                 | Callee::Static { .. }
+                | Callee::Closure(..)
                 | Callee::Hooked { .. }
                 | Callee::NoCtor
                 | Callee::Enum(..)

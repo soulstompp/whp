@@ -1,0 +1,6 @@
+limit 0
+set '0' now 1
+
+Fatal error: Maximum execution time of 1 second exceeded in @@WHP_CORPUS@@/s_max_execution_time_set.php on line 5
+Stack trace:
+#0 {main}

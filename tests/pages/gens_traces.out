@@ -1,0 +1,26 @@
+#0 [internal function]: g(5)
+#1 @@WHP_CORPUS@@/gens_traces.php(6): Generator->next()
+#2 @@WHP_CORPUS@@/gens_traces.php(5): {closure:@@WHP_CORPUS@@/gens_traces.php:6}()
+#3 @@WHP_CORPUS@@/gens_traces.php(6): show(Object(Closure))
+#4 {main}
+--
+#0 @@WHP_CORPUS@@/gens_traces.php(7): g(5)
+#1 @@WHP_CORPUS@@/gens_traces.php(5): {closure:@@WHP_CORPUS@@/gens_traces.php:7}()
+#2 @@WHP_CORPUS@@/gens_traces.php(7): show(Object(Closure))
+#3 {main}
+--
+#0 @@WHP_CORPUS@@/gens_traces.php(4): inner()
+#1 @@WHP_CORPUS@@/gens_traces.php(8): outer()
+#2 @@WHP_CORPUS@@/gens_traces.php(5): {closure:@@WHP_CORPUS@@/gens_traces.php:8}()
+#3 @@WHP_CORPUS@@/gens_traces.php(8): show(Object(Closure))
+#4 {main}
+--
+#0 @@WHP_CORPUS@@/gens_traces.php(4): inner()
+#1 [internal function]: outer()
+#2 @@WHP_CORPUS@@/gens_traces.php(9): Generator->send(3)
+#3 @@WHP_CORPUS@@/gens_traces.php(5): {closure:@@WHP_CORPUS@@/gens_traces.php:9}()
+#4 @@WHP_CORPUS@@/gens_traces.php(9): show(Object(Closure))
+#5 {main}
+--
+~a 4
+5 ~b 1

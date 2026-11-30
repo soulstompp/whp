@@ -1,0 +1,27 @@
+a
+NULL
+NULL
+bool(false)
+2 Undefined variable $two 8
+NULL
+Undefined variable $three
+array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  NULL
+}
+NULL
+array(2) {
+  [0]=>
+  NULL
+  [1]=>
+  NULL
+}
+NULL
+int(3)
+int(3)
+NULL
+NULL
+Undefined variable $yy
+end

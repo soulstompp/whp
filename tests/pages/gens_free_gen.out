@@ -1,0 +1,27 @@
+1: [out] [in] ~o | after
+2: [in] ~o | after
+3: ~o [in] | after
+4: [param] [in] | after
+5: ~o [walked] | after
+6: [walked] [out] ~o | after
+7: ~o ~e0 ~e1 | after
+8: ~o [w] | after
+9: [inner] [out] ~o | after
+10: [out] ~o [inner] | after
+11: [f1] [w] [f2] [f3] | after
+12: [a] [b] [c] | after
+13: v body-end ~a ~b | after
+14: v ~a ~b loop-done 9 | after
+15: [f] ~a ~made-in-finally | after
+16: [out] [in] unset-in-finally | after
+17: ids 43 | closure-gone [cl] | after
+18: made 342 | next 3,2,4
+19: v1 ~o [w] | after
+20: v [out] ~o caught | after
+21: [f] [w] ~o | after
+22: [w2] [f] [w1] ~o | after
+23: ret [w] ~o | after
+24: ~o [w1] [w2] | after
+25: ~o [w] | after
+26: ~o [w] | after
+end

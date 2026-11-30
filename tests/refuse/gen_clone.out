@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Trying to clone an uncloneable object of class Generator in @@WHP_CORPUS@@/gen_clone.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/gen_clone.php on line 1

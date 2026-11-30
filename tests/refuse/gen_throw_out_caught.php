@@ -1,0 +1,1 @@
+<?php function g() { yield 1; throw new RuntimeException("boom"); yield 2; } $g = g(); try { foreach ($g as $v) { echo $v, "\n"; } } catch (RuntimeException $e) { echo "caught ", $e->getMessage(), "\n"; } var_dump($g->valid()); foreach ($g as $v) { echo $v; } echo "end\n";

@@ -1,0 +1,8 @@
+1: ~e1 ~a ~e0 
+3: | ~a ~cap 
+4: ~a ~this 
+5: ~i ~a 
+6: ~i ~a ~w 
+7: ~a | ~k ~v 
+8: [b] ~v | ~a ~sent 
+end

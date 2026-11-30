@@ -1,0 +1,24 @@
+a
+string(1) "1"
+string(1) "0"
+string(1) "0"
+string(6) "stderr"
+string(6) "stderr"
+
+Warning: Undefined variable $u3 in @@WHP_CORPUS@@/w_display.php on line 12
+string(2) "on"
+string(1) "0"
+<br />
+<b>Warning</b>:  Undefined variable $u4 in <b>@@WHP_CORPUS@@/w_display.php</b> on line <b>15</b><br />
+string(2) "on"
+<br />
+<b>Warning</b>:  Undefined variable $u5 in <b>@@WHP_CORPUS@@/w_display.php</b> on line <b>17</b><br />
+string(1) "1"
+string(6) "stderr"
+string(1) "2"
+
+Warning: Undefined variable $u8 in @@WHP_CORPUS@@/w_display.php on line 23
+string(3) "yes"
+string(3) "off"
+string(22) "Undefined variable $u9"
+end

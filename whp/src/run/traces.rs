@@ -12,14 +12,17 @@ use crate::throwables;
 /// What a TypeError's message holds where it names the call it was given in.
 const CALLED_IN: &[u8] = b", called in ";
 
-/// The bytes of a string argument a trace shows: those past them are written `...`.
-const SHOWN_STRING: usize = 15;
+/// The most bytes `zend.exception_string_param_max_len` lets a trace show of a string argument.
+const MOST_SHOWN: i64 = 1_000_000;
 
-/// A trace's string argument, cut to its first bytes and written in single quotes: a byte that
-/// is not printable as its escape, a backslash doubled.
-fn string_arg(s: &[u8], out: &mut Vec<u8>) {
+/// How PHP escapes an error's message for `html_errors`: `ENT_COMPAT | ENT_SUBSTITUTE`.
+const HTML_ERRORS: i64 = 2 | 8;
+
+/// A trace's string argument, cut to its first `shown` bytes and written in single quotes: a
+/// byte that is not printable as its escape, a backslash doubled.
+fn string_arg(s: &[u8], shown: usize, out: &mut Vec<u8>) {
     out.push(b'\'');
-    for &c in &s[..s.len().min(SHOWN_STRING)] {
+    for &c in &s[..s.len().min(shown)] {
         match c {
             b'\n' => out.extend_from_slice(b"\\n"),
             b'\r' => out.extend_from_slice(b"\\r"),
@@ -35,14 +38,15 @@ fn string_arg(s: &[u8], out: &mut Vec<u8>) {
             }
         }
     }
-    if s.len() > SHOWN_STRING {
+    if s.len() > shown {
         out.extend_from_slice(b"...");
     }
     out.push(b'\'');
 }
 
-/// A trace's argument as the trace shows it.
-pub(super) fn arg(b: &Blocks, v: Value, out: &mut Vec<u8>) {
+/// A trace's argument as the trace shows it, a string cut to its first `shown` bytes and a float
+/// at the request's precision.
+pub(super) fn arg(b: &Blocks, v: Value, shown: usize, out: &mut Vec<u8>) {
     match v {
         Value::Null => out.extend_from_slice(b"NULL"),
         Value::Bool(true) => out.extend_from_slice(b"true"),
@@ -50,12 +54,12 @@ pub(super) fn arg(b: &Blocks, v: Value, out: &mut Vec<u8>) {
         Value::Int(i) => out.extend_from_slice(i.to_string().as_bytes()),
         Value::Float(x) => {
             let start = out.len();
-            crate::print::echo(x, out);
+            crate::print::at_precision(x, b.precision, out);
             if x.is_finite() && !out[start..].iter().any(|&c| c == b'.' || c == b'E') {
                 out.extend_from_slice(b".0");
             }
         }
-        Value::Str(s) => string_arg(b.bytes(s), out),
+        Value::Str(s) => string_arg(b.bytes(s), shown, out),
         Value::Array(_) => out.extend_from_slice(b"Array"),
         Value::Object(o) if is_enum(b, o) => {
             out.extend_from_slice(&b.class_of(o).name);
@@ -129,9 +133,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         })
     }
 
+    /// The bytes of a string a trace or a message shows, as `zend.exception_string_param_max_len`
+    /// holds it now: those past them are written `...`.
+    pub(super) fn shown_string(&self) -> usize {
+        self.setting_int(b"zend.exception_string_param_max_len").clamp(0, MOST_SHOWN) as usize
+    }
+
     /// The trace of throwable `o` as `getTraceAsString()` gives it: a line a frame, the innermost
     /// first, `{main}` last.
     pub(super) fn trace_text(&self, o: ObjRef, out: &mut Vec<u8>) {
+        let shown = self.shown_string();
         let b = &self.blocks;
         let frames = match self.own_prop(o, throwables::TRACE) {
             Value::Array(a) => b.entries(a),
@@ -172,7 +183,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                         out.extend_from_slice(b.bytes(name));
                         out.extend_from_slice(b": ");
                     }
-                    arg(b, v, out);
+                    arg(b, v, shown, out);
                 }
             }
             out.extend_from_slice(b")\n");
@@ -227,9 +238,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         Ok(())
     }
 
-    /// What PHP prints for throwable `o`, uncaught, given its text: on the command line plain,
-    /// under its server in HTML, with the file and line it was made at.
-    pub(super) fn uncaught_text(&self, o: ObjRef, text: &[u8]) -> Vec<u8> {
+    /// What PHP prints for throwable `o`, uncaught, given its text, in `form`, with the file and
+    /// line it was made at.
+    pub(super) fn uncaught_text(&self, o: ObjRef, text: &[u8], form: Form) -> Vec<u8> {
         let b = &self.blocks;
         let file = match self.own_prop(o, throwables::FILE) {
             Value::Str(f) => b.bytes(f).to_vec(),
@@ -240,23 +251,57 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             _ => String::new(),
         };
         let mut out = Vec::new();
-        if self.html_errors {
-            out.extend_from_slice(b"<br />\n<b>Fatal error</b>:  Uncaught ");
-            html(text, &mut out);
-            out.extend_from_slice(b"\n  thrown in <b>");
-            out.extend_from_slice(&file);
-            out.extend_from_slice(b"</b> on line <b>");
-            out.extend_from_slice(line.as_bytes());
-            out.extend_from_slice(b"</b><br />\n");
-        } else {
-            out.extend_from_slice(b"\nFatal error: Uncaught ");
+        let plain = |head: &[u8], out: &mut Vec<u8>| {
+            out.extend_from_slice(head);
             out.extend_from_slice(text);
             out.extend_from_slice(b"\n  thrown in ");
             out.extend_from_slice(&file);
             out.extend_from_slice(b" on line ");
             out.extend_from_slice(line.as_bytes());
-            out.push(b'\n');
+        };
+        match form {
+            Form::Html => {
+                out.extend_from_slice(b"<br />\n<b>Fatal error</b>:  Uncaught ");
+                // The message is written in `default_charset`: as UTF-8 unless it names another
+                // charset PHP reads.
+                let cs = &self.blocks.charset;
+                let utf8 = cs.is_empty() || cs.eq_ignore_ascii_case(b"utf-8");
+                match crate::strings::htmlspecialchars(text, HTML_ERRORS, cs, true) {
+                    Ok(escaped) if !utf8 => out.extend_from_slice(&escaped),
+                    _ => html(text, &mut out),
+                }
+                out.extend_from_slice(b"\n  thrown in <b>");
+                out.extend_from_slice(&file);
+                out.extend_from_slice(b"</b> on line <b>");
+                out.extend_from_slice(line.as_bytes());
+                out.extend_from_slice(b"</b><br />\n");
+            }
+            Form::Plain => {
+                plain(b"\nFatal error: Uncaught ", &mut out);
+                out.push(b'\n');
+            }
+            Form::Stderr => {
+                plain(b"Fatal error: Uncaught ", &mut out);
+                out.push(b'\n');
+            }
+            Form::Logged => {
+                plain(b"PHP Fatal error:  Uncaught ", &mut out);
+                out.push(b'\n');
+            }
         }
         out
     }
+}
+
+/// The forms PHP writes an error in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Form {
+    /// Shown in the page, under `html_errors`.
+    Html,
+    /// Shown in the page, as text.
+    Plain,
+    /// Shown on stderr, where `display_errors` says so and `html_errors` is off.
+    Stderr,
+    /// Logged, as `log_errors` logs it on stderr.
+    Logged,
 }

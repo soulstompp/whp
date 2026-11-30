@@ -1,0 +1,3 @@
+
+Deprecated: Using null as the key parameter for array_key_exists() is deprecated, use an empty string instead in @@WHP_CORPUS@@/builtin_key_exists_null.php on line 2
+bool(true)

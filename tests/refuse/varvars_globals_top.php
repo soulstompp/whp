@@ -1,5 +1,5 @@
 <?php
 echo "a\n";
 $n = "GLOBALS";
-var_dump($$n); // refused here
+var_dump($$n);
 echo "b\n";

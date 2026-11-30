@@ -84,7 +84,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             let value = self.case_value(class, case, line)?;
             props.push(Some(Slot::Val(value)));
         }
-        let o = Value::Object(self.blocks.new_object(class, props, 0));
+        let o = Value::Object(self.blocks.new_object(class, props, Home::REQUEST));
         self.consts.insert(id, o);
         Ok(o)
     }
@@ -125,7 +125,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             self.blocks.release_temp(v);
             return Err(Refusal::throws(TYPE_ERROR, m, line));
         }
-        let v = self.blocks.settle(v, 0);
+        let v = self.blocks.settle(v, Home::REQUEST);
         self.enum_values.insert(id, v);
         Ok(v)
     }
@@ -214,7 +214,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             for case in &class.cases {
                 made.push(self.made_case(class, case, line)?);
             }
-            let a = self.blocks.new_array(self.blocks.depth());
+            let a = self.blocks.new_array(self.blocks.current_block());
             for v in made {
                 self.blocks.share(v);
                 self.blocks.push(a, v, line)?;
@@ -245,7 +245,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             },
             (Backing::Str, Value::Str(s)) => Value::Str(s),
             (Backing::Str, Value::Int(i)) => {
-                Value::Str(self.blocks.adopt(self.blocks.depth(), i.to_string().into_bytes()))
+                Value::Str(self.blocks.adopt(self.blocks.current_block(), i.to_string().into_bytes()))
             }
             (_, Value::Null) => {
                 return Err(Refusal::at(

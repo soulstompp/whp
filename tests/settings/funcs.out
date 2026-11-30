@@ -1,0 +1,144 @@
+## ini_get
+ini_get(date.timezone) => 'Europe/Lisbon'
+ini_get(nope) => false
+ini_get(DATE.TIMEZONE) => false
+ini_get(user.x) => false
+ini_get(precision) => '14'
+ini_get(memory_limit) => '128M'
+ini_get(auto_prepend_file) => ''
+ini_get(error_reporting) => ''
+ini_get(open_basedir) => ''
+ini_get(html_errors) => '0'
+## ini_set
+ini_set(date.timezone,'Asia/Tokyo') => 'Europe/Lisbon'
+ini_get(date.timezone) => 'Asia/Tokyo'
+ini_alter(date.timezone,'UTC') => 'Asia/Tokyo'
+ini_set(pcre.backtrack_limit,100) int => '1000000'
+ini_get(pcre.backtrack_limit) => '100'
+ini_set(pcre.backtrack_limit,'1K') => '100'
+ini_set(default_socket_timeout,true) => '60'
+ini_get(default_socket_timeout) => '1'
+ini_set(default_socket_timeout,null) => '1'
+ini_get(default_socket_timeout) => ''
+ini_set(user_agent,'whp') => ''
+ini_set(zend.assertions,0) => '1'
+ini_get(zend.assertions) => '0'
+ini_set(nope,'1') => false
+ini_set(user.x,'2') => false
+ini_set(post_max_size,'1M') PERDIR => false
+ini_get(post_max_size) => '8M'
+ini_set(upload_tmp_dir,'/x') SYSTEM => false
+ini_set(disable_functions,'strlen') SYSTEM => false
+ini_set(opcache.jit_hot_func,'100') SYSTEM => false
+ini_set(precision,14) int => '14'
+ini_set(memory_limit,'128m') => '128M'
+ini_get(memory_limit) => '128m'
+ini_set(display_errors,'On') => '1'
+ini_get(display_errors) => 'On'
+ini_set(error_reporting,E_ALL) int => ''
+ini_get(error_reporting) => '30719'
+## ini_restore
+ini_restore(date.timezone) => NULL
+ini_get(date.timezone) => 'Europe/Lisbon'
+ini_restore(nope) => NULL
+ini_restore(error_reporting) => NULL
+ini_get(error_reporting) => ''
+ini_restore(post_max_size) => NULL
+## get_cfg_var
+get_cfg_var(date.timezone) => 'Europe/Lisbon'
+get_cfg_var(user.x) => '1'
+get_cfg_var(cfg_file_path) => false
+get_cfg_var(memory_limit) => false
+get_cfg_var(display_errors) => '1'
+get_cfg_var(html_errors) => '0'
+get_cfg_var(arr) => array (
+  0 => 'a',
+  'k' => 'b',
+)
+get_cfg_var(nope) => false
+## ini_get_all
+ini_get_all(date) => array (
+  'date.default_latitude' => 
+  array (
+    'global_value' => '31.7667',
+    'local_value' => '31.7667',
+    'access' => 7,
+  ),
+  'date.default_longitude' => 
+  array (
+    'global_value' => '35.2333',
+    'local_value' => '35.2333',
+    'access' => 7,
+  ),
+  'date.sunrise_zenith' => 
+  array (
+    'global_value' => '90.833333',
+    'local_value' => '90.833333',
+    'access' => 7,
+  ),
+  'date.sunset_zenith' => 
+  array (
+    'global_value' => '90.833333',
+    'local_value' => '90.833333',
+    'access' => 7,
+  ),
+  'date.timezone' => 
+  array (
+    'global_value' => 'Europe/Lisbon',
+    'local_value' => 'Asia/Tokyo',
+    'access' => 7,
+  ),
+)
+ini_get_all(pcre,false) => array (
+  'pcre.backtrack_limit' => '1K',
+  'pcre.jit' => '1',
+  'pcre.recursion_limit' => '100000',
+)
+ini_get_all(json) => array (
+)
+ini_get_all(spl,false) => array (
+)
+count(ini_get_all(standard)) => 14
+count(ini_get_all(zend opcache,false)) => 54
+first keys of standard => array (
+  0 => 'assert.active',
+  1 => 'assert.bail',
+  2 => 'assert.callback',
+  3 => 'assert.exception',
+  4 => 'assert.warning',
+)
+## ini_parse_quantity
+ini_parse_quantity('128M') => 134217728
+ini_parse_quantity('128m') => 134217728
+ini_parse_quantity('1G') => 1073741824
+ini_parse_quantity('1k') => 1024
+ini_parse_quantity('-1') => -1
+ini_parse_quantity('0') => 0
+ini_parse_quantity('0x10') => 16
+ini_parse_quantity('010') => 8
+ini_parse_quantity('0o10') => 8
+ini_parse_quantity('0b11') => 3
+ini_parse_quantity(' 12 M') => 12582912
+ini_parse_quantity('') => 0
+ini_parse_quantity('  ') => 0
+ini_parse_quantity('9223372036854775807') => 9223372036854775807
+ini_parse_quantity('-0x1K') => -1024
+ini_parse_quantity('+5k') => 5120
+## include_path
+get_include_path() => '.:/usr/local/lib/php'
+set_include_path(default) => '.:/usr/local/lib/php'
+set_include_path('') => false
+ini_get(include_path) => '.:/usr/local/lib/php'
+## error_reporting
+error_reporting() => 30719
+error_reporting(E_ALL) => 30719
+ini_get(error_reporting) => ''
+error_reporting(null) => 30719
+error_reporting(-1) => 30719
+ini_get(error_reporting) => '-1'
+error_reporting() => -1
+error_reporting('30719') => -1
+## files
+php_ini_loaded_file() => false
+php_ini_scanned_files() => false
+end

@@ -1,0 +1,9 @@
+inc/ipa:inc/ipb:inc
+ipa/x
+ipb/y
+beside
+string(19) "inc/ipa:inc/ipb:inc"
+string(7) "inc/ipb"
+ipb/x
+inc/ipa:inc/ipb:inc
+bool(false)

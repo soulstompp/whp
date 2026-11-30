@@ -120,9 +120,14 @@ fn every_pdo_page_gives_php_s_bytes_but_its_named_masks() {
         .collect();
     names.sort();
     assert!(names.len() >= 12, "the pages: {names:?}");
+    // A page staged before the oracle wrote its output is named once the others have run.
+    let mut awaiting = Vec::new();
     for name in names {
-        let want = String::from_utf8_lossy(&std::fs::read(pages().join(format!("{name}.out"))).unwrap())
-            .into_owned();
+        let Ok(stored) = std::fs::read(pages().join(format!("{name}.out"))) else {
+            awaiting.push(name);
+            continue;
+        };
+        let want = String::from_utf8_lossy(&stored).into_owned();
         let (mut got, err, status) = run(&format!("{name}.php"));
         for m in MASKS.iter().filter(|m| m.page == name) {
             assert!(want.contains(m.oracle), "{name}: the mask {} is not on the oracle's side", m.name);
@@ -133,6 +138,50 @@ fn every_pdo_page_gives_php_s_bytes_but_its_named_masks() {
         let expected = if UNCAUGHT.contains(&name.as_str()) { 255 } else { 0 };
         assert_eq!(status, Some(expected), "{name}: {err}");
     }
+    assert!(awaiting.is_empty(), "pages awaiting .out: {awaiting:?}");
+}
+
+#[cfg(feature = "count")]
+mod audit;
+
+/// Built with whp's `count`: every holder of every PDO page is counted exactly after each of its
+/// instructions, and each page still gives the bytes and the status it gives run, but on a build
+/// with `pgsql`, whose drivers the oracle's are not.
+#[cfg(feature = "count")]
+#[test]
+fn every_holder_count_is_exact_on_every_pdo_page() {
+    let audited = audit::Audited::new(&pages());
+    let dir = pages().canonicalize().unwrap();
+    let mut names: Vec<String> = std::fs::read_dir(pages())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter_map(|n| n.strip_suffix(".php").map(str::to_string))
+        .collect();
+    names.sort();
+    let mut wrong = Vec::new();
+    for name in &names {
+        let source = std::fs::read(pages().join(format!("{name}.php"))).unwrap();
+        let ran = match audited.run(&format!("{name}.php"), &source) {
+            Ok(ran) => ran,
+            Err(why) => {
+                wrong.push(format!("{name}: {why}"));
+                continue;
+            }
+        };
+        if cfg!(feature = "pgsql") {
+            continue;
+        }
+        let want = String::from_utf8_lossy(&std::fs::read(pages().join(format!("{name}.out"))).unwrap()).into_owned();
+        let mut got = String::from_utf8_lossy(&ran.stdout).replace(&*dir.to_string_lossy(), ORACLE_DIR);
+        for m in MASKS.iter().filter(|m| m.page == name) {
+            got = got.replace(m.whp, m.oracle);
+        }
+        let expected = if UNCAUGHT.contains(&name.as_str()) { 255 } else { 0 };
+        if got != want || ran.status != expected {
+            wrong.push(format!("{name}: not its bytes or its status ({}): {}", ran.status, ran.stderr));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {} pages:\n{}", wrong.len(), names.len(), wrong.join("\n"));
 }
 
 /// A page whp-pdo refuses, run from a page of its own: refused by name, naming `what`.
@@ -165,8 +214,24 @@ fn what_pdo_s_core_does_not_run_is_refused_by_name() {
         &format!("{open} $s = $p->query('select 1, 2'); $s->setFetchMode(PDO::FETCH_KEY_PAIR); foreach ($s as $r) {{}}"),
         "PDO::FETCH_KEY_PAIR fetching one row",
     );
-    refused(&format!("{open} $p->query('select 1')->fetch(PDO::FETCH_LAZY);"), "PDO::FETCH_LAZY");
-    refused(&format!("{open} $p->query('select 1')->fetchAll(PDO::FETCH_FUNC, 'strlen');"), "PDO::FETCH_FUNC");
+    let lazy = format!("{open} $r = $p->query('select 1 as a')->fetch(PDO::FETCH_LAZY);");
+    refused(&format!("{lazy} $x = &$r->a;"), "a member of a PDORow reached as a place");
+    refused(&format!("{lazy} $x = &$r['a'];"), "a member of a PDORow reached as a place");
+    refused(&format!("{lazy} function f(&$v) {{}} f($r->a);"), "a member of a PDORow reached as a place");
+    refused(&format!("{lazy} $r->a->b = 1;"), "a member of a PDORow reached as a place");
+    refused(&format!("{lazy} $r['a'][] = 1;"), "a member of a PDORow reached as a place");
+    refused(&format!("{lazy} $r['a']++;"), "++ or -- on an offset of an object whose class answers for its members");
+    refused(&format!("{lazy} var_dump($r[[]]);"), "an array as an offset of a PDORow");
+    refused(&format!("{lazy} var_dump($r[NAN]);"), "a NAN offset of a PDORow");
+    refused(&format!("{lazy} var_dump($r->{{\"\\0a\"}});"), "a property name starting with NUL");
+    refused(
+        &format!("{open} $q = $p->prepare('select ? as a'); $q->execute([1]); $r = $q->fetch(PDO::FETCH_LAZY); try {{ $q->execute([1, 2]); }} catch (PDOException $e) {{}} var_dump($r->a);"),
+        "a PDORow read once its statement's execute() has failed",
+    );
+    refused(
+        &format!("{open} $p->query(\"select 2, 'a' union all select 1, 'b' union all select 2, 'c'\")->fetchAll(PDO::FETCH_FUNC | PDO::FETCH_GROUP, 'strlen');"),
+        "PDO::FETCH_FUNC's calls of rows gathered by PDO::FETCH_GROUP",
+    );
     refused(
         &format!("{open} $p->query('select 1')->fetchAll(PDO::FETCH_CLASS | PDO::FETCH_SERIALIZE, 'stdClass');"),
         "PDO::FETCH_SERIALIZE",

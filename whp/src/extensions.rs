@@ -171,6 +171,11 @@ pub fn lacking_function(key: &[u8]) -> Option<&'static str> {
     TABLE.lacking_functions.get(key).map(String::as_str)
 }
 
+/// Whether the class of lowercased name `key` is one of an extension of the base's.
+pub fn base_class(key: &[u8]) -> bool {
+    base().any(|e| e.classes.iter().any(|c| c.as_bytes().eq_ignore_ascii_case(key)))
+}
+
 /// Why whp refuses the class of lowercased name `key`, where it is of an extension outside the
 /// base.
 pub fn lacking_class(key: &[u8]) -> Option<&'static str> {

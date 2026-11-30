@@ -1,0 +1,4 @@
+[prepended] its own file false
+main: from the prepend
+[appended] from the prepend, from the page
+gone: prepended

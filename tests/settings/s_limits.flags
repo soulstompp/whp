@@ -1,0 +1,1 @@
+["-n" "-d" "post_max_size=1K" "-d" "upload_max_filesize=2" "-d" "max_input_vars=3" "-d" "max_input_nesting_level=1" "-d" "max_file_uploads=1" "-d" "file_uploads=0" "-d" "enable_post_data_reading=0"]

@@ -1,0 +1,2 @@
+<?php
+echo "[appended]\n";

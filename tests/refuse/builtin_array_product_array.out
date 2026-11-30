@@ -1,0 +1,3 @@
+
+Warning: array_product(): Multiplication is not supported on type array in @@WHP_CORPUS@@/builtin_array_product_array.php on line 2
+int(2)

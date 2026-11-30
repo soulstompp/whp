@@ -1,0 +1,5 @@
+inc start
+--
+
+Warning: Undefined variable $fn_undef in @@WHP_CORPUS@@/inc/w_inc.php on line 5
+end

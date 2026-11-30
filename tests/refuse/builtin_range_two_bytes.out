@@ -1,0 +1,14 @@
+
+Warning: range(): Argument #1 ($start) must be a single byte, subsequent bytes are ignored in @@WHP_CORPUS@@/builtin_range_two_bytes.php on line 2
+array(5) {
+  [0]=>
+  string(1) "a"
+  [1]=>
+  string(1) "b"
+  [2]=>
+  string(1) "c"
+  [3]=>
+  string(1) "d"
+  [4]=>
+  string(1) "e"
+}

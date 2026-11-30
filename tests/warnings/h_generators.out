@@ -1,0 +1,20 @@
+g starts
+handler: Undefined variable $u1 on 17, {closure:@@WHP_CORPUS@@/h_generators.php:11}@17 g@22
+got 0 1
+handler: Undefined variable $u2 on 19, {closure:@@WHP_CORPUS@@/h_generators.php:11}@19 g@22
+handler: Undefined variable $u3 on 20, {closure:@@WHP_CORPUS@@/h_generators.php:11}@20 g@22
+got 1 NULL
+handler: Undefined variable $u4 on 23, {closure:@@WHP_CORPUS@@/h_generators.php:11}@23 inner@24 outer@25
+got i
+handler: Undefined variable $u5 on 23, {closure:@@WHP_CORPUS@@/h_generators.php:11}@23 inner@24 outer@25
+inner gave NULL
+got o
+sent a
+sent handler: Undefined variable $u6 on 26, {closure:@@WHP_CORPUS@@/h_generators.php:11}@26 sent@- send@30
+
+caught in the generator: Undefined variable $u7 on 34
+got 9
+got 10
+got 1
+caught outside: Undefined variable $u8 on 43, {closure:@@WHP_CORPUS@@/h_generators.php:31}@43 leaves@45
+end

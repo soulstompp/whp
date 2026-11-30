@@ -1,0 +1,1 @@
+<?php function g() { echo "[body]"; try { yield 1; } catch (Exception $e) { echo "caught\n"; } } $g = g(); echo "a\n"; try { $g->throw(new Exception("early")); } catch (Exception $e) { echo "outside: ", $e->getMessage(), "\n"; } var_dump($g->valid());

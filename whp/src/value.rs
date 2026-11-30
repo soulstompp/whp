@@ -20,23 +20,6 @@ use std::io::Write as _;
 use crate::Refusal;
 use crate::block::Blocks;
 
-/// PHP's default `memory_limit`, 128M, in bytes: PHP holds no string this long or longer under it.
-pub const STRING_LIMIT: usize = 134_217_728;
-
-/// The most elements one array holds under PHP 8.5's default `memory_limit`.
-pub const ARRAY_LIMIT: usize = 4_194_304;
-
-/// Refuses a string of `len` bytes, which PHP could not hold under its `memory_limit` either.
-pub fn string_fits(len: usize, line: u32) -> Result<(), Refusal> {
-    if len >= STRING_LIMIT {
-        return Err(Refusal::at(
-            "a string longer than PHP's memory_limit holds",
-            line,
-        ));
-    }
-    Ok(())
-}
-
 #[derive(Clone, Copy, Debug)]
 pub enum Value {
     Null,
@@ -59,7 +42,7 @@ pub enum Str {
 
 /// A string in a block: the block's depth, the call that made the block, the place in it, and
 /// the bytes from `at`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Span {
     pub block: u32,
     pub call: u32,
@@ -126,44 +109,52 @@ impl Key {
 
 /// A value as text, as `echo` writes it and a concatenation joins it: a string, or the digits of a
 /// number, written where they go.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum Piece {
     Str(Str),
     Text(Text),
 }
 
-/// A number's digits as echo writes them: never longer than this.
-#[derive(Clone, Copy, Debug)]
-pub struct Text {
-    buf: [u8; 32],
-    len: u8,
+/// A number's digits as echo writes them: held in place where they are this short, as an int's
+/// always are and a float's are at every precision up to twenty-four digits.
+const SHORT: usize = 32;
+
+/// A number's digits as echo writes them.
+#[derive(Clone, Debug)]
+pub enum Text {
+    Short { buf: [u8; SHORT], len: u8 },
+    Long(Box<[u8]>),
 }
 
 impl Text {
     pub fn of_int(i: i64) -> Text {
-        let mut t = Text {
-            buf: [0; 32],
-            len: 0,
-        };
-        let mut w = &mut t.buf[..];
+        let mut buf = [0; SHORT];
+        let mut w = &mut buf[..];
         let _ = write!(w, "{i}");
-        t.len = (32 - w.len()) as u8;
-        t
+        let len = (SHORT - w.len()) as u8;
+        Text::Short { buf, len }
     }
 
-    pub fn of_float(x: f64) -> Text {
-        let mut out = Vec::with_capacity(32);
-        crate::print::echo(x, &mut out);
-        let mut t = Text {
-            buf: [0; 32],
+    /// A float's digits at a precision setting holding `precision`.
+    pub fn of_float(x: f64, precision: i64) -> Text {
+        let mut out = Vec::with_capacity(SHORT);
+        crate::print::at_precision(x, precision, &mut out);
+        if out.len() > SHORT {
+            return Text::Long(out.into_boxed_slice());
+        }
+        let mut buf = [0; SHORT];
+        buf[..out.len()].copy_from_slice(&out);
+        Text::Short {
+            buf,
             len: out.len() as u8,
-        };
-        t.buf[..out.len()].copy_from_slice(&out);
-        t
+        }
     }
 
     pub fn bytes(&self) -> &[u8] {
-        &self.buf[..self.len as usize]
+        match self {
+            Text::Short { buf, len } => &buf[..*len as usize],
+            Text::Long(b) => b,
+        }
     }
 }
 
@@ -237,19 +228,19 @@ pub fn stringable(b: &Blocks, o: ObjRef) -> bool {
 pub fn text_piece(b: &Blocks, v: Value, line: u32) -> Result<Piece, Refusal> {
     match v {
         Value::Object(o) if stringable(b, o) => Err(Refusal::at(UNCALLED_TO_STRING, line)),
-        v => piece(v, line),
+        v => piece(v, b.precision, line),
     }
 }
 
 /// A value as text, as [`text_piece`] writes it, for a value that is no object of a class with
-/// `__toString`.
-fn piece(v: Value, line: u32) -> Result<Piece, Refusal> {
+/// `__toString`, a float at `precision`.
+fn piece(v: Value, precision: i64, line: u32) -> Result<Piece, Refusal> {
     Ok(match v {
         Value::Null | Value::Bool(false) => Piece::Str(Str::Page(b"")),
         Value::Bool(true) => Piece::Str(Str::Page(b"1")),
         Value::Int(i) => Piece::Text(Text::of_int(i)),
         Value::Float(x) if x.is_nan() => return Err(nan_as("text", line)),
-        Value::Float(x) => Piece::Text(Text::of_float(x)),
+        Value::Float(x) => Piece::Text(Text::of_float(x, precision)),
         Value::Str(s) => Piece::Str(s),
         Value::Array(_) => return Err(Refusal::at("an array written as text", line)),
         Value::Object(_) => return Err(object_as("a string", "an error PHP throws", line)),
@@ -507,21 +498,23 @@ fn number_order(a: Num, b: Num) -> Option<Ordering> {
     }
 }
 
-/// A number written as text, to compare with a string that is not numeric.
-fn number_text(n: Num, line: u32) -> Result<Text, Refusal> {
+/// A number written as text, a float at `precision`, to compare with a string that is not
+/// numeric.
+fn number_text(n: Num, precision: i64, line: u32) -> Result<Text, Refusal> {
     match n {
         Num::Int(i) => Ok(Text::of_int(i)),
         Num::Float(x) if x.is_nan() => Err(nan_as("text", line)),
-        Num::Float(x) => Ok(Text::of_float(x)),
+        Num::Float(x) => Ok(Text::of_float(x, precision)),
     }
 }
 
-/// A number against a string: as two numbers where the string is numeric, else as two strings.
-fn number_and_string(n: Num, s: &[u8], line: u32) -> Result<Option<Ordering>, Refusal> {
+/// A number against a string: as two numbers where the string is numeric, else as two strings,
+/// the number written at the request's precision.
+fn number_and_string(b: &Blocks, n: Num, s: &[u8], line: u32) -> Result<Option<Ordering>, Refusal> {
     Ok(match numeric(s) {
         Numeric::Int(i) => number_order(n, Num::Int(i)),
         Numeric::Float(x) => number_order(n, Num::Float(x)),
-        _ => Some(number_text(n, line)?.bytes().cmp(s)),
+        _ => Some(number_text(n, b.precision, line)?.bytes().cmp(s)),
     })
 }
 
@@ -686,6 +679,7 @@ fn compare_on(
         _ => None,
     };
     let is_enum = |o: ObjRef| b.class_of(o).kin.kind == crate::parse::ClassKind::Enum;
+    let answers = |o: ObjRef| b.class_of(o).kin.answers;
     Ok(Some(match (x, y) {
         // An enum's case is equal only to itself, and has no order against anything else but a
         // bool or null, which compare with it as true.
@@ -693,6 +687,10 @@ fn compare_on(
             (p == q).then_some(std::cmp::Ordering::Equal)
         }
         (Object(o), w) | (w, Object(o)) if is_enum(o) && !matches!(w, Bool(_) | Null) => None,
+        // So is an object whose class answers for its members, which PHP's own such classes
+        // give no order.
+        (Object(p), Object(q)) if answers(p) || answers(q) => (p == q).then_some(std::cmp::Ordering::Equal),
+        (Object(o), w) | (w, Object(o)) if answers(o) && !matches!(w, Bool(_) | Null) => None,
         (Object(_), Int(_) | Float(_)) | (Int(_) | Float(_), Object(_)) => {
             return Err(Refusal::at(
                 "an object compared with a number, a notice PHP prints",
@@ -717,10 +715,10 @@ fn compare_on(
             number_order(number(x).expect("a number"), number(y).expect("a number"))
         }
         (Int(_) | Float(_), Str(s)) => {
-            number_and_string(number(x).expect("a number"), b.bytes(s), line)?
+            number_and_string(b, number(x).expect("a number"), b.bytes(s), line)?
         }
         (Str(s), Int(_) | Float(_)) => {
-            number_and_string(number(y).expect("a number"), b.bytes(s), line)?
+            number_and_string(b, number(y).expect("a number"), b.bytes(s), line)?
                 .map(Ordering::reverse)
         }
         (Str(s), Str(t)) => compare_strings(b.bytes(s), b.bytes(t)),
@@ -750,7 +748,13 @@ fn compare_objects(
     if b.class_of(p).key != b.class_of(q).key {
         return Ok(Some(None));
     }
-    if b.has_state(p) || b.has_state(q) {
+    // Two closures have no order; two first-class callables of the same function, bound alike,
+    // are equal.
+    if b.closure(p).is_some() {
+        return Ok(Some(b.closures_alike(p, q).then_some(Ordering::Equal)));
+    }
+    // The state of an object of the base's classes is no part of what PHP compares.
+    if (b.has_state(p) || b.has_state(q)) && !crate::plugin::is_base(b.class_of(p)) {
         return Err(Refusal::at(
             "a comparison of objects of a plugin's class, which PHP answers by the class's own way of comparing",
             line,
@@ -995,9 +999,9 @@ mod tests {
     #[test]
     fn a_copy_is_written_apart() {
         let mut b = Blocks::new();
-        let a = b.new_array(0);
+        let a = b.new_array(crate::block::Home::REQUEST);
         b.push(a, Value::Int(1), 0).unwrap();
-        let c = b.copy(0, a);
+        let c = b.copy(crate::block::Home::REQUEST, a);
         b.push(c, Value::Int(2), 0).unwrap();
         assert_eq!((b.len(a), b.len(c)), (1, 2));
     }
@@ -1005,7 +1009,7 @@ mod tests {
     #[test]
     fn the_next_key_follows_the_largest_int_key() {
         let mut b = Blocks::new();
-        let a = b.new_array(0);
+        let a = b.new_array(crate::block::Home::REQUEST);
         b.set(a, Key::Int(-5), Value::Null, 0).unwrap();
         b.push(a, Value::Null, 0).unwrap();
         assert!(b.get(a, Key::Int(-4)).is_some());

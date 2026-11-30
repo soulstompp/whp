@@ -139,7 +139,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if !self.plain_constant(v) {
             return Err(Refusal::at(CONST_OBJECT, line));
         }
-        let v = self.blocks.settle(v, 0);
+        let v = self.blocks.settle(v, Home::REQUEST);
         self.constants.insert(key.into(), v);
         Ok(())
     }

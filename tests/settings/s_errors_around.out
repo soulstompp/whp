@@ -1,0 +1,8 @@
+before
+<pre>
+Fatal error: Uncaught Exception: a <b> & "q" 'r' in @@WHP_CORPUS@@/inc/uncaught.php:4
+Stack trace:
+#0 @@WHP_CORPUS@@/s_errors_around.php(2): include()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/inc/uncaught.php on line 4
+</pre>

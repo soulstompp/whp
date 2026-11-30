@@ -1,0 +1,65 @@
+start
+
+Warning: Undefined variable $u1 in @@WHP_CORPUS@@/w_generators.php on line 6
+0 => 1
+sent 
+
+Warning: Undefined variable $u2 in @@WHP_CORPUS@@/w_generators.php on line 9
+1 => 2
+
+Warning: from inside in @@WHP_CORPUS@@/w_generators.php on line 11
+2 => 3
+start
+
+Warning: Undefined variable $u1 in @@WHP_CORPUS@@/w_generators.php on line 6
+sent s
+
+Warning: Undefined variable $u2 in @@WHP_CORPUS@@/w_generators.php on line 9
+
+Warning: from inside in @@WHP_CORPUS@@/w_generators.php on line 11
+here
+array(3) {
+  ["type"]=>
+  int(512)
+  ["message"]=>
+  string(11) "from inside"
+  ["line"]=>
+  int(11)
+}
+NULL
+array(3) {
+  ["type"]=>
+  int(2)
+  ["message"]=>
+  string(22) "Undefined variable $u3"
+  ["line"]=>
+  int(23)
+}
+start
+
+Warning: Undefined variable $u1 in @@WHP_CORPUS@@/w_generators.php on line 6
+sent 
+
+Warning: Undefined variable $u2 in @@WHP_CORPUS@@/w_generators.php on line 9
+
+Warning: from inside in @@WHP_CORPUS@@/w_generators.php on line 11
+
+Warning: Undefined variable $inc_u1 in @@WHP_CORPUS@@/inc/w_gen_inc.php on line 3
+inc 1
+
+Warning: Undefined array key "k" in @@WHP_CORPUS@@/inc/w_gen_inc.php on line 6
+inc 2
+elsewhere
+array(3) {
+  ["type"]=>
+  int(2)
+  ["message"]=>
+  string(23) "Undefined array key "k""
+  ["line"]=>
+  int(6)
+}
+
+Warning: Undefined variable $u4 in @@WHP_CORPUS@@/w_generators.php on line 41
+
+Warning: Undefined variable $u5 in @@WHP_CORPUS@@/w_generators.php on line 44
+end

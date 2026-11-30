@@ -151,9 +151,9 @@ pub(crate) fn line(fields: &[Arg], d: Dialect, eol: &[u8]) -> Result<Vec<u8>, Fa
             out.push(c);
         }
         out.push(d.enclosure);
-        too_long(out.len())?;
+        too_long(out.len(), super::MOST)?;
     }
     out.extend_from_slice(eol);
-    too_long(out.len())?;
+    too_long(out.len(), super::MOST)?;
     Ok(out)
 }

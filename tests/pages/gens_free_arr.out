@@ -1,0 +1,13 @@
+1: [a0] ~a1 [a2] ~a3 | after
+2: [k5] [k1] ~k3 | after
+3: ids 32 [p] [q] | after
+4: [n0] ~n1 [n2] ~n3 | after
+5: [h] ~h.o ~m | after
+6: [s1] | kept [s0] | after
+7: [r0] [r1] | reassigned ~new | after
+8: [e2] | popped [e0] | unset0 [e1] | after
+9: made 1342 ~par ~kid [pg] ~pg.o | next 1,4,2,3
+10: made 324 | next 3,4,2
+11: made 24 [h] ~h.o | next 2,4
+12: made 4231 [h] ~h.o | next 3,2,1,4
+end

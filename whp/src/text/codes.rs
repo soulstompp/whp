@@ -9,7 +9,7 @@ const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx
 
 /// `base64_encode`.
 pub(crate) fn base64_encode(s: &[u8]) -> Result<Vec<u8>, Failed> {
-    too_long(s.len().div_ceil(3).saturating_mul(4))?;
+    too_long(s.len().div_ceil(3).saturating_mul(4), super::MOST)?;
     let mut out = Vec::with_capacity(s.len().div_ceil(3) * 4);
     for chunk in s.chunks(3) {
         let n = chunk.iter().enumerate().fold(0u32, |n, (k, &b)| n | (b as u32) << (16 - 8 * k));
@@ -83,7 +83,7 @@ const HEX: &[u8; 16] = b"0123456789abcdef";
 
 /// `bin2hex`.
 pub(crate) fn bin2hex(s: &[u8]) -> Result<Vec<u8>, Failed> {
-    too_long(s.len().saturating_mul(2))?;
+    too_long(s.len().saturating_mul(2), super::MOST)?;
     Ok(s
         .iter()
         .flat_map(|&b| [HEX[(b >> 4) as usize], HEX[(b & 15) as usize]])

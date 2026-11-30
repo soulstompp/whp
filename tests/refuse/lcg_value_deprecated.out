@@ -1,0 +1,4 @@
+before
+
+Deprecated: Function lcg_value() is deprecated since 8.4, use \Random\Randomizer::getFloat() instead in @@WHP_CORPUS@@/lcg_value_deprecated.php on line 3
+below one

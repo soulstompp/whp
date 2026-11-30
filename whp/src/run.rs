@@ -11,26 +11,39 @@
 //! its host what it waits on, and resumes there. The machine owns everything the request made,
 //! and nothing in it borrows anything of the request's, so a request moves between threads whole.
 
+mod answers;
 mod arguments;
 mod binding;
 mod cloning;
+mod closures;
 mod constants;
 mod drive;
 mod enums;
+mod errors;
 mod extensions;
+mod generators;
+mod json;
 mod magic;
 mod members;
 mod opcache;
 mod plugins;
 mod sent;
+mod settings;
 mod throwing;
 mod traces;
 mod typed;
+mod limits;
 
+use answers::{Offset, Spot};
+use crate::plugin::Change;
 use drive::{Drive, Inner, Puts};
+use generators::GenRun;
+use limits::Clock;
 use throwing::{Fast, Thrown};
 use magic::{Asking, Hook};
+use settings::{Display, stream_scheme};
 
+pub(crate) use generators::METHODS as GENERATOR_METHODS;
 pub(crate) use typed::{fit_value, ref_misfit};
 
 use std::io::Write;
@@ -40,11 +53,11 @@ use hashbrown::{HashMap, HashSet};
 
 use crate::Refusal;
 use crate::http::{self, HttpRequest};
-use crate::block::{At, Blocks, CYCLE_COLLECTION, Held, Owed};
+use crate::block::{At, Blocks, CYCLE_COLLECTION, Held, Home, Owed};
 use crate::builtins;
 use crate::compile::{
-    ArrayLit, Class, ClassSpec, Code, Function, Konst, Lit, Op, Page, Path, Root, STD_CLASS,
-    SUPERGLOBALS,
+    ArrayLit, CLOSURE_CLASS, Class, ClassSpec, Code, Function, GENERATOR_CLASS, Konst, Lit, Op,
+    Page, Path, Root, STD_CLASS, SUPERGLOBALS,
 };
 use crate::opcache::Dropped;
 use crate::parse::{BinOp, CastTo, ClassKind, IncludeKind, UnOp};
@@ -65,6 +78,11 @@ const UNKNOWN_ORDER: &str = "a call's variables released in an order whp does no
 /// What a destructor meets throwing while `exit` or a throwable no frame caught leaves the frames
 /// under it.
 const THROW_WHILE_ENDING: &str = "a throw out of a destructor while the request leaves its frames";
+
+/// What a throw meets while messages the instruction that threw raised wait on the error handler,
+/// which PHP calls before the throw.
+const THROW_BEFORE_HANDLER: &str =
+    "a throw while messages its instruction raised wait on the error handler";
 
 /// What PHP throws where a method is named by a value that is not a string.
 const METHOD_NAME: &[u8] = b"Method name must be a string";
@@ -93,6 +111,9 @@ pub struct Outcome {
     pub call_block_max: usize,
     /// The status PHP's process ends with: 0, or what `exit` gave it, as the process keeps it.
     pub status: u8,
+    /// Whether PHP's server answers the request `500 Internal Server Error`: an error ended it
+    /// that `display_errors` kept out of the page, before any of the page went out.
+    pub server_error: bool,
 }
 
 /// What a request waits on before it can go on.
@@ -100,7 +121,7 @@ pub struct Outcome {
 pub enum Wait {
     /// `sleep()` or `usleep()`: the request waits this long.
     Sleep(Duration),
-    /// A page the store has not kept: the host loads it ([`Store::load`]), hands it to the
+    /// A page the store has not kept: the host loads it ([`Store::load_on`]), hands it to the
     /// request ([`Request::loaded`]), and resumes the request, which includes it.
     Page {
         /// The page's path, as the page that includes it writes it.
@@ -109,11 +130,24 @@ pub enum Wait {
         from_dir: Vec<u8>,
         /// The request's working directory, where PHP looks for a relative path first.
         cwd: Vec<u8>,
+        /// The request's `include_path`, along which PHP looks for a relative path.
+        include_path: Vec<u8>,
     },
     /// A plugin's call that waits: the host polls the future to its end on its own runtime,
     /// hands the request its answer ([`Request::answered`]), and resumes the request, which
     /// goes on with the call's value or throws what it threw.
     Later(crate::plugin::Later),
+    /// Bytes for a file on the host, a log's or `error_log()`'s: the host appends them to the
+    /// file, making it where there is none, tells the request how that went
+    /// ([`Request::appended`]), and resumes it.
+    Append {
+        /// The file's path, absolute.
+        path: Vec<u8>,
+        /// What is appended to it.
+        bytes: Vec<u8>,
+        /// The permissions a file made for it is given, before the process's umask.
+        mode: u32,
+    },
 }
 
 /// Where a request stands after it ran: waiting, or done.
@@ -160,15 +194,22 @@ const MADE_FIRST: [&[u8]; 5] = [b"_GET", b"_POST", b"_COOKIE", b"_FILES", b"_SER
 /// a page that names them begins.
 const SERVED_FIRST: [&[u8]; 4] = [b"_GET", b"_POST", b"_COOKIE", b"_FILES"];
 
-/// The query's input variables, or the refusal of a query holding more than PHP takes.
-fn served_get(given: &HttpRequest) -> Result<Vec<http::Var>, Refusal> {
-    http::query_vars(&given.query).ok_or_else(|| Refusal::at(http::TOO_MANY_VARS, 0))
+/// The superglobals PHP makes for every request when `auto_globals_jit` is off, in its order,
+/// after `$argv` and `$argc` on the command line.
+const MADE_AT_ONCE: [&[u8]; 7] =
+    [b"_GET", b"_POST", b"_COOKIE", b"_SERVER", b"_ENV", b"_REQUEST", b"_FILES"];
+
+/// The query's input variables, the first `max_input_vars` of them, and whether it held more,
+/// which PHP's request startup warns of.
+fn served_get(given: &HttpRequest, limits: &http::Limits) -> (Vec<http::Var>, bool) {
+    http::query_vars_kept(&given.query, limits, limits.max_input_vars)
 }
 
-/// The `Cookie` header's input variables, or the refusal of one holding more than PHP takes.
-fn served_cookies(given: &HttpRequest) -> Result<Vec<http::Var>, Refusal> {
+/// The `Cookie` header's input variables, the first `max_input_vars` of them, and whether it
+/// held more, which PHP's request startup warns of.
+fn served_cookies(given: &HttpRequest, limits: &http::Limits) -> (Vec<http::Var>, bool) {
     let header = http::header(&given.headers, b"cookie").unwrap_or_default();
-    http::cookie_vars(&header).ok_or_else(|| Refusal::at(http::TOO_MANY_VARS, 0))
+    http::cookie_vars_kept(&header, limits)
 }
 
 /// `REQUEST_TIME_FLOAT` and `REQUEST_TIME` of a request that began at `time`.
@@ -216,7 +257,15 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
     /// Runs the request on from where it stopped, writing its page to `sink`, until it ends or
     /// must wait.
     pub fn resume(&mut self, sink: &mut dyn Write) -> Result<Step, Refusal> {
-        match self.machine.run(sink)? {
+        // The page's own time is the polls' time: what the host does while it waits is not.
+        self.machine.poll_begins();
+        let ran = self.machine.run(sink);
+        self.machine.poll_ends();
+        let ran = ran?;
+        if ran.is_none() && self.machine.head.is_none() {
+            self.machine.head = Some(self.machine.content_type());
+        }
+        match ran {
             Some(wait) => Ok(Step::Wait(wait)),
             None => Ok(Step::Done(Outcome {
                 out_bytes: self.machine.out_bytes,
@@ -225,8 +274,30 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
                 calls: self.machine.calls,
                 call_block_max: self.machine.blocks.call_block_max(),
                 status: self.machine.status,
+                server_error: self.machine.server_error,
             })),
         }
+    }
+
+    /// What reads the bytes the request's blocks hold, after the request has gone too: 0 once
+    /// it has gone.
+    #[cfg(feature = "count")]
+    pub fn held_bytes(&self) -> crate::HeldBytes {
+        self.machine.blocks.held_bytes()
+    }
+
+    /// What the request has written to stderr since this was last asked, as PHP's process writes
+    /// it there: the errors `log_errors` logs, and those `display_errors` shows on stderr.
+    pub fn stderr(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.machine.stderr)
+    }
+
+    /// Served by `whp serve`, the response's head as PHP's server sends it, once it has: its
+    /// `Content-type` (none where it sends no such header), as `default_mimetype` and
+    /// `default_charset` said when the page's first bytes left PHP's output buffer, or when it
+    /// ended. Nothing until then: the host sends none of the page before it.
+    pub fn head(&self) -> Option<Option<&[u8]>> {
+        self.machine.head.as_ref().map(Option::as_deref)
     }
 
     /// Tells the request it is served by `whp serve`, as PHP's server serves a page: it prints
@@ -263,12 +334,34 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
     /// functions, classes and constants are the page's to use as PHP's own are.
     pub fn plugins(&mut self, host: &'static crate::plugin::Host) {
         self.machine.plugins = Some(host);
+        self.machine.blocks.compiled_in(host);
+    }
+
+    /// Gives the request the settings of the process it runs in, before it first runs: what
+    /// `ini_get` and the other setting functions read. Without it the request has PHP's own
+    /// defaults, as PHP has them with no php.ini. What the page sets is the request's own.
+    pub fn settings(&mut self, process: &'static crate::ini::Process) {
+        self.machine.process = Some(process);
     }
 
     /// Hands the request the answer of the plugin's future it waited on ([`Wait::Later`]):
     /// when it resumes, the call gives that value, throws that throwable, or is refused.
     pub fn answered(&mut self, answer: Result<crate::plugin::Data, crate::plugin::Stop>) {
         self.machine.answer = Some(answer);
+    }
+
+    /// Has `memory_get_usage()` and `memory_get_peak_usage()` answer whp's count of what PHP would
+    /// hold, never below PHP's own answer, as the checks of the count read it; whp has neither
+    /// function otherwise.
+    #[cfg(feature = "count")]
+    pub fn count_memory(&mut self) {
+        self.machine.blocks.answer_memory();
+    }
+
+    /// Tells the request how the append it waited on went ([`Wait::Append`]): done, or the
+    /// error the host met opening or writing the file.
+    pub fn appended(&mut self, answer: std::io::Result<()>) {
+        self.machine.errors.appended = Some(answer.map_err(|e| e.raw_os_error()));
     }
 
     /// Audits every array's, every cell's and every object's holder count as the request runs:
@@ -305,11 +398,12 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
                     path,
                     from_dir,
                     cwd,
+                    include_path,
                 }) => {
                     let page = self
                         .machine
                         .store
-                        .load(&path, &from_dir, &cwd)
+                        .load_on(&path, &from_dir, &cwd, &include_path)
                         .map_err(|r| self.failed(r))?;
                     self.loaded(page);
                 }
@@ -319,6 +413,11 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
                          no runtime to poll",
                         later.function()
                     );
+                    return Err(self.failed(Refusal::at(what, 0)));
+                }
+                Step::Wait(Wait::Append { .. }) => {
+                    let what = "a log written to a file, which a request run on its own thread \
+                                has no host to write";
                     return Err(self.failed(Refusal::at(what, 0)));
                 }
             }
@@ -336,11 +435,6 @@ pub fn run<S: Store + ?Sized>(
 ) -> Result<Outcome, Refusal> {
     Request::new(store, entry).finish(sink)
 }
-
-/// The first number of calls in progress at which PHP 8.5.13 runs out of its default
-/// `memory_limit`, on the cheapest call that can stop (`static $n = N; if (--$n) f();`): a call
-/// that would make this many is refused.
-const DEEPEST: usize = 915_010;
 
 /// Where the request's end stands, once its page has run, or `exit` has unwound every frame.
 /// Its shutdown functions are refused before it.
@@ -372,8 +466,8 @@ struct Frame {
     page: &'static Page,
     code: &'static Code,
     pc: usize,
-    /// The depth of the block whose variables the frame reads: its call's, or the request's.
-    scope: usize,
+    /// The block whose variables the frame reads: its call's, or the request's.
+    scope: Home,
     base: usize,
     walks: usize,
     kind: FrameKind,
@@ -413,6 +507,12 @@ struct Frame {
     /// call a trace shows: whether the walk is a built-in's (`iterator_to_array()` and the
     /// rest) rather than a `foreach`.
     unseen: Option<bool>,
+    /// The closure a call of one runs, which the call holds while it runs; a generator's frame
+    /// runs its closure, which the generator holds.
+    closure: Option<ObjRef>,
+    /// Where the frame is a generator's, running: its generator and what the frame under it
+    /// wants of it.
+    generating: Option<GenRun>,
 }
 
 /// How long the machine's lists of what its instructions have under way were when a frame
@@ -423,7 +523,9 @@ struct Marks {
     lists: u32,
     cloning: u32,
     debugged: u32,
+    jsoned: u32,
     texting: u32,
+    silences: u32,
 }
 
 /// A `foreach` walking an array or an object: by value, the array or the object it holds; by
@@ -514,6 +616,10 @@ enum Callee {
     FunctionExists,
     /// What a page asks of the extensions loaded.
     Extensions(extensions::Ask),
+    /// What a page asks of the settings, or sets.
+    Settings(settings::Ask),
+    /// What a page asks of the messages it raised, or raises.
+    Errors(errors::Ask),
     /// The constructor of a class that declares none: its arguments run and are let go.
     NoCtor,
     /// `gc_collect_cycles()`, whose collection may run destructors.
@@ -535,6 +641,17 @@ enum Callee {
         called: &'static Class,
         under: bool,
     },
+    /// A closure's own code, the closure under the call's arguments: the closure holds what it
+    /// took, its statics and its `$this`.
+    Closure(&'static Page, &'static Function, ObjRef),
+    /// `bind()`, `bindTo()`, `call()`, `fromCallable()` or `__invoke()` of `Closure`.
+    ClosureOwn(closures::Own),
+    /// `func_get_args()`.
+    GetArgs,
+    /// `is_callable()`.
+    IsCallable,
+    /// One of `Generator`'s own methods, the generator under the call's arguments.
+    GeneratorOwn(generators::GenMethod),
 }
 
 const REORDERING_A_WALK: &str = "reordering an array a foreach walks by reference";
@@ -548,6 +665,14 @@ struct Pending {
     name: &'static [u8],
     /// What a call given spreads or named arguments has been sent so far.
     sent: Option<Box<sent::Sent>>,
+    /// Whether its arguments are passed by value whatever the function takes, as
+    /// `call_user_func()` passes them.
+    by_value: bool,
+    /// Whether the call is a call of a value, which PHP's trace always shows as a frame of its
+    /// own.
+    of_value: bool,
+    /// How many operands were on the stack when it was found: its arguments lie above them.
+    at: usize,
 }
 
 impl Pending {
@@ -558,6 +683,9 @@ impl Pending {
             cells: Vec::new(),
             name,
             sent: None,
+            by_value: false,
+            of_value: false,
+            at: 0,
         }
     }
 }
@@ -636,6 +764,14 @@ struct Machine<'s, S: Store + ?Sized> {
     included: HashSet<&'static [u8]>,
     /// Whether the entry page has been declared: its first run does it.
     started: bool,
+    /// The page `auto_prepend_file` names, until it begins to run, and the page
+    /// `auto_append_file` names, until it does.
+    prepend: Option<&'static [u8]>,
+    append: Option<&'static [u8]>,
+    /// Whether the prepended page runs, and the entry page waits to begin after it.
+    prepending: bool,
+    /// Whether the entry page has ended and the appended page is to run.
+    append_due: bool,
     /// The page the host loaded while the request waited, for the include that waited on it.
     loaded: Option<&'static Page>,
     /// The request's working directory, where a relative include looks first.
@@ -674,6 +810,32 @@ struct Machine<'s, S: Store + ?Sized> {
     stopped: bool,
     /// Whether what PHP prints of an error is HTML, as its server prints it.
     html_errors: bool,
+    /// The time the page itself has run, as `max_execution_time` counts it: the round's polls of
+    /// the request, its waits left out.
+    clock: Clock,
+    /// What the request wrote to stderr and its host has not taken yet.
+    stderr: Vec<u8>,
+    /// The request's error handlers, and what the messages the instruction running raised
+    /// write, written after it.
+    errors: errors::Errors,
+    /// The last message raised, for `error_get_last()`.
+    last_error: Option<errors::Last>,
+    /// The `@`s whose operands run, the innermost last, and the level the innermost set, where
+    /// the setting's is not the level messages are reported at.
+    silences: Vec<errors::Silence>,
+    level_set: Option<i64>,
+    /// Whether PHP's server answers the request 500: an error ended it, not shown in the page,
+    /// before any of the page went out.
+    server_error: bool,
+    /// The `Content-type` PHP's server sent the response's head with, once it has sent it (none
+    /// where it sends no such header).
+    head: Option<Option<Vec<u8>>>,
+    /// The settings of the process the request runs in, where its host gave them; PHP's own
+    /// defaults where it did not.
+    process: Option<&'static crate::ini::Process>,
+    /// The settings the request itself changed, by their place among the base's: its own, and
+    /// gone with it.
+    local: HashMap<usize, Option<Vec<u8>>>,
     /// What fills the variables PHP makes before the page's first line.
     host: Host,
     /// The superglobals the request has made, each once.
@@ -694,6 +856,9 @@ struct Machine<'s, S: Store + ?Sized> {
     /// The `var_dump` and `print_r` calls whose arguments' `__debugInfo` are being called, the
     /// innermost last.
     debugged: Vec<magic::Debugging>,
+    /// The `json_encode` calls whose objects' `jsonSerialize()` are being called, the innermost
+    /// last.
+    jsoned: Vec<json::Jsonning>,
     /// The copies of arrays a built-in's call made to write the `__toString` of their objects
     /// into before it runs.
     texting: Vec<ArrayRef>,
@@ -704,8 +869,17 @@ struct Machine<'s, S: Store + ?Sized> {
     fasts: Vec<Fast>,
     /// What OPcache does to the request in PHP's server, where `whp serve` serves it.
     opcache: opcache::Opcache,
-    /// The plugins the request's host compiled in.
+    /// The plugins the request's host compiled in, beside whp's base, which every host has: the
+    /// base alone where the request is given no host.
     plugins: Option<&'static crate::plugin::Host>,
+    /// The arguments of the base's call running, as the request holds them.
+    base_args: Vec<Value>,
+    /// What the base's call running drew from a page's engine, once the draw is done; the engine
+    /// whose `generate()` it waits on once it ends, with the draw under way; and the base's calls
+    /// waiting on one, each the next last.
+    base_drawn: Option<Result<crate::random::Drawn, crate::random::Failure>>,
+    base_generate: Option<(ObjRef, crate::random::Pending)>,
+    generating: Vec<plugins::Generating>,
     /// The plugin's call the request waits on, and the answer its host handed it.
     later: Option<plugins::Waiting>,
     answer: Option<Result<crate::plugin::Data, crate::plugin::Stop>>,
@@ -715,6 +889,10 @@ struct Machine<'s, S: Store + ?Sized> {
     making: Vec<plugins::Making>,
     constructing: Vec<Vec<plugins::Making>>,
     made_late: Vec<plugins::Making>,
+    /// The calls of callables a plugin's answer holds, made once it is pushed, in the order it
+    /// holds them; and the lists of those under way, each the next last.
+    calling: Vec<plugins::Calling>,
+    applying: Vec<Vec<plugins::Calling>>,
     /// The parameters of the plugin's method running, for what it writes back.
     reaching: Option<&'static [crate::plugin::Param]>,
     /// The objects passed to the plugin's call whose answer is being made, which it may give
@@ -741,6 +919,13 @@ struct Machine<'s, S: Store + ?Sized> {
     /// calls a trace does not show.
     walk_collect: bool,
     internal_walks: Vec<(ObjRef, bool)>,
+    /// What the call about to be entered runs besides its function: the closure, with the class
+    /// its code runs in, and whether a callback built-in made the call.
+    entering: closures::Entering,
+    /// The arguments each call in progress was given past those its function names, by the
+    /// number of frames there were once it began, the innermost last: kept where its code asks
+    /// for them with `func_get_args()`.
+    extra_args: Vec<(usize, Vec<Value>)>,
     /// Whether the holder counts are audited as the request runs, and the instructions it ran.
     #[cfg(feature = "count")]
     audits: bool,
@@ -853,6 +1038,12 @@ fn stepped(blocks: &Blocks, old: Value, inc: bool, line: u32) -> Result<Value, R
     };
     Ok(match old {
         Value::Null if inc => Value::Int(1),
+        Value::Null => {
+            return Err(Refusal::at(
+                "-- on null, which PHP warns does nothing",
+                line,
+            ));
+        }
         Value::Int(i) => {
             let n = if inc {
                 i.checked_add(1)
@@ -942,6 +1133,12 @@ fn operands(b: &Blocks, op: BinOp, x: Value, y: Value, line: u32) -> Result<(Num
     let p = operand(b, x, line)?.ok_or_else(|| unsupported(b, op, x, y, line))?;
     let q = operand(b, y, line)?.ok_or_else(|| unsupported(b, op, x, y, line))?;
     Ok((p, q))
+}
+
+/// `pow($num, $exponent)`: `$num ** $exponent`, its operands taken as `**` takes them.
+pub(crate) fn power(b: &Blocks, x: Value, y: Value, line: u32) -> Result<Value, Refusal> {
+    let (p, q) = operands(b, BinOp::Pow, x, y, line)?;
+    arith(BinOp::Pow, p, q, line)
 }
 
 /// `x` and `y` as the int operands of `%`, a bitwise operator or a shift, `x` taken first.
@@ -1062,6 +1259,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             runs: 0,
             included: HashSet::new(),
             started: false,
+            prepend: None,
+            append: None,
+            prepending: false,
+            append_due: false,
             loaded: None,
             cwd: Box::default(),
             waiting_at: None,
@@ -1077,6 +1278,16 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             status: 0,
             stopped: false,
             html_errors: false,
+            clock: Clock::default(),
+            stderr: Vec::new(),
+            errors: errors::Errors::default(),
+            last_error: None,
+            silences: Vec::new(),
+            level_set: None,
+            server_error: false,
+            head: None,
+            process: None,
+            local: HashMap::new(),
             host: Host::None,
             made: Vec::new(),
             entry: None,
@@ -1085,17 +1296,24 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             array_access: false,
             cloning: Vec::new(),
             debugged: Vec::new(),
+            jsoned: Vec::new(),
             texting: Vec::new(),
             throws: Vec::new(),
             caught: None,
             fasts: Vec::new(),
             opcache: opcache::Opcache::new(opcache::ENABLE_CLI),
-            plugins: None,
+            plugins: Some(crate::plugin::base_host()),
+            base_args: Vec::new(),
+            base_drawn: None,
+            base_generate: None,
+            generating: Vec::new(),
             later: None,
             answer: None,
             making: Vec::new(),
             constructing: Vec::new(),
             made_late: Vec::new(),
+            calling: Vec::new(),
+            applying: Vec::new(),
             reaching: None,
             answer_objects: Vec::new(),
             answer_this: None,
@@ -1107,6 +1325,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             walking: false,
             walk_collect: false,
             internal_walks: Vec::new(),
+            entering: closures::Entering::default(),
+            extra_args: Vec::new(),
             #[cfg(feature = "count")]
             audits: false,
             #[cfg(feature = "count")]
@@ -1256,6 +1476,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if key == b"stdclass" {
             return Ok(&STD_CLASS);
         }
+        if key == b"closure" {
+            return Ok(&CLOSURE_CLASS);
+        }
+        if key == b"generator" {
+            return Ok(&GENERATOR_CLASS);
+        }
         if let Some(c) = crate::throwables::class(key) {
             return Ok(c);
         }
@@ -1268,6 +1494,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
 
     fn pop(&mut self) -> Value {
         self.stack.pop().expect("an operand")
+    }
+
+    /// A call found, whose arguments run next, above the operands on the stack now.
+    fn push_pending(&mut self, mut p: Pending) {
+        p.at = self.stack.len();
+        self.pending.push(p);
     }
 
     fn top(&self) -> Value {
@@ -1328,7 +1560,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             page: entry,
             code: &entry.main,
             pc: 0,
-            scope: 0,
+            scope: Home::REQUEST,
             base: 0,
             walks: 0,
             kind: FrameKind::Main,
@@ -1347,6 +1579,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             marks: Marks::default(),
             strict_call: false,
             unseen: None,
+            closure: None,
+            generating: None,
         });
         self.page_statics.push(Vec::new());
         self.end_at = Some((entry, 0));
@@ -1356,8 +1590,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// Makes the variables the request's host gives every request, in PHP's order: on the
     /// command line `$argv` and `$argc`, then the superglobals of [`MADE_FIRST`]; under `whp
     /// serve` those of [`SERVED_FIRST`], `$_GET` and `$_COOKIE` read off the request and `$_POST`
-    /// and `$_FILES` off its form. A request holding more input variables than PHP takes is
-    /// refused here, before its page.
+    /// and `$_FILES` off its form. What PHP's request startup warns of reading them is raised
+    /// here, before the page.
     fn fill(&mut self) -> Result<(), Refusal> {
         match std::mem::take(&mut self.host) {
             Host::CommandLine(given) => {
@@ -1367,7 +1601,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Host::Served(Some(given)) => {
                 let filled = self.fill_served(&given);
                 self.host = Host::Served(Some(given));
-                filled?;
+                for w in filled? {
+                    self.raise_startup(&w)?;
+                }
             }
             other => self.host = other,
         }
@@ -1375,42 +1611,144 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     }
 
     fn fill_command_line(&mut self, given: &CommandLine) {
-        let argv = self.blocks.new_array(0);
+        let argv = self.blocks.new_array(Home::REQUEST);
         for a in std::iter::once(&given.path).chain(&given.args) {
-            let s = self.blocks.adopt(0, a.clone());
+            let s = self.blocks.adopt(Home::REQUEST, a.clone());
             self.blocks
                 .push(argv, Value::Str(s), 0)
                 .expect("an argument is always pushed");
         }
         let argc = Value::Int(1 + given.args.len() as i64);
-        self.blocks.set_var(0, b"argv", Value::Array(argv));
-        self.blocks.set_var(0, b"argc", argc);
-        for name in MADE_FIRST {
+        self.blocks.set_var(Home::REQUEST, b"argv", Value::Array(argv));
+        self.blocks.set_var(Home::REQUEST, b"argc", argc);
+        let names: &[&'static [u8]] = match self.setting_on(b"auto_globals_jit") {
+            true => &MADE_FIRST,
+            false => &MADE_AT_ONCE,
+        };
+        for &name in names {
             let v = match name {
-                b"_SERVER" => self.server(given, argv, argc),
-                _ => Value::Array(self.blocks.new_array(0)),
+                b"_SERVER" if self.ordered(b'S') => self.server(given, argv, argc),
+                b"_ENV" if self.ordered(b'E') => Value::Array(self.env(&given.env)),
+                _ => Value::Array(self.blocks.new_array(Home::REQUEST)),
             };
-            self.blocks.set_var(0, name, v);
+            self.blocks.set_var(Home::REQUEST, name, v);
             self.made.push(name);
         }
     }
 
-    fn fill_served(&mut self, given: &HttpRequest) -> Result<(), Refusal> {
-        let get = self.input_array(served_get(given)?, false);
-        let post = self.input_array(given.form.fields.clone(), false);
-        let cookies = self.input_array(served_cookies(given)?, true);
-        let files = self.files(&given.form.uploads);
-        for name in SERVED_FIRST {
+    /// Fills the superglobals off the HTTP request, giving what PHP's request startup warns of.
+    fn fill_served(&mut self, given: &HttpRequest) -> Result<Vec<Vec<u8>>, Refusal> {
+        let limits = http::Limits::of(self.process_settings());
+        // The fill reads every source whole, kept or not.
+        let (get, get_over) = served_get(given, &limits);
+        let (cookies, cookies_over) = served_cookies(given, &limits);
+        // What PHP's request startup warns of goes before the page: the body's, then the
+        // query's, then the cookies'. Where it warns of more than one, which it was not read
+        // saying, or of a source `variables_order` leaves out, whp refuses.
+        let mut warnings = given.form.warnings.clone();
+        for (over, letter) in [(get_over, b'G'), (cookies_over, b'C')] {
+            if over && !self.ordered(letter) {
+                return Err(Refusal::at(
+                    "a source past max_input_vars that variables_order leaves out",
+                    0,
+                ));
+            }
+            if over {
+                warnings.push(http::too_many_vars(&limits));
+            }
+        }
+        if warnings.len() > 1 {
+            return Err(Refusal::at(
+                "a request PHP's request startup warns of more than once",
+                0,
+            ));
+        }
+        let get = match self.ordered(b'G') {
+            true => self.input_array(get, false),
+            false => self.blocks.new_array(Home::REQUEST),
+        };
+        let (post, files) = match self.ordered(b'P') {
+            true => (
+                self.input_array(given.form.fields.clone(), false),
+                self.files(&given.form.uploads),
+            ),
+            false => (
+                self.blocks.new_array(Home::REQUEST),
+                self.blocks.new_array(Home::REQUEST),
+            ),
+        };
+        let cookies = match self.ordered(b'C') {
+            true => self.input_array(cookies, true),
+            false => self.blocks.new_array(Home::REQUEST),
+        };
+        let jit = self.setting_on(b"auto_globals_jit");
+        let names: &[&'static [u8]] = if jit { &SERVED_FIRST } else { &MADE_AT_ONCE };
+        for &name in names {
             let v = match name {
                 b"_GET" => Value::Array(get),
                 b"_POST" => Value::Array(post),
                 b"_COOKIE" => Value::Array(cookies),
-                _ => Value::Array(files),
+                b"_FILES" => Value::Array(files),
+                _ => match self.served_late(given, name) {
+                    Some(v) => v,
+                    None => continue,
+                },
             };
-            self.blocks.set_var(0, name, v);
+            self.blocks.set_var(Home::REQUEST, name, v);
             self.made.push(name);
         }
-        Ok(())
+        Ok(warnings)
+    }
+
+    /// Whether `variables_order` has PHP make the superglobal its `letter` names: `E` `$_ENV`,
+    /// `G` `$_GET`, `P` `$_POST` and `$_FILES`, `C` `$_COOKIE`, `S` `$_SERVER`, in either case.
+    fn ordered(&self, letter: u8) -> bool {
+        self.setting(b"variables_order")
+            .unwrap_or_default()
+            .iter()
+            .any(|c| c.eq_ignore_ascii_case(&letter))
+    }
+
+    /// The sources `$_REQUEST` is made of, each over the one before: `request_order`'s `G`, `P`
+    /// and `C`, in its order, or `variables_order`'s where it has none.
+    fn request_sources(&self) -> Vec<u8> {
+        let order = match self.setting(b"request_order") {
+            Some(o) if !o.is_empty() => o,
+            _ => self.setting(b"variables_order").unwrap_or_default(),
+        };
+        order
+            .iter()
+            .map(u8::to_ascii_uppercase)
+            .filter(|c| matches!(c, b'G' | b'P' | b'C'))
+            .collect()
+    }
+
+    /// The superglobal `name` PHP's server makes only once a page names it, unless
+    /// `auto_globals_jit` is off: `$_SERVER`, `$_ENV` and `$_REQUEST`, as `variables_order` and
+    /// `request_order` say. None for any other.
+    fn served_late(&mut self, given: &HttpRequest, name: &[u8]) -> Option<Value> {
+        Some(match name {
+            b"_SERVER" if self.ordered(b'S') => self.served_server(given),
+            b"_ENV" if self.ordered(b'E') => Value::Array(self.env(&given.env)),
+            b"_SERVER" | b"_ENV" => Value::Array(self.blocks.new_array(Home::REQUEST)),
+            b"_REQUEST" => {
+                // The fill read every source whole before the page began.
+                let limits = http::Limits::of(self.process_settings());
+                let request = self.blocks.new_array(Home::REQUEST);
+                for source in self.request_sources() {
+                    let vars = match source {
+                        b'G' => served_get(given, &limits).0,
+                        b'P' => given.form.fields.clone(),
+                        _ => served_cookies(given, &limits).0,
+                    };
+                    let from = self.input_array(vars, source == b'C');
+                    self.input_merge(request, from);
+                    self.blocks.release_temp(Value::Array(from));
+                }
+                Value::Array(request)
+            }
+            _ => return None,
+        })
     }
 
     /// `$_SERVER` as the command line makes it: the environment, then the page's path as written
@@ -1418,7 +1756,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// written over a variable of the environment of its name where there is one.
     fn server(&mut self, given: &CommandLine, argv: ArrayRef, argc: Value) -> Value {
         let server = self.env(&given.env);
-        let path = Value::Str(self.blocks.adopt(0, given.path.clone()));
+        let path = Value::Str(self.blocks.adopt(Home::REQUEST, given.path.clone()));
         let (float, int) = request_time(given.time);
         self.blocks.share(Value::Array(argv));
         let keys: [(&'static [u8], Value); 9] = [
@@ -1444,7 +1782,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// request line and where its path found the page, the query, the headers and the
     /// credentials they carry, and the request's time twice. It holds no environment.
     fn served_server(&mut self, given: &HttpRequest) -> Value {
-        let server = self.blocks.new_array(0);
+        let server = self.blocks.new_array(Home::REQUEST);
         let mut script_filename = given.document_root.clone();
         script_filename.extend_from_slice(&given.script_name);
         let mut php_self = given.script_name.clone();
@@ -1474,8 +1812,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             keys.extend(http::auth_keys(&auth).into_iter().map(|(k, v)| (k.to_vec(), v)));
         }
         for (k, v) in keys {
-            let k = Key::Str(self.blocks.adopt(0, k));
-            let v = Value::Str(self.blocks.adopt(0, v));
+            let k = Key::Str(self.blocks.adopt(Home::REQUEST, k));
+            let v = Value::Str(self.blocks.adopt(Home::REQUEST, v));
             self.blocks
                 .set(server, k, v, 0)
                 .expect("a key of $_SERVER is always set");
@@ -1493,13 +1831,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// the order the process received them, a name given twice holding its last value at its
     /// first place, and a name written as a whole decimal int an int key.
     fn env(&mut self, vars: &[(Vec<u8>, Vec<u8>)]) -> ArrayRef {
-        let env = self.blocks.new_array(0);
+        let env = self.blocks.new_array(Home::REQUEST);
         for (name, value) in vars.iter().filter(|(n, _)| kept_env_name(n)) {
             let key = match crate::value::int_key(name) {
                 Some(i) => Key::Int(i),
-                None => Key::Str(self.blocks.adopt(0, name.clone())),
+                None => Key::Str(self.blocks.adopt(Home::REQUEST, name.clone())),
             };
-            let v = Value::Str(self.blocks.adopt(0, value.clone()));
+            let v = Value::Str(self.blocks.adopt(Home::REQUEST, value.clone()));
             self.blocks
                 .set(env, key, v, 0)
                 .expect("a variable of the environment is always set");
@@ -1511,7 +1849,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     fn input_key(&mut self, name: &[u8]) -> Key {
         match crate::value::int_key(name) {
             Some(i) => Key::Int(i),
-            None => Key::Str(self.blocks.adopt(0, name.to_vec())),
+            None => Key::Str(self.blocks.adopt(Home::REQUEST, name.to_vec())),
         }
     }
 
@@ -1520,13 +1858,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// key holds none, and an empty key appending (dropped where the array takes no next key). With
     /// `first_wins`, as for cookies, a name with no keys that is already set is skipped.
     fn input_array(&mut self, vars: Vec<http::Var>, first_wins: bool) -> ArrayRef {
-        let root = self.blocks.new_array(0);
+        let root = self.blocks.new_array(Home::REQUEST);
         for var in vars {
             let top = self.input_key(&var.top);
             if var.keys.is_empty() && first_wins && self.blocks.get(root, top).is_some() {
                 continue;
             }
-            let v = Value::Str(self.blocks.adopt(0, var.value));
+            let v = Value::Str(self.blocks.adopt(Home::REQUEST, var.value));
             self.input_set(root, top, var.keys.iter().map(|k| k.as_deref()), v);
         }
         root
@@ -1558,14 +1896,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// `$_FILES` as PHP's server makes it of a form's file parts, in the order they came: each
     /// part's six keys at its name, and where its name holds keys, each of the six holding them.
     fn files(&mut self, uploads: &[http::Upload]) -> ArrayRef {
-        let root = self.blocks.new_array(0);
+        let root = self.blocks.new_array(Home::REQUEST);
         for u in uploads {
             let top = self.input_key(&u.at.top);
             let fields: [(&'static [u8], Value); 6] = [
-                (b"name", Value::Str(self.blocks.adopt(0, u.name.clone()))),
-                (b"full_path", Value::Str(self.blocks.adopt(0, u.full_path.clone()))),
-                (b"type", Value::Str(self.blocks.adopt(0, u.kind.clone()))),
-                (b"tmp_name", Value::Str(self.blocks.adopt(0, u.tmp_name.clone()))),
+                (b"name", Value::Str(self.blocks.adopt(Home::REQUEST, u.name.clone()))),
+                (b"full_path", Value::Str(self.blocks.adopt(Home::REQUEST, u.full_path.clone()))),
+                (b"type", Value::Str(self.blocks.adopt(Home::REQUEST, u.kind.clone()))),
+                (b"tmp_name", Value::Str(self.blocks.adopt(Home::REQUEST, u.tmp_name.clone()))),
                 (b"error", Value::Int(i64::from(u.error))),
                 (b"size", Value::Int(u.size as i64)),
             ];
@@ -1585,7 +1923,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         {
             return Some(a);
         }
-        let new = self.blocks.new_array(0);
+        let new = self.blocks.new_array(Home::REQUEST);
         match key {
             Some(k) => self.blocks.set(array, k, Value::Array(new), 0).ok()?,
             None => {
@@ -1620,26 +1958,19 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 continue;
             }
             let v = match (&host, name) {
-                (Host::CommandLine(given), b"_ENV") => Value::Array(self.env(&given.env)),
-                (Host::CommandLine(_), b"_REQUEST") => Value::Array(self.blocks.new_array(0)),
-                (Host::Served(Some(given)), b"_SERVER") => self.served_server(given),
-                (Host::Served(Some(given)), b"_ENV") => Value::Array(self.env(&given.env)),
-                (Host::Served(Some(given)), b"_REQUEST") => {
-                    // The fill read both sources whole before the page began.
-                    let get = served_get(given).unwrap_or_default();
-                    let cookies = served_cookies(given).unwrap_or_default();
-                    let request = self.input_array(get, false);
-                    let post = self.input_array(given.form.fields.clone(), false);
-                    self.input_merge(request, post);
-                    self.blocks.release_temp(Value::Array(post));
-                    let cookies = self.input_array(cookies, true);
-                    self.input_merge(request, cookies);
-                    self.blocks.release_temp(Value::Array(cookies));
-                    Value::Array(request)
+                (Host::CommandLine(given), b"_ENV") if self.ordered(b'E') => {
+                    Value::Array(self.env(&given.env))
                 }
+                (Host::CommandLine(_), b"_ENV" | b"_REQUEST") => {
+                    Value::Array(self.blocks.new_array(Home::REQUEST))
+                }
+                (Host::Served(Some(given)), _) => match self.served_late(given, name) {
+                    Some(v) => v,
+                    None => continue,
+                },
                 _ => continue,
             };
-            self.blocks.set_var(0, name, v);
+            self.blocks.set_var(Home::REQUEST, name, v);
             self.made.push(name);
         }
         self.host = host;
@@ -1671,7 +2002,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             || self
                 .frames
                 .iter()
-                .any(|f| f.kind == FrameKind::Include && f.scope == 0 && names(f.page))
+                .any(|f| f.kind == FrameKind::Include && f.scope == Home::REQUEST && names(f.page))
     }
 
     /// Stops the request where an array's, a cell's or an object's count differs from the holders
@@ -1740,6 +2071,21 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 .into_iter()
                 .map(|v| (Slot::Val(v), "an object of a plugin's answer whose constructor is to run")),
         );
+        roots.extend(
+            self.generating_held()
+                .into_iter()
+                .map(|v| (Slot::Val(v), "a base's call waiting on its engine's generate()")),
+        );
+        roots.extend(
+            self.calling_held()
+                .into_iter()
+                .map(|v| (Slot::Val(v), "a call a plugin's answer holds")),
+        );
+        roots.extend(
+            self.waiting_held()
+                .into_iter()
+                .map(|v| (Slot::Val(v), "a plugin's call waiting on its answer")),
+        );
         for (o, owed) in &self.dying {
             roots.push((Slot::Val(Value::Object(*o)), "a running destructor's queue"));
             roots.extend(
@@ -1749,6 +2095,20 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
         for f in &self.frames {
             roots.extend(f.kept.map(|c| (Slot::Ref(c), "a returning call's cell")));
+            // A generator's frame runs a closure its generator holds.
+            roots.extend(
+                f.closure
+                    .filter(|_| f.generating.is_none())
+                    .map(|o| (Slot::Val(Value::Object(o)), "a closure's call")),
+            );
+        }
+        roots.extend(
+            self.generator_roots()
+                .into_iter()
+                .map(|v| (Slot::Val(v), "a generator's frame")),
+        );
+        for (_, given) in &self.extra_args {
+            roots.extend(given.iter().map(|&v| (Slot::Val(v), "a call's arguments past its own")));
         }
         for o in self.blocks.collection_holds() {
             roots.push((Slot::Val(Value::Object(o)), "a cycle collection's hold"));
@@ -1760,9 +2120,20 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 .map(|v| (Slot::Val(v), "what __debugInfo gave")),
         );
         roots.extend(
+            self.jsoned
+                .iter()
+                .flat_map(|j| &j.given)
+                .map(|&(_, v)| (Slot::Val(v), "what jsonSerialize() gave")),
+        );
+        roots.extend(
             self.throw_roots()
                 .into_iter()
                 .map(|v| (Slot::Val(v), "a throw or a finally under way")),
+        );
+        roots.extend(
+            self.handler_roots()
+                .into_iter()
+                .map(|v| (Slot::Val(v), "an error handler")),
         );
         if let Some(d) = self.blocks.audit(&roots) {
             panic!(
@@ -1776,23 +2147,44 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     fn run(&mut self, sink: &mut dyn Write) -> Result<Option<Wait>, Refusal> {
         if !self.started {
             self.started = true;
+            self.settings_read();
+            self.limits_begin();
             let entry = self.frames[0].page;
+            self.page_runs(entry);
             self.fill().map_err(|r| r.in_file(&entry.path))?;
             self.plugins_begin();
-            self.superglobals_of(entry);
-            // The request's variables are walked at its end in the order they were made, the
-            // superglobals first, then the entry page's in the order its code first names them,
-            // then those made while it runs.
-            self.blocks
-                .list_globals(entry.main.vars.iter().map(|&n| &*entry.names[n as usize]));
-            self.opcache_begins(entry, true)?;
-            self.declare(entry, 0, 0)
-                .map_err(|r| r.in_file(&entry.path))?;
             self.included.insert(&entry.path);
+            // The pages `auto_prepend_file` and `auto_append_file` name run before and after the
+            // entry page, each as a page of its own; the entry page begins once the first ends.
+            let process = self.process_settings();
+            let around = |name: &[u8]| process.get(name).filter(|p| !p.is_empty());
+            self.prepend = around(b"auto_prepend_file");
+            self.append = around(b"auto_append_file");
+            if self.prepend.is_none() {
+                self.entry_begins()?;
+            }
         }
         // A plugin's call that waited goes on with its future's answer.
         self.plugin_resumed()?;
+        // A log the request waited on the host to append is written, and what its messages
+        // wrote after it.
+        let page = self.frames.last().map(|f| f.page).or(self.entry);
+        match self.log_resumed(sink) {
+            Ok(Some(next)) => return Ok(next),
+            Ok(None) => {}
+            Err(r) => {
+                return Err(match page {
+                    Some(p) => r.in_file(&p.path),
+                    None => r,
+                });
+            }
+        }
         loop {
+            if (self.prepend.is_some() || self.append_due)
+                && let Some(wait) = self.around_step()?
+            {
+                return Ok(Some(wait));
+            }
             let top = self.frames.last().copied();
             let (end_page, end_line) = self.end_at.expect("a request started");
             let page = top.map_or(end_page, |f| f.page);
@@ -1803,7 +2195,18 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             // A cycle collection PHP runs on its own runs before the next instruction too, its
             // destructors one by one, as frames.
             let here = top.map_or(end_line, |f| f.code.lines[f.pc.saturating_sub(1)]);
-            let (flow, line) = if let Some((o, owed)) = self.blocks.take_due() {
+            // A message the error handler takes calls it before anything else the instruction
+            // that raised it leaves; one an `exit` left goes with it.
+            let (flow, line) = if self.handler_due() {
+                if self.throw_here() {
+                    (Err(Refusal::at(THROW_BEFORE_HANDLER, here)), here)
+                } else if top.is_some_and(|f| f.unwinding) {
+                    self.handler_dropped();
+                    (Ok(Flow::Go), here)
+                } else {
+                    (self.handler_begins(here, sink), here)
+                }
+            } else if let Some((o, owed)) = self.blocks.take_due() {
                 (self.destruct(o, owed, here).map(|()| Flow::Go), here)
             } else if self
                 .collection
@@ -1837,7 +2240,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     let op = f.code.ops[f.pc];
                     let line = f.code.lines[f.pc];
                     self.frame().pc += 1;
-                    (self.step(op, f, line, sink), line)
+                    let depth = self.frames.len();
+                    let flow = match self.step(op, f, line, sink) {
+                        Ok(Flow::Go) => match self.stepped(depth, f.pc) {
+                            Some(r) => Err(r),
+                            None => Ok(Flow::Go),
+                        },
+                        flow => flow,
+                    };
+                    (flow, line)
                 }
             } else if self.throw_here() {
                 (self.catch_step(end_line, sink), end_line)
@@ -1868,8 +2279,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.blocks.gc_refused().expect("a refusal"),
                     line,
                 )),
+                // Memory past what whp can tell PHP holds within its limit stops the page there.
+                Ok(flow) => self.memory_step(line).map(|()| flow),
                 flow => flow,
             };
+            // What the instruction raised goes into the page after what it wrote.
+            let flow = self.after_raised(flow, sink, line);
             #[cfg(feature = "count")]
             if self.audits && flow.is_ok() {
                 self.ran += 1;
@@ -1884,6 +2299,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 Ok(Flow::Go) => {}
                 Ok(Flow::Done) => return Ok(None),
                 Ok(Flow::Wait(w)) => return Ok(Some(w)),
+                // A fatal error PHP raises ends the request there, printed as PHP prints it.
+                Err(r) if r.fatal.is_some() => {
+                    return match self.fatal_printed(r, sink) {
+                        Ok(wait) => Ok(wait),
+                        Err(r) => Err(r.in_file(&page.path)),
+                    };
+                }
                 Err(r) => return Err(r.in_file(&page.path)),
             }
         }
@@ -1906,14 +2328,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         match op {
             Op::Lit(i) => self.stack.push(lit(&f.page.lits[i as usize])),
             Op::Load(n) => {
-                let Some(v) = self.blocks.var(f.scope, name(n)) else {
-                    return Err(Refusal::at(
-                        format!(
-                            "reading ${}, which is not set",
-                            String::from_utf8_lossy(name(n))
-                        ),
-                        line,
-                    ));
+                let v = match self.blocks.var(f.scope, name(n)) {
+                    Some(v) => v,
+                    None if name(n) == b"this" => {
+                        return Err(Refusal::at("reading $this, which is not set", line));
+                    }
+                    None => {
+                        self.undefined_variable(At::Var(f.scope, name(n)), false, line)?;
+                        Value::Null
+                    }
                 };
                 self.blocks.share(v);
                 self.stack.push(v);
@@ -1930,13 +2353,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Some(v) => v,
                     None if quiet => Value::Null,
                     None => {
-                        return Err(Refusal::at(
-                            format!(
-                                "reading the global {}, which is not set, which PHP warns about",
-                                self.root_name(at)
-                            ),
-                            line,
-                        ));
+                        self.undefined_variable(at, true, line)?;
+                        Value::Null
                     }
                 };
                 self.blocks.share(v);
@@ -1945,16 +2363,16 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Op::GlobalsWhole => {
                 self.unfilled("$GLOBALS as a whole", line)?;
-                let d = self.blocks.depth();
+                let d = self.blocks.current_block();
                 let a = self.blocks.globals_array(d, line)?;
                 self.stack.push(Value::Array(a));
             }
             Op::GlobalBind(n) => {
-                let global = At::Var(0, name(n));
-                if f.scope == 0 {
+                let global = At::Var(Home::REQUEST, name(n));
+                if f.scope == Home::REQUEST {
                     // At the top level the name is the request's variable already.
                     if self.blocks.slot(global).is_none() {
-                        self.blocks.set_var(0, name(n), Value::Null);
+                        self.blocks.set_var(Home::REQUEST, name(n), Value::Null);
                     }
                 } else {
                     let c = self.blocks.cell_at(global, line)?;
@@ -1968,10 +2386,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     .and_then(|at| match self.value_at(at) {
                         Some(v) => Ok(v),
                         None if quiet => Ok(Value::Null),
-                        None => Err(Refusal::at(
-                            format!("reading {}, which is not set", self.root_name(at)),
-                            line,
-                        )),
+                        None => self.undefined_variable(at, false, line).map(|()| Value::Null),
                     });
                 self.blocks.release_temp(n);
                 let v = v?;
@@ -1980,11 +2395,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Op::GlobalNamed => {
                 let n = self.pop();
-                let bound = self.named_at(0, n, line).and_then(|global| {
+                let bound = self.named_at(Home::REQUEST, n, line).and_then(|global| {
                     let At::Named(_, key) = global else {
                         unreachable!("a name made at run time")
                     };
-                    if f.scope == 0 {
+                    if f.scope == Home::REQUEST {
                         // At the top level the name is the request's variable already.
                         if self.blocks.slot(global).is_none() {
                             self.blocks.write(global, Value::Null, line)?;
@@ -2008,7 +2423,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.blocks.share(v);
                 self.blocks.write(At::Var(f.scope, name(n)), v, line)?;
             }
-            Op::Dim | Op::DimQuiet | Op::DimAsk | Op::DimIsset => {
+            Op::Dim | Op::DimQuiet | Op::DimAsk | Op::DimIsset | Op::DimEmpty => {
                 let key = self.pop();
                 let container = self.pop();
                 let read = match op {
@@ -2016,6 +2431,21 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Op::DimQuiet => Read::Quiet,
                     _ => Read::Ask,
                 };
+                if let Some(o) = self.answering(container) {
+                    let how = match op {
+                        Op::DimIsset => Offset::Isset,
+                        Op::DimEmpty => Offset::Empty,
+                        _ => Offset::Read,
+                    };
+                    let v = match self.answer_dim(o, key, how, line) {
+                        Ok(v) => v,
+                        Err(r) => return Err(self.held_for_throw(r, &[container, key])),
+                    };
+                    self.blocks.release_temp(container);
+                    self.blocks.release_temp(key);
+                    self.stack.push(v);
+                    return Ok(Flow::Go);
+                }
                 if self.own_dim(container, key, read, op == Op::DimIsset, line)? {
                     return Ok(Flow::Go);
                 }
@@ -2037,6 +2467,18 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.truncate(at);
                 let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
                 let props = rest_props(place, &keys, rest);
+                if let Some((o, spot)) = self
+                    .answer_target(root, rest, props, place.append, line)
+                    .map_err(|r| self.held_for_throw(r, &Self::assigned_order(&keys, v)))?
+                {
+                    let what = match spot {
+                        Spot::Property => Change::WriteProperty,
+                        Spot::Offset => Change::WriteOffset,
+                        Spot::Append => Change::Append,
+                    };
+                    let r = self.answer_changed(o, what, line);
+                    return Err(self.held_for_throw(r, &Self::assigned_order(&keys, v)));
+                }
                 if let Some((o, key)) = self
                     .own_container(root, rest, props, place.append, line)
                     .map_err(|r| self.held_for_throw(r, &Self::assigned_order(&keys, v)))?
@@ -2068,14 +2510,22 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.push(v);
             }
             Op::IncDec { var, pre, inc } => {
-                let Some(old) = self.blocks.var(f.scope, name(var)) else {
-                    return Err(Refusal::at(
-                        format!(
-                            "++ or -- on ${}, which is not set",
-                            String::from_utf8_lossy(name(var))
-                        ),
-                        line,
-                    ));
+                let old = match self.blocks.var(f.scope, name(var)) {
+                    Some(old) => old,
+                    // `--` on null warns again, that it does nothing.
+                    None if !inc || name(var) == b"this" => {
+                        return Err(Refusal::at(
+                            format!(
+                                "++ or -- on ${}, which is not set",
+                                String::from_utf8_lossy(name(var))
+                            ),
+                            line,
+                        ));
+                    }
+                    None => {
+                        self.undefined_variable(At::Var(f.scope, name(var)), false, line)?;
+                        Value::Null
+                    }
                 };
                 let new = stepped(&self.blocks, old, inc, line)?;
                 // An int stepped past its range through a typed property's reference PHP throws
@@ -2098,6 +2548,20 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.truncate(at);
                 let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
                 let props = rest_props(place, &keys, rest);
+                if let Some((o, spot)) = self
+                    .answer_target(root, rest, props, place.append, line)
+                    .map_err(|r| self.held_for_throw(r, &keys))?
+                {
+                    let r = match spot {
+                        Spot::Property => self.answer_changed(o, Change::WriteProperty, line),
+                        _ => Refusal::at(
+                            "++ or -- on an offset of an object whose class answers for its \
+                             members, a notice PHP prints",
+                            line,
+                        ),
+                    };
+                    return Err(self.held_for_throw(r, &keys));
+                }
                 if self
                     .own_container(root, rest, props, place.append, line)
                     .map_err(|r| self.held_for_throw(r, &keys))?
@@ -2118,8 +2582,16 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     }
                     return step.map(|()| Flow::Go);
                 }
-                let slot = match self.op_place(root, rest, props, place.append, Writing::Step, line)
-                {
+                let global = matches!(place.root, Root::Globals);
+                let slot = match self.op_place(
+                    root,
+                    rest,
+                    props,
+                    place.append,
+                    Writing::Step,
+                    global,
+                    line,
+                ) {
                     Ok(s) => s,
                     Err(r) => return Err(self.held_for_throw(r, &keys)),
                 };
@@ -2145,6 +2617,23 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let keys: Vec<Value> = self.stack[at..].to_vec();
                 let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
                 let props = rest_props(place, &keys, rest);
+                // A member read quietly; where it is null, the assignment after throws.
+                if let Some((o, spot)) = self.answer_target(root, rest, props, place.append, line)? {
+                    let k = rest[rest.len() - 1];
+                    let v = match spot {
+                        Spot::Property => self.answer_prop(o, k, Asking::Quiet, line)?,
+                        Spot::Offset => self.answer_dim(o, k, Offset::Read, line)?,
+                        Spot::Append => return Err(Refusal::at("[] read by ??=", line)),
+                    };
+                    if !matches!(v, Value::Null) {
+                        for k in self.stack.drain(at..) {
+                            self.blocks.release_temp(k);
+                        }
+                        self.stack.push(v);
+                        self.frame().pc = end as usize;
+                    }
+                    return Ok(Flow::Go);
+                }
                 if let Some(own) = self.own_container(root, rest, props, place.append, line)? {
                     return self
                         .own_coalesce(own, (end, place.keys() as u32), line)
@@ -2184,6 +2673,17 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.truncate(at);
                 let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
                 let props = rest_props(place, &keys, rest);
+                if let Some((o, spot)) = self
+                    .answer_target(root, rest, props, place.append, line)
+                    .map_err(|r| self.held_for_throw(r, &keys))?
+                {
+                    let what = match spot {
+                        Spot::Property => Change::UnsetProperty,
+                        _ => Change::UnsetOffset,
+                    };
+                    let r = self.answer_changed(o, what, line);
+                    return Err(self.held_for_throw(r, &keys));
+                }
                 let own = self
                     .own_container(root, rest, props, place.append, line)
                     .map_err(|r| self.held_for_throw(r, &keys))?;
@@ -2194,7 +2694,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         .map_err(|r| self.held_for_throw(r, &keys))?
                     {
                         Some((o, n)) => self.hook_unset(o, n, line),
-                        None => self.unset(root, rest, props, line),
+                        None => {
+                            let named = !matches!(place.root, Root::Var);
+                            self.unset(root, rest, props, named, line)
+                        }
                     },
                 };
                 for k in keys {
@@ -2215,6 +2718,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let v = lit(&f.page.lits[i as usize]);
                 let piece = self.echoed(v, line)?;
                 emit(&self.blocks, &mut self.out_bytes, sink, piece, line)?;
+                self.wrote();
             }
             Op::Shebang(_) => {}
             Op::Echo if self.own_text(0, line)? => {}
@@ -2223,12 +2727,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let v = self.pop();
                 let piece = self.echoed(v, line)?;
                 emit(&self.blocks, &mut self.out_bytes, sink, piece, line)?;
+                self.wrote();
                 self.blocks.release_temp(v);
             }
             Op::Print => {
                 let v = self.pop();
                 let piece = self.echoed(v, line)?;
                 emit(&self.blocks, &mut self.out_bytes, sink, piece, line)?;
+                self.wrote();
                 self.blocks.release_temp(v);
                 self.stack.push(Value::Int(1));
             }
@@ -2302,6 +2808,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.blocks.release_temp(a);
                 self.stack.push(r);
             }
+            Op::Silence => self.silence_begins(),
+            Op::Unsilence => self.silence_ends(),
             Op::ToBool => {
                 let a = self.pop();
                 self.blocks.release_temp(a);
@@ -2316,7 +2824,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     CastTo::Str => match v {
                         Value::Str(_) => v,
                         v => Value::Str(self.blocks.concat(
-                            self.blocks.depth(),
+                            self.blocks.current_block(),
                             &[text_piece(&self.blocks, v, line)?],
                             false,
                             line,
@@ -2324,13 +2832,20 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     },
                     CastTo::Array => match v {
                         Value::Array(_) => v,
-                        Value::Null => Value::Array(self.blocks.new_array(self.blocks.depth())),
+                        Value::Null => Value::Array(self.blocks.new_array(self.blocks.current_block())),
+                        // A closure has no properties to give: it is the array's one element.
+                        Value::Object(o) if self.blocks.closure(o).is_some() => {
+                            let a = self.blocks.new_array(self.blocks.current_block());
+                            self.blocks.share(v);
+                            self.blocks.push(a, v, line)?;
+                            Value::Array(a)
+                        }
                         Value::Object(o) => {
-                            let d = self.blocks.depth();
+                            let d = self.blocks.current_block();
                             Value::Array(self.blocks.object_to_array(o, d, line)?)
                         }
                         v => {
-                            let a = self.blocks.new_array(self.blocks.depth());
+                            let a = self.blocks.new_array(self.blocks.current_block());
                             self.blocks.push(a, v, line)?;
                             Value::Array(a)
                         }
@@ -2353,7 +2868,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
                 let joined = self
                     .blocks
-                    .concat(self.blocks.depth(), &pieces, false, line);
+                    .concat(self.blocks.current_block(), &pieces, false, line);
                 self.pieces = pieces;
                 let joined = joined?;
                 for k in at..self.stack.len() {
@@ -2364,14 +2879,19 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Op::Compound { var, op, keep } => {
                 let b = self.pop();
-                let Some(a) = self.blocks.var(f.scope, name(var)) else {
-                    return Err(Refusal::at(
-                        format!(
-                            "reading ${}, which is not set",
-                            String::from_utf8_lossy(name(var))
-                        ),
-                        line,
-                    ));
+                let a = match self.blocks.var(f.scope, name(var)) {
+                    Some(a) => a,
+                    None if name(var) == b"this" => {
+                        return Err(Refusal::at("reading $this, which is not set", line));
+                    }
+                    None => {
+                        if let Err(r) =
+                            self.undefined_variable(At::Var(f.scope, name(var)), false, line)
+                        {
+                            return Err(self.held_for_throw(r, &[b]));
+                        }
+                        Value::Null
+                    }
                 };
                 if op == BinOp::Add
                     && let (Value::Array(_), Value::Array(from)) = (a, b)
@@ -2416,6 +2936,42 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.stack.truncate(at);
                 let (root, rest) = self.root(f.scope, var(place), place, &keys, line)?;
                 let props = rest_props(place, &keys, rest);
+                if let Some((o, spot)) = self
+                    .answer_target(root, rest, props, place.append, line)
+                    .map_err(|r| self.held_for_throw(r, &Self::assigned_order(&keys, b)))?
+                {
+                    // The member is read and the operator applied, then the write throws.
+                    let k = rest.last().copied();
+                    let old = match (spot, k) {
+                        (Spot::Property, Some(k)) => self.answer_prop(o, k, Asking::Loud, line),
+                        (Spot::Offset, Some(k)) => self.answer_dim(o, k, Offset::Read, line),
+                        _ => Err(Refusal::at("a compound assignment to []", line)),
+                    };
+                    let r = old.and_then(|old| {
+                        let r = match op {
+                            BinOp::Concat => text_piece(&self.blocks, old, line).and_then(|a| {
+                                let c = text_piece(&self.blocks, b, line)?;
+                                let d = self.blocks.current_block();
+                                Ok(Value::Str(self.blocks.concat(d, &[a, c], false, line)?))
+                            }),
+                            op => self.binary(op, old, b, line),
+                        };
+                        self.blocks.release_temp(old);
+                        r
+                    });
+                    let r = match r {
+                        Ok(v) => {
+                            self.blocks.release_temp(v);
+                            let what = match spot {
+                                Spot::Property => Change::WriteProperty,
+                                _ => Change::WriteOffset,
+                            };
+                            self.answer_changed(o, what, line)
+                        }
+                        Err(r) => r,
+                    };
+                    return Err(self.held_for_throw(r, &Self::assigned_order(&keys, b)));
+                }
                 if let Some(own) = self.own_container(root, rest, props, place.append, line)
                     .map_err(|r| self.held_for_throw(r, &Self::assigned_order(&keys, b)))?
                 {
@@ -2435,13 +2991,21 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     }
                     return done.map(|()| Flow::Go);
                 }
-                let slot =
-                    match self.op_place(root, rest, props, place.append, Writing::Compound, line) {
-                        Ok(s) => s,
-                        Err(r) => {
-                            return Err(self.held_for_throw(r, &Self::assigned_order(&keys, b)));
-                        }
-                    };
+                let global = matches!(place.root, Root::Globals);
+                let slot = match self.op_place(
+                    root,
+                    rest,
+                    props,
+                    place.append,
+                    Writing::Compound,
+                    global,
+                    line,
+                ) {
+                    Ok(s) => s,
+                    Err(r) => {
+                        return Err(self.held_for_throw(r, &Self::assigned_order(&keys, b)));
+                    }
+                };
                 let a = self
                     .blocks
                     .deref(self.blocks.slot(slot).expect("an element"));
@@ -2531,7 +3095,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Op::Find { key, spelled } => {
                 let callee = self.find(name(key), name(spelled), line)?;
-                self.pending.push(Pending::of(callee, name(key)));
+                self.push_pending(Pending::of(callee, name(key)));
             }
             Op::FindOrGlobal {
                 key,
@@ -2554,7 +3118,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         (callee, name(global))
                     }
                 };
-                self.pending.push(Pending::of(callee, found));
+                self.push_pending(Pending::of(callee, found));
             }
             Op::DeclareFunction(n) => self.declare_function(f.page, &f.page.functions[n as usize])?,
             Op::Arg { n, place } => {
@@ -2698,8 +3262,35 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.fast_call(region, f.pc + 1, value);
                 self.frame().pc = to as usize;
             }
-            Op::FastRet(region) => self.fast_ret(region),
+            Op::FastRet(region) => self.fast_ret(region, line)?,
             Op::FastDiscard(region) => self.fast_leave(region, line)?,
+            // A closure's statics are its own, each closure's apart.
+            Op::StaticBind { var, id, end, .. } if self.closure_static(&f, id).is_some() => {
+                let (o, n) = self.closure_static(&f, id).expect("a closure's static");
+                if let Some(Slot::Ref(c)) = self.blocks.closure_slot(o, n) {
+                    self.blocks.share_cell(c);
+                    self.blocks.bind(At::Var(f.scope, name(var)), c, line)?;
+                    self.frame().pc = end as usize;
+                }
+            }
+            Op::StaticInit { var, id, .. } if self.closure_static(&f, id).is_some() => {
+                let (o, n) = self.closure_static(&f, id).expect("a closure's static");
+                let v = self.pop();
+                let c = match self.blocks.closure_slot(o, n) {
+                    Some(Slot::Ref(c)) => {
+                        self.blocks.release_temp(v);
+                        c
+                    }
+                    _ => {
+                        let home = self.blocks.closure_home(o).expect("a closure's block");
+                        let c = self.blocks.new_cell_in(v, home);
+                        self.blocks.set_closure_slot(o, n, Slot::Ref(c));
+                        c
+                    }
+                };
+                self.blocks.share_cell(c);
+                self.blocks.bind(At::Var(f.scope, name(var)), c, line)?;
+            }
             Op::StaticBind { var, id, top, end } => {
                 if let Some(c) = self.static_cell(f.page, id, top) {
                     self.blocks.share_cell(c);
@@ -2718,7 +3309,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     None => {
                         // A function's static lives as long as the request; a page's top-level
                         // one as long as the scope its run reads.
-                        let c = self.blocks.new_ref(v, if top { f.scope } else { 0 });
+                        let c = self.blocks.new_ref(v, if top { f.scope } else { Home::REQUEST });
                         if top {
                             let run = self.page_statics.last_mut().expect("a page's run");
                             run.push((id, c));
@@ -2738,6 +3329,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 if self.own_text_args(name(n), self.argc_now(argc), line)? => {}
             Op::Call { name: n, argc, .. }
                 if self.debug_due(name(n), self.argc_now(argc), sink, line)? => {}
+            Op::Call { name: n, argc, .. }
+                if self.json_due(name(n), self.argc_now(argc), line)? => {}
             Op::Call {
                 name: n,
                 argc,
@@ -2753,11 +3346,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 if let Some(d) = debugged {
                     self.drop_debugged(d);
                 }
+                self.drop_json_given();
                 let called = called?;
                 if !self.printed.is_empty() {
                     self.out_bytes += self.printed.len() as u64;
                     sink.write_all(&self.printed)
                         .map_err(|e| Refusal::at(format!("writing the page out: {e}"), line))?;
+                    self.wrote();
                     self.printed.clear();
                 }
                 if let Some(w) = called {
@@ -2780,7 +3375,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.exit(status, f.page, line);
             }
             Op::NewArray => {
-                let a = self.blocks.new_array(self.blocks.depth());
+                let a = self.blocks.new_array(self.blocks.current_block());
                 self.stack.push(Value::Array(a));
                 // An array OPcache may let go of sooner, with what it holds.
                 if f.code.dropped.iter().any(|&(at, _)| at as usize == f.pc) && self.cached(f.page) {
@@ -2920,12 +3515,18 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                             self.blocks.release_temp(v);
                             return Err(Refusal::at(NOT_AN_ARRAY_BY_REF, line));
                         }
-                        self.blocks.new_ref(v, self.blocks.depth())
+                        self.blocks.new_ref(v, self.blocks.current_block())
                     }
                 };
                 if let Err(r) = self.own_walk_by_ref(self.blocks.cell_value(c), line) {
                     self.blocks.release_cell_temp(c);
                     return Err(r);
+                }
+                if let Value::Object(o) = self.blocks.cell_value(c)
+                    && self.blocks.generator(o).is_some()
+                {
+                    self.own_walk_ref(c, o, line)?;
+                    return Ok(Flow::Go);
                 }
                 let on = match self.blocks.cell_value(c) {
                     Value::Array(a) => On::Array(a),
@@ -2994,10 +3595,20 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Op::ListGet => {
                 let key = self.pop();
+                if let Some(o) = self.answering(self.top()) {
+                    let v = match self.answer_dim(o, key, Offset::Read, line) {
+                        Ok(v) => v,
+                        Err(r) => return Err(self.held_for_throw(r, &[key])),
+                    };
+                    self.blocks.release_temp(key);
+                    self.stack.push(v);
+                    return Ok(Flow::Go);
+                }
                 if self.own_list_get(key, line)? {
                     return Ok(Flow::Go);
                 }
-                let v = match self.list_read(self.top(), key, line) {
+                let container = self.top();
+                let v = match self.list_read(container, key, line) {
                     Ok(v) => v,
                     Err(r) => return Err(self.held_for_throw(r, &[key])),
                 };
@@ -3073,11 +3684,21 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Piece::Str(s) => self.blocks.bytes(s).to_vec(),
                     Piece::Text(t) => t.bytes().to_vec(),
                 };
-                let Some(page) = self
-                    .loaded
-                    .take()
-                    .or_else(|| self.store.kept(&path, &f.page.dir, &self.cwd))
-                else {
+                if let Some(scheme) = stream_scheme(&path) {
+                    return Err(Refusal::at(
+                        format!(
+                            "an include of a path through PHP's {} stream wrapper, which whp does \
+                             not open",
+                            String::from_utf8_lossy(scheme)
+                        ),
+                        line,
+                    ));
+                }
+                let include_path = self.setting(b"include_path").unwrap_or_default().to_vec();
+                let Some(page) = self.loaded.take().or_else(|| {
+                    self.store
+                        .kept_on(&path, &f.page.dir, &self.cwd, &include_path)
+                }) else {
                     // The page is loaded while the request waits; then this include runs again.
                     self.frame().pc -= 1;
                     self.waiting_at = Some((&f.page.path, line));
@@ -3085,6 +3706,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         path,
                         from_dir: f.page.dir.to_vec(),
                         cwd: self.cwd.to_vec(),
+                        include_path,
                     }));
                 };
                 let p = self.pop();
@@ -3094,6 +3716,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.stack.push(Value::Bool(true));
                 } else {
                     self.included.insert(&page.path);
+                    self.page_runs(page);
                     self.runs += 1;
                     self.opcache_begins(page, false)?;
                     self.declare(page, self.runs, line)?;
@@ -3121,13 +3744,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         marks: self.marks(),
                         strict_call: false,
                         unseen: None,
+                        closure: None,
+                        generating: None,
                     });
                     self.page_statics.push(Vec::new());
                     // The superglobals it names that the request has not made are made first.
                     self.superglobals_of(page);
                     // At the top level the included page's names join the request's, after those
                     // listed already, as its code first names them.
-                    let names = if f.scope == 0 {
+                    let names = if f.scope == Home::REQUEST {
                         let names = page.main.vars.iter().map(|&n| &*page.names[n as usize]);
                         self.blocks.list_globals(names)
                     } else {
@@ -3140,13 +3765,24 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 // The subject stays on the stack, for the throw to let go of.
                 let v = self.top();
                 let mut m = b"Unhandled match case ".to_vec();
+                // Under `zend.exception_ignore_args` the subject shows by its type alone, and so
+                // does a string where no byte of one is shown.
+                let by_type = self.setting_on(b"zend.exception_ignore_args");
+                let shown = self.shown_string();
                 match v {
                     Value::Array(_) => m.extend_from_slice(b"of type array"),
-                    Value::Object(o) if !crate::builtins::is_enum(&self.blocks, o) => {
+                    Value::Object(o) if by_type || !crate::builtins::is_enum(&self.blocks, o) => {
                         m.extend_from_slice(b"of type ");
                         m.extend_from_slice(&self.blocks.class_of(o).name);
                     }
-                    v => traces::arg(&self.blocks, v, &mut m),
+                    Value::Str(_) if by_type || shown == 0 => {
+                        m.extend_from_slice(b"of type string");
+                    }
+                    Value::Null if by_type => m.extend_from_slice(b"of type null"),
+                    Value::Bool(_) if by_type => m.extend_from_slice(b"of type bool"),
+                    Value::Int(_) if by_type => m.extend_from_slice(b"of type int"),
+                    Value::Float(_) if by_type => m.extend_from_slice(b"of type float"),
+                    v => traces::arg(&self.blocks, v, shown, &mut m),
                 }
                 return Err(Refusal::throws(b"UnhandledMatchError", m, line));
             }
@@ -3164,6 +3800,16 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Op::PropEmpty => Asking::Empty,
                     _ => Asking::Quiet,
                 };
+                if let Some(o) = self.answering(base) {
+                    let v = match self.answer_prop(o, n, asking, line) {
+                        Ok(v) => v,
+                        Err(r) => return Err(self.held_for_throw(r, &[n, base])),
+                    };
+                    self.blocks.release_temp(base);
+                    self.blocks.release_temp(n);
+                    self.stack.push(v);
+                    return Ok(Flow::Go);
+                }
                 match self.hook_read(base, n, asking, line) {
                     Ok(true) => return Ok(Flow::Go),
                     Ok(false) => {}
@@ -3180,7 +3826,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             }
             Op::ObjectCast => {
                 let v = self.pop();
-                let d = self.blocks.depth();
+                let d = self.blocks.current_block();
                 let r = match v {
                     Value::Object(_) => v,
                     Value::Array(a) => {
@@ -3245,13 +3891,26 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Value::Str(s) => s,
                     _ => Str::Page(name(spelled)),
                 };
+                let key = match (n, named) {
+                    (Some(k), _) => Some(name(k).to_vec()),
+                    (None, Value::Str(s)) => Some(self.blocks.bytes(s).to_ascii_lowercase()),
+                    _ => None,
+                };
+                if let Some(callee) = key
+                    .as_deref()
+                    .and_then(|k| self.closure_method(k).or_else(|| self.generator_method(k)))
+                {
+                    self.blocks.release_temp(named);
+                    self.push_pending(Pending::of(callee, b""));
+                    return Ok(Flow::Go);
+                }
                 let found = self
                     .method(named, n.map(name), spelled, line)
                     .or_else(|e| self.added_method(spelled, line).unwrap_or(Err(e)))
                     .or_else(|e| self.missing_method(spelled).ok_or(e));
                 self.blocks.release_temp(named);
                 let callee = found?;
-                self.pending.push(Pending::of(callee, b""));
+                self.push_pending(Pending::of(callee, b""));
             }
             Op::CallMethod { argc, .. } if self.own_text_typed(self.argc_now(argc), line)? => {}
             Op::CallMethod { argc, keep } => {
@@ -3280,13 +3939,18 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                             return Err(Refusal::throws(ERROR, METHOD_NAME, line));
                         }
                     };
+                    if std::ptr::eq(c, &*CLOSURE_CLASS) {
+                        return self.closure_static_method(&key).ok_or_else(|| {
+                            Refusal::at("a static method of Closure whp does not have", line)
+                        });
+                    }
                     self.static_method(&f, class, c, &key, self.blocks.bytes(spelled), line)
                         .or_else(|e| self.missing_static(&f, c, &key, spelled).ok_or(e))
                 })();
                 for v in [named, by].into_iter().flatten() {
                     self.blocks.release_temp(v);
                 }
-                self.pending.push(Pending::of(found?, b""));
+                self.push_pending(Pending::of(found?, b""));
             }
             Op::CallStatic(argc) if self.own_text_typed(self.argc_now(argc), line)? => {}
             Op::CallStatic(argc) => {
@@ -3458,6 +4122,60 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
             }
             Op::Clone { with } => self.clone_op(with, line)?,
+            Op::MakeClosure(n) => self.make_closure(&f, n, line)?,
+            Op::NeedThis => {
+                if !matches!(self.blocks.var(f.scope, b"this"), Some(Value::Object(_))) {
+                    return Err(Refusal::throws(
+                        ERROR,
+                        "Using $this when not in object context",
+                        line,
+                    ));
+                }
+            }
+            Op::FindValue(via) => self.find_value(via, line)?,
+            Op::CallValue { argc, .. } if self.own_text_typed(self.argc_now(argc), line)? => {}
+            Op::CallValue { argc, .. }
+                if self.own_text_args(self.found_name(), self.argc_now(argc), line)? => {}
+            Op::CallValue { argc, .. }
+                if self.debug_due(self.found_name(), self.argc_now(argc), sink, line)? => {}
+            Op::CallValue { argc, want_ref } => {
+                let argc = self.argc_now(argc);
+                let key = self.pending.last().expect("a found call").name;
+                self.texting.clear();
+                let debugged = self.take_debugged();
+                let called = self.call(key, argc, want_ref, false, line);
+                if let Some(d) = debugged {
+                    self.drop_debugged(d);
+                }
+                let called = called?;
+                if !self.printed.is_empty() {
+                    self.out_bytes += self.printed.len() as u64;
+                    sink.write_all(&self.printed)
+                        .map_err(|e| Refusal::at(format!("writing the page out: {e}"), line))?;
+                    self.printed.clear();
+                }
+                if let Some(w) = called {
+                    return Ok(Flow::Wait(w));
+                }
+            }
+            Op::SpreadArgs => self.spread_args(line)?,
+            Op::MakeFcc => self.make_fcc(line)?,
+            Op::Generate => self.generate()?,
+            Op::Yield { key } => self.yield_op(key, false, line)?,
+            Op::YieldThrough => self.yield_op(true, true, line)?,
+            Op::YieldRef { key, place } => {
+                let at = self.stack.len() - place.keys();
+                let keys: Vec<Value> = self.stack[at..].to_vec();
+                self.stack.truncate(at);
+                let c = self
+                    .place_of(f.scope, var(place), place, &keys, Writing::Ref, line)
+                    .and_then(|slot| self.blocks.cell_at(slot, line));
+                for k in keys {
+                    self.blocks.release_temp(k);
+                }
+                self.yield_cell(c?, key, line)?;
+            }
+            Op::YieldFrom(end) => self.yield_from(end, line)?,
         }
         Ok(Flow::Go)
     }
@@ -3490,9 +4208,33 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             m.extend_from_slice(&class.name);
             return Err(Refusal::throws(ERROR, m, line));
         }
+        if std::ptr::eq(class, &*CLOSURE_CLASS) {
+            return Err(Refusal::throws(
+                ERROR,
+                "Instantiation of class Closure is not allowed",
+                line,
+            ));
+        }
+        if std::ptr::eq(class, &*GENERATOR_CLASS) {
+            return Err(Refusal::throws(
+                ERROR,
+                "The \"Generator\" class is reserved for internal use and cannot be manually instantiated",
+                line,
+            ));
+        }
         // A constructor the running code may not reach PHP throws for once the object is made:
         // the object goes after its throwable is made.
         let o = self.instantiate(class, line)?;
+        // A class whose objects PHP makes only by its own code throws for `new` once the object
+        // is made.
+        if let Some(thrown) = self
+            .plugins
+            .and_then(|h| h.class_at(class).and_then(|ci| h.new_throws(ci)))
+        {
+            let raised = self.raise_named(thrown, line);
+            self.blocks.release_temp(Value::Object(o));
+            return raised.map(|()| false);
+        }
         let callee = match self.constructor(class, line) {
             Ok(c) => c,
             Err(r) if r.thrown.is_some() => {
@@ -3509,7 +4251,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             self.made_throwable(o, None, line)?;
         }
         self.stack.push(Value::Object(o));
-        self.pending.push(Pending::of(callee, b""));
+        self.push_pending(Pending::of(callee, b""));
         Ok(true)
     }
 
@@ -3565,7 +4307,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
 
     /// An object of `class`, made in the running call's block, its properties at their defaults.
     fn instantiate(&mut self, class: &'static Class, line: u32) -> Result<ObjRef, Refusal> {
-        let d = self.blocks.depth();
+        let d = self.blocks.current_block();
         let mut props = Vec::with_capacity(class.defaults.len());
         for (i, (k, info)) in class.defaults.iter().zip(&class.info).enumerate() {
             let v = match k {
@@ -3605,7 +4347,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     }
 
     /// A property's default, made in block `d`.
-    fn konst(&mut self, k: &'static Konst, d: usize, line: u32) -> Result<Value, Refusal> {
+    fn konst(&mut self, k: &'static Konst, d: Home, line: u32) -> Result<Value, Refusal> {
         Ok(match k {
             Konst::Lit(l) => lit(l),
             Konst::Expr(_) | Konst::Unset => unreachable!("a default computed in its class"),
@@ -3659,7 +4401,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             v => match text_piece(&self.blocks, v, line)? {
                 Piece::Str(s) => s,
                 Piece::Text(t) => {
-                    let d = self.blocks.depth();
+                    let d = self.blocks.current_block();
                     self.blocks.adopt(d, t.bytes().to_vec())
                 }
             },
@@ -3809,9 +4551,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         }
     }
 
-    /// Reads `container[key]`. Quietly, a missing element reads null.
+    /// Reads `container[key]`. A missing element reads null: aloud, PHP warns of its key.
     fn element(
-        &self,
+        &mut self,
         container: Value,
         key: Value,
         read: Read,
@@ -3836,7 +4578,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 match self.blocks.get(a, k) {
                     Some(v) => Ok(v),
                     None if quiet => Ok(Value::Null),
-                    None => Err(Refusal::at("reading an array key that is not set", line)),
+                    None => self.undefined_key(k, line).map(|()| Value::Null),
                 }
             }
             Value::Str(s) => {
@@ -3920,7 +4662,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
                 Ok(a)
             }
-            Some(Value::Array(a)) if self.blocks.refs(a) <= 1 && a.block as usize == home => {
+            Some(Value::Array(a)) if self.blocks.refs(a) <= 1 && a.home() == home => {
                 self.blocks.writing(a);
                 Ok(a)
             }
@@ -3962,7 +4704,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// request's variable its first key names; for `$$name…`, the variable its name names.
     fn root<'k>(
         &mut self,
-        scope: usize,
+        scope: Home,
         var: &'static [u8],
         path: Path,
         keys: &'k [Value],
@@ -3997,15 +4739,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let key = to_key(&self.blocks, key, line)?;
         self.reaches_superglobal(key, line)?;
         Ok(match key {
-            Key::Str(Str::Page(name)) if name != b"this" => At::Var(0, name),
-            k => At::Named(0, k),
+            Key::Str(Str::Page(name)) if name != b"this" => At::Var(Home::REQUEST, name),
+            k => At::Named(Home::REQUEST, k),
         })
     }
 
-    /// The variable of the scope at depth `scope` that `$$name` names: the name's value taken as
-    /// a string, as echo writes it. In the request's scope a superglobal's name is the superglobal;
-    /// in a function's it is an ordinary local.
-    fn named_at(&mut self, scope: usize, name: Value, line: u32) -> Result<At, Refusal> {
+    /// The variable of the scope whose block is `scope` that `$$name` names: the name's value
+    /// taken as a string, as echo writes it. In the request's scope a superglobal's name is the
+    /// superglobal; in a function's it is an ordinary local.
+    fn named_at(&mut self, scope: Home, name: Value, line: u32) -> Result<At, Refusal> {
         let key = match name {
             Value::Int(i) => Key::Int(i),
             Value::Array(_) => {
@@ -4017,12 +4759,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             v => match text_piece(&self.blocks, v, line)? {
                 Piece::Str(s) => Key::Str(s),
                 Piece::Text(t) => {
-                    let depth = self.blocks.depth();
-                    Key::Str(self.blocks.adopt(depth, t.bytes().to_vec()))
+                    let d = self.blocks.current_block();
+                    Key::Str(self.blocks.adopt(d, t.bytes().to_vec()))
                 }
             },
         };
-        if scope == 0 {
+        if scope == Home::REQUEST {
             self.reaches_superglobal(key, line)?;
         }
         Ok(At::Named(scope, key))
@@ -4060,7 +4802,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// [`Machine::place_at`] makes it.
     fn place_of(
         &mut self,
-        scope: usize,
+        scope: Home,
         var: &'static [u8],
         path: Path,
         keys: &[Value],
@@ -4256,7 +4998,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             ));
         }
         let pos = usize::try_from(pos).unwrap_or(usize::MAX);
-        crate::value::string_fits(pos.saturating_add(1).max(old.len()), line)?;
+        self.blocks
+            .string_fits(pos.saturating_add(1).max(old.len()), line)?;
         let mut out = old.to_vec();
         if pos < out.len() {
             out[pos] = b;
@@ -4271,9 +5014,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     }
 
     /// The slot a compound assignment or `++`/`--` reads and writes, `root[k1]…[kn]` or
-    /// `root[k1]…[]`, with its path made for a write as [`Machine::place_at`] makes it. PHP warns
-    /// where the variable or a key on the way is not set, null being made an array without a word,
-    /// so those are refused; `[]` appends a null.
+    /// `root[k1]…[]`, with its path made for a write as [`Machine::place_at`] makes it. Where the
+    /// variable, read as `$GLOBALS[…]` where `global`, or a key on the way is not set, PHP warns
+    /// and makes it null, null being made an array without a word; `[]` appends a null.
+    #[allow(clippy::too_many_arguments)]
     fn op_place(
         &mut self,
         root: At,
@@ -4281,6 +5025,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         props: u32,
         append: bool,
         why: Writing,
+        global: bool,
         line: u32,
     ) -> Result<At, Refusal> {
         let mut at = root;
@@ -4290,16 +5035,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             if var == "$this" {
                 return Err(Refusal::throws(ERROR, "Cannot re-assign $this", line));
             }
-            return Err(Refusal::at(
-                match why {
-                    Writing::Step if keys.is_empty() => {
-                        format!("++ or -- on {var}, which is not set")
-                    }
-                    Writing::Step => format!("++ or -- on an element of {var}, which is not set"),
-                    _ => format!("reading {var}, which is not set"),
-                },
-                line,
-            ));
+            if !matches!(root, At::Var(..) | At::Named(..)) {
+                return Err(Refusal::at(format!("reading {var}, which is not set"), line));
+            }
+            self.undefined_variable(root, global, line)?;
+            self.blocks.write(root, Value::Null, line)?;
         }
         for (n, k) in keys.iter().enumerate() {
             let prop = props >> n & 1 == 1;
@@ -4309,14 +5049,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 if prop && self.guard(at).is_some_and(|g| g.ty.is_some()) {
                     return Err(self.not_initialized(at, line));
                 }
-                return Err(Refusal::at(
-                    match why {
-                        _ if prop => "reading a property that is not set, a warning PHP prints",
-                        Writing::Step => "++ or -- on an array key that is not set",
-                        _ => "reading an array key that is not set",
-                    },
-                    line,
-                ));
+                let At::Elem(_, key) = at else {
+                    return Err(Refusal::at(
+                        "reading a property that is not set, a warning PHP prints",
+                        line,
+                    ));
+                };
+                self.undefined_key(key, line)?;
+                self.blocks.write(at, Value::Null, line)?;
             }
         }
         if append {
@@ -4332,7 +5072,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// it. Gives back the value they now share.
     fn assign_ref(
         &mut self,
-        scope: usize,
+        scope: Home,
         place: (&'static [u8], Path, &[Value]),
         source: (&'static [u8], Path, &[Value]),
         line: u32,
@@ -4439,7 +5179,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// back whether there was one.
     fn step_ref(
         &mut self,
-        scope: usize,
+        scope: Home,
         key: Option<&'static [u8]>,
         value: &'static [u8],
         line: u32,
@@ -4507,18 +5247,16 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     }
 
     /// One place of a list read by value from `container`, with `key`: a null container gives
-    /// null. What PHP warns about is refused: a key that is not set, and a container that is
-    /// neither an array nor null.
-    fn list_read(&self, container: Value, key: Value, line: u32) -> Result<Value, Refusal> {
+    /// null, and a key that is not set null, as PHP warns. A container that is neither an array
+    /// nor null is refused, as PHP warns.
+    fn list_read(&mut self, container: Value, key: Value, line: u32) -> Result<Value, Refusal> {
         match container {
             Value::Array(a) => {
                 let k = array_key(&self.blocks, key, "on array", line)?;
-                self.blocks.get(a, k).ok_or_else(|| {
-                    Refusal::at(
-                        "destructuring a key that is not set, which PHP warns about",
-                        line,
-                    )
-                })
+                match self.blocks.get(a, k) {
+                    Some(v) => Ok(v),
+                    None => self.undefined_key(k, line).map(|()| Value::Null),
+                }
             }
             Value::Null => Ok(Value::Null),
             Value::Object(o) => Err(self.as_array(o, line)),
@@ -4576,7 +5314,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// the copy. Gives back the array to write.
     fn writable_in(&mut self, c: CellRef, a: ArrayRef) -> ArrayRef {
         let home = self.blocks.cell_home(c);
-        if self.blocks.refs(a) <= 1 && a.block as usize == home {
+        if self.blocks.refs(a) <= 1 && a.home() == home {
             self.blocks.writing(a);
             return a;
         }
@@ -4616,21 +5354,30 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
 
     /// `unset(root[k1]…[kn])`, or of the root itself where there is no key. A key whose bit in
     /// `props` is set names a property: PHP is silent where there is no object to unset it of,
-    /// and makes a property that is not there null where the place goes on past it.
-    fn unset(&mut self, root: At, keys: &[Value], props: u32, line: u32) -> Result<(), Refusal> {
+    /// and makes a property that is not there null where the place goes on past it. A variable
+    /// not set PHP warns of, but where it is reached by a name, as `$GLOBALS[…]` or `$$name`,
+    /// `named`.
+    fn unset(
+        &mut self,
+        root: At,
+        keys: &[Value],
+        props: u32,
+        named: bool,
+        line: u32,
+    ) -> Result<(), Refusal> {
         if props != 0 {
-            return self.unset_through(root, keys, props, line);
+            return self.unset_through(root, keys, props, named, line);
         }
         if keys.is_empty() {
             // A variable of the request's that no running page's code names leaves its place
             // among them, and one made again comes last.
             let request_var = match root {
-                At::Var(0, var) => Some(var.to_vec()),
-                At::Named(0, k) => Some(self.blocks.global_name(k)),
+                At::Var(Home::REQUEST, var) => Some(var.to_vec()),
+                At::Named(Home::REQUEST, k) => Some(self.blocks.global_name(k)),
                 _ => None,
             };
             if let Some(name) = request_var
-                && self.blocks.var_set(0, &name)
+                && self.blocks.var_set(Home::REQUEST, &name)
                 && !self.named_by_a_page(&name)
             {
                 self.blocks.unlist_global(&name);
@@ -4656,15 +5403,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         // PHP is silent where the variable or an element on the way holds null or is missing,
         // warns where the variable is not set, and throws or deprecates for anything else.
         match self.value_at(root) {
-            None => {
-                return Err(Refusal::at(
-                    format!(
-                        "unset on an offset of {}, which is not set",
-                        self.root_name(root)
-                    ),
-                    line,
-                ));
-            }
+            None => return self.unset_unset(root, named, line),
             Some(Value::Null) => return Ok(()),
             Some(Value::Array(_)) => {}
             Some(Value::Object(o)) => return Err(self.as_array(o, line)),
@@ -4727,6 +5466,24 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         Err(Refusal::throws(ERROR, what, line))
     }
 
+    /// What `unset` of an offset of the variable at `root`, not set, does: PHP warns of it, but
+    /// where it is reached by a name, `named`.
+    fn unset_unset(&mut self, root: At, named: bool, line: u32) -> Result<(), Refusal> {
+        match root {
+            _ if named => Ok(()),
+            At::Var(..) if self.root_name(root) != "$this" => {
+                self.undefined_variable(root, false, line)
+            }
+            _ => Err(Refusal::at(
+                format!(
+                    "unset on an offset of {}, which is not set",
+                    self.root_name(root)
+                ),
+                line,
+            )),
+        }
+    }
+
     /// `unset` of a place that goes through a property, its keys after the root `keys`, a
     /// property's name where its bit in `props` is set.
     fn unset_through(
@@ -4734,6 +5491,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         root: At,
         keys: &[Value],
         props: u32,
+        named: bool,
         line: u32,
     ) -> Result<(), Refusal> {
         let mut at = root;
@@ -4764,15 +5522,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 continue;
             }
             match self.value_at(at) {
-                None if n == 0 => {
-                    return Err(Refusal::at(
-                        format!(
-                            "unset on an offset of {}, which is not set",
-                            self.root_name(root)
-                        ),
-                        line,
-                    ));
-                }
+                None if n == 0 => return self.unset_unset(root, named, line),
                 None | Some(Value::Null) => return Ok(()),
                 Some(Value::Array(_)) => {}
                 Some(Value::Object(o)) => return Err(self.as_array(o, line)),
@@ -4806,7 +5556,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             UnOp::BitNot => match a {
                 Value::Str(s) => {
                     let bytes = bl.bytes(s).iter().map(|b| !b).collect();
-                    Value::Str(self.blocks.adopt(self.blocks.depth(), bytes))
+                    Value::Str(self.blocks.adopt(self.blocks.current_block(), bytes))
                 }
                 Value::Int(_) | Value::Float(_) => Value::Int(!to_int_operand(bl, a, line)?),
                 v => {
@@ -4815,6 +5565,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     return Err(Refusal::throws(TYPE_ERROR, m, line));
                 }
             },
+            UnOp::Silence => unreachable!("@ is its own instructions"),
         })
     }
 
@@ -4823,7 +5574,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         Ok(match op {
             BinOp::Add => match (a, b) {
                 (Value::Array(x), Value::Array(y)) => {
-                    let r = self.blocks.copy_apart(self.blocks.depth(), x);
+                    let r = self.blocks.copy_apart(self.blocks.current_block(), x);
                     self.blocks.union_into(r, y, line)?;
                     Value::Array(r)
                 }
@@ -4850,14 +5601,14 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 ];
                 Value::Str(
                     self.blocks
-                        .concat(self.blocks.depth(), &pieces, false, line)?,
+                        .concat(self.blocks.current_block(), &pieces, false, line)?,
                 )
             }
             BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor => match (a, b) {
                 (Value::Str(x), Value::Str(y)) => {
                     let (x, y) = (bl.bytes(x), bl.bytes(y));
                     let bytes = bytewise(op, x, y);
-                    Value::Str(self.blocks.adopt(self.blocks.depth(), bytes))
+                    Value::Str(self.blocks.adopt(self.blocks.current_block(), bytes))
                 }
                 _ => {
                     let (x, y) = int_operands(bl, op, a, b, line)?;
@@ -4908,8 +5659,17 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
 
     /// `sleep(seconds)` and `usleep(microseconds)`: PHP's own functions that wait. Each pushes
     /// what it gives back (0, and null) and hands the wait to the host; a sleep of no time is
-    /// no wait.
+    /// no wait. `uniqid()` pushes its answer and waits a microsecond after it.
     fn wait(&mut self, key: &[u8], argc: usize, line: u32) -> Result<Option<Wait>, Refusal> {
+        if key == b"uniqid" {
+            let args = self.stack.split_off(self.stack.len() - argc);
+            let r = builtins::uniqid(&mut self.blocks, &args, line);
+            for a in args {
+                self.blocks.release_temp(a);
+            }
+            self.stack.push(r?);
+            return Ok(Some(Wait::Sleep(Duration::from_micros(1))));
+        }
         let micros_per = if key == b"sleep" { 1_000_000 } else { 1 };
         let name = String::from_utf8_lossy(key);
         if argc != 1 {
@@ -4947,6 +5707,13 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         if let Some(&(page, func)) = self.functions.get(key) {
             return Ok(Callee::Own(page, func));
         }
+        // A function `disable_functions` names is gone for the process, as one PHP never had.
+        if self.process_settings().disabled(key) {
+            let mut m = b"Call to undefined function ".to_vec();
+            m.extend_from_slice(spelled.strip_prefix(b"\\").unwrap_or(spelled));
+            m.extend_from_slice(b"()");
+            return Err(Refusal::throws(ERROR, m, line));
+        }
         if let Some(n) = self.plugin_function(key) {
             return Ok(Callee::Plugin(n));
         }
@@ -4968,6 +5735,17 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         match key {
             b"get_called_class" => return Ok(Callee::CalledClass),
             b"func_num_args" => return Ok(Callee::NumArgs),
+            b"func_get_args" => return Ok(Callee::GetArgs),
+            b"is_callable" => return Ok(Callee::IsCallable),
+            b"call_user_func" | b"call_user_func_array" => {
+                return Err(Refusal::at(
+                    format!(
+                        "{}() called other than by its name with its arguments written",
+                        String::from_utf8_lossy(key)
+                    ),
+                    line,
+                ));
+            }
             b"constant" => return Ok(Callee::Constant(false)),
             b"defined" => return Ok(Callee::Constant(true)),
             b"define" => return Ok(Callee::Define),
@@ -4979,6 +5757,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             b"iterator_to_array" => return Ok(Callee::Iterate(true)),
             b"iterator_count" => return Ok(Callee::Iterate(false)),
             _ => {}
+        }
+        if let Some(ask) = errors::ask(key) {
+            return Ok(Callee::Errors(ask));
+        }
+        if let Some(ask) = settings::ask(key) {
+            return Ok(Callee::Settings(ask));
         }
         if let Some(b) = builtins::find_by_ref(key) {
             return Ok(Callee::ByRef(b, key));
@@ -4992,8 +5776,21 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 line,
             ));
         }
+        if builtins::takes_callback(key) {
+            return Err(builtins::callback_refused(key, line));
+        }
         if let Some(b) = builtins::find_by_class(key) {
             return Ok(Callee::Classes(b));
+        }
+        #[cfg(feature = "count")]
+        if self.blocks.memory_answers() {
+            match key {
+                b"memory_get_usage" => return Ok(Callee::Builtin(builtins::memory_counted)),
+                b"memory_get_peak_usage" => {
+                    return Ok(Callee::Builtin(builtins::memory_peak_counted));
+                }
+                _ => {}
+            }
         }
         match builtins::find(key) {
             Some(b) => Ok(Callee::Builtin(b)),
@@ -5012,14 +5809,22 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let Some(n) = self.at_of(n) else {
             return false;
         };
-        match self.pending.last().expect("a found call").callee {
-            Callee::Own(_, func) | Callee::Method(_, func) | Callee::Static { func, .. } => {
+        let p = self.pending.last().expect("a found call");
+        // `call_user_func()` passes its arguments by value.
+        if p.by_value {
+            return false;
+        }
+        match p.callee {
+            Callee::Own(_, func)
+            | Callee::Method(_, func)
+            | Callee::Static { func, .. }
+            | Callee::Closure(_, func, _) => {
                 match func.by_ref.get(n as usize) {
                     Some(&r) if !(func.variadic && n as usize + 1 >= func.params.len()) => r,
                     _ => func.variadic && func.by_ref.last() == Some(&true),
                 }
             }
-            Callee::ByRef(..) => n == 0,
+            Callee::ByRef(b, _) => b.takes(n),
             _ => false,
         }
     }
@@ -5030,7 +5835,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// An element of an `ArrayAccess` object is none: its `offsetGet` is called for it.
     fn arg(
         &mut self,
-        scope: usize,
+        scope: Home,
         n: u32,
         (var, path, keys): (&'static [u8], Path, &[Value]),
         line: u32,
@@ -5047,11 +5852,20 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             return Err(Refusal::at("[] outside an assignment", line));
         }
         let (root, keys) = self.root(scope, var, path, keys, line)?;
-        let Some(mut v) = self.value_at(root) else {
-            return Err(Refusal::at(
-                format!("reading {}, which is not set", self.root_name(root)),
-                line,
-            ));
+        let mut v = match self.value_at(root) {
+            Some(v) => v,
+            None if matches!(root, At::Var(..) | At::Named(..))
+                && (path.root != Root::Var || var != b"this") =>
+            {
+                self.undefined_variable(root, matches!(path.root, Root::Globals), line)?;
+                Value::Null
+            }
+            None => {
+                return Err(Refusal::at(
+                    format!("reading {}, which is not set", self.root_name(root)),
+                    line,
+                ));
+            }
         };
         for (i, &k) in keys.iter().enumerate() {
             if let Some(o) = self.own_object(v, b"arrayaccess") {
@@ -5060,6 +5874,26 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 }
                 self.own_arg(o, k, line)?;
                 return Ok(None);
+            }
+            // An offset of an object whose class answers for its members is the class's answer,
+            // what follows read from it.
+            if let Some(o) = self.answering(v) {
+                let got = self.answer_dim(o, k, Offset::Read, line)?;
+                let mut w = got;
+                for &k in &keys[i + 1..] {
+                    w = match self.element(w, k, Read::Loud, line) {
+                        Ok(w) => w,
+                        Err(r) => {
+                            self.blocks.release_temp(got);
+                            return Err(r);
+                        }
+                    };
+                }
+                if i + 1 < keys.len() {
+                    self.blocks.share(w);
+                    self.blocks.release_temp(got);
+                }
+                return Ok(Some(w));
             }
             v = self.element(v, k, Read::Loud, line)?;
         }
@@ -5087,20 +5921,33 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let too_few = (argc < func.required).then(|| self.too_few(func, argc, line));
         let caller = self.frames.last().map(|f| f.page);
         let strict = caller.is_some_and(|p| p.strict);
-        if self.live_calls + 1 >= DEEPEST {
-            return Err(Refusal::at(
-                "a call deeper than PHP's memory_limit allows",
-                line,
-            ));
-        }
         self.calls += 1;
         self.live_calls += 1;
         self.blocks.push_call(self.calls);
-        let scope = self.blocks.depth();
+        // The variables hold the parameters; the arguments past them take places of their own.
+        // A generator's frame is kept whole, a place for every value its code makes.
+        let temps = match func.generator {
+            true => func.code.kept_temps,
+            false => func.code.temps,
+        };
+        self.blocks.call_frame(crate::block::frame_memory(
+            argc.saturating_sub(func.params.len()),
+            func.code.vars.len(),
+            temps as usize,
+        ));
+        let scope = self.blocks.current_block();
+        // A closure's call holds the closure while it runs.
+        let entering = std::mem::take(&mut self.entering);
+        if let Some((o, _)) = entering.closure {
+            self.blocks.enter_closure(o);
+            self.blocks.share(Value::Object(o));
+        }
         if let Some(o) = this {
             self.blocks.share(Value::Object(o));
             self.blocks.set_var(scope, b"this", Value::Object(o));
         }
+        // The arguments past those a function names, which `func_get_args()` gives.
+        let mut extra_args = Vec::new();
         // A variadic parameter collects the arguments from its position on, then those passed by
         // a name no parameter has, under their names.
         let fixed = func.params.len() - usize::from(func.variadic);
@@ -5133,8 +5980,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.blocks.set_var(scope, &page.names[p as usize], arg);
                 }
                 (None, Some(c)) => self.blocks.release_cell(c),
+                (None, None) if func.code.gets_args => {
+                    let v = self.blocks.settle(arg, scope);
+                    extra_args.push(v);
+                }
                 (None, None) => self.blocks.release(arg),
             }
+        }
+        if let Some((o, _)) = entering.closure {
+            self.bind_captures(o, page, func, scope, line)?;
         }
         if let Some(a) = collected {
             for (k, n) in extras.iter().zip(at + argc..) {
@@ -5161,7 +6015,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             unwinding: false,
             unwound: false,
             inner: Inner::No,
-            class: func.class_at.map(|i| &page.classes[i as usize]),
+            class: match entering.closure {
+                Some((_, scope)) => scope,
+                None => func.class_at.map(|i| &page.classes[i as usize]),
+            },
             called,
             hook: None,
             func: Some((func, argc as u32)),
@@ -5169,7 +6026,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             marks: self.marks(),
             strict_call: strict,
             unseen: None,
+            closure: entering.closure.map(|(o, _)| o),
+            generating: None,
         });
+        if !extra_args.is_empty() {
+            self.extra_args.push((self.frames.len(), extra_args));
+        }
         // Each argument is converted to its parameter's type, in the mode of the call, in order;
         // PHP throws inside the call, at the first parameter not taking its argument, then at the
         // parameter left out, in the page that declares it.
@@ -5210,13 +6072,73 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     ) -> Result<Option<Wait>, Refusal> {
         let at = self.stack.len() - argc;
         let Pending {
-            callee, cells, sent, ..
+            callee,
+            cells,
+            sent,
+            by_value,
+            of_value,
+            ..
         } = self.pending.pop().expect("a found call");
         let laid = sent.and_then(|s| s.settled);
-        if self.misfit_thrown(key, callee, at, &cells, laid.is_some(), line)? {
+        if by_value {
+            self.by_value_fits(callee, argc, line)?;
+        }
+        if self.misfit_thrown(key, callee, at, &cells, laid.is_some() || of_value, line)? {
             return Ok(None);
         }
+        self.entering.of_value = of_value;
+        let called = self.call_found(callee, key, (at, argc), cells, laid, (want_ref, keep), line);
+        self.entering = closures::Entering::default();
+        called
+    }
+
+    /// Makes the call of what was found, `callee`, as [`Machine::call`] makes it.
+    #[allow(clippy::too_many_arguments)]
+    fn call_found(
+        &mut self,
+        callee: Callee,
+        key: &'static [u8],
+        (at, argc): (usize, usize),
+        cells: Vec<(u32, CellRef)>,
+        laid: Option<sent::Settled>,
+        (want_ref, keep): (bool, bool),
+        line: u32,
+    ) -> Result<Option<Wait>, Refusal> {
         match callee {
+            Callee::Closure(page, func, o) => {
+                let c = *self.blocks.closure(o).expect("a closure");
+                let this = match c.this_at().and_then(|n| self.blocks.closure_slot(o, n)) {
+                    Some(Slot::Val(Value::Object(t))) => Some(t),
+                    _ => None,
+                };
+                self.entering.closure = Some((o, c.scope));
+                self.enter(page, func, at, cells, want_ref, (this, c.called), laid, line)?;
+                if !keep {
+                    // The call's frame holds the closure now; the stack lets go of it.
+                    let base = self.stack.remove(at - 1);
+                    self.blocks.release_temp(base);
+                    self.frame().base -= 1;
+                }
+                Ok(None)
+            }
+            Callee::ClosureOwn(own) => self.closure_own(own, at, keep, line),
+            Callee::GeneratorOwn(m) => {
+                self.generator_call(m, at, line)?;
+                Ok(None)
+            }
+            Callee::GetArgs => {
+                self.func_get_args(argc, line)?;
+                Ok(None)
+            }
+            Callee::IsCallable => {
+                let args: Vec<Value> = self.stack.split_off(at);
+                let r = self.is_callable(&args, line);
+                for a in args {
+                    self.blocks.release_temp(a);
+                }
+                self.stack.push(r?);
+                Ok(None)
+            }
             Callee::Own(page, func) => {
                 self.enter(page, func, at, cells, want_ref, (None, None), laid, line)?;
                 Ok(None)
@@ -5281,6 +6203,37 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.blocks.release_temp(a);
                 }
                 self.stack.push(r?);
+                Ok(None)
+            }
+            Callee::Settings(ask) => {
+                let args: Vec<Value> = self.stack[at..].to_vec();
+                self.stack.truncate(at);
+                let r = self.settings_answer(ask, &args, line);
+                for a in args {
+                    self.blocks.release_temp(a);
+                }
+                self.stack.push(r?);
+                Ok(None)
+            }
+            Callee::Errors(ask) => {
+                let args: Vec<Value> = self.stack[at..].to_vec();
+                self.stack.truncate(at);
+                let r = match self.errors_answer(ask, key, &args, line) {
+                    // What PHP throws, it throws inside the call, which its trace shows.
+                    Err(r) if r.thrown.is_some() => {
+                        self.throw_named(r, Some((None, key, &args)), line).map(|()| None)
+                    }
+                    r => r.map(Some),
+                };
+                for a in args {
+                    self.blocks.release_temp(a);
+                }
+                match r? {
+                    Some(errors::Answered::Value(v)) => self.stack.push(v),
+                    // `error_log()` to a file: its value is pushed once the host has appended.
+                    Some(errors::Answered::Wait(w)) => return Ok(Some(w)),
+                    None => {}
+                }
                 Ok(None)
             }
             Callee::FunctionExists => {
@@ -5355,7 +6308,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let mut args = self.stack.split_off(at);
                 let extras = laid.map_or(Vec::new(), |s| s.extras);
                 let named = args.split_off(args.len() - extras.len());
-                let a = self.blocks.new_array(self.blocks.depth());
+                let a = self.blocks.new_array(self.blocks.current_block());
                 for v in args {
                     self.blocks.push(a, v, line)?;
                 }
@@ -5419,18 +6372,35 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.collect(to_array, at, line)?;
                 Ok(None)
             }
-            // `count()` of a `Countable` object is its `count()`.
-            Callee::Builtin(_) if key == b"count" && argc > 0 && self.own_count(at, line)? => {
+            // `count()` (and `sizeof()`) of a `Countable` object is its `count()`.
+            Callee::Builtin(_)
+                if matches!(key, b"count" | b"sizeof") && argc > 0 && self.own_count(at, line)? =>
+            {
                 Ok(None)
             }
             Callee::Builtin(builtin) => {
                 let args: Vec<Value> = self.stack[at..].to_vec();
                 self.stack.truncate(at);
                 self.printed.clear();
-                let r = match builtin(&mut self.blocks, &args, &mut self.printed, line) {
+                // What `var_dump` and `print_r` show of a closure, a generator, or an object whose
+                // class answers for its members, is made before they run.
+                let shows = matches!(key, b"var_dump" | b"print_r")
+                    && (self.blocks.has_closures()
+                        || self.blocks.has_generators()
+                        || self.plugins.is_some_and(|h| h.answers_any()));
+                if shows && let Err(r) = self.show_closures(&args, line) {
+                    self.blocks.unshow_closures();
+                    return Err(r);
+                }
+                let ran = builtin(&mut self.blocks, &args, &mut self.printed, line);
+                if shows {
+                    self.blocks.unshow_closures();
+                }
+                let r = match ran {
                     Ok(r) => r,
                     Err(r) if r.thrown.is_some() => {
-                        let framed = laid.is_some() || builtins::framed(key, argc);
+                        let framed =
+                            laid.is_some() || self.entering.of_value || builtins::framed(key, argc);
                         let inside = framed.then_some((None, key, &args[..]));
                         self.throw_named(r, inside, line)?;
                         for a in args {
@@ -5438,8 +6408,18 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         }
                         return Ok(None);
                     }
+                    // A fatal error PHP raises inside the call shows the call in its trace.
+                    Err(r) if r.fatal.is_some() => {
+                        return Err(self.fatal_traced(r, Some((None, key, &args[..])), line));
+                    }
                     Err(r) => return Err(r),
                 };
+                // A call PHP makes as a call ends where PHP looks at its clock.
+                if (laid.is_some() || builtins::framed(key, argc))
+                    && let Some(up) = self.time_up(Some((None, key, &args[..])), line)
+                {
+                    return Err(up);
+                }
                 self.unsure_if_empty(r, &args);
                 for a in args {
                     self.blocks.release_temp(a);
@@ -5450,6 +6430,24 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             Callee::Classes(builtin) => {
                 let args: Vec<Value> = self.stack[at..].to_vec();
                 self.opcache_asks(key, &args, line)?;
+                // `property_exists` of an object whose class answers for its members asks the
+                // class of a property it does not declare.
+                if key == b"property_exists"
+                    && let [obj, Value::Str(s)] = args[..]
+                    && let Some(o) = self.answering(obj)
+                {
+                    let name = self.blocks.bytes(s).to_vec();
+                    let found = match self.blocks.class_of(o).declared(&name) {
+                        Some(_) => true,
+                        None => self.answer_exists(o, &name, line)?,
+                    };
+                    self.stack.truncate(at);
+                    for a in args {
+                        self.blocks.release_temp(a);
+                    }
+                    self.stack.push(Value::Bool(found));
+                    return Ok(None);
+                }
                 self.stack.truncate(at);
                 self.printed.clear();
                 let classes = &self.classes;
@@ -5469,7 +6467,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 let r = match builtin(&mut self.blocks, &at, &args, line) {
                     Ok(r) => r,
                     Err(r) if r.thrown.is_some() => {
-                        let framed = laid.is_some() || builtins::framed(key, argc);
+                        let framed =
+                            laid.is_some() || self.entering.of_value || builtins::framed(key, argc);
                         let inside = framed.then_some((None, key, &args[..]));
                         self.throw_named(r, inside, line)?;
                         for a in args {
@@ -5480,6 +6479,84 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     Err(r) => return Err(r),
                 };
                 self.unsure_if_empty(r, &args);
+                for a in args {
+                    self.blocks.release_temp(a);
+                }
+                self.stack.push(r);
+                Ok(None)
+            }
+            Callee::ByRef(builtins::ByRef::Out { at: p, run }, _) => {
+                let args: Vec<Value> = self.stack[at..].to_vec();
+                self.stack.truncate(at);
+                let cell = cells.iter().find(|&&(n, _)| n == p).map(|&(_, c)| c);
+                let let_go = |m: &mut Self, args: Vec<Value>| {
+                    if let Some(c) = cell {
+                        m.blocks.release_cell_temp(c);
+                    }
+                    for a in args {
+                        m.blocks.release_temp(a);
+                    }
+                };
+                let (r, out) = match run(&mut self.blocks, &args, line) {
+                    Ok(r) => r,
+                    Err(r) if r.thrown.is_some() => {
+                        // The trace shows the variable the call took by reference as it stands.
+                        let mut shown = args.clone();
+                        if let (Some(c), Some(s)) = (cell, shown.get_mut(p as usize)) {
+                            *s = self.blocks.cell_value(c);
+                        }
+                        self.throw_named(r, Some((None, key, &shown)), line)?;
+                        let_go(self, args);
+                        return Ok(None);
+                    }
+                    Err(r) => return Err(r),
+                };
+                if let Some(c) = cell {
+                    if self.blocks.typed_cell(c) {
+                        self.blocks.release_temp(r);
+                        return Err(Refusal::at(
+                            format!(
+                                "{}() writing through a reference a typed property holds",
+                                String::from_utf8_lossy(key)
+                            ),
+                            line,
+                        ));
+                    }
+                    let old = self.blocks.hold_cell(c, out);
+                    self.blocks.release(old);
+                }
+                self.unsure_if_empty(r, &args);
+                let_go(self, args);
+                self.stack.push(r);
+                Ok(None)
+            }
+            Callee::ByRef(builtins::ByRef::Refs { run, .. }, _) => {
+                let args: Vec<Value> = self.stack[at..].to_vec();
+                self.stack.truncate(at);
+                let r = match run(&mut self.blocks, &args, &cells, line) {
+                    Ok(r) => r,
+                    Err(r) if r.thrown.is_some() => {
+                        // The trace shows each variable the call took by reference as it stands.
+                        let mut shown = args.clone();
+                        for &(n, c) in &cells {
+                            if let Some(s) = shown.get_mut(n as usize) {
+                                *s = self.blocks.cell_value(c);
+                            }
+                        }
+                        self.throw_named(r, Some((None, key, &shown)), line)?;
+                        for &(_, c) in &cells {
+                            self.blocks.release_cell_temp(c);
+                        }
+                        for a in args {
+                            self.blocks.release_temp(a);
+                        }
+                        return Ok(None);
+                    }
+                    Err(r) => return Err(r),
+                };
+                for &(_, c) in &cells {
+                    self.blocks.release_cell_temp(c);
+                }
                 for a in args {
                     self.blocks.release_temp(a);
                 }
@@ -5507,6 +6584,9 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         }
                         let a = self.writable_in(c, a);
                         run(&mut self.blocks, a, &args, line)
+                    }
+                    builtins::ByRef::Out { .. } | builtins::ByRef::Refs { .. } => {
+                        unreachable!("taken above")
                     }
                 };
                 let r = match ran {
@@ -5564,9 +6644,18 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 self.include_ends(f.page);
             }
             if f.kind == FrameKind::Main || self.frames.is_empty() {
-                // The request's end runs once no frame is left.
+                // The request's end runs once no frame is left, after the page
+                // `auto_append_file` names where the entry page ended by its own end.
                 self.blocks.release_temp(v);
                 self.end_at = Some((f.page, line));
+                self.append_due = f.kind == FrameKind::Main && self.append.is_some();
+                return Ok(Flow::Go);
+            }
+            if f.included.is_none() && self.prepending {
+                // The prepended page ended: the entry page begins.
+                self.blocks.release_temp(v);
+                self.prepending = false;
+                self.entry_begins()?;
                 return Ok(Flow::Go);
             }
             self.stack.push(v);
@@ -5575,7 +6664,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let mut kept = None;
         let v = match cell {
             Some(c) if f.want_ref => {
-                self.blocks.settle_cell(c, f.scope - 1);
+                self.blocks.settle_cell(c, self.blocks.caller());
                 kept = Some(c);
                 self.blocks.release_temp(v);
                 let v = self.blocks.cell_value(c);
@@ -5592,8 +6681,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         // call's variables, as PHP does: the caller is given null in its place.
         // A destructor the request's end runs has no caller.
         let caller = self.frames.len().checked_sub(2).map(|n| self.frames[n]);
+        // A generator's value is what `getReturn()` gives, kept.
         let v = if f.kind == FrameKind::Function
             && f.inner == Inner::No
+            && f.generating.is_none()
             && kept.is_none()
             && caller.is_some_and(|c| matches!(c.code.ops.get(c.pc), Some(Op::Pop)))
         {
@@ -5622,6 +6713,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             return Err(Refusal::at(UNKNOWN_ORDER, line));
         }
         self.blocks.release_vars(f.scope);
+        self.release_extra_args(self.frames.len());
         // A destructor's `$this` goes without a word to PHP's collector; a method's is let go as
         // a variable is.
         if let Some(this) = this {
@@ -5647,12 +6739,24 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         let f = self.frames.pop().expect("a frame");
         let v = self.pop();
         self.live_calls -= 1;
+        if f.generating.is_some() {
+            // A generator's frame has returned: the generator ends, keeping its value.
+            let line = f.code.lines[f.pc.saturating_sub(1)];
+            if throwing {
+                self.blocks.release_temp(v);
+                self.generator_left(&f, None, true, line)?;
+                return self.throw_left(line);
+            }
+            self.generator_left(&f, Some(v), false, line)?;
+            return Ok(Flow::Go);
+        }
         if throwing {
             // A destructor its variables' release ran threw: the throw goes on from its caller.
             let line = f.code.lines[f.pc.saturating_sub(1)];
             return self.left_throwing(f, v, line);
         }
         let v = self.blocks.pop_call(v);
+        self.call_gone(&f);
         match f.kind {
             FrameKind::Destructor => {
                 self.blocks.release_temp(v);
@@ -5738,6 +6842,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     /// with `$this` bound to it, in a frame like any other. The queue keeps its holder of `o`,
     /// and `owed`, the releases owed after it, until the call has gone.
     fn destruct(&mut self, o: ObjRef, owed: Owed, line: u32) -> Result<(), Refusal> {
+        // A generator's close runs as a destructor does.
+        if self.blocks.generator(o).is_some() {
+            return self.close_generator(o, owed, line);
+        }
         let class = self.blocks.class_of(o);
         let (page, func) = self.func_at(class, class.dtor.expect("a class with a destructor"));
         self.dying.push((o, owed));
@@ -5770,6 +6878,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         Ok(match v {
             Value::Str(s) => {
                 emit(&self.blocks, &mut self.out_bytes, sink, Piece::Str(s), line)?;
+                self.wrote();
                 0
             }
             Value::Int(i) => i as u8,
@@ -5862,6 +6971,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     return Err(Refusal::at(UNKNOWN_ORDER, line));
                 }
                 self.blocks.release_vars(f.scope);
+                self.release_extra_args(self.frames.len());
                 if let Some(this) = this {
                     self.blocks.release_slot(this);
                 }
@@ -5876,10 +6986,15 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         match f.kind {
             FrameKind::Main => {}
             FrameKind::Include => self.include_ends(f.page),
+            FrameKind::Function if f.generating.is_some() => {
+                self.live_calls -= 1;
+                self.generator_left(&f, None, true, line)?;
+            }
             FrameKind::Function | FrameKind::Destructor | FrameKind::Collected => {
                 self.live_calls -= 1;
                 let v = self.blocks.pop_call(Value::Null);
                 self.blocks.release(v);
+                self.call_gone(&f);
                 if f.kind == FrameKind::Destructor {
                     let (o, owed) = self.dying.pop().expect("a running destructor");
                     self.blocks.after_destructor(o, owed);
@@ -5957,6 +7072,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         self.ended = true;
         self.ending = None;
         self.blocks.stop_destructors();
+        self.handlers_released();
         for run in std::mem::take(&mut self.page_statics) {
             for (_, c) in run {
                 self.blocks.release_cell(c);

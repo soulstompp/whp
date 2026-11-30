@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Call to undefined function nope() in @@WHP_CORPUS@@/fn_call_undefined_string.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/fn_call_undefined_string.php on line 1

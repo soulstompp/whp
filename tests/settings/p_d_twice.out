@@ -1,0 +1,3 @@
+loaded: false
+scanned: false
+date.timezone: ini_get='America/New_York' cfg='America/New_York'

@@ -1,0 +1,33 @@
+c4ca4238a0b923820dcc509a6f75849b 6008647277c4454cecd97d33c069f0ca †÷ä7ú¥§üá]Ü¹êêê7vg¸ 2212294583 da39a3ee5e6b4b0d3255bfef95601890afd80709
+add1c2595b49a2cd80eec5c48b68463c d73ef3ea 3
+array(1) {
+  ["a"]=>
+  int(1)
+}
+int(123)
+bool(true)
+array(1) {
+  [0]=>
+  int(1)
+}
+$2y$04$ abxNHGTkNV.B6 f35e6e6dab145b6a7bb05238e3494a6b
+bool(true)
+(md5)(data)8d777f385d3dfec8815d20f7496026dc
+(m)6f8f57715090da2632453988d9a1501b (c)112844655 (p)(ab)ab8Smhzf5D4wA
+(sha1)(d)(k)2b90e41e7c0cc8e2f75c02910c3899cc468ba316
+([1,{"a":2}])({})array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  array(1) {
+    ["a"]=>
+    int(2)
+  }
+}
+bool(true)
+(md5)(unused)(piece)5ae347410caf461317cfabe60d7f1321
+hash(): Argument #2 ($data) must be of type string, array given
+hash_hmac(): Argument #3 ($key) must be of type string, stdClass given
+hash_equals(): Argument #1 ($known_string) must be of type string, Text given
+password_hash(): Argument #2 ($algo) must be of type string|int|null, array given
+hash_pbkdf2(): Argument #4 ($iterations) must be of type int, string given

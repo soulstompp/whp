@@ -1,0 +1,12 @@
+caught Undefined variable $u1 sev=2 line=5
+caught Undefined variable $u2 line=6
+caught tw sev=512
+string(1) "h"
+x is 
+end
+
+Fatal error: Uncaught ErrorException: Undefined variable $u4 in @@WHP_CORPUS@@/h_throw.php:13
+Stack trace:
+#0 @@WHP_CORPUS@@/h_throw.php(13): h(2, 'Undefined varia...', '@@WHP_CORPUS:15@@...', 13)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/h_throw.php on line 13

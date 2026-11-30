@@ -1,0 +1,224 @@
+read: [<br />
+<b>Warning</b>:  Undefined variable $u1 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>4</b><br />
+]
+<br />
+<b>Warning</b>:  Undefined variable $u2 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>5</b><br />
+interpolated: <>
+<br />
+<b>Warning</b>:  Undefined variable $u3 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>7</b><br />
+heredoc  end
+named: [<br />
+<b>Warning</b>:  Undefined variable $u4 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>11</b><br />
+]
+braced: [<br />
+<b>Warning</b>:  Undefined variable $a b in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>12</b><br />
+]
+null name: [<br />
+<b>Warning</b>:  Undefined variable $ in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>14</b><br />
+]
+global: [<br />
+<b>Warning</b>:  Undefined global variable $u5 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>15</b><br />
+]
+global int: [<br />
+<b>Warning</b>:  Undefined global variable $7 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>16</b><br />
+]
+global this: [<br />
+<b>Warning</b>:  Undefined variable $this in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>17</b><br />
+]
+fn this: [<br />
+<b>Warning</b>:  Undefined variable $this in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>20</b><br />
+]
+fn GLOBALS: [<br />
+<b>Warning</b>:  Undefined variable $GLOBALS in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>22</b><br />
+]
+fn global: [<br />
+<b>Warning</b>:  Undefined global variable $u6 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>23</b><br />
+]
+<br />
+<b>Warning</b>:  Undefined variable $local_u in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>24</b><br />
+NULL
+<br />
+<b>Warning</b>:  Undefined variable $u7 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>28</b><br />
+NULL
+<br />
+<b>Warning</b>:  Undefined global variable $u8 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>29</b><br />
+NULL
+<br />
+<b>Warning</b>:  Undefined variable $u9 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>30</b><br />
+bool(false)
+<br />
+<b>Warning</b>:  Undefined variable $c1 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>31</b><br />
+int(1)
+<br />
+<b>Warning</b>:  Undefined variable $c2 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>33</b><br />
+int(1)
+<br />
+<b>Warning</b>:  Undefined variable $c3 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>35</b><br />
+<br />
+<b>Warning</b>:  Undefined variable $c4 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>36</b><br />
+<br />
+<b>Warning</b>:  Undefined variable $c5 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>37</b><br />
+<br />
+<b>Warning</b>:  Undefined variable $c6 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>38</b><br />
+string(1) "x"
+int(-2)
+int(1)
+int(0)
+<br />
+<b>Warning</b>:  Undefined variable $c7 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>41</b><br />
+<br />
+<b>Warning</b>:  Undefined variable $c8 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>43</b><br />
+<br />
+<b>Warning</b>:  Undefined global variable $c9 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>44</b><br />
+int(1)
+string(1) "y"
+string(1) "z"
+key: [<br />
+<b>Warning</b>:  Undefined array key "s" in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>47</b><br />
+]
+int key: [<br />
+<b>Warning</b>:  Undefined array key 3 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>48</b><br />
+]
+true key: [a]
+false key: [<br />
+<b>Warning</b>:  Undefined array key 0 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>50</b><br />
+]
+whole float key: [<br />
+<b>Warning</b>:  Undefined array key 2 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>51</b><br />
+]
+numeric string key: [<br />
+<b>Warning</b>:  Undefined array key 7 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>52</b><br />
+]
+leading zero key: [<br />
+<b>Warning</b>:  Undefined array key "01" in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>53</b><br />
+]
+blank key: [<br />
+<b>Warning</b>:  Undefined array key " 1" in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>54</b><br />
+]
+empty key: [<br />
+<b>Warning</b>:  Undefined array key "" in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>55</b><br />
+]
+negative key: [<br />
+<b>Warning</b>:  Undefined array key -2 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>56</b><br />
+]
+least key: [<br />
+<b>Warning</b>:  Undefined array key -9223372036854775808 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>57</b><br />
+]
+<br />
+<b>Warning</b>:  Undefined array key 5 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>58</b><br />
+<br />
+<b>Warning</b>:  Undefined array key 6 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>58</b><br />
+in string: ||
+quiet: dflt unset empty
+quiet var: dflt unset
+<br />
+<b>Warning</b>:  Undefined array key "k" in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>62</b><br />
+<br />
+<b>Warning</b>:  Undefined array key "j" in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>63</b><br />
+<br />
+<b>Warning</b>:  Undefined array key "s" in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>64</b><br />
+<br />
+<b>Warning</b>:  Undefined array key 3 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>65</b><br />
+<br />
+<b>Warning</b>:  Undefined array key -2 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>66</b><br />
+<br />
+<b>Warning</b>:  Undefined array key 7 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>67</b><br />
+<br />
+<b>Warning</b>:  Undefined array key "p" in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>68</b><br />
+<br />
+<b>Warning</b>:  Undefined array key "r" in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>70</b><br />
+<br />
+<b>Warning</b>:  Undefined array key "t" in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>70</b><br />
+array(9) {
+  ["k"]=>
+  int(1)
+  ["j"]=>
+  int(1)
+  ["s"]=>
+  string(1) "x"
+  [3]=>
+  int(4)
+  [-2]=>
+  int(-1)
+  [7]=>
+  int(1)
+  ["p"]=>
+  array(1) {
+    [0]=>
+    string(1) "x"
+  }
+  ["x"]=>
+  array(1) {
+    ["y"]=>
+    int(1)
+  }
+  ["r"]=>
+  array(1) {
+    ["t"]=>
+    string(1) "q"
+  }
+}
+<br />
+<b>Warning</b>:  Undefined variable $d1 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>72</b><br />
+<br />
+<b>Warning</b>:  Undefined array key "k" in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>72</b><br />
+<br />
+<b>Warning</b>:  Undefined variable $d2 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>73</b><br />
+<br />
+<b>Warning</b>:  Undefined variable $d3 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>74</b><br />
+<br />
+<b>Warning</b>:  Undefined array key "k" in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>74</b><br />
+array(1) {
+  ["k"]=>
+  string(1) "x"
+}
+array(1) {
+  [0]=>
+  string(1) "x"
+}
+array(1) {
+  ["k"]=>
+  int(1)
+}
+<br />
+<b>Warning</b>:  Undefined array key "x" in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>76</b><br />
+array(2) {
+  ["y"]=>
+  int(1)
+  ["x"]=>
+  int(0)
+}
+<br />
+<b>Warning</b>:  Undefined array key 1 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>78</b><br />
+<br />
+<b>Warning</b>:  Undefined array key "x" in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>79</b><br />
+<br />
+<b>Warning</b>:  Undefined array key 1 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>80</b><br />
+<br />
+<b>Warning</b>:  Undefined array key 1 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>81</b><br />
+<br />
+<b>Warning</b>:  Undefined variable $nope in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>82</b><br />
+int(1)
+NULL
+NULL
+int(2)
+int(1)
+NULL
+int(1)
+NULL
+NULL
+<br />
+<b>Warning</b>:  Undefined array key 1 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>84</b><br />
+NULL
+int(3)
+<br />
+<b>Warning</b>:  Undefined variable $nope1 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>87</b><br />
+<br />
+<b>Warning</b>:  Undefined variable $nope2 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>88</b><br />
+<br />
+<b>Warning</b>:  Undefined variable $local_nope in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>92</b><br />
+<br />
+<b>Warning</b>:  Undefined variable $u10 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>96</b><br />
+<br />
+<b>Warning</b>:  Undefined variable $u11 in <b>@@WHP_CORPUS@@/inc/sites.php</b> on line <b>96</b><br />
+sites end

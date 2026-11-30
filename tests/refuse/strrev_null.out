@@ -1,0 +1,5 @@
+start
+
+Deprecated: strrev(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/strrev_null.php on line 3
+string(0) ""
+end

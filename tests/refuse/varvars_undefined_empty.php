@@ -1,4 +1,4 @@
 <?php
 echo "a\n";
-var_dump(${""}); // refused here
+var_dump(${""});
 echo "b\n";

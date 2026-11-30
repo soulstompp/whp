@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught ArgumentCountError: Too few arguments to function {closure:@@WHP_CORPUS@@/fn_closure_too_few.php:1}(), 1 passed in @@WHP_CORPUS@@/fn_closure_too_few.php on line 1 and exactly 2 expected in @@WHP_CORPUS@@/fn_closure_too_few.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/fn_closure_too_few.php(1): {closure:@@WHP_CORPUS@@/fn_closure_too_few.php:1}(1)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/fn_closure_too_few.php on line 1

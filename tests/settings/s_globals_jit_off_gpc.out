@@ -1,0 +1,8 @@
+argv,argc,_GET,_POST,_COOKIE,_SERVER,_ENV,_REQUEST,_FILES
+SERVER empty X false argv false
+ENV 0 X false
+REQUEST [] GET 0 FILES 0
+argv,argc,_GET,_POST,_COOKIE,_SERVER,_ENV,_REQUEST,_FILES
+string(3) "GPC"
+bool(false)
+string(0) ""

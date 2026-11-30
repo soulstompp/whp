@@ -1,0 +1,1 @@
+["-n" "-d" "memory_limit=32M" "-d" "display_errors=0" "-d" "log_errors=1"]

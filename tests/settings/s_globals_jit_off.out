@@ -1,0 +1,8 @@
+argv,argc,_GET,_POST,_COOKIE,_SERVER,_ENV,_REQUEST,_FILES
+SERVER made X true argv true
+ENV 5 X true
+REQUEST [] GET 0 FILES 0
+argv,argc,_GET,_POST,_COOKIE,_SERVER,_ENV,_REQUEST,_FILES
+string(5) "EGPCS"
+bool(false)
+string(1) "0"

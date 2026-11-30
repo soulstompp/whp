@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: The "Generator" class is reserved for internal use and cannot be manually instantiated in @@WHP_CORPUS@@/gen_new.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/gen_new.php on line 1

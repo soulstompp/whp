@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Exception: You can only iterate a generator by-reference if it declared that it yields by-reference in @@WHP_CORPUS@@/gen_foreach_ref_nonref.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/gen_foreach_ref_nonref.php on line 1

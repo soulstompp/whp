@@ -1,0 +1,9 @@
+[prepended] its own file false
+main: from the prepend
+bool(true)
+string(11) "inc/pre.php"
+bool(false)
+main ends
+[appended] from the prepend, from the page
+gone: the page's
+gone: prepended

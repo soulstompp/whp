@@ -1,0 +1,1 @@
+<?php function inner() { try { yield 1; } catch (Exception $e) { echo "inner caught: ", $e->getMessage(), "\n"; yield 2; } } function outer() { yield from inner(); yield 3; } $g = outer(); echo $g->current(), "\n"; echo $g->throw(new Exception("t")), "\n"; $g->next(); echo $g->current(), "\n";

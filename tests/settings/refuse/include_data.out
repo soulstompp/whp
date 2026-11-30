@@ -1,0 +1,8 @@
+before
+
+Warning: include(): data:// wrapper is disabled in the server configuration by allow_url_include=0 in @@WHP_CORPUS@@/include_data.php on line 3
+
+Warning: include(data://text/plain,<?php echo 1;): Failed to open stream: no suitable wrapper could be found in @@WHP_CORPUS@@/include_data.php on line 3
+
+Warning: include(): Failed opening 'data://text/plain,<?php echo 1;' for inclusion (include_path='.:/usr/local/lib/php') in @@WHP_CORPUS@@/include_data.php on line 3
+after

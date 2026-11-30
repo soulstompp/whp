@@ -1,0 +1,245 @@
+-- the ids of the statement and of an object made before the row
+int(2)
+int(3)
+-- the first row
+int(4)
+int(1)
+-- the same object, on the second row
+bool(true)
+int(2)
+string(3) "two"
+-- fetched in another mode, it reads the newest row
+array(2) {
+  ["id"]=>
+  int(3)
+  ["name"]=>
+  string(5) "three"
+}
+int(3)
+string(5) "three"
+-- past the last
+bool(false)
+NULL
+bool(false)
+bool(true)
+bool(true)
+object(PDORow)#4 (3) {
+  ["queryString"]=>
+  string(34) "select id, name from t order by id"
+  ["id"]=>
+  NULL
+  ["name"]=>
+  NULL
+}
+PDORow Object
+(
+    [queryString] => select id, name from t order by id
+    [id] => 
+    [name] => 
+)
+
+-- closeCursor
+NULL
+-- run again
+-- the first run
+int(1)
+-- run again: its first row, before a fetch
+int(2)
+-- then fetched: the same object, the same row
+bool(true)
+int(2)
+-- a run with no rows
+NULL
+object(PDORow)#6 (3) {
+  ["queryString"]=>
+  string(48) "select id, name from t where id >= ? order by id"
+  ["id"]=>
+  NULL
+  ["name"]=>
+  NULL
+}
+-- fetchColumn
+string(5) "three"
+string(5) "three"
+-- fetchAll
+NULL
+-- fetchObject
+int(2)
+-- what holds what
+-- the statement and its row
+int(7)
+int(8)
+-- the statement let go: the row holds it
+int(1)
+string(28) "select id from t order by id"
+int(9)
+-- the row let go: both gone, the row last
+int(8)
+-- a row no one holds goes at once
+int(8)
+int(9)
+-- the next fetch makes another
+int(7)
+int(2)
+-- foreach
+-- before
+int(7)
+-- step 0
+int(10)
+int(11)
+string(3) "one"
+-- step 1
+int(10)
+int(11)
+string(3) "two"
+-- step 2
+int(10)
+int(11)
+string(5) "three"
+-- every step the same object, past the last
+bool(true)
+NULL
+-- after
+int(10)
+-- the mode by other ways
+string(6) "PDORow"
+int(1)
+string(6) "PDORow"
+int(2)
+string(6) "PDORow"
+int(3)
+-- setFetchMode, then fetch()
+string(6) "PDORow"
+-- then fetchAll()
+ValueError: PDOStatement::fetchAll(): Argument #1 ($mode) PDO::FETCH_LAZY cannot be used with PDOStatement::fetchAll()
+-- fetchAll(PDO::FETCH_LAZY)
+ValueError: PDOStatement::fetchAll(): Argument #1 ($mode) PDO::FETCH_LAZY cannot be used with PDOStatement::fetchAll()
+-- fetchAll(PDO::FETCH_LAZY | PDO::FETCH_GROUP)
+ValueError: PDOStatement::fetchAll(): Argument #1 ($mode) PDO::FETCH_LAZY cannot be used with PDOStatement::fetchAll()
+-- fetch(PDO::FETCH_LAZY | PDO::FETCH_GROUP)
+string(6) "PDORow"
+-- setFetchMode(PDO::FETCH_LAZY | PDO::FETCH_GROUP), fetch()
+int(1)
+-- fetch(PDO::FETCH_LAZY | PDO::FETCH_UNIQUE)
+string(6) "PDORow"
+-- setFetchMode(PDO::FETCH_LAZY | PDO::FETCH_UNIQUE), fetch()
+int(1)
+-- fetch(PDO::FETCH_LAZY | PDO::FETCH_CLASSTYPE)
+ValueError: PDOStatement::fetch(): Argument #1 ($mode) cannot use PDO::FETCH_CLASSTYPE, PDO::FETCH_PROPS_LATE, or PDO::FETCH_SERIALIZE fetch flags with a fetch mode other than PDO::FETCH_CLASS
+-- setFetchMode(PDO::FETCH_LAZY | PDO::FETCH_CLASSTYPE)
+ValueError: PDOStatement::setFetchMode(): Argument #1 ($mode) cannot use PDO::FETCH_CLASSTYPE, PDO::FETCH_PROPS_LATE, or PDO::FETCH_SERIALIZE fetch flags with a fetch mode other than PDO::FETCH_CLASS
+-- fetch(PDO::FETCH_LAZY | PDO::FETCH_PROPS_LATE)
+ValueError: PDOStatement::fetch(): Argument #1 ($mode) cannot use PDO::FETCH_CLASSTYPE, PDO::FETCH_PROPS_LATE, or PDO::FETCH_SERIALIZE fetch flags with a fetch mode other than PDO::FETCH_CLASS
+-- setFetchMode(PDO::FETCH_LAZY | PDO::FETCH_PROPS_LATE)
+ValueError: PDOStatement::setFetchMode(): Argument #1 ($mode) cannot use PDO::FETCH_CLASSTYPE, PDO::FETCH_PROPS_LATE, or PDO::FETCH_SERIALIZE fetch flags with a fetch mode other than PDO::FETCH_CLASS
+-- setFetchMode with an argument more
+ArgumentCountError: PDOStatement::setFetchMode() expects exactly 1 arguments for the fetch mode provided, 2 given
+-- an empty result
+bool(false)
+-- the default mode
+int(1)
+string(6) "PDORow"
+-- the default, fetchAll()
+ValueError: PDOStatement::fetchAll(): Argument #1 ($mode) PDO::FETCH_LAZY cannot be used with PDOStatement::fetchAll()
+-- the default, foreach
+string(6) "PDORow"
+int(2)
+-- the attributes, as each member is read
+object(PDORow)#12 (5) {
+  ["queryString"]=>
+  string(43) "select null as a, '' as b, 1 as c, 1.5 as d"
+  ["a"]=>
+  string(0) ""
+  ["b"]=>
+  string(0) ""
+  ["c"]=>
+  string(1) "1"
+  ["d"]=>
+  string(3) "1.5"
+}
+bool(true)
+string(0) ""
+NULL
+bool(false)
+object(PDORow)#12 (5) {
+  ["queryString"]=>
+  string(43) "select null as a, '' as b, 1 as c, 1.5 as d"
+  ["a"]=>
+  NULL
+  ["b"]=>
+  NULL
+  ["c"]=>
+  string(1) "1"
+  ["d"]=>
+  string(3) "1.5"
+}
+int(1)
+float(1.5)
+object(PDORow)#19 (3) {
+  ["queryString"]=>
+  string(23) "select 1 as Ab, 2 as cd"
+  ["AB"]=>
+  int(1)
+  ["CD"]=>
+  int(2)
+}
+NULL
+int(1)
+int(2)
+-- columns of odd names
+object(PDORow)#21 (6) {
+  ["queryString"]=>
+  string(78) "select 1 as a, 2 as a, 3 as queryString, 4 as "5", 5 as "0", 6 as "", 7 as "A""
+  ["a"]=>
+  int(2)
+  ["5"]=>
+  int(4)
+  ["0"]=>
+  int(5)
+  [""]=>
+  int(6)
+  ["A"]=>
+  int(7)
+}
+PDORow Object
+(
+    [queryString] => select 1 as a, 2 as a, 3 as queryString, 4 as "5", 5 as "0", 6 as "", 7 as "A"
+    [a] => 2
+    [5] => 4
+    [0] => 5
+    [] => 6
+    [A] => 7
+)
+
+-- read
+int(1)
+int(1)
+string(78) "select 1 as a, 2 as a, 3 as queryString, 4 as "5", 5 as "0", 6 as "", 7 as "A""
+string(78) "select 1 as a, 2 as a, 3 as queryString, 4 as "5", 5 as "0", 6 as "", 7 as "A""
+bool(true)
+int(6)
+int(6)
+int(6)
+int(1)
+int(1)
+int(6)
+int(6)
+int(7)
+-- a bound column
+-- written
+string(1) "1"
+string(1) "z"
+int(1)
+-- a failed step
+-- the first row
+int(1)
+-- the next
+PDOException: SQLSTATE[HY000]: General error: 1 integer overflow
+-- then
+NULL
+object(PDORow)#25 (2) {
+  ["queryString"]=>
+  string(60) "select 1 as a union all select abs(-9223372036854775807 - 1)"
+  ["a"]=>
+  NULL
+}

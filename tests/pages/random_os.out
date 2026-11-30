@@ -1,0 +1,30 @@
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+int(13)
+bool(true)
+int(17)
+bool(true)
+int(23)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+1,2,3
+int(3)
+string(3) "abc"
+bool(true)
+ValueError: random_bytes(): Argument #1 ($length) must be greater than 0
+ValueError: random_bytes(): Argument #1 ($length) must be greater than 0
+ValueError: random_int(): Argument #1 ($min) must be less than or equal to argument #2 ($max)
+ArgumentCountError: random_int() expects exactly 2 arguments, 1 given

@@ -488,6 +488,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             self.out_bytes += out.len() as u64;
             sink.write_all(&out)
                 .map_err(|e| Refusal::at(format!("writing the page out: {e}"), line))?;
+            self.wrote();
             if let Some(v) = given {
                 self.blocks.release_temp(v);
             }

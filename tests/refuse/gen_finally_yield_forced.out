@@ -1,0 +1,7 @@
+a
+[fa]
+Fatal error: Uncaught Error: Cannot yield from finally in a force-closed generator in @@WHP_CORPUS@@/gen_finally_yield_forced.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/gen_finally_yield_forced.php(1): g()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/gen_finally_yield_forced.php on line 1

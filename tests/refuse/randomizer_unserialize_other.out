@@ -1,0 +1,12 @@
+read back
+
+Fatal error: Uncaught Error: Cannot create dynamic property Random\Randomizer::$other in @@WHP_CORPUS@@/randomizer_unserialize_other.php:4
+Stack trace:
+#0 @@WHP_CORPUS@@/randomizer_unserialize_other.php(4): Random\Randomizer->__unserialize(Array)
+#1 {main}
+
+Next Exception: Invalid serialization data for Random\Randomizer object in @@WHP_CORPUS@@/randomizer_unserialize_other.php:4
+Stack trace:
+#0 @@WHP_CORPUS@@/randomizer_unserialize_other.php(4): Random\Randomizer->__unserialize(Array)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/randomizer_unserialize_other.php on line 4

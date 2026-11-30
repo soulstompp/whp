@@ -1,0 +1,8 @@
+a
+1
+
+Fatal error: Uncaught Error: Impossible to yield from the Generator being currently run in @@WHP_CORPUS@@/gen_from_self.php:1
+Stack trace:
+#0 @@WHP_CORPUS@@/gen_from_self.php(1): g()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/gen_from_self.php on line 1

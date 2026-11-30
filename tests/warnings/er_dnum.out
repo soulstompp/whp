@@ -1,0 +1,5 @@
+er=1024 ini='1024'
+
+Notice: user notice in @@WHP_CORPUS@@/er_dnum.php on line 6
+string(15) "user deprecated"
+end

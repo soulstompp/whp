@@ -1,0 +1,6 @@
+a
+
+Fatal error: Uncaught Error: Cannot create dynamic property Closure::$x in @@WHP_CORPUS@@/fn_closure_property.php:1
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/fn_closure_property.php on line 1

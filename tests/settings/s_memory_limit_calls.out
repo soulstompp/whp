@@ -1,0 +1,6 @@
+before
+
+Fatal error: Allowed memory size of 33554432 bytes exhausted (tried to allocate 41947136 bytes) in @@WHP_CORPUS@@/s_memory_limit_calls.php on line 4
+Stack trace:
+#0 @@WHP_CORPUS@@/s_memory_limit_calls.php(4): str_repeat('x', 41943040)
+#1 {main}

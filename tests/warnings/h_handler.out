@@ -1,0 +1,59 @@
+NULL
+h1: 2 [Undefined variable $u1] @@WHP_CORPUS@@/h_handler.php:10 er=30719
+NULL
+h1: 2 [Undefined variable $u2] @@WHP_CORPUS@@/h_handler.php:12 er=4437
+h1: 1024 [tn] @@WHP_CORPUS@@/h_handler.php:13 er=30719
+h1: 512 [tw] @@WHP_CORPUS@@/h_handler.php:14 er=30719
+string(2) "h1"
+h2: 2 [Undefined variable $u3]
+
+Warning: Undefined variable $u3 in @@WHP_CORPUS@@/h_handler.php on line 16
+string(22) "Undefined variable $u3"
+string(2) "h2"
+h3: 2
+bool(true)
+h2: 2 [Undefined variable $u5]
+
+Warning: Undefined variable $u5 in @@WHP_CORPUS@@/h_handler.php on line 21
+bool(true)
+h1: 2 [Undefined variable $u6] @@WHP_CORPUS@@/h_handler.php:23 er=30719
+bool(true)
+
+Warning: Undefined variable $u7 in @@WHP_CORPUS@@/h_handler.php on line 25
+bool(true)
+masks
+h1: 2 [Undefined variable $u8] @@WHP_CORPUS@@/h_handler.php:29 er=30719
+
+Notice: not the handler's in @@WHP_CORPUS@@/h_handler.php on line 30
+h1: 2 [Undefined variable $u9] @@WHP_CORPUS@@/h_handler.php:34 er=30717
+
+Warning: Undefined variable $u10 in @@WHP_CORPUS@@/h_handler.php on line 38
+h1: 2 [Undefined variable $u11] @@WHP_CORPUS@@/h_handler.php:40 er=30719
+
+Deprecated: masked out in @@WHP_CORPUS@@/h_handler.php on line 41
+h1: 16384 [all] @@WHP_CORPUS@@/h_handler.php:43 er=30719
+
+Warning: Undefined variable $u12 in @@WHP_CORPUS@@/h_handler.php on line 45
+null
+string(2) "h1"
+
+Warning: Undefined variable $u13 in @@WHP_CORPUS@@/h_handler.php on line 48
+NULL
+string(2) "h1"
+named as written
+string(2) "h1"
+string(2) "H1"
+string(3) "\h1"
+h1: 2 [Undefined variable $u14] @@WHP_CORPUS@@/h_handler.php:56 er=30719
+user error
+h1: 8192 [Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead] @@WHP_CORPUS@@/h_handler.php:58 er=30719
+h1: 256 [ue] @@WHP_CORPUS@@/h_handler.php:58 er=30719
+h1: 8192 [Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead] @@WHP_CORPUS@@/h_handler.php:59 er=30719
+h1: 256 [ue2] @@WHP_CORPUS@@/h_handler.php:59 er=30719
+after user error
+
+Fatal error: Uncaught TypeError: set_error_handler(): Argument #1 ($callback) must be a valid callback or null, function "nope_not_callable" not found or invalid function name in @@WHP_CORPUS@@/h_handler.php:61
+Stack trace:
+#0 @@WHP_CORPUS@@/h_handler.php(61): set_error_handler('nope_not_callab...')
+#1 {main}
+  thrown in @@WHP_CORPUS@@/h_handler.php on line 61

@@ -1,0 +1,5 @@
+loaded: false
+scanned: 'ini/scan1/10-x.ini,
+ini/scan1/20-y.ini
+'
+date.timezone: ini_get='Asia/Tokyo' cfg='Asia/Tokyo'

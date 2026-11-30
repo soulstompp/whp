@@ -1,0 +1,6 @@
+loaded: false
+scanned: 'ini/scan1/10-x.ini,
+ini/scan1/20-y.ini,
+ini/scan2/z.ini
+'
+date.timezone: ini_get='Europe/Madrid' cfg='Europe/Madrid'

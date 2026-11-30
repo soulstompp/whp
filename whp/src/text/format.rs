@@ -4,8 +4,7 @@
 //! The `printf` family's formatter: `sprintf`, `vsprintf`, `printf`, `vprintf`, `fprintf` and
 //! `vfprintf` each format their values with it and do with the text what they do.
 
-use super::{Arg, E_NOTICE, Failed, too_long};
-use crate::value::STRING_LIMIT;
+use super::{Arg, E_NOTICE, Failed, MOST, too_long};
 
 /// How a call hands over its values, which decides how PHP reports one missing.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,6 +25,17 @@ const MOST_DIGITS: usize = 53;
 /// conversion reaches for it, and the conversion is passed over; PHP throws for the furthest one
 /// once the format has been read to its end.
 pub(crate) fn format(f: &[u8], args: &[Arg], given: Given) -> Result<Vec<u8>, Failed> {
+    format_in(f, args, given, MOST)
+}
+
+/// The format written with `args`, as [`format`] writes it, a text longer than `room` bytes, the
+/// most the request's memory leaves a string, refused as it grows past it.
+pub(crate) fn format_in(
+    f: &[u8],
+    args: &[Arg],
+    given: Given,
+    room: usize,
+) -> Result<Vec<u8>, Failed> {
     let mut furthest: Option<usize> = None;
     let mut take = |at: usize| -> Option<Arg> {
         let arg = args.get(at).copied();
@@ -138,11 +148,11 @@ pub(crate) fn format(f: &[u8], args: &[Arg], given: Given) -> Result<Vec<u8>, Fa
             return Err(Failed::value_error("Missing format specifier at end of string"));
         };
         i += 1;
-        if spec.width >= STRING_LIMIT {
-            return Err(too_wide(spec.width));
+        if spec.width > room {
+            return Err(too_wide(spec.width, room));
         }
         convert(&mut out, conversion, &spec, arg)?;
-        too_long(out.len())?;
+        too_long(out.len(), room)?;
     }
     if let Some(at) = furthest {
         return Err(missing(given, at + 1, args.len()));
@@ -166,9 +176,9 @@ fn no_padding() -> Failed {
     Failed::value_error("Missing padding character")
 }
 
-fn too_wide(width: usize) -> Failed {
+fn too_wide(width: usize, room: usize) -> Failed {
     Failed::Refused(format!(
-        "a width of {width}, past a string of {STRING_LIMIT} bytes"
+        "a width of {width}, past the {room} bytes the request's memory_limit leaves a string"
     ))
 }
 

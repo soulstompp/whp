@@ -1,0 +1,21 @@
+float(0.8414709848078965)
+float(1)
+float(3)
+string(3) "101"
+int(5)
+float(8)
+float(0.7853981633974483)
+bool(false)
+TypeError: sin(): Argument #1 ($num) must be of type float, string given
+TypeError: sin(): Argument #1 ($num) must be of type float, null given
+TypeError: sin(): Argument #1 ($num) must be of type float, true given
+TypeError: sin(): Argument #1 ($num) must be of type float, array given
+float(0.9974949866040544)
+TypeError: dechex(): Argument #1 ($num) must be of type int, string given
+TypeError: dechex(): Argument #1 ($num) must be of type int, float given
+TypeError: dechex(): Argument #1 ($num) must be of type int, true given
+TypeError: bindec(): Argument #1 ($binary_string) must be of type string, int given
+TypeError: base_convert(): Argument #2 ($from_base) must be of type int, string given
+TypeError: mt_rand(): Argument #1 ($min) must be of type int, string given
+int(8)
+float(6.25)

@@ -417,8 +417,15 @@ fn live_names<'s>(list: &[Stmt<'s>], out: &mut HashSet<&'s [u8]>) {
         }
         for x in exprs.drain(..) {
             for y in live_tree(x) {
-                if let Expr::Var(n, _) = y {
-                    out.insert(n);
+                match y {
+                    Expr::Var(n, _) => {
+                        out.insert(n);
+                    }
+                    // A closure made names, where it is made, each variable it takes.
+                    Expr::Closure(c) => {
+                        out.extend(crate::compile::captured(c).into_iter().map(|(n, _)| n));
+                    }
+                    _ => {}
                 }
             }
         }

@@ -1,0 +1,6 @@
+string(1) "a"
+bool(false)
+
+Warning: strtok(): Both arguments must be provided when starting tokenization in @@WHP_CORPUS@@/strtok_run_out_then_on.php on line 4
+bool(false)
+end

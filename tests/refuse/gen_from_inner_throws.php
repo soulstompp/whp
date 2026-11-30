@@ -1,0 +1,1 @@
+<?php function inner() { yield 1; throw new Exception("inner boom"); } function outer() { try { yield from inner(); } catch (Exception $e) { echo "outer caught: ", $e->getMessage(), "\n"; yield 'recovered'; } } foreach (outer() as $v) { echo $v, "\n"; }

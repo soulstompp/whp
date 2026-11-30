@@ -1,0 +1,3 @@
+x.g: cfg='1' ini_get=false
+x.h: cfg=false ini_get=false
+x.i: cfg=false ini_get=false

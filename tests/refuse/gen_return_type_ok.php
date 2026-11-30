@@ -1,0 +1,1 @@
+<?php function g(): iterable { yield 1; } function h(): Traversable { yield 2; } function i(): Generator { yield 3; } function j(): Iterator { yield 4; } foreach ([g(), h(), i(), j()] as $x) foreach ($x as $v) echo $v; echo "\n";

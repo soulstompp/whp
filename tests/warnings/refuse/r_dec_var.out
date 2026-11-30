@@ -1,0 +1,6 @@
+a
+
+Warning: Undefined variable $u in @@WHP_CORPUS@@/r_dec_var.php on line 4
+
+Warning: Decrement on type null has no effect, this will change in the next major version of PHP in @@WHP_CORPUS@@/r_dec_var.php on line 4
+b
