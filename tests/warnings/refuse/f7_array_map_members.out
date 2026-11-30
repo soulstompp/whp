@@ -1,0 +1,7 @@
+a
+
+Fatal error: Uncaught TypeError: array_map(): Argument #1 ($callback) must be a valid callback or null, first array member is not a valid class name or object in @@WHP_CORPUS@@/f7_array_map_members.php:5
+Stack trace:
+#0 @@WHP_CORPUS@@/f7_array_map_members.php(5): array_map(Array, 0)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/f7_array_map_members.php on line 5

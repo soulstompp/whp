@@ -1,0 +1,283 @@
+-- f1
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 10
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 10
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 10
+array(1) {
+  [""]=>
+  NULL
+}
+-- f2
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 11
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 11
+-- f3
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 12
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 12
+
+Warning: Undefined array key "" in @@WHP_CORPUS@@/f6_write_order.php on line 12
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 12
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 12
+
+Warning: Undefined array key "" in @@WHP_CORPUS@@/f6_write_order.php on line 12
+array(1) {
+  [""]=>
+  array(1) {
+    [""]=>
+    int(1)
+  }
+}
+-- f4
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 13
+
+Warning: Undefined variable $v in @@WHP_CORPUS@@/f6_write_order.php on line 13
+-- f5
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 14
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 14
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 14
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 14
+
+Warning: Undefined variable $d in @@WHP_CORPUS@@/f6_write_order.php on line 14
+-- f6
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 15
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 15
+
+Warning: Undefined array key "" in @@WHP_CORPUS@@/f6_write_order.php on line 15
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 15
+-- f7
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 16
+
+Warning: Undefined array key "" in @@WHP_CORPUS@@/f6_write_order.php on line 16
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 16
+
+Warning: Undefined array key "" in @@WHP_CORPUS@@/f6_write_order.php on line 16
+-- f8
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 17
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 17
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 17
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 17
+
+Warning: Undefined variable $d in @@WHP_CORPUS@@/f6_write_order.php on line 17
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 17
+
+Warning: Undefined variable $e in @@WHP_CORPUS@@/f6_write_order.php on line 17
+-- f9
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 18
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 18
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 18
+array(1) {
+  [""]=>
+  array(1) {
+    [""]=>
+    int(2)
+  }
+}
+-- f10
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 19
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 19
+-- f11
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 20
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 20
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 20
+-- f12
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 21
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 21
+
+Warning: Undefined array key "" in @@WHP_CORPUS@@/f6_write_order.php on line 21
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 21
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 21
+
+Warning: Undefined array key "" in @@WHP_CORPUS@@/f6_write_order.php on line 21
+-- f13
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 22
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 22
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 22
+-- f14
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 23
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 23
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 23
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 23
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 23
+array(1) {
+  [""]=>
+  NULL
+}
+-- f15
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 24
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 24
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 24
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 24
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 24
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 24
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 24
+
+Warning: Undefined variable $d in @@WHP_CORPUS@@/f6_write_order.php on line 24
+-- f16
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 25
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 25
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 25
+-- f17
+
+Warning: Undefined variable $d in @@WHP_CORPUS@@/f6_write_order.php on line 26
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 26
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 26
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 26
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 26
+-- f18
+Cannot use a scalar value as an array
+-- f19
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 28
+
+Warning: String offset cast occurred in @@WHP_CORPUS@@/f6_write_order.php on line 28
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 28
+Cannot assign an empty string to a string offset
+-- f20
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 29
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 29
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 29
+Attempt to assign property "p" on null
+-- f21
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 30
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 30
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 30
+
+Warning: Undefined variable $d in @@WHP_CORPUS@@/f6_write_order.php on line 30
+set
+-- f22
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 31
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 31
+set
+-- f23
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 32
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 32
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 32
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 32
+-- f24
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 33
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 33
+
+Warning: Undefined array key "" in @@WHP_CORPUS@@/f6_write_order.php on line 33
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 33
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 33
+
+Warning: Undefined array key "" in @@WHP_CORPUS@@/f6_write_order.php on line 33
+-- f25
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 34
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 34
+
+Warning: Undefined array key "" in @@WHP_CORPUS@@/f6_write_order.php on line 34
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 34
+
+Warning: Trying to access array offset on null in @@WHP_CORPUS@@/f6_write_order.php on line 34
+
+Deprecated: strlen(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/f6_write_order.php on line 34
+-- f26
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 35
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 35
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 35
+-- f27
+
+Warning: Undefined variable $v in @@WHP_CORPUS@@/f6_write_order.php on line 36
+
+Warning: Undefined variable $p in @@WHP_CORPUS@@/f6_write_order.php on line 36
+-- f28
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/f6_write_order.php on line 37
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/f6_write_order.php on line 37
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/f6_write_order.php on line 37
+
+Warning: Undefined variable $p in @@WHP_CORPUS@@/f6_write_order.php on line 37
+array(1) {
+  [""]=>
+  object(stdClass)#1 (1) {
+    [""]=>
+    NULL
+  }
+}
+-- f29
+
+Warning: Undefined variable $p in @@WHP_CORPUS@@/f6_write_order.php on line 38
+
+Warning: Undefined variable $v in @@WHP_CORPUS@@/f6_write_order.php on line 38

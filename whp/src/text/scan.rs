@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `sscanf`'s parser: the values a format reads from a string, and how many conversions it made.
 
@@ -49,7 +49,10 @@ enum Kind {
     Float,
     Word,
     Chars,
-    Set { negated: bool, bytes: Box<[bool; 256]> },
+    Set {
+        negated: bool,
+        bytes: Box<[bool; 256]>,
+    },
 }
 
 /// The format read, checked as PHP checks it before it reads the string; `vars` is how many
@@ -92,9 +95,9 @@ fn parse(f: &[u8], vars: Option<usize>) -> Result<(Vec<Conversion>, usize), Fail
                     return Err(mixed());
                 }
                 by_number = true;
-                let n = f[i..i + digits]
-                    .iter()
-                    .fold(0usize, |n, &d| n.saturating_mul(10).saturating_add((d - b'0') as usize));
+                let n = f[i..i + digits].iter().fold(0usize, |n, &d| {
+                    n.saturating_mul(10).saturating_add((d - b'0') as usize)
+                });
                 if n == 0 || vars.is_some_and(|v| n > v) {
                     return Err(Failed::value_error("\"%n$\" argument index out of range"));
                 }
@@ -116,9 +119,9 @@ fn parse(f: &[u8], vars: Option<usize>) -> Result<(Vec<Conversion>, usize), Fail
             next += 1;
         }
         let digits = f[i..].iter().take_while(|c| c.is_ascii_digit()).count();
-        let width = f[i..i + digits]
-            .iter()
-            .fold(0usize, |n, &d| n.saturating_mul(10).saturating_add((d - b'0') as usize));
+        let width = f[i..i + digits].iter().fold(0usize, |n, &d| {
+            n.saturating_mul(10).saturating_add((d - b'0') as usize)
+        });
         i += digits;
         if matches!(f.get(i), Some(b'l' | b'L' | b'h')) {
             i += 1;
@@ -260,7 +263,11 @@ pub(crate) fn scan(s: &[u8], f: &[u8], vars: Option<usize>) -> Result<Scan, Fail
                 let value = match kind {
                     Kind::Count => unreachable!("counted above"),
                     Kind::Word => {
-                        let n = rest.iter().take_while(|&&c| !is_space(c)).count().min(limit);
+                        let n = rest
+                            .iter()
+                            .take_while(|&&c| !is_space(c))
+                            .count()
+                            .min(limit);
                         at += n;
                         Scanned::Str(rest[..n].to_vec())
                     }
@@ -364,7 +371,11 @@ fn integer(s: &[u8], limit: usize, kind: &Kind) -> Read {
     let digit = |c: u8| (c as char).to_digit(base);
     let run = s[i..].iter().take_while(|&&c| digit(c).is_some()).count();
     if run == 0 {
-        return if i >= s.len() { Read::Ended } else { Read::Mismatch };
+        return if i >= s.len() {
+            Read::Ended
+        } else {
+            Read::Mismatch
+        };
     }
     let end = i + run;
     let mut magnitude: u64 = 0;
@@ -418,7 +429,11 @@ fn float(s: &[u8], limit: usize) -> Read {
         i += 1 + frac;
     }
     if whole + frac == 0 {
-        return if i >= s.len() { Read::Ended } else { Read::Mismatch };
+        return if i >= s.len() {
+            Read::Ended
+        } else {
+            Read::Mismatch
+        };
     }
     if matches!(s.get(i), Some(b'e' | b'E')) {
         let mut j = i + 1;

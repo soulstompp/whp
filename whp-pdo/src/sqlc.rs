@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `Whp\Sqlc\prepare()`: sql-composer's templates beside PDO, under the feature `sqlc`.
 //!
@@ -31,7 +31,9 @@ use sql_composer::parser::parse_template;
 use sql_composer::source::{self, Flags};
 use sql_composer::{Binding, ComposedSql, Dialect, Element, Error, Template, TemplateSource};
 use whp::Refusal;
-use whp::plugin::{Answer, Args, Call, Data, Function, Host, Key, Param, ReturnType, Scalar, Stop, Throw};
+use whp::plugin::{
+    Answer, Args, Call, Data, Function, Host, Key, Param, ReturnType, Scalar, Stop, Throw,
+};
 
 /// The drivers whp-pdo is built with, each with the dialect its templates are composed for.
 const DRIVERS: &[(&str, Dialect)] = &[
@@ -167,7 +169,11 @@ fn templates(dir: &Path) -> Result<Vec<(String, PathBuf)>, Uncomposed> {
             let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
                 continue;
             };
-            let rel = if under.is_empty() { name } else { format!("{under}/{name}") };
+            let rel = if under.is_empty() {
+                name
+            } else {
+                format!("{under}/{name}")
+            };
             if path.is_dir() {
                 walk(&path, &rel, out)?;
             } else if path.extension().is_some_and(|x| x == "sqlc") {
@@ -197,17 +203,26 @@ fn compose(dir: &Path) -> Result<Kept, Uncomposed> {
 }
 
 /// What composing `parsed`, the template at `path`, for `dialect` makes of it.
-fn standing(dir: &Path, path: &Path, parsed: &Template, dialect: Dialect) -> Result<Standing, Uncomposed> {
+fn standing(
+    dir: &Path,
+    path: &Path,
+    parsed: &Template,
+    dialect: Dialect,
+) -> Result<Standing, Uncomposed> {
     if !parsed.dialects.is_empty() && !parsed.dialects.contains(&dialect) {
         return Ok(Standing::WrittenFor(parsed.dialects.clone()));
     }
-    let composer = source::composer(dir, &Flags::new(dialect)).map_err(|e| Uncomposed::new(path, e))?;
+    let composer =
+        source::composer(dir, &Flags::new(dialect)).map_err(|e| Uncomposed::new(path, e))?;
     let one = match composer.compose(parsed) {
         Ok(c) => c,
         Err(Error::MissingSlot { name, template }) => {
             let own = open_slots(parsed);
             if own.is_empty() {
-                return Err(Uncomposed::new(path, format!("leaves @{name} of {template} open")));
+                return Err(Uncomposed::new(
+                    path,
+                    format!("leaves @{name} of {template} open"),
+                ));
             }
             return Ok(Standing::Shape(own));
         }
@@ -223,7 +238,10 @@ fn standing(dir: &Path, path: &Path, parsed: &Template, dialect: Dialect) -> Res
     bindings(dir, parsed, &HashMap::new(), 0, &mut found);
     let mut lists = Vec::new();
     for name in &names {
-        let of: Vec<&Binding> = found.iter().filter(|b| &b.name == name && b.min_values.is_some()).collect();
+        let of: Vec<&Binding> = found
+            .iter()
+            .filter(|b| &b.name == name && b.min_values.is_some())
+            .collect();
         if of.is_empty() {
             continue;
         }
@@ -231,7 +249,9 @@ fn standing(dir: &Path, path: &Path, parsed: &Template, dialect: Dialect) -> Res
         let Some(most) = of.iter().filter_map(|b| b.max_values).min() else {
             return Err(Uncomposed::new(
                 path,
-                format!("binding '{name}' expects at least {fewest} value(s) and names no most, so not every count of it can be composed"),
+                format!(
+                    "binding '{name}' expects at least {fewest} value(s) and names no most, so not every count of it can be composed"
+                ),
             ));
         };
         lists.push(List {
@@ -242,7 +262,8 @@ fn standing(dir: &Path, path: &Path, parsed: &Template, dialect: Dialect) -> Res
     }
     let mut by_count = HashMap::new();
     for counts in every_count(&lists) {
-        let mut values: BTreeMap<String, Vec<()>> = names.iter().map(|n| (n.clone(), vec![()])).collect();
+        let mut values: BTreeMap<String, Vec<()>> =
+            names.iter().map(|n| (n.clone(), vec![()])).collect();
         for (list, &n) in lists.iter().zip(&counts) {
             values.insert(list.name.clone(), vec![(); n]);
         }
@@ -251,7 +272,11 @@ fn standing(dir: &Path, path: &Path, parsed: &Template, dialect: Dialect) -> Res
             .map_err(|e| Uncomposed::new(path, e))?;
         by_count.insert(counts, composed);
     }
-    Ok(Standing::Composed(Statements { names, lists, by_count }))
+    Ok(Standing::Composed(Statements {
+        names,
+        lists,
+        by_count,
+    }))
 }
 
 /// Every count of values of `lists` together: one for each list, each from its fewest to its most.
@@ -288,13 +313,23 @@ fn open_slots(template: &Template) -> Vec<String> {
 
 /// Every `:bind` `template` composes, through what it composes, its slots filled by `slots`,
 /// added to `out`: what each says of the values it takes.
-fn bindings(dir: &Path, template: &Template, slots: &HashMap<String, PathBuf>, depth: usize, out: &mut Vec<Binding>) {
+fn bindings(
+    dir: &Path,
+    template: &Template,
+    slots: &HashMap<String, PathBuf>,
+    depth: usize,
+    out: &mut Vec<Binding>,
+) {
     // A template that composed holds no cycle; the depth only bounds the walk.
     if depth > 64 {
         return;
     }
     let child = |path: &Path, slots: HashMap<String, PathBuf>, out: &mut Vec<Binding>| {
-        let found = if path.exists() { path.to_path_buf() } else { dir.join(path) };
+        let found = if path.exists() {
+            path.to_path_buf()
+        } else {
+            dir.join(path)
+        };
         if let Ok(text) = std::fs::read_to_string(&found)
             && let Ok(t) = parse_template(&text, TemplateSource::File(found))
         {
@@ -310,10 +345,15 @@ fn bindings(dir: &Path, template: &Template, slots: &HashMap<String, PathBuf>, d
                         Some(p) => p.clone(),
                         None => continue,
                     },
-                    sql_composer::ComposeTarget::Path(p) | sql_composer::ComposeTarget::Definition(p) => p.clone(),
+                    sql_composer::ComposeTarget::Path(p)
+                    | sql_composer::ComposeTarget::Definition(p) => p.clone(),
                     _ => continue,
                 };
-                let filled = c.slots.iter().map(|s| (s.name.clone(), s.path.clone())).collect();
+                let filled = c
+                    .slots
+                    .iter()
+                    .map(|s| (s.name.clone(), s.path.clone()))
+                    .collect();
                 child(&path, filled, out);
             }
             Element::Command(c) => {
@@ -343,23 +383,38 @@ enum Value<'a> {
 
 /// `Whp\Sqlc\prepare(PDO $pdo, string $template, array $values = []): PDOStatement`.
 fn prepare(args: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
-    let kept = KEPT
-        .get()
-        .ok_or_else(|| Stop::from(Refusal::at("Whp\\Sqlc\\prepare() on a host given no templates", 0)))?;
-    let pdo = args.object(0).ok_or_else(|| Stop::from(Refusal::at("Whp\\Sqlc\\prepare() given no PDO", 0)))?;
+    let kept = KEPT.get().ok_or_else(|| {
+        Stop::from(Refusal::at(
+            "Whp\\Sqlc\\prepare() on a host given no templates",
+            0,
+        ))
+    })?;
+    let pdo = args
+        .object(0)
+        .ok_or_else(|| Stop::from(Refusal::at("Whp\\Sqlc\\prepare() given no PDO", 0)))?;
     let core = crate::pdo::core_of(pdo).ok_or_else(|| {
-        Stop::from(Refusal::at("Whp\\Sqlc\\prepare() given a PDO whose connection whp-pdo does not hold", 0))
+        Stop::from(Refusal::at(
+            "Whp\\Sqlc\\prepare() given a PDO whose connection whp-pdo does not hold",
+            0,
+        ))
     })??;
     let driver = crate::pdo::driver_name(&core);
     let template = String::from_utf8_lossy(args.bytes(1)).into_owned();
     let not_composed = |why: String| {
-        value_error(2, "template", format!("must name a template composed at the start, and {template} {why}"))
+        value_error(
+            2,
+            "template",
+            format!("must name a template composed at the start, and {template} {why}"),
+        )
     };
     let statements = match kept.templates.get(&(driver, template.clone())) {
         Some(Standing::Composed(s)) => s,
         Some(Standing::Shape(slots)) => {
             let open: Vec<String> = slots.iter().map(|s| format!("@{s}")).collect();
-            return Err(not_composed(format!("is a shape, {} open", open.join(", "))));
+            return Err(not_composed(format!(
+                "is a shape, {} open",
+                open.join(", ")
+            )));
         }
         Some(Standing::WrittenFor(dialects)) => {
             let names: Vec<&str> = dialects.iter().map(Dialect::name).collect();
@@ -377,34 +432,60 @@ fn prepare(args: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
         };
         let name = String::from_utf8_lossy(name);
         let Some(name) = statements.names.iter().find(|n| **n == *name) else {
-            return Err(value_error(3, "values", format!("gives a value for {name}, which {template} does not bind")));
+            return Err(value_error(
+                3,
+                "values",
+                format!("gives a value for {name}, which {template} does not bind"),
+            ));
         };
         let list = statements.lists.iter().find(|l| &l.name == name);
         let value = match (value, list) {
             (Data::Map(entries), Some(list)) => {
-                let in_order = entries.iter().enumerate().all(|(i, (k, _))| *k == Key::Int(i as i64));
+                let in_order = entries
+                    .iter()
+                    .enumerate()
+                    .all(|(i, (k, _))| *k == Key::Int(i as i64));
                 if !in_order {
-                    return Err(value_error(3, "values", format!("gives {name} an array that is not a list")));
+                    return Err(value_error(
+                        3,
+                        "values",
+                        format!("gives {name} an array that is not a list"),
+                    ));
                 }
                 let n = entries.len();
                 if n < list.fewest || n > list.most {
                     return Err(value_error(
                         3,
                         "values",
-                        format!("gives {n} value(s) for {name}, and {template} takes {} to {}", list.fewest, list.most),
+                        format!(
+                            "gives {n} value(s) for {name}, and {template} takes {} to {}",
+                            list.fewest, list.most
+                        ),
                     ));
                 }
                 Value::List(entries.iter().map(|(_, v)| v).collect())
             }
             (Data::Map(_), None) => {
-                return Err(value_error(3, "values", format!("gives an array for {name}, which {template} binds to one value")));
+                return Err(value_error(
+                    3,
+                    "values",
+                    format!("gives an array for {name}, which {template} binds to one value"),
+                ));
             }
             (one, _) => Value::One(one),
         };
         given.insert(name, value);
     }
-    if let Some(missing) = statements.names.iter().find(|n| !given.contains_key(n.as_str())) {
-        return Err(value_error(3, "values", format!("gives no value for {missing}, which {template} binds")));
+    if let Some(missing) = statements
+        .names
+        .iter()
+        .find(|n| !given.contains_key(n.as_str()))
+    {
+        return Err(value_error(
+            3,
+            "values",
+            format!("gives no value for {missing}, which {template} binds"),
+        ));
     }
     let counts: Vec<usize> = statements
         .lists
@@ -415,7 +496,10 @@ fn prepare(args: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
         })
         .collect();
     let composed = statements.by_count.get(&counts).ok_or_else(|| {
-        Stop::from(Refusal::at("Whp\\Sqlc\\prepare() given a count of values no statement was composed for", 0))
+        Stop::from(Refusal::at(
+            "Whp\\Sqlc\\prepare() given a count of values no statement was composed for",
+            0,
+        ))
     })?;
     let mut used: HashMap<&str, usize> = HashMap::new();
     let mut values = Vec::with_capacity(composed.bind_params.len());
@@ -426,9 +510,9 @@ fn prepare(args: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
             Value::List(vs) => vs[*n % vs.len()],
         };
         *n += 1;
-        let copy = value
-            .copied()
-            .ok_or_else(|| Stop::from(Refusal::at("an object bound to a statement's parameter", 0)))?;
+        let copy = value.copied().ok_or_else(|| {
+            Stop::from(Refusal::at("an object bound to a statement's parameter", 0))
+        })?;
         values.push(copy);
     }
     crate::pdo::prepare_placed(core, composed.sql.clone(), values)

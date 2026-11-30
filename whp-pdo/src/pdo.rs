@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! PDO's own layer, written once over the driver interface: the classes `PDO`, `PDOStatement`,
 //! `PDOException` and `PDORow`, opening a connection, statements and their waits, the fetch
@@ -182,11 +182,19 @@ impl ErrorInfo {
                 state,
                 code: None,
                 message: Some(m),
-            } => (Data::bytes(state.clone()), Data::Null, Data::bytes(m.clone())),
+            } => (
+                Data::bytes(state.clone()),
+                Data::Null,
+                Data::bytes(m.clone()),
+            ),
             ErrorInfo::Is {
                 state, code: None, ..
             } => match last {
-                Some((c, m)) => (Data::bytes(state.clone()), Data::Int(*c), Data::bytes(m.clone())),
+                Some((c, m)) => (
+                    Data::bytes(state.clone()),
+                    Data::Int(*c),
+                    Data::bytes(m.clone()),
+                ),
                 None => (Data::bytes(state.clone()), Data::Null, Data::Null),
             },
             ErrorInfo::Never => match last {
@@ -201,7 +209,9 @@ impl ErrorInfo {
             } => (
                 Data::bytes(state.clone()),
                 code.map_or(Data::Null, Data::Int),
-                message.clone().map_or(Data::Null, |m| Data::Bytes(m.into_bytes())),
+                message
+                    .clone()
+                    .map_or(Data::Null, |m| Data::Bytes(m.into_bytes())),
             ),
         };
         Data::List(vec![state, code, message])
@@ -265,7 +275,10 @@ impl Clone for StmtClass {
         StmtClass {
             name: self.name.clone(),
             is_abstract: self.is_abstract,
-            args: self.args.as_ref().map(|a| a.iter().filter_map(Data::copied).collect()),
+            args: self
+                .args
+                .as_ref()
+                .map(|a| a.iter().filter_map(Data::copied).collect()),
         }
     }
 }
@@ -301,7 +314,9 @@ const BUSY: &str = "a PDO connection used by two waits at once";
 
 impl Handle {
     fn core(&self) -> Result<Arc<Mutex<Core>>, Stop> {
-        self.core.clone().ok_or_else(|| Refusal::at(NOT_OPENED, 0).into())
+        self.core
+            .clone()
+            .ok_or_else(|| Refusal::at(NOT_OPENED, 0).into())
     }
 
     /// The statement a failed `PDO::query()` left, let go as the next statement starts.
@@ -320,7 +335,10 @@ impl Handle {
 
 /// The connection taken out of its state for a wait.
 fn take(core: &Mutex<Core>) -> Result<Box<dyn Connection>, Stop> {
-    lock(core).conn.take().ok_or_else(|| Refusal::at(BUSY, 0).into())
+    lock(core)
+        .conn
+        .take()
+        .ok_or_else(|| Refusal::at(BUSY, 0).into())
 }
 
 /// The connection given back after a wait.
@@ -336,7 +354,9 @@ fn class_text(state: &str) -> &'static str {
         "HY093" => "Invalid parameter number",
         "HY000" => "General error",
         #[cfg(feature = "pgsql")]
-        _ if crate::pgsql::class_text(state).is_some() => crate::pgsql::class_text(state).unwrap_or_default(),
+        _ if crate::pgsql::class_text(state).is_some() => {
+            crate::pgsql::class_text(state).unwrap_or_default()
+        }
         _ => "General error",
     }
 }
@@ -349,11 +369,19 @@ fn sql_exception(f: &Failure) -> Throw {
     let (message, info) = match f.code {
         Some(c) => (
             format!("SQLSTATE[{}]: {text}: {c} {}", f.state, f.message),
-            vec![Data::bytes(f.state.clone()), Data::Int(c), Data::bytes(f.message.clone())],
+            vec![
+                Data::bytes(f.state.clone()),
+                Data::Int(c),
+                Data::bytes(f.message.clone()),
+            ],
         ),
         None if f.with_text => (
             format!("SQLSTATE[{}]: {text}: {}", f.state, f.message),
-            vec![Data::bytes(f.state.clone()), Data::Null, Data::bytes(f.message.clone())],
+            vec![
+                Data::bytes(f.state.clone()),
+                Data::Null,
+                Data::bytes(f.message.clone()),
+            ],
         ),
         None => (
             format!("SQLSTATE[{}]: {text}: {}", f.state, f.message),
@@ -439,22 +467,26 @@ fn failed_pdo(core: &Mutex<Core>, on: On<'_>, state: &str, message: &str) -> Res
 
 /// Whether the error mode is the warning mode, which whp refuses by name until it prints PHP's
 /// warnings.
-const WARNING_MODE: &str =
-    "PDO::ERRMODE_WARNING, whose errors PHP prints as warnings, which whp does not print until its warnings";
+const WARNING_MODE: &str = "PDO::ERRMODE_WARNING, whose errors PHP prints as warnings, which whp does not print until its warnings";
 
 /// The driver a DSN names, and the rest of it: a PDOException where the DSN names none, or one
 /// the host does not have.
-pub(crate) fn driver_of(dsn: &[u8], method: &str) -> Result<(&'static dyn Driver, &'static str, String), Stop> {
+pub(crate) fn driver_of(
+    dsn: &[u8],
+    method: &str,
+) -> Result<(&'static dyn Driver, &'static str, String), Stop> {
     let Some(at) = dsn.iter().position(|&c| c == b':') else {
         return Err(plain_exception(format!(
             "{method}(): Argument #1 ($dsn) must be a valid data source name"
         )));
     };
     let (name, rest) = (&dsn[..at], &dsn[at + 1..]);
-    #[cfg_attr(not(any(feature = "sqlite", feature = "pgsql")), allow(unused_variables))]
-    let rest = String::from_utf8(rest.to_vec()).map_err(|_| {
-        Stop::from(Refusal::at("a DSN that is not UTF-8", 0))
-    })?;
+    #[cfg_attr(
+        not(any(feature = "sqlite", feature = "pgsql")),
+        allow(unused_variables)
+    )]
+    let rest = String::from_utf8(rest.to_vec())
+        .map_err(|_| Stop::from(Refusal::at("a DSN that is not UTF-8", 0)))?;
     match name {
         #[cfg(feature = "sqlite")]
         b"sqlite" => Ok((&crate::sqlite::Sqlite, "sqlite", rest)),
@@ -498,7 +530,11 @@ fn options(
                 Data::Bool(b) => i64::from(*b),
                 Data::Bytes(_) => 0,
                 _ => {
-                    return Err(Refusal::at("Pdo\\Sqlite::ATTR_OPEN_FLAGS given something neither an int nor a string", 0).into());
+                    return Err(Refusal::at(
+                        "Pdo\\Sqlite::ATTR_OPEN_FLAGS given something neither an int nor a string",
+                        0,
+                    )
+                    .into());
                 }
             });
             continue;
@@ -506,7 +542,11 @@ fn options(
         let at = format!("{method}(): Argument #4 ($options)");
         if driver == "pgsql" {
             if *k == ATTR_PERSISTENT && !matches!(v, Data::Bool(false)) {
-                return Err(Refusal::at("PDO::ATTR_PERSISTENT, a connection kept past its request", 0).into());
+                return Err(Refusal::at(
+                    "PDO::ATTR_PERSISTENT, a connection kept past its request",
+                    0,
+                )
+                .into());
             }
             set_pgsql_attr(&mut attrs, &mut set, *k, v, &at, call)?;
         } else {
@@ -572,7 +612,11 @@ fn stmt_class(v: &Data, at: &str, call: &mut Call<'_>) -> Result<Option<StmtClas
     let type_error = |m: &str| -> Stop { Throw::new("TypeError", prefixed(at, m)).into() };
     let entries: Vec<(Key, &Data)> = match v {
         Data::Map(m) => m.iter().map(|(k, d)| (k.clone(), d)).collect(),
-        Data::List(l) => l.iter().enumerate().map(|(i, d)| (Key::Int(i as i64), d)).collect(),
+        Data::List(l) => l
+            .iter()
+            .enumerate()
+            .map(|(i, d)| (Key::Int(i as i64), d))
+            .collect(),
         other => {
             let m = format!(
                 "PDO::ATTR_STATEMENT_CLASS value must be of type array, {} given",
@@ -581,7 +625,12 @@ fn stmt_class(v: &Data, at: &str, call: &mut Call<'_>) -> Result<Option<StmtClas
             return Err(type_error(&m));
         }
     };
-    let find = |n: i64| entries.iter().find(|(k, _)| *k == Key::Int(n)).map(|(_, d)| *d);
+    let find = |n: i64| {
+        entries
+            .iter()
+            .find(|(k, _)| *k == Key::Int(n))
+            .map(|(_, d)| *d)
+    };
     let Some(first) = find(0) else {
         let m = "PDO::ATTR_STATEMENT_CLASS value must be an array with the format array(classname, constructor_args)";
         return Err(Throw::new("ValueError", prefixed(at, m)).into());
@@ -594,10 +643,14 @@ fn stmt_class(v: &Data, at: &str, call: &mut Call<'_>) -> Result<Option<StmtClas
         return Err(type_error(invalid));
     };
     if !found.is("PDOStatement") {
-        return Err(type_error("PDO::ATTR_STATEMENT_CLASS class must be derived from PDOStatement"));
+        return Err(type_error(
+            "PDO::ATTR_STATEMENT_CLASS class must be derived from PDOStatement",
+        ));
     }
     if found.public_constructor {
-        return Err(type_error("User-supplied statement class cannot have a public constructor"));
+        return Err(type_error(
+            "User-supplied statement class cannot have a public constructor",
+        ));
     }
     let args = match find(1) {
         None => None,
@@ -678,14 +731,18 @@ fn prep_options(given: &Data, pgsql: bool, call: &mut Call<'_>) -> Result<Option
                     Data::Bool(b) => i64::from(*b),
                     Data::Null => 0,
                     Data::Bytes(b) => integral(b).unwrap_or(0),
-                    _ => return Err(Refusal::at("PDO::ATTR_CURSOR given something neither an int nor a string", 0).into()),
+                    _ => {
+                        return Err(Refusal::at(
+                            "PDO::ATTR_CURSOR given something neither an int nor a string",
+                            0,
+                        )
+                        .into());
+                    }
                 };
                 if cursor != CURSOR_FWDONLY && pgsql {
-                    return Err(Refusal::at(
-                        "a scrollable PDO::ATTR_CURSOR on PostgreSQL",
-                        0,
-                    )
-                    .into());
+                    return Err(
+                        Refusal::at("a scrollable PDO::ATTR_CURSOR on PostgreSQL", 0).into(),
+                    );
                 }
                 if cursor != CURSOR_FWDONLY {
                     return Ok(None);
@@ -729,15 +786,27 @@ fn set_attr(
         ATTR_ERRMODE => match attr_int(v)? {
             m @ (ERRMODE_SILENT | ERRMODE_EXCEPTION) => attrs.errmode = m,
             ERRMODE_WARNING => return Err(Refusal::at(WARNING_MODE, 0).into()),
-            _ => return Err(value_error("Error mode must be one of the PDO::ERRMODE_* constants")),
+            _ => {
+                return Err(value_error(
+                    "Error mode must be one of the PDO::ERRMODE_* constants",
+                ));
+            }
         },
         ATTR_CASE => match attr_int(v)? {
             c @ 0..=2 => attrs.case = c,
-            _ => return Err(value_error("Case folding mode must be one of the PDO::CASE_* constants")),
+            _ => {
+                return Err(value_error(
+                    "Case folding mode must be one of the PDO::CASE_* constants",
+                ));
+            }
         },
         ATTR_ORACLE_NULLS => match attr_int(v)? {
             n @ 0..=2 => attrs.nulls = n,
-            _ => return Err(value_error("PDO::ATTR_ORACLE_NULLS must be one of the PDO::NULL_* constants")),
+            _ => {
+                return Err(value_error(
+                    "PDO::ATTR_ORACLE_NULLS must be one of the PDO::NULL_* constants",
+                ));
+            }
         },
         ATTR_STRINGIFY_FETCHES => match v {
             Data::Bool(b) => attrs.stringify = *b,
@@ -757,7 +826,9 @@ fn set_attr(
                 other => attr_int(other)?,
             };
             if mode == FETCH_DEFAULT {
-                return Err(value_error("Fetch mode must be a bitmask of PDO::FETCH_* constants"));
+                return Err(value_error(
+                    "Fetch mode must be a bitmask of PDO::FETCH_* constants",
+                ));
             }
             attrs.fetch = fetch::kept_default(mode);
         }
@@ -769,7 +840,11 @@ fn set_attr(
         ATTR_TIMEOUT => set.timeout = Some(attr_int(v)?),
         ATTR_STATEMENT_CLASS => set.class = Some(stmt_class(v, at, call)?),
         ATTR_PERSISTENT => {
-            return Err(Refusal::at("PDO::ATTR_PERSISTENT, a connection kept past its request", 0).into());
+            return Err(Refusal::at(
+                "PDO::ATTR_PERSISTENT, a connection kept past its request",
+                0,
+            )
+            .into());
         }
         _ => return Ok(false),
     }
@@ -790,7 +865,11 @@ fn set_pgsql_attr(
     call: &mut Call<'_>,
 ) -> Result<bool, Stop> {
     match attr {
-        ATTR_ERRMODE | ATTR_CASE | ATTR_ORACLE_NULLS | ATTR_STRINGIFY_FETCHES | ATTR_DEFAULT_FETCH_MODE
+        ATTR_ERRMODE
+        | ATTR_CASE
+        | ATTR_ORACLE_NULLS
+        | ATTR_STRINGIFY_FETCHES
+        | ATTR_DEFAULT_FETCH_MODE
         | ATTR_STATEMENT_CLASS => set_attr(attrs, set, attr, v, at, call),
         ATTR_PREFETCH => Ok(true),
         ATTR_EMULATE_PREPARES => match v {
@@ -803,7 +882,11 @@ fn set_pgsql_attr(
                 "Attribute value must be of type bool for selected attribute, string given",
             )
             .into()),
-            _ => Err(Refusal::at("PDO::ATTR_EMULATE_PREPARES set to something neither a bool nor a string", 0).into()),
+            _ => Err(Refusal::at(
+                "PDO::ATTR_EMULATE_PREPARES set to something neither a bool nor a string",
+                0,
+            )
+            .into()),
         },
         ATTR_DISABLE_PREPARES => match v {
             Data::Bool(b) => {
@@ -814,7 +897,11 @@ fn set_pgsql_attr(
                 attrs.unprepared = *i != 0;
                 Ok(true)
             }
-            _ => Err(Refusal::at("Pdo\\Pgsql::ATTR_DISABLE_PREPARES set to something neither a bool nor an int", 0).into()),
+            _ => Err(Refusal::at(
+                "Pdo\\Pgsql::ATTR_DISABLE_PREPARES set to something neither a bool nor an int",
+                0,
+            )
+            .into()),
         },
         _ => Ok(false),
     }
@@ -867,7 +954,11 @@ pub(crate) fn opening(
             Err(Fault::Engine(f)) => {
                 let code = f.code.unwrap_or(0);
                 let m = format!("SQLSTATE[{}] [{code}] {}", f.state, f.message);
-                let info = vec![Data::bytes(f.state.clone()), Data::Int(code), Data::bytes(f.message.clone())];
+                let info = vec![
+                    Data::bytes(f.state.clone()),
+                    Data::Int(code),
+                    Data::bytes(f.message.clone()),
+                ];
                 Err(Throw::new("PDOException", m)
                     .code(code)
                     .with("errorInfo", Data::List(info))
@@ -1005,7 +1096,9 @@ const UNPREPARED: &str = "a PDOStatement method called on a statement no PDO pre
 
 impl Statement {
     fn st(&self) -> Result<Arc<Mutex<StmtCore>>, Stop> {
-        self.st.clone().ok_or_else(|| Refusal::at(UNPREPARED, 0).into())
+        self.st
+            .clone()
+            .ok_or_else(|| Refusal::at(UNPREPARED, 0).into())
     }
 }
 
@@ -1020,7 +1113,11 @@ fn prepared(
     fetch: i64,
 ) -> StmtCore {
     StmtCore {
-        places: if pgsql(&db) { params.count } else { prep.params },
+        places: if pgsql(&db) {
+            params.count
+        } else {
+            prep.params
+        },
         db: Some(db),
         query: query.to_vec(),
         sql,
@@ -1061,7 +1158,11 @@ impl StmtCore {
         if let Some(c) = ran.columns {
             self.columns = c;
         }
-        self.row_count = if self.columns.is_empty() || counted { ran.changes } else { 0 };
+        self.row_count = if self.columns.is_empty() || counted {
+            ran.changes
+        } else {
+            0
+        };
         self.done = ran.rows.is_empty() && ran.failed.is_none();
         self.rows = ran.rows;
         self.pending = ran.failed;
@@ -1082,7 +1183,12 @@ fn stmt_object(query: &[u8], st: StmtCore, class: Option<&StmtClass>) -> Object 
 }
 
 /// The object of a new statement of `st`, as [`stmt_object`] makes it, with `params` bound.
-fn bound_object(query: &[u8], st: StmtCore, class: Option<&StmtClass>, params: Vec<Bound>) -> Object {
+fn bound_object(
+    query: &[u8],
+    st: StmtCore,
+    class: Option<&StmtClass>,
+    params: Vec<Bound>,
+) -> Object {
     let object = Object::new(Statement {
         st: Some(Arc::new(Mutex::new(st))),
         params,
@@ -1102,12 +1208,19 @@ fn statement(query: &[u8], st: StmtCore, class: Option<&StmtClass>) -> Data {
 }
 
 /// The `PDOStatement` of `st`, as [`statement`] makes it, with `params` bound.
-fn bound_statement(query: &[u8], st: StmtCore, class: Option<&StmtClass>, params: Vec<Bound>) -> Data {
+fn bound_statement(
+    query: &[u8],
+    st: StmtCore,
+    class: Option<&StmtClass>,
+    params: Vec<Bound>,
+) -> Data {
     let object = bound_object(query, st, class, params);
     Data::Object(match class {
-        Some(c) => object.constructed(c.args.as_ref().map_or_else(Vec::new, |a| {
-            a.iter().filter_map(Data::copied).collect()
-        })),
+        Some(c) => object.constructed(
+            c.args
+                .as_ref()
+                .map_or_else(Vec::new, |a| a.iter().filter_map(Data::copied).collect()),
+        ),
         None => object,
     })
 }
@@ -1121,9 +1234,11 @@ fn makes_class(class: Option<&StmtClass>) -> Result<(), Stop> {
             "User-supplied statement does not accept constructor arguments",
         )
         .into()),
-        Some(c) if c.is_abstract => {
-            Err(Throw::new("Error", format!("Cannot instantiate abstract class {}", c.name)).into())
-        }
+        Some(c) if c.is_abstract => Err(Throw::new(
+            "Error",
+            format!("Cannot instantiate abstract class {}", c.name),
+        )
+        .into()),
         _ => Ok(()),
     }
 }
@@ -1162,12 +1277,17 @@ fn colon(b: &[u8]) -> Result<String, Stop> {
 fn param_key(d: &Data, method: &str, param: &str) -> Result<bind::Key, Stop> {
     match d {
         Data::Int(i) if *i < 1 => {
-            let m = format!("{method}(): Argument #1 (${param}) must be greater than or equal to 1");
+            let m =
+                format!("{method}(): Argument #1 (${param}) must be greater than or equal to 1");
             Err(Throw::new("ValueError", m).into())
         }
         Data::Int(i) => Ok(bind::Key::Position(i - 1)),
         Data::Bytes(b) => Ok(bind::Key::Name(colon(b)?)),
-        _ => Err(Refusal::at("a parameter bound by something neither an int nor a string", 0).into()),
+        _ => Err(Refusal::at(
+            "a parameter bound by something neither an int nor a string",
+            0,
+        )
+        .into()),
     }
 }
 
@@ -1183,7 +1303,9 @@ fn paramno(key: &bind::Key) -> i64 {
 /// driver read the statement's names as PDO prepared it, PostgreSQL's.
 fn paramno_on(st: &Mutex<StmtCore>, db: &Mutex<Core>, key: &bind::Key) -> i64 {
     match key {
-        bind::Key::Name(name) if pgsql(db) => lock(st).params.place(name).map_or(-1, |p| p as i64 - 1),
+        bind::Key::Name(name) if pgsql(db) => {
+            lock(st).params.place(name).map_or(-1, |p| p as i64 - 1)
+        }
         _ => paramno(key),
     }
 }
@@ -1314,12 +1436,23 @@ impl Handle {
             let ran = match counted {
                 true => {
                     let n = read.params.count;
-                    conn.run_bound(read.numbered.clone(), vec![None; n], n, prep.name.clone()).await
+                    conn.run_bound(read.numbered.clone(), vec![None; n], n, prep.name.clone())
+                        .await
                 }
-                false => conn.run(read.numbered.clone(), vec![Bind::Null; prep.params]).await,
+                false => {
+                    conn.run(read.numbered.clone(), vec![Bind::Null; prep.params])
+                        .await
+                }
             };
             put(&core, conn);
-            let mut st = prepared(core.clone(), &query, read.numbered, read.params, prep, fetch);
+            let mut st = prepared(
+                core.clone(),
+                &query,
+                read.numbered,
+                read.params,
+                prep,
+                fetch,
+            );
             if let Some(m) = mode {
                 st.mode = StmtMode::Set(m);
             }
@@ -1463,7 +1596,12 @@ impl Handle {
         let at = "PDO::setAttribute(): Argument #2 ($value)";
         let took = match pgsql(&core) {
             true => set_pgsql_attr(&mut attrs, &mut set, attr, args.get(1), at, call)?,
-            false if matches!(attr, ATTR_AUTOCOMMIT | ATTR_PREFETCH | ATTR_EMULATE_PREPARES) => {
+            false
+                if matches!(
+                    attr,
+                    ATTR_AUTOCOMMIT | ATTR_PREFETCH | ATTR_EMULATE_PREPARES
+                ) =>
+            {
                 return Ok(Data::Bool(false).into());
             }
             false => set_attr(&mut attrs, &mut set, attr, args.get(1), at, call)?,
@@ -1509,7 +1647,9 @@ impl Handle {
         }
         let s = args.bytes(0);
         if s.contains(&0) {
-            return Err(plain_exception("SQLite PDO::quote does not support null bytes"));
+            return Err(plain_exception(
+                "SQLite PDO::quote does not support null bytes",
+            ));
         }
         let mut out = Vec::with_capacity(s.len() + 2);
         out.push(b'\'');
@@ -1598,7 +1738,11 @@ fn pgsql_attribute(core: &Shared<Core>, attr: i64) -> Result<Answer, Stop> {
 fn prepares(core: &Mutex<Core>) -> Result<(), Stop> {
     let a = lock(core).attrs;
     if a.emulate {
-        return Err(Refusal::at("a statement under PDO::ATTR_EMULATE_PREPARES, which PDO quotes into its text", 0).into());
+        return Err(Refusal::at(
+            "a statement under PDO::ATTR_EMULATE_PREPARES, which PDO quotes into its text",
+            0,
+        )
+        .into());
     }
     if a.unprepared {
         return Err(Refusal::at("a statement under Pdo\\Pgsql::ATTR_DISABLE_PREPARES", 0).into());
@@ -1610,7 +1754,9 @@ fn prepares(core: &Mutex<Core>) -> Result<(), Stop> {
 /// holds one: none where it is another class's object, a refusal where it was never opened.
 #[cfg(feature = "sqlc")]
 pub(crate) fn core_of(pdo: &whp::plugin::Given) -> Option<Result<Shared<Core>, Stop>> {
-    let handle = pdo.state::<Handle>().or_else(|| pdo.state::<crate::SqliteHandle>().map(|s| &s.0));
+    let handle = pdo
+        .state::<Handle>()
+        .or_else(|| pdo.state::<crate::SqliteHandle>().map(|s| &s.0));
     #[cfg(feature = "pgsql")]
     let handle = handle.or_else(|| pdo.state::<crate::PgsqlHandle>().map(|s| &s.0));
     handle.map(Handle::core)
@@ -1627,7 +1773,11 @@ pub(crate) fn driver_name(core: &Mutex<Core>) -> &'static str {
 /// bound in order to `values`, each by value, under `PDO::PARAM_NULL`, `PARAM_BOOL` or `PARAM_INT`
 /// for a null, a bool or an int and `PARAM_STR` for the rest.
 #[cfg(feature = "sqlc")]
-pub(crate) fn prepare_placed(core: Shared<Core>, sql: String, values: Vec<Data>) -> Result<Answer, Stop> {
+pub(crate) fn prepare_placed(
+    core: Shared<Core>,
+    sql: String,
+    values: Vec<Data>,
+) -> Result<Answer, Stop> {
     prepares(&core)?;
     let (fetch, class) = {
         let mut c = lock(&core);
@@ -1659,7 +1809,10 @@ pub(crate) fn prepare_placed(core: Shared<Core>, sql: String, values: Vec<Data>)
         match r {
             Ok(prep) => {
                 let query = sql.clone().into_bytes();
-                let names = Params { names: Vec::new(), count };
+                let names = Params {
+                    names: Vec::new(),
+                    count,
+                };
                 let st = prepared(core, &query, sql, names, prep, fetch);
                 Ok(bound_statement(&query, st, class.as_ref(), params))
             }
@@ -1714,9 +1867,14 @@ const PDO_METHODS: &[Method<Handle>] = &[
     Method::new("errorInfo", &[], Handle::error_info).returns(ReturnType::tentative("array")),
     Method::new("exec", &[Param::string("statement")], Handle::exec)
         .returns(ReturnType::tentative("int|false")),
-    Method::new("getAttribute", &[Param::int("attribute")], Handle::get_attribute)
-        .returns(ReturnType::tentative("mixed")),
-    Method::new("inTransaction", &[], Handle::in_transaction).returns(ReturnType::tentative("bool")),
+    Method::new(
+        "getAttribute",
+        &[Param::int("attribute")],
+        Handle::get_attribute,
+    )
+    .returns(ReturnType::tentative("mixed")),
+    Method::new("inTransaction", &[], Handle::in_transaction)
+        .returns(ReturnType::tentative("bool")),
     Method::new(
         "lastInsertId",
         &[Param::string("name").nullable().or(Scalar::Null)],
@@ -1725,7 +1883,10 @@ const PDO_METHODS: &[Method<Handle>] = &[
     .returns(ReturnType::tentative("string|false")),
     Method::new(
         "prepare",
-        &[Param::string("query"), Param::array("options").or(Scalar::EmptyArray)],
+        &[
+            Param::string("query"),
+            Param::array("options").or(Scalar::EmptyArray),
+        ],
         Handle::prepare,
     )
     .returns(ReturnType::tentative("PDOStatement|false")),
@@ -1792,7 +1953,10 @@ impl Class for Handle {
 impl Statement {
     fn st_db(&self) -> Result<(Shared<StmtCore>, Shared<Core>), Stop> {
         let st = self.st()?;
-        let db = lock(&st).db.clone().ok_or_else(|| Stop::from(Refusal::at(UNPREPARED, 0)))?;
+        let db = lock(&st)
+            .db
+            .clone()
+            .ok_or_else(|| Stop::from(Refusal::at(UNPREPARED, 0)))?;
         Ok((st, db))
     }
 
@@ -1832,7 +1996,13 @@ impl Statement {
         }
         let (sql, places, names, explain, name) = {
             let s = lock(&st);
-            (s.sql.clone(), s.places, s.params.clone(), s.explain, s.name.clone())
+            (
+                s.sql.clone(),
+                s.places,
+                s.params.clone(),
+                s.explain,
+                s.name.clone(),
+            )
         };
         if explain != 0 {
             return Err(Refusal::at(
@@ -1843,7 +2013,11 @@ impl Statement {
         }
         let mut binds: Vec<Option<Bind>> = vec![None; places];
         #[cfg(feature = "pgsql")]
-        let at_run = if counted { crate::pgsql::at_run } else { bind::at_run };
+        let at_run = if counted {
+            crate::pgsql::at_run
+        } else {
+            bind::at_run
+        };
         #[cfg(not(feature = "pgsql"))]
         let at_run = bind::at_run;
         for i in 0..self.params.len() {
@@ -1893,7 +2067,9 @@ impl Statement {
                     let f = crate::pgsql::unplaced(&self.params[i].key);
                     return failed(&db, On::Stmt(&st), f).map(Answer::Data);
                 }
-                None => return failed(&db, On::Stmt(&st), Fault::Engine(range())).map(Answer::Data),
+                None => {
+                    return failed(&db, On::Stmt(&st), Fault::Engine(range())).map(Answer::Data);
+                }
             }
         }
         let case = lock(&db).attrs.case;
@@ -2000,7 +2176,13 @@ impl Statement {
             }
             Data::Int(i) => bind::At::Index(i - 1),
             Data::Bytes(b) => bind::At::Name(b.clone()),
-            _ => return Err(Refusal::at("a column bound by something neither an int nor a string", 0).into()),
+            _ => {
+                return Err(Refusal::at(
+                    "a column bound by something neither an int nor a string",
+                    0,
+                )
+                .into());
+            }
         };
         if !args.get(4).is_null() {
             return Err(Refusal::at("PDOStatement::bindColumn()'s driver options", 0).into());
@@ -2043,7 +2225,13 @@ impl Statement {
     /// The mode a fetch made as `at` uses, given the mode `given` with its arguments `rest`: the
     /// one given, else the one set on the statement, else the connection's default as the
     /// statement keeps it, which is checked as one given there.
-    fn mode(st: &Shared<StmtCore>, given: i64, rest: &[Data], at: fetch::Given, call: &mut Call<'_>) -> Result<Mode, Stop> {
+    fn mode(
+        st: &Shared<StmtCore>,
+        given: i64,
+        rest: &[Data],
+        at: fetch::Given,
+        call: &mut Call<'_>,
+    ) -> Result<Mode, Stop> {
         if let Some(m) = fetch::mode_of(given, rest, at, false, call)? {
             return Ok(m);
         }
@@ -2078,7 +2266,12 @@ impl Statement {
     /// What a fetch in mode `mode` meets before it reads a row: PHP's errors for a mode it cannot
     /// fetch in, and for a column the result has not. `classless` is whether a class mode with
     /// no class is one, as it is but where `fetchAll` is given it, which makes `stdClass` objects.
-    fn ready(st: &Shared<StmtCore>, db: &Shared<Core>, mode: &Mode, classless: bool) -> Result<Option<Data>, Stop> {
+    fn ready(
+        st: &Shared<StmtCore>,
+        db: &Shared<Core>,
+        mode: &Mode,
+        classless: bool,
+    ) -> Result<Option<Data>, Stop> {
         let pdo = match &mode.base {
             Base::Class { class: None, .. } if classless => Some("No fetch class specified"),
             Base::Into(None) => Some(fetch::NO_INTO),
@@ -2118,7 +2311,11 @@ impl Statement {
             }
             return Ok(None);
         }
-        if stringify && s.rows[s.at].iter().any(|c| matches!(c, Cell::Real(x) if x.is_nan())) {
+        if stringify
+            && s.rows[s.at]
+                .iter()
+                .any(|c| matches!(c, Cell::Real(x) if x.is_nan()))
+        {
             return Err(Refusal::at(
                 "a NAN fetched under PDO::ATTR_STRINGIFY_FETCHES, which PHP warns was coerced to string",
                 0,
@@ -2193,7 +2390,11 @@ impl Statement {
     fn fetch(&mut self, args: &Args, call: &mut Call<'_>) -> Result<Answer, Stop> {
         let (st, db) = self.st_db()?;
         if args.int(1) != FETCH_ORI_NEXT {
-            return Err(Refusal::at("a fetch with a cursor orientation other than PDO::FETCH_ORI_NEXT", 0).into());
+            return Err(Refusal::at(
+                "a fetch with a cursor orientation other than PDO::FETCH_ORI_NEXT",
+                0,
+            )
+            .into());
         }
         let mode = Self::mode(&st, args.int(0), &[], FETCH, call)?;
         if let Some(d) = Self::ready(&st, &db, &mode, true)? {
@@ -2233,7 +2434,11 @@ impl Statement {
         let (st, db) = self.st_db()?;
         let c = args.int(0);
         if c < 0 {
-            return Err(Throw::new("ValueError", "Column index must be greater than or equal to 0").into());
+            return Err(Throw::new(
+                "ValueError",
+                "Column index must be greater than or equal to 0",
+            )
+            .into());
         }
         {
             let mut s = lock(&st);
@@ -2245,7 +2450,10 @@ impl Statement {
             }
             column_ok(c, s.columns.len())?;
         }
-        let mode = Mode::plain(Base::Column { col: c, named: true });
+        let mode = Mode::plain(Base::Column {
+            col: c,
+            named: true,
+        });
         Ok(self
             .next_row(&st, &db, &mode, call)?
             .unwrap_or(Data::Bool(false))
@@ -2261,15 +2469,23 @@ impl Statement {
         let ctor = args.get(1).as_map().unwrap_or_default();
         let mut rest = vec![Data::bytes(class)];
         if !ctor.is_empty() {
-            let copied: Option<Vec<(Key, Data)>> =
-                ctor.iter().map(|(k, d)| Some((k.clone(), d.copied()?))).collect();
-            let copied = copied.ok_or_else(|| Stop::from(Refusal::at("a constructor argument made in the call", 0)))?;
+            let copied: Option<Vec<(Key, Data)>> = ctor
+                .iter()
+                .map(|(k, d)| Some((k.clone(), d.copied()?)))
+                .collect();
+            let copied = copied.ok_or_else(|| {
+                Stop::from(Refusal::at("a constructor argument made in the call", 0))
+            })?;
             rest.push(Data::Map(copied));
         }
-        let mode = fetch::mode_of(FETCH_CLASS, &rest, FETCH_ALL, false, call).map_err(|e| match e {
-            Stop::Throw(_) => Stop::from(Refusal::at("PDOStatement::fetchObject() given a class it does not take", 0)),
-            other => other,
-        })?;
+        let mode =
+            fetch::mode_of(FETCH_CLASS, &rest, FETCH_ALL, false, call).map_err(|e| match e {
+                Stop::Throw(_) => Stop::from(Refusal::at(
+                    "PDOStatement::fetchObject() given a class it does not take",
+                    0,
+                )),
+                other => other,
+            })?;
         let mode = mode.expect("a class mode");
         Ok(self
             .next_row(&st, &db, &mode, call)?
@@ -2304,7 +2520,12 @@ impl Statement {
     fn column_count(&mut self, _: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
         let st = self.st()?;
         let s = lock(&st);
-        Ok(Data::Int(if s.executed { s.columns.len() as i64 } else { 0 }).into())
+        Ok(Data::Int(if s.executed {
+            s.columns.len() as i64
+        } else {
+            0
+        })
+        .into())
     }
 
     fn error_code(&mut self, _: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
@@ -2406,7 +2627,10 @@ impl Statement {
         ];
         let origin = s.origins.get(col).cloned().unwrap_or_default();
         if let Some(d) = origin.declared {
-            meta.push((Key::Bytes(b"sqlite:decl_type".to_vec()), Data::Bytes(d.into_bytes())));
+            meta.push((
+                Key::Bytes(b"sqlite:decl_type".to_vec()),
+                Data::Bytes(d.into_bytes()),
+            ));
         }
         if let Some(t) = origin.table {
             meta.push((Key::Bytes(b"table".to_vec()), Data::Bytes(t.into_bytes())));
@@ -2473,7 +2697,11 @@ impl Statement {
                 return Err(Throw::new("ValueError", m).into());
             }
             Data::Bytes(_) => {
-                return Err(Throw::new("TypeError", "explain mode must be of type int, string given").into());
+                return Err(Throw::new(
+                    "TypeError",
+                    "explain mode must be of type int, string given",
+                )
+                .into());
             }
             _ => {
                 return Err(Refusal::at("Pdo\\Sqlite::ATTR_EXPLAIN_STATEMENT set to something neither an int nor a string", 0).into());
@@ -2592,7 +2820,8 @@ const STATEMENT_METHODS: &[Method<Statement>] = &[
         "fetch",
         &[
             Param::int("mode").or_named("PDO::FETCH_DEFAULT", Scalar::Int(FETCH_DEFAULT)),
-            Param::int("cursorOrientation").or_named("PDO::FETCH_ORI_NEXT", Scalar::Int(FETCH_ORI_NEXT)),
+            Param::int("cursorOrientation")
+                .or_named("PDO::FETCH_ORI_NEXT", Scalar::Int(FETCH_ORI_NEXT)),
             Param::int("cursorOffset").or(Scalar::Int(0)),
         ],
         Statement::fetch,
@@ -2616,16 +2845,26 @@ const STATEMENT_METHODS: &[Method<Statement>] = &[
     Method::new(
         "fetchObject",
         &[
-            Param::string("class").nullable().or(Scalar::Str("stdClass")),
+            Param::string("class")
+                .nullable()
+                .or(Scalar::Str("stdClass")),
             Param::array("constructorArgs").or(Scalar::EmptyArray),
         ],
         Statement::fetch_object,
     )
     .returns(ReturnType::tentative("object|false")),
-    Method::new("getAttribute", &[Param::int("name")], Statement::get_attribute)
-        .returns(ReturnType::tentative("mixed")),
-    Method::new("getColumnMeta", &[Param::int("column")], Statement::get_column_meta)
-        .returns(ReturnType::tentative("array|false")),
+    Method::new(
+        "getAttribute",
+        &[Param::int("name")],
+        Statement::get_attribute,
+    )
+    .returns(ReturnType::tentative("mixed")),
+    Method::new(
+        "getColumnMeta",
+        &[Param::int("column")],
+        Statement::get_column_meta,
+    )
+    .returns(ReturnType::tentative("array|false")),
     Method::new("nextRowset", &[], Statement::next_rowset).returns(ReturnType::tentative("bool")),
     Method::new("rowCount", &[], Statement::row_count).returns(ReturnType::tentative("int")),
     Method::new(
@@ -2667,9 +2906,14 @@ impl Class for Statement {
         if let Some(st) = &self.st {
             let s = lock(st);
             n += string_held(s.query.len());
-            n += s.columns.iter().map(|c| COLUMN_HELD + string_held(c.len())).sum::<u64>();
+            n += s
+                .columns
+                .iter()
+                .map(|c| COLUMN_HELD + string_held(c.len()))
+                .sum::<u64>();
             if let ErrorInfo::Is { state, message, .. } = &s.error {
-                n += string_held(state.len()) + message.as_ref().map_or(0, |m| string_held(m.len()));
+                n +=
+                    string_held(state.len()) + message.as_ref().map_or(0, |m| string_held(m.len()));
             }
         }
         if !self.params.is_empty() {
@@ -2719,8 +2963,9 @@ impl Class for PdoException {
     const NAME: &'static str = "PDOException";
     const PARENT: Option<&'static str> = Some("RuntimeException");
     const CONSTRUCTS: bool = false;
-    const PROPERTIES: &'static [Property] =
-        &[Property::new("errorInfo", Type::Array).nullable().or(Scalar::Null)];
+    const PROPERTIES: &'static [Property] = &[Property::new("errorInfo", Type::Array)
+        .nullable()
+        .or(Scalar::Null)];
 }
 
 /// The `PDORow` of statement `st` a fetch in `PDO::FETCH_LAZY` gives: the one it made last,
@@ -2766,7 +3011,11 @@ fn int_text(b: &[u8]) -> Option<i64> {
     digits.iter().try_fold(0i64, |n, d| {
         let d = i64::from(d - b'0');
         let n = n.checked_mul(10)?;
-        if neg { n.checked_sub(d) } else { n.checked_add(d) }
+        if neg {
+            n.checked_sub(d)
+        } else {
+            n.checked_add(d)
+        }
     })
 }
 
@@ -2826,7 +3075,9 @@ impl PdoRow {
             return Ok(Some(Data::Null));
         };
         let cell = s.rows[r][at].clone();
-        let db = s.db.clone().ok_or_else(|| Stop::from(Refusal::at(UNPREPARED, 0)))?;
+        let db =
+            s.db.clone()
+                .ok_or_else(|| Stop::from(Refusal::at(UNPREPARED, 0)))?;
         drop(s);
         let values = lock(&db).attrs.values();
         if values.stringify && matches!(cell, Cell::Real(x) if x.is_nan()) {
@@ -2870,7 +3121,9 @@ impl Class for PdoRow {
         let text = match at {
             Member::Property(name) if name == b"queryString" => return Ok(self.query()),
             Member::Offset(Data::Bytes(b)) if b == b"queryString" => return Ok(self.query()),
-            Member::Offset(Data::Int(i)) => return Ok(self.cell(Column::At(*i))?.unwrap_or(Data::Null)),
+            Member::Offset(Data::Int(i)) => {
+                return Ok(self.cell(Column::At(*i))?.unwrap_or(Data::Null));
+            }
             Member::Property(name) => name.to_vec(),
             Member::Offset(key) => Self::offset_text(key)?,
         };
@@ -2909,7 +3162,10 @@ impl Class for PdoRow {
                 continue;
             }
             let v = self.cell(Column::At(i as i64))?.unwrap_or(Data::Null);
-            match out.iter_mut().find(|(k, _)| matches!(k, Key::Bytes(b) if b == n)) {
+            match out
+                .iter_mut()
+                .find(|(k, _)| matches!(k, Key::Bytes(b) if b == n))
+            {
                 Some((_, old)) => *old = v,
                 None => out.push((Key::Bytes(n.clone()), v)),
             }

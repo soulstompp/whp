@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Properties that keep to their declaration as they are written: a typed one takes a value of
 //! its type, converted as a call converts an argument, in the mode of the code that writes it;
@@ -15,7 +15,6 @@ use crate::types::{self, Fit, Other};
 
 /// What a value a property's type does not take meets, where the property is not known.
 pub(super) const NOT_ITS_TYPE: &str = "a value a typed property does not take, an error PHP throws";
-
 
 /// What a reference meets to a typed static property, a property typed with a class, or one
 /// declared `private(set)` or `protected(set)`.
@@ -156,8 +155,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Reach::Through => b"Cannot indirectly modify ",
             Reach::Unset => b"Cannot unset ",
         };
-        // A copy `clone` is making may set each of its readonly properties once more.
-        let reopened = how == Reach::Assign && g.set && self.reopens(at);
+        // A copy `clone` is making may set or unset each of its readonly properties once more.
+        let reopened = how != Reach::Through && g.set && self.reopens(at);
         if g.readonly && !reopened && (g.set || how == Reach::Through) {
             let mut m = verb.to_vec();
             m.extend_from_slice(b"readonly property ");
@@ -228,7 +227,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         match self.fit(ty, v, home, strict, line) {
             Err(r) if r.what == NOT_ITS_TYPE => {
                 let getter = class.method(b"__get").expect("a class with __get");
-                let owner = self.declared_class(&getter.owner).map_or(&getter.owner, |c| &c.name);
+                let owner = self
+                    .declared_class(&getter.owner)
+                    .map_or(&getter.owner, |c| &c.name);
                 let mut m = b"Value of type ".to_vec();
                 m.extend_from_slice(&value_shown(&self.blocks, v));
                 m.extend_from_slice(b" returned from ");
@@ -271,6 +272,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             && !ty.has(types::FLOAT | types::MIXED)
         {
             self.check_write(at, Reach::Assign, line)?;
+            // A property that holds a reference PHP names as the reference's.
+            if let Some(r) = self.blocks.step_misfit(at, inc, line) {
+                return Err(r);
+            }
             let mut m = match inc {
                 true => b"Cannot increment property ".to_vec(),
                 false => b"Cannot decrement property ".to_vec(),
@@ -405,7 +410,9 @@ pub(super) fn whole(x: f64, from_string: bool, line: u32) -> Result<Value, Refus
     if x.fract() != 0.0 {
         return Err(Refusal::at(
             match from_string {
-                true => "a numeric string with a fraction taken as an int, a deprecation PHP prints",
+                true => {
+                    "a numeric string with a fraction taken as an int, a deprecation PHP prints"
+                }
                 false => "a float with a fraction taken as an int, a deprecation PHP prints",
             },
             line,

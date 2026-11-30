@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `base64_encode`, `base64_decode`, `bin2hex`, `hex2bin` and `str_rot13`.
 
@@ -12,7 +12,10 @@ pub(crate) fn base64_encode(s: &[u8]) -> Result<Vec<u8>, Failed> {
     too_long(s.len().div_ceil(3).saturating_mul(4), super::MOST)?;
     let mut out = Vec::with_capacity(s.len().div_ceil(3) * 4);
     for chunk in s.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0u32, |n, (k, &b)| n | (b as u32) << (16 - 8 * k));
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (k, &b)| n | (b as u32) << (16 - 8 * k));
         for k in 0..4 {
             if k <= chunk.len() {
                 out.push(ALPHABET[(n >> (18 - 6 * k) & 63) as usize]);
@@ -84,8 +87,7 @@ const HEX: &[u8; 16] = b"0123456789abcdef";
 /// `bin2hex`.
 pub(crate) fn bin2hex(s: &[u8]) -> Result<Vec<u8>, Failed> {
     too_long(s.len().saturating_mul(2), super::MOST)?;
-    Ok(s
-        .iter()
+    Ok(s.iter()
         .flat_map(|&b| [HEX[(b >> 4) as usize], HEX[(b & 15) as usize]])
         .collect())
 }
@@ -102,7 +104,10 @@ pub(crate) fn hex2bin(s: &[u8]) -> Result<Vec<u8>, Failed> {
     s.chunks(2)
         .map(|p| match (digit(p[0]), digit(p[1])) {
             (Some(h), Some(l)) => Ok(h << 4 | l),
-            _ => Err(Failed::warning("Input string must be hexadecimal string", true)),
+            _ => Err(Failed::warning(
+                "Input string must be hexadecimal string",
+                true,
+            )),
         })
         .collect()
 }

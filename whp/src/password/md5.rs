@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `crypt()`'s MD5 scheme, `$1$`: whp's own, over RustCrypto's MD5.
 
@@ -10,7 +10,11 @@ use super::to64;
 /// `crypt()` with a `$1$` salt: up to eight bytes after the prefix, ending at a `$`.
 pub(super) fn crypt(password: &[u8], salt: &[u8]) -> Vec<u8> {
     let rest = &salt[3..];
-    let end = rest.iter().take(8).position(|&c| c == b'$').unwrap_or(rest.len().min(8));
+    let end = rest
+        .iter()
+        .take(8)
+        .position(|&c| c == b'$')
+        .unwrap_or(rest.len().min(8));
     let salt = &rest[..end];
 
     let mut alt = Md5::new();
@@ -65,7 +69,11 @@ pub(super) fn crypt(password: &[u8], salt: &[u8]) -> Vec<u8> {
     out.extend_from_slice(salt);
     out.push(b'$');
     for (a, b, c) in [(0, 6, 12), (1, 7, 13), (2, 8, 14), (3, 9, 15), (4, 10, 5)] {
-        to64(&mut out, (u32::from(f[a]) << 16) | (u32::from(f[b]) << 8) | u32::from(f[c]), 4);
+        to64(
+            &mut out,
+            (u32::from(f[a]) << 16) | (u32::from(f[b]) << 8) | u32::from(f[c]),
+            4,
+        );
     }
     to64(&mut out, u32::from(f[11]), 2);
     out

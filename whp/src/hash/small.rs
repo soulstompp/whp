@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The checksums and the small non-cryptographic hashes: Adler-32 (RFC 1950), the three CRC-32s,
 //! FNV-1 and FNV-1a at 32 and 64 bits, and Jenkins' one-at-a-time.

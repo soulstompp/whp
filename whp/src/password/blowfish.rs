@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `crypt()`'s Blowfish schemes, `$2a$`, `$2b$`, `$2x$` and `$2y$`: RustCrypto's Blowfish, with
 //! bcrypt's setup and rounds, the key each prefix reads and the setting around it whp's own.
@@ -22,7 +22,10 @@ fn value(c: u8) -> Option<u32> {
 /// fill.
 fn encode(out: &mut Vec<u8>, bytes: &[u8]) {
     for chunk in bytes.chunks(3) {
-        let w = chunk.iter().enumerate().fold(0u32, |w, (i, &b)| w | u32::from(b) << (16 - 8 * i));
+        let w = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |w, (i, &b)| w | u32::from(b) << (16 - 8 * i));
         for k in 0..=chunk.len() {
             out.push(BCRYPT64[((w >> (18 - 6 * k)) & 0x3f) as usize]);
         }
@@ -90,7 +93,10 @@ fn bcrypt(cost: u32, salt: &[u8; 16], setup: &[u8], key: &[u8]) -> [u8; 24] {
     }
     let mut out = [0u8; 24];
     for (o, c) in out.chunks_mut(8).zip(b"OrpheanBeholderScryDoubt".chunks(8)) {
-        let mut lr = [u32::from_be_bytes([c[0], c[1], c[2], c[3]]), u32::from_be_bytes([c[4], c[5], c[6], c[7]])];
+        let mut lr = [
+            u32::from_be_bytes([c[0], c[1], c[2], c[3]]),
+            u32::from_be_bytes([c[4], c[5], c[6], c[7]]),
+        ];
         for _ in 0..64 {
             lr = state.bc_encrypt(lr);
         }
@@ -116,7 +122,9 @@ pub(super) fn crypt(password: &[u8], salt: &[u8]) -> Vec<u8> {
     if !(4..=31).contains(&cost) {
         return failure(salt);
     }
-    let Some(raw) = decode_salt(&salt[7..29]) else { return failure(salt) };
+    let Some(raw) = decode_salt(&salt[7..29]) else {
+        return failure(salt);
+    };
     let (setup, key) = keys(password, salt[2]);
     let hash = bcrypt(cost, &raw, &setup, &key);
     let mut out = salt[..7].to_vec();

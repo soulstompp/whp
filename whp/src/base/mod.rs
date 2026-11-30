@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The base: PHP's own classes whose objects hold state of whp's own, written on the plugin
 //! interface as one extension of whp's own, compiled into every host and into every request given

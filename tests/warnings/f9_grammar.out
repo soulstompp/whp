@@ -1,0 +1,76 @@
+
+Fatal error: __HALT_COMPILER() can only be used from the outermost scope in @@WHP_CORPUS@@/inc/f9_grammar.php on line 3
+== shutdown, error_reporting 30719
+  before: 64 __HALT_COMPILER() can only be used from the outermost scope
+
+Warning: Undefined array key "k" in @@WHP_CORPUS@@/inc/f9_battery.php on line 10
+  a warning: 2 Undefined array key "k"
+
+Deprecated: strlen(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/inc/f9_battery.php on line 12
+  a deprecation: 8192 strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+
+Notice: Only variables should be passed by reference in @@WHP_CORPUS@@/inc/f9_battery.php on line 14
+  a notice: 8 Only variables should be passed by reference
+
+Warning: tw in @@WHP_CORPUS@@/inc/f9_battery.php on line 16
+  E_USER_WARNING: 512 tw
+
+Notice: tn in @@WHP_CORPUS@@/inc/f9_battery.php on line 18
+  E_USER_NOTICE: 1024 tn
+
+Deprecated: td in @@WHP_CORPUS@@/inc/f9_battery.php on line 20
+  E_USER_DEPRECATED: 16384 td
+== shutdown, a handler set in it, error_reporting 30719
+  before: 16384 td
+  handler 2 Undefined array key "k"
+  a warning: 16384 td
+  handler 8192 strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+  a deprecation: 16384 td
+  handler 8 Only variables should be passed by reference
+  a notice: 16384 td
+  handler 512 tw
+  E_USER_WARNING: 16384 td
+  handler 1024 tn
+  E_USER_NOTICE: 16384 td
+  handler 16384 td
+  E_USER_DEPRECATED: 16384 td
+== destructor of a local, error_reporting 30719
+  before: 16384 td
+
+Warning: Undefined array key "k" in @@WHP_CORPUS@@/inc/f9_battery.php on line 10
+  a warning: 2 Undefined array key "k"
+
+Deprecated: strlen(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/inc/f9_battery.php on line 12
+  a deprecation: 8192 strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+
+Notice: Only variables should be passed by reference in @@WHP_CORPUS@@/inc/f9_battery.php on line 14
+  a notice: 8 Only variables should be passed by reference
+
+Warning: tw in @@WHP_CORPUS@@/inc/f9_battery.php on line 16
+  E_USER_WARNING: 512 tw
+
+Notice: tn in @@WHP_CORPUS@@/inc/f9_battery.php on line 18
+  E_USER_NOTICE: 1024 tn
+
+Deprecated: td in @@WHP_CORPUS@@/inc/f9_battery.php on line 20
+  E_USER_DEPRECATED: 16384 td
+== destructor at the end, error_reporting 30719
+  before: 16384 td
+
+Warning: Undefined array key "k" in @@WHP_CORPUS@@/inc/f9_battery.php on line 10
+  a warning: 2 Undefined array key "k"
+
+Deprecated: strlen(): Passing null to parameter #1 ($string) of type string is deprecated in @@WHP_CORPUS@@/inc/f9_battery.php on line 12
+  a deprecation: 8192 strlen(): Passing null to parameter #1 ($string) of type string is deprecated
+
+Notice: Only variables should be passed by reference in @@WHP_CORPUS@@/inc/f9_battery.php on line 14
+  a notice: 8 Only variables should be passed by reference
+
+Warning: tw in @@WHP_CORPUS@@/inc/f9_battery.php on line 16
+  E_USER_WARNING: 512 tw
+
+Notice: tn in @@WHP_CORPUS@@/inc/f9_battery.php on line 18
+  E_USER_NOTICE: 1024 tn
+
+Deprecated: td in @@WHP_CORPUS@@/inc/f9_battery.php on line 20
+  E_USER_DEPRECATED: 16384 td

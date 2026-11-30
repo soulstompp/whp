@@ -1,19 +1,18 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `json_encode`, `json_decode` and `json_validate`, as PHP gives them, over a [`Tree`] of plain
 //! data.
 //!
-//! [`encode::encode`] writes a tree as `json_encode` writes the value it stands for, under its flags and
-//! its depth, and gives back the text and the error it met; where the tree holds an
+//! [`encode::encode_at`] writes a tree as `json_encode` writes the value it stands for, under its
+//! flags and its depth, and gives back the text and the error it met; where the tree holds an
 //! [`Tree::Opaque`], it asks its caller for that part at the moment PHP asks the object for it.
-//! [`decode::decode`] reads a text into a tree as `json_decode` reads it, and [`decode::validate`] reads it as
-//! `json_validate` does. [`encoded`], [`decoded`] and [`validated`] turn each into what the
-//! function gives back, what it throws and what `json_last_error` gives after it. Turning PHP's
-//! values into a tree and a tree into PHP's values (objects, `JsonSerializable`, references, an
-//! array that holds itself) is the caller's.
-//!
-//! `json_encode` is wired on [`encode::encode`]; the other built-ins are wired in their own step.
+//! [`decode::decode`] reads a text into a tree as `json_decode` reads it, and
+//! [`decode::validate`] reads it as `json_validate` does. [`encoded`], [`decoded`] and
+//! [`validated`] turn each into what the function gives back, what it throws and what
+//! `json_last_error` gives after it. Turning PHP's values into a tree and a tree into PHP's values
+//! (objects, `JsonSerializable`, references, an array that holds itself) is the caller's: the
+//! three built-ins, in `builtins`.
 
 #![allow(dead_code)]
 

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Walks over a page's whole tree that keep their place on a stack of their own, never on the
 //! thread's: letting an expression go, and how deep PHP's compiler would go into the page.
@@ -104,8 +104,11 @@ const OPCACHE_AND: u64 = 11_000;
 
 /// The line of the first statement deeper than `budget`, a `&&` or `||` weighing `and`.
 fn deeper_than(stmts: &[Stmt<'_>], budget: u64, and: u64) -> Option<u32> {
-    let mut stack: Vec<(Node<'_, '_>, u64, u32)> =
-        stmts.iter().rev().map(|s| (Node::Stmt(s), 0, s.line)).collect();
+    let mut stack: Vec<(Node<'_, '_>, u64, u32)> = stmts
+        .iter()
+        .rev()
+        .map(|s| (Node::Stmt(s), 0, s.line))
+        .collect();
     let mut parts = Vec::new();
     while let Some((n, above, line)) = stack.pop() {
         let depth = above + node_weight(n, and);
@@ -802,7 +805,11 @@ fn stmt_parts_mut<'a, 's>(
             step,
             body,
         } => {
-            out.extend(init.iter_mut().chain(cond.iter_mut()).chain(step.iter_mut()));
+            out.extend(
+                init.iter_mut()
+                    .chain(cond.iter_mut())
+                    .chain(step.iter_mut()),
+            );
             bodies.extend(body.iter_mut());
         }
         StmtKind::Foreach {
@@ -824,7 +831,9 @@ fn stmt_parts_mut<'a, 's>(
             bodies.extend(f.body.iter_mut());
         }
         StmtKind::Block(b) => bodies.extend(b.iter_mut()),
-        StmtKind::Declare { directives, block, .. } => {
+        StmtKind::Declare {
+            directives, block, ..
+        } => {
             out.extend(directives.iter_mut().map(|d| &mut d.value));
             bodies.extend(block.iter_mut().flatten());
         }

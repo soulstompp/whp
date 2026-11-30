@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The members of an object whose class answers for them itself, as PHP's own classes that read
 //! their members their own way do (PDO's `PDORow`, [`plugin::Class::ANSWERS`]): `$o->name` and
@@ -61,7 +61,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let host: &'static plugin::Host = self.plugins.expect("a host with plugins");
         let class = self.blocks.class_of(o);
         let Some(ci) = host.class_at(class) else {
-            return Err(Refusal::at("an object answering for its members of no plugin's class", line));
+            return Err(Refusal::at(
+                "an object answering for its members of no plugin's class",
+                line,
+            ));
         };
         let Some(state) = self.blocks.take_state(o) else {
             return Err(Refusal::at(
@@ -102,11 +105,17 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Value::Float(x) => Ok(Data::Float(x)),
             Value::Str(s) => Ok(Data::Bytes(self.blocks.bytes(s).to_vec())),
             Value::Array(_) => Err(Refusal::at(
-                format!("an array as an offset of a {}, a warning PHP prints", name()),
+                format!(
+                    "an array as an offset of a {}, a warning PHP prints",
+                    name()
+                ),
                 line,
             )),
             Value::Object(_) => Err(Refusal::at(
-                format!("an object as an offset of a {}, which PHP takes as its string or throws for", name()),
+                format!(
+                    "an object as an offset of a {}, which PHP takes as its string or throws for",
+                    name()
+                ),
                 line,
             )),
         }
@@ -170,7 +179,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// Whether `property_exists` finds property `name` of object `o`, whose class answers for
     /// its members and does not declare it.
-    pub(super) fn answer_exists(&mut self, o: ObjRef, name: &[u8], line: u32) -> Result<bool, Refusal> {
+    pub(super) fn answer_exists(
+        &mut self,
+        o: ObjRef,
+        name: &[u8],
+        line: u32,
+    ) -> Result<bool, Refusal> {
         let at = Member::Property(name);
         self.asked(o, line, |h, c, s| h.has(c, s, at, Has::Exists))
     }
@@ -203,7 +217,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let host: &'static plugin::Host = self.plugins.expect("a host with plugins");
         match host.class_at(self.blocks.class_of(o)) {
             Some(ci) => stopped(host.changed(ci, what), line),
-            None => Refusal::at("an object answering for its members of no plugin's class", line),
+            None => Refusal::at(
+                "an object answering for its members of no plugin's class",
+                line,
+            ),
         }
     }
 

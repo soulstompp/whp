@@ -1,0 +1,3 @@
+Error: Cannot create dynamic property Generator::$prop
+Error: Cannot create dynamic property Generator::$two words
+bool(false)

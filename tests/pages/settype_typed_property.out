@@ -1,0 +1,25 @@
+bool(true)
+int(42)
+NULL
+float(1)
+string(1) "0"
+string(1) "5"
+int(42)
+int(1)
+Cannot assign array to reference held by property Test::$x of type int
+Cannot assign null to reference held by property Test::$x of type int
+Cannot assign stdClass to reference held by property Test::$s of type string
+object(Test)#1 (5) {
+  ["x"]=>
+  int(1)
+  ["n"]=>
+  NULL
+  ["f"]=>
+  float(1)
+  ["s"]=>
+  string(1) "0"
+  ["u"]=>
+  string(1) "5"
+}
+int(1)
+int(1)

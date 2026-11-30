@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! What PHP's `HashContext` serializes of each algorithm's state, and how it reads one back: the
 //! fields in PHP's order, each an int of 32 bits, one of 64 written as two (its low half first),
@@ -249,7 +249,11 @@ impl Kept {
             Some((s, n)) => (Some(s), n),
             None => (None, 0),
         };
-        let spare = if a == Algo::Md5 { vec![0; 16] } else { Vec::new() };
+        let spare = if a == Algo::Md5 {
+            vec![0; 16]
+        } else {
+            Vec::new()
+        };
         Kept {
             style,
             image: vec![0; len],
@@ -311,7 +315,11 @@ fn words32(b: &[u8]) -> Vec<u64> {
 }
 
 fn words64(b: &[u8]) -> Vec<u64> {
-    b.as_chunks::<8>().0.iter().map(|c| u64::from_le_bytes(*c)).collect()
+    b.as_chunks::<8>()
+        .0
+        .iter()
+        .map(|c| u64::from_le_bytes(*c))
+        .collect()
 }
 
 fn bytes32(ws: &[u64]) -> Vec<u8> {
@@ -405,9 +413,13 @@ impl Hasher {
                         ws.extend(&k.spare);
                         (ws, vec![image])
                     }
-                    Md2 => (vec![pos], vec![core[..48].to_vec(), core[48..64].to_vec(), image]),
+                    Md2 => (
+                        vec![pos],
+                        vec![core[..48].to_vec(), core[48..64].to_vec(), image],
+                    ),
                     Sha384 | Sha512_224 | Sha512_256 | Sha512 => {
-                        let blocks = u128::from_le_bytes(core[64..80].try_into().expect("16 bytes"));
+                        let blocks =
+                            u128::from_le_bytes(core[64..80].try_into().expect("16 bytes"));
                         let bits = blocks.wrapping_mul(1024).wrapping_add(u128::from(pos) * 8);
                         let mut ws = words64(&core[..64]);
                         ws.extend([bits as u64, (bits >> 64) as u64]);
@@ -418,8 +430,10 @@ impl Hasher {
                         let bits = blocks * 512 + u128::from(pos) * 8;
                         let mut length = vec![0u8; 16];
                         length.extend(bits.to_be_bytes());
-                        let mut ws: Vec<u64> =
-                            words64(&core[..64]).into_iter().map(u64::swap_bytes).collect();
+                        let mut ws: Vec<u64> = words64(&core[..64])
+                            .into_iter()
+                            .map(u64::swap_bytes)
+                            .collect();
                         ws.extend([pos, pos * 8]);
                         (ws, vec![length, image])
                     }
@@ -504,7 +518,9 @@ impl Hasher {
             Md2 => ws[0] & 0xff < 16,
             Sha3_224 | Sha3_256 | Sha3_384 | Sha3_512 => (ws[0] as usize) < algo.block_len(),
             Whirlpool => ws[8] < 64 && ws[9] >> 3 == ws[8],
-            Tiger128_3 | Tiger160_3 | Tiger192_3 | Tiger128_4 | Tiger160_4 | Tiger192_4 => ws[4] < 64,
+            Tiger128_3 | Tiger160_3 | Tiger192_3 | Tiger128_4 | Tiger160_4 | Tiger192_4 => {
+                ws[4] < 64
+            }
             Snefru | Snefru256 | Gost | GostCrypto => ws[18] & 0xff < 32,
             Xxh32 => ws[10] < 16,
             Xxh64 => ws[9] < 32,

@@ -1,0 +1,45 @@
+
+Warning: Undefined variable $u in @@WHP_CORPUS@@/g7_compound_late_value.php on line 4
+
+Warning: Undefined variable $a in @@WHP_CORPUS@@/g7_compound_late_value.php on line 4
+
+Warning: Undefined array key "k" in @@WHP_CORPUS@@/g7_compound_late_value.php on line 6
+
+Warning: Undefined variable $u in @@WHP_CORPUS@@/g7_compound_late_value.php on line 6
+
+Warning: Undefined variable $u in @@WHP_CORPUS@@/g7_compound_late_value.php on line 8
+
+Warning: Undefined property: stdClass::$p in @@WHP_CORPUS@@/g7_compound_late_value.php on line 8
+
+Warning: Undefined array key "z" in @@WHP_CORPUS@@/g7_compound_late_value.php on line 10
+
+Warning: Undefined variable $u in @@WHP_CORPUS@@/g7_compound_late_value.php on line 10
+
+Warning: Undefined variable $k in @@WHP_CORPUS@@/g7_compound_late_value.php on line 11
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/g7_compound_late_value.php on line 11
+
+Warning: Undefined array key "" in @@WHP_CORPUS@@/g7_compound_late_value.php on line 11
+
+Warning: Undefined variable $u in @@WHP_CORPUS@@/g7_compound_late_value.php on line 11
+array(1) {
+  [""]=>
+  string(0) ""
+}
+string(0) ""
+array(1) {
+  ["k"]=>
+  string(0) ""
+}
+object(stdClass)#1 (1) {
+  ["p"]=>
+  string(0) ""
+}
+array(1) {
+  ["z"]=>
+  int(0)
+}
+array(1) {
+  ["x"]=>
+  string(2) "ab"
+}

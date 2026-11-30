@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The engine's census: every case of `tests/pcre/census.out`, PHP's answers through
 //! `preg_match_all` with `PREG_SET_ORDER | PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL` from the
@@ -76,7 +76,11 @@ fn crc32(s: &[u8]) -> u32 {
     for &b in s {
         c ^= b as u32;
         for _ in 0..8 {
-            c = if c & 1 != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 };
+            c = if c & 1 != 0 {
+                (c >> 1) ^ 0xEDB8_8320
+            } else {
+                c >> 1
+            };
         }
     }
     !c
@@ -332,25 +336,29 @@ impl Tally {
                 if why.contains("budget") {
                     self.refused_alike += 1;
                 } else {
-                    self.refused.push(format!("{label}: {why} (PHP stops at its limit)"));
+                    self.refused
+                        .push(format!("{label}: {why} (PHP stops at its limit)"));
                 }
             }
             (Given::Refused(why), None) => {
                 if why.starts_with("a pattern PHP does not compile") {
-                    self.differ
-                        .push(format!("{label}: refused as not compiled, PHP answers {php:?}"));
+                    self.differ.push(format!(
+                        "{label}: refused as not compiled, PHP answers {php:?}"
+                    ));
                 } else {
                     self.refused.push(format!("{label}: {why}"));
                 }
             }
             (Given::Answer(a), Some(why)) => {
-                self.differ.push(format!("{label}: PHP refuses ({why}), whp answers {a:?}"));
+                self.differ
+                    .push(format!("{label}: PHP refuses ({why}), whp answers {a:?}"));
             }
             (Given::Answer(a), None) => {
                 if a == *php {
                     self.same += 1;
                 } else {
-                    self.differ.push(format!("{label}: PHP {php:?}\n      whp {a:?}"));
+                    self.differ
+                        .push(format!("{label}: PHP {php:?}\n      whp {a:?}"));
                 }
             }
         }
@@ -410,22 +418,59 @@ fn every_case() {
             Answer::False(m) => Some(m.clone()),
             _ => None,
         };
-        tallies[0].1.add(&label, matched, &c.answer, php_refuses(c, match_failure.as_deref()));
+        tallies[0].1.add(
+            &label,
+            matched,
+            &c.answer,
+            php_refuses(c, match_failure.as_deref()),
+        );
         let questions: [(&str, Given<String>); 3] = [
             (&c.replace, on(&|re| run_replace(re, c))),
-            (&c.split, on(&|re| run_split(re, c, -1, Cut { no_empty: false, delim: true }))),
-            (&c.splitn, on(&|re| run_split(re, c, 3, Cut { no_empty: true, delim: true }))),
+            (
+                &c.split,
+                on(&|re| {
+                    run_split(
+                        re,
+                        c,
+                        -1,
+                        Cut {
+                            no_empty: false,
+                            delim: true,
+                        },
+                    )
+                }),
+            ),
+            (
+                &c.splitn,
+                on(&|re| {
+                    run_split(
+                        re,
+                        c,
+                        3,
+                        Cut {
+                            no_empty: true,
+                            delim: true,
+                        },
+                    )
+                }),
+            ),
         ];
         for (i, (php, given)) in questions.into_iter().enumerate() {
             let refuses = php_refuses(c, failure(php).as_deref());
-            tallies[i + 1].1.add(&label, given, &php.to_string(), refuses);
+            tallies[i + 1]
+                .1
+                .add(&label, given, &php.to_string(), refuses);
         }
         // The quoted subject is a pattern of its own, whatever the case's pattern is; PHP may
         // not compile it.
         let refuses = c.quote.starts_with("false ").then_some("compile");
         tallies[4].1.add(&label, run_quote(c), &c.quote, refuses);
     }
-    println!("census: {} cases over {} features", cases.len(), features.len());
+    println!(
+        "census: {} cases over {} features",
+        cases.len(),
+        features.len()
+    );
     for (f, n) in &features {
         println!("  {n:3} {f}");
     }
@@ -457,5 +502,8 @@ fn tables_and_census_read_one_oracle() {
 
 #[test]
 fn crc32_is_php_s() {
-    assert_eq!(crc32(b"The quick brown fox jumped over the lazy dog."), 2191738434);
+    assert_eq!(
+        crc32(b"The quick brown fox jumped over the lazy dog."),
+        2191738434
+    );
 }

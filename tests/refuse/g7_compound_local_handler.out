@@ -1,0 +1,6 @@
+Err: Undefined variable $c
+Err: Undefined variable $d
+Err: Undefined variable $e
+int(-1)
+string(1) "x"
+int(1)

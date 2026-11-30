@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! PHP's settings as PHP takes them at startup: its php.ini files read as PHP reads them, found
 //! and applied in PHP's order, and the base's settings with the values PHP keeps of them.

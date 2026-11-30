@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The `preg_*` functions, on whp's own regex engine: matching, replacing, splitting, quoting and
 //! filtering as PHP does them, with the error each call leaves for `preg_last_error`. A pattern
@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use super::{int_arg, made, string_arg, text, VALUE_ERROR, TYPE_ERROR};
+use super::{TYPE_ERROR, VALUE_ERROR, int_arg, made, string_arg, text};
 use crate::Refusal;
 use crate::block::{Blocks, Home, Made};
 use crate::pcre::{Captures, Regex, Stop, preg};
@@ -41,7 +41,10 @@ pub fn callback_matches(
     line: u32,
 ) -> Result<Option<Matched>, Refusal> {
     if flags & !(OFFSET_CAPTURE | UNMATCHED_AS_NULL) != 0 {
-        return Err(Refusal::at("a preg_replace_callback() flag whp does not run", line));
+        return Err(Refusal::at(
+            "a preg_replace_callback() flag whp does not run",
+            line,
+        ));
     }
     let re = compiled(b, pattern, line)?;
     let how = (flags & OFFSET_CAPTURE != 0, flags & UNMATCHED_AS_NULL != 0);
@@ -327,7 +330,9 @@ fn matching(
         return Ok(Value::Bool(false));
     }
     if !all {
-        let found = re.find_at(&s, offset, Default::default()).map_err(|e| stopped(e, line))?;
+        let found = re
+            .find_at(&s, offset, Default::default())
+            .map_err(|e| stopped(e, line))?;
         let shown = match &found {
             Some(m) => match_array(b, home, (&re, &s), m, how, line)?,
             None => b.new_array(home),
@@ -354,8 +359,13 @@ fn matching(
             let at = |m: &Captures| m.groups.first().copied().flatten();
             found.iter().map(move |m| at(m).map_or(0, |(x, y)| y - x))
         };
-        b.pieces_made_fit_now("preg_match_all", lens, (subject, true, Made::Appended), args)
-            .map_err(|o| o.refusal(line))?;
+        b.pieces_made_fit_now(
+            "preg_match_all",
+            lens,
+            (subject, true, Made::Appended),
+            args,
+        )
+        .map_err(|o| o.refusal(line))?;
     }
     // What PHP holds at least beside the outer array: each group's text, each match's array in
     // set order or each other group's column, and each offset's pair.
@@ -458,7 +468,11 @@ fn replacing(
     filter: bool,
     line: u32,
 ) -> Result<Value, Refusal> {
-    let name = if filter { "preg_filter" } else { "preg_replace" };
+    let name = if filter {
+        "preg_filter"
+    } else {
+        "preg_replace"
+    };
     if matches!(args[1], Value::Array(_)) && !matches!(args[0], Value::Array(_)) {
         return Err(Refusal::throws(
             TYPE_ERROR,
@@ -475,7 +489,10 @@ fn replacing(
     let replacements: Vec<Vec<preg::Part>> = match given(b, args[1], line)? {
         Given::One(r) => vec![preg::replacement(&r); patterns.len()],
         Given::Many(rs) => {
-            let mut rs: Vec<_> = rs.into_iter().map(|(_, _, t)| preg::replacement(&t)).collect();
+            let mut rs: Vec<_> = rs
+                .into_iter()
+                .map(|(_, _, t)| preg::replacement(&t))
+                .collect();
             rs.resize(patterns.len(), Vec::new());
             rs
         }
@@ -594,7 +611,13 @@ pub(super) fn preg_split(
         true => Blocks::list_bytes(2),
         false => 0,
     };
-    b.pieces_fit_now(pieces.len() as u64, strings.saturating_add(pairs), Some(each), args, line)?;
+    b.pieces_fit_now(
+        pieces.len() as u64,
+        strings.saturating_add(pairs),
+        Some(each),
+        args,
+        line,
+    )?;
     let home = b.current_block();
     let list = b.new_array(home);
     for p in pieces {
@@ -630,7 +653,10 @@ pub(super) fn preg_grep(
 ) -> Result<Value, Refusal> {
     let pattern = string_arg(b, args[0], line)?.into_owned();
     let Value::Array(a) = args[1] else {
-        return Err(Refusal::at("preg_grep() given something other than an array", line));
+        return Err(Refusal::at(
+            "preg_grep() given something other than an array",
+            line,
+        ));
     };
     let flags = match args.get(2) {
         Some(&v) => int_arg(b, v, line)?,
@@ -640,16 +666,20 @@ pub(super) fn preg_grep(
     let re = compiled(b, &pattern, line)?;
     b.set_preg_error(0);
     let list = b.new_array(b.current_block());
-    for (k, v) in b.entries(a) {
+    // An element held by a reference elsewhere is kept as that reference.
+    for (k, slot) in b.slots(a) {
+        let v = b.deref(slot);
         let s = element_text(b, v, line)?;
         if let Err(stop) = re.check(&s, 0) {
             b.set_preg_error(checked(stop, line)?);
             break;
         }
-        let found = re.find_at(&s, 0, Default::default()).map_err(|e| stopped(e, line))?;
+        let found = re
+            .find_at(&s, 0, Default::default())
+            .map_err(|e| stopped(e, line))?;
         if found.is_some() != invert {
-            b.share(v);
-            b.set(list, k, v, line)?;
+            let kept = super::arrays::taken_slot(b, slot);
+            b.replace(list, k, kept, line)?;
         }
     }
     Ok(Value::Array(list))

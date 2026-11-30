@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The hash functions, `crc32`, `md5` and `sha1`, the incremental `HashContext`, and the password
 //! functions with `crypt`, each over the algorithms of `crate::hash` and `crate::password`, its
@@ -452,7 +452,11 @@ fn element(data: &plugin::Data, i: usize) -> Option<&plugin::Data> {
 impl HashState {
     /// `__serialize()`: the algorithm, the flags, the state's fields, its magic number, and the
     /// properties (none).
-    fn serialize(&mut self, _: &plugin::Args, _: &mut plugin::Call<'_>) -> Result<plugin::Answer, plugin::Stop> {
+    fn serialize(
+        &mut self,
+        _: &plugin::Args,
+        _: &mut plugin::Call<'_>,
+    ) -> Result<plugin::Answer, plugin::Stop> {
         if self.flags & HASH_HMAC != 0 {
             return Err(context_exception(
                 "HashContext with HASH_HMAC option cannot be serialized",
@@ -487,7 +491,11 @@ impl HashState {
 
     /// `__unserialize($data)`: only into a context `hash_final()` has finished, and only what
     /// `__serialize()` writes, checked as PHP checks it.
-    fn unserialize(&mut self, args: &plugin::Args, _: &mut plugin::Call<'_>) -> Result<plugin::Answer, plugin::Stop> {
+    fn unserialize(
+        &mut self,
+        args: &plugin::Args,
+        _: &mut plugin::Call<'_>,
+    ) -> Result<plugin::Answer, plugin::Stop> {
         if self.running.is_some() {
             return Err(context_exception(
                 "HashContext::__unserialize called on initialized object",
@@ -556,7 +564,11 @@ impl HashState {
         Ok(plugin::Data::Null.into())
     }
 
-    fn debug_info(&mut self, _: &plugin::Args, _: &mut plugin::Call<'_>) -> Result<plugin::Answer, plugin::Stop> {
+    fn debug_info(
+        &mut self,
+        _: &plugin::Args,
+        _: &mut plugin::Call<'_>,
+    ) -> Result<plugin::Answer, plugin::Stop> {
         let algo = plugin::Data::bytes(self.algo.name());
         Ok(plugin::Data::Map(vec![(plugin::Key::Bytes(b"algo".to_vec()), algo)]).into())
     }
@@ -573,8 +585,12 @@ impl plugin::Class for HashState {
     const METHODS: &'static [plugin::Method<Self>] = &[
         plugin::Method::new("__serialize", &[], HashState::serialize)
             .returns(plugin::ReturnType::real("array")),
-        plugin::Method::new("__unserialize", &[plugin::Param::array("data")], HashState::unserialize)
-            .returns(plugin::ReturnType::real("void")),
+        plugin::Method::new(
+            "__unserialize",
+            &[plugin::Param::array("data")],
+            HashState::unserialize,
+        )
+        .returns(plugin::ReturnType::real("void")),
         plugin::Method::new("__debugInfo", &[], HashState::debug_info)
             .returns(plugin::ReturnType::real("array")),
     ];
@@ -582,7 +598,9 @@ impl plugin::Class for HashState {
     fn copy(&self) -> Result<Self, plugin::Stop> {
         match self.running {
             Some(_) => Ok(self.clone()),
-            None => Err(plugin::Throw::new("ValueError", "Cannot clone a finalized HashContext").into()),
+            None => {
+                Err(plugin::Throw::new("ValueError", "Cannot clone a finalized HashContext").into())
+            }
         }
     }
 }

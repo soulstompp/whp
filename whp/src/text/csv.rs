@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `str_getcsv`'s fields and the line `fputcsv` writes.
 
@@ -106,7 +106,10 @@ pub(crate) fn parse(whole: &[u8], d: Dialect) -> Vec<Option<Vec<u8>>> {
             }
             i = k;
         } else {
-            let end = s[i..].iter().position(|&c| c == d.separator).map_or(s.len(), |p| i + p);
+            let end = s[i..]
+                .iter()
+                .position(|&c| c == d.separator)
+                .map_or(s.len(), |p| i + p);
             field.extend_from_slice(without_end(&s[i..end]));
             i = end;
         }

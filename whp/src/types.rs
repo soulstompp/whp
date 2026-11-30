@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! A declared type: the kinds of PHP's values and the classes it takes, how PHP's messages print
 //! it, what PHP rejects as it reads one in a function's signature, and the table that converts a
@@ -70,7 +70,11 @@ impl Declared {
         }
         let alone = self.groups.len() == 1 && self.classes.is_empty() && self.kinds == 0;
         let group = |g: &[ClassName]| -> Vec<u8> {
-            let inner = g.iter().map(|(shown, _)| &shown[..]).collect::<Vec<_>>().join(&b'&');
+            let inner = g
+                .iter()
+                .map(|(shown, _)| &shown[..])
+                .collect::<Vec<_>>()
+                .join(&b'&');
             match alone {
                 true => inner,
                 false => [&b"("[..], &inner, b")"].concat(),
@@ -171,7 +175,8 @@ const PROP_KIND: &str = "a property typed callable, void or never, a compile err
 const OBJECT_AND_CLASS: &str = "a type with both object and a class, a compile error PHP raises";
 const IN_INTERSECTION: &str =
     "a kind other than a class in an intersection, a compile error PHP raises";
-const REDUNDANT: &str = "an intersection redundant beside another member, a compile error PHP raises";
+const REDUNDANT: &str =
+    "an intersection redundant beside another member, a compile error PHP raises";
 const DEFAULT_TYPE: &str =
     "a default its parameter's type does not take, a compile error PHP raises";
 const DEFAULT_WORKED: &str = "a typed parameter's default worked out from literals";
@@ -184,7 +189,8 @@ pub const VARIADIC_NOT_LAST: &str =
     "a variadic parameter before the last, a compile error PHP raises";
 const VOID_VALUE: &str = "a void function returning a value, a compile error PHP raises";
 const NEVER_RETURN: &str = "a never-returning function with a return, a compile error PHP raises";
-const VOID_LINES: &str = "a void function returning a value written across lines, a compile error PHP raises";
+const VOID_LINES: &str =
+    "a void function returning a value written across lines, a compile error PHP raises";
 const NO_VALUE: &str =
     "a return without a value from a function with a return type, a compile error PHP raises";
 /// What a `return` written across lines meets where PHP names a line of its value whp does not
@@ -268,7 +274,8 @@ pub fn declared(
                     return at(DUPLICATE);
                 }
                 set.kinds |= ARRAY;
-                set.classes.push((b"Traversable"[..].into(), b"traversable"[..].into()));
+                set.classes
+                    .push((b"Traversable"[..].into(), b"traversable"[..].into()));
                 continue;
             }
             b"static" if scope.class.is_none() => return at(OUTSIDE_CLASS),
@@ -324,7 +331,9 @@ pub fn declared(
             k.sort();
             k
         };
-        let wider = g.iter().any(|(_, k)| set.classes.iter().any(|(_, c)| c == k));
+        let wider = g
+            .iter()
+            .any(|(_, k)| set.classes.iter().any(|(_, c)| c == k));
         let twice = set.groups[..i].iter().any(|(_, h)| keys(h) == keys(g));
         if wider || twice {
             return at(REDUNDANT);
@@ -349,8 +358,21 @@ pub fn declared(
 fn is_kind(lower: &[u8]) -> bool {
     matches!(
         lower,
-        b"int" | b"float" | b"string" | b"bool" | b"false" | b"true" | b"null" | b"array"
-            | b"object" | b"callable" | b"mixed" | b"void" | b"never" | b"iterable" | b"static"
+        b"int"
+            | b"float"
+            | b"string"
+            | b"bool"
+            | b"false"
+            | b"true"
+            | b"null"
+            | b"array"
+            | b"object"
+            | b"callable"
+            | b"mixed"
+            | b"void"
+            | b"never"
+            | b"iterable"
+            | b"static"
     )
 }
 
@@ -453,7 +475,8 @@ pub fn within(
         }
         for (_, h) in &b.groups {
             let all = h.iter().all(|(_, need)| {
-                g.iter().any(|(_, have)| have == need || is_a(have, need) == Some(true))
+                g.iter()
+                    .any(|(_, have)| have == need || is_a(have, need) == Some(true))
             });
             ok |= all;
         }

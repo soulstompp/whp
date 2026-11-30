@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Which of the base's settings whp honours, which it never reads, and which it refuses away from
 //! PHP's default; and what a value means to a setting, so that a value spelled otherwise than
@@ -192,7 +192,10 @@ fn meaning(s: &Setting, value: Option<&[u8]>) -> Meaning {
                 Some(n) => Meaning::Int(n),
                 None => Meaning::Bytes(v.to_vec()),
             },
-            Reading::Float => match std::str::from_utf8(v).ok().and_then(|t| t.trim().parse().ok()) {
+            Reading::Float => match std::str::from_utf8(v)
+                .ok()
+                .and_then(|t| t.trim().parse().ok())
+            {
                 Some(f) => Meaning::Float(f),
                 None => Meaning::Bytes(v.to_vec()),
             },

@@ -1,0 +1,10 @@
+
+Fatal error: Uncaught Error: Call to undefined function undefined_fn() in @@WHP_CORPUS@@/g7_uncaught_last_error_plain.php:6
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/g7_uncaught_last_error_plain.php on line 6
+1 6
+Uncaught Error: Call to undefined function undefined_fn() in @@WHP_CORPUS@@/g7_uncaught_last_error_plain.php:6
+Stack trace:
+#0 {main}
+  thrown

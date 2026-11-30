@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! PHP's server runs a page through OPcache once its file is two seconds old, and its command
 //! line never does; each kind of code OPcache answers otherwise gives the command line's bytes
@@ -62,15 +62,18 @@ fn kind(src: &str, cli: &str, what: &str, line: u32) {
     let r = end.expect_err("refused under serve");
     assert_eq!((r.what.as_str(), r.line), (what, line), "serve");
     let (got, end) = request(fresh(src), true);
-    assert_eq!((got.as_str(), end.map_err(|r| r.what)), (cli, Ok(0)), "serve, fresh");
+    assert_eq!(
+        (got.as_str(), end.map_err(|r| r.what)),
+        (cli, Ok(0)),
+        "serve, fresh"
+    );
 }
 
 const OBJECT_ID: &str = "an object id PHP's server gives in OPcache's order";
 const RELEASE_ORDER: &str =
     "a variable PHP's server lets go in OPcache's order, which only code OPcache removes names";
 const FOLDED: &str = "a max() or min() PHP's server works out by OPcache's rule";
-const ECHO_ARRAY: &str =
-    "an array written as text beside other text, which PHP's server warns of as OPcache compiles the page";
+const ECHO_ARRAY: &str = "an array written as text beside other text, which PHP's server warns of as OPcache compiles the page";
 const EARLY_CLASS: &str = "a class PHP's server declares as OPcache compiles its page";
 const GC_COUNTS: &str =
     "the cycle collector's counts, which PHP's server keeps without OPcache's arrays";
@@ -138,11 +141,15 @@ fn an_array_written_beside_text_is_refused_as_the_page_begins() {
 /// the call either way, by the name of what each prints.
 #[test]
 fn a_static_call_on_a_trait_is_refused_by_what_each_prints() {
-    let src = "<?php\ntrait T { static function sm() { return \"sm\"; } }\necho T::sm(), \"\\n\";\n";
+    let src =
+        "<?php\ntrait T { static function sm() { return \"sm\"; } }\necho T::sm(), \"\\n\";\n";
     let run = request(page(src), false).1.unwrap_err();
     assert_eq!(
         (run.what.as_str(), run.line),
-        ("a static method called on its trait, a deprecation PHP prints", 3)
+        (
+            "a static method called on its trait, a deprecation PHP prints",
+            3
+        )
     );
     let served = request(page(src), true).1.unwrap_err();
     assert_eq!(
@@ -177,6 +184,90 @@ fn a_class_opcache_declares_with_its_page_is_refused_where_that_shows() {
     assert_eq!((r.what.as_str(), r.line), (EARLY_CLASS, 3));
 }
 
+/// F: a class OPcache links as it compiles the page that fails stops every request before the
+/// page's first byte; the request that compiled the page says what PHP said compiling it first,
+/// and the requests after find it compiled. The command line, and a fresh file, run the page to
+/// the class's statement.
+#[test]
+fn a_class_opcache_links_that_fails_stops_every_request_before_the_page() {
+    let src = "<?php\necho \"before\\n\";\n$s = \"\\777\";\nclass C extends A { function m(string $x) {} }\nclass A { function m(int $x) {} }\n";
+    let said = "Octal escape sequence overflow \\777 is greater than \\377";
+    let fatal = "Declaration of C::m(string $x) must be compatible with A::m(int $x)";
+    let warned =
+        format!("<br />\n<b>Warning</b>:  {said} in <b>/w/t.php</b> on line <b>3</b><br />\n");
+    let failed = format!(
+        "<br />\n<b>Fatal error</b>:  {fatal} in <b>/w/t.php</b> on line <b>4</b><br />\nStack trace:\n#0 {{main}}\n"
+    );
+    let cached = page(src);
+    let (got, end) = request(cached, true);
+    assert_eq!(
+        (got, end.map_err(|r| r.what)),
+        (format!("{warned}{failed}"), Ok(255)),
+        "the request that compiles it"
+    );
+    let (got, end) = request(cached, true);
+    assert_eq!(
+        (got, end.map_err(|r| r.what)),
+        (failed.clone(), Ok(255)),
+        "a later request"
+    );
+    let (got, _) = request(fresh(src), true);
+    assert_eq!(got, format!("{warned}before\n{failed}"), "a fresh file");
+    let (got, _) = request(page(src), false);
+    assert_eq!(
+        got,
+        format!(
+            "\nWarning: {said} in /w/t.php on line 3\nbefore\n\nFatal error: {fatal} in /w/t.php on line 4\nStack trace:\n#0 {{main}}\n"
+        )
+    );
+    // One that leaves an abstract method is raised at `E_ERROR`, whose HTML form has no trace.
+    let src = "<?php\necho \"before\\n\";\nclass C extends A {}\nabstract class A { abstract function m(); }\n";
+    let (got, _) = request(page(src), true);
+    assert_eq!(
+        got,
+        "<br />\n<b>Fatal error</b>:  Class C contains 1 abstract method and must therefore be declared abstract or implement the remaining method (A::m) in <b>/w/t.php</b> on line <b>3</b><br />\n"
+    );
+}
+
+/// F: a class that names an interface OPcache links at its statement, as the command line
+/// does, so one that fails there fails after what the page printed before it.
+#[test]
+fn a_class_opcache_does_not_link_fails_at_its_statement() {
+    let src = "<?php\necho \"before\\n\";\ninterface I {}\nclass C extends A implements I { function m() {} }\nclass A { final function m() {} }\n";
+    let (got, end) = request(page(src), true);
+    assert_eq!(
+        (got.as_str(), end.map_err(|r| r.what)),
+        (
+            "before\n<br />\n<b>Fatal error</b>:  Cannot override final method A::m() in <b>/w/t.php</b> on line <b>4</b><br />\nStack trace:\n#0 {main}\n",
+            Ok(255)
+        )
+    );
+    // Its parent declared by OPcache with the page and not yet by the request's statements is
+    // found by PHP's server alone.
+    let src = "<?php\necho \"before\\n\";\nclass C extends A { function x() {} }\nabstract class A extends B {}\nabstract class B { abstract function m(); }\n";
+    let r = request(page(src), true).1.unwrap_err();
+    assert_eq!((r.what.as_str(), r.line), (EARLY_CLASS, 3));
+}
+
+/// The HTML form writes a parse error's message as HTML.
+#[test]
+fn a_parse_errors_html_form_writes_its_message_as_html() {
+    let src = "<?php\necho \"a\\n\";\nf(,);\n";
+    let (got, end) = request(page(src), true);
+    assert_eq!(
+        (got.as_str(), end.map_err(|r| r.what)),
+        (
+            "<br />\n<b>Parse error</b>:  syntax error, unexpected token &quot;,&quot; in <b>/w/t.php</b> on line <b>3</b><br />\n",
+            Ok(255)
+        )
+    );
+    let (got, _) = request(page(src), false);
+    assert_eq!(
+        got,
+        "\nParse error: syntax error, unexpected token \",\" in /w/t.php on line 3\n"
+    );
+}
+
 /// I: an array the page writes out whole never enters the collector's buffer under OPcache, so
 /// the collector's counts differ from then on.
 #[test]
@@ -208,7 +299,10 @@ fn the_constants_a_server_has_are_its_own() {
     assert_eq!(request(page(src), true).0, "cli-server nn\n");
     let src = "<?php\necho STDIN;\n";
     let r = request(page(src), false).1.unwrap_err();
-    assert_eq!((r.what.as_str(), r.line), ("the constant STDIN, a resource", 2));
+    assert_eq!(
+        (r.what.as_str(), r.line),
+        ("the constant STDIN, a resource", 2)
+    );
     let (got, end) = request(page(src), true);
     assert!(got.contains("Undefined constant"), "{got}");
     assert_eq!(end.map_err(|r| r.what), Ok(255));
@@ -226,11 +320,19 @@ fn what_php_says_compiling_a_page_is_printed_by_the_request_that_compiles_it() {
     );
     let cli = format!("\nWarning: {text} in /w/t.php on line 3\nfirst\n");
     let cached = page(src);
-    assert_eq!(request(cached, true).0, html, "the request that compiles it");
+    assert_eq!(
+        request(cached, true).0,
+        html,
+        "the request that compiles it"
+    );
     assert_eq!(request(cached, true).0, "first\n", "a later request");
     let young = fresh(src);
     assert_eq!(request(young, true).0, html);
-    assert_eq!(request(young, true).0, html, "a later request of a fresh page");
+    assert_eq!(
+        request(young, true).0,
+        html,
+        "a later request of a fresh page"
+    );
     let run = page(src);
     assert_eq!(request(run, false).0, cli);
     assert_eq!(request(run, false).0, cli, "a later run");
@@ -240,7 +342,8 @@ fn what_php_says_compiling_a_page_is_printed_by_the_request_that_compiles_it() {
 /// `whp run`'s, and `whp serve`'s through OPcache, the first and every later one.
 #[test]
 fn what_php_says_linking_a_class_is_printed_by_every_request() {
-    let src = "<?php\necho \"a\\n\";\nclass B implements Countable { function count() { return 1; } }\n";
+    let src =
+        "<?php\necho \"a\\n\";\nclass B implements Countable { function count() { return 1; } }\n";
     let said = "Return type of B::count() should either be compatible with Countable::count(): int, \
                 or the #[\\ReturnTypeWillChange] attribute should be used to temporarily suppress \
                 the notice";
@@ -252,7 +355,11 @@ fn what_php_says_linking_a_class_is_printed_by_every_request() {
         "a\n<br />\n<b>Deprecated</b>:  {said} in <b>/w/t.php</b> on line <b>3</b><br />\n"
     );
     let cached = page(src);
-    assert_eq!(request(cached, true).0, html, "the request that compiles it");
+    assert_eq!(
+        request(cached, true).0,
+        html,
+        "the request that compiles it"
+    );
     assert_eq!(request(cached, true).0, html, "a later request");
     assert_eq!(request(fresh(src), true).0, html);
 }

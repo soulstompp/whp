@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The `printf` family's formatter: `sprintf`, `vsprintf`, `printf`, `vprintf`, `fprintf` and
 //! `vfprintf` each format their values with it and do with the text what they do.
@@ -34,7 +34,7 @@ pub(crate) fn format(f: &[u8], args: &[Arg], given: Given) -> Result<Vec<u8>, Fa
     }
 }
 
-/// The format written with `args`, as [`format`] writes it, a text longer than `room` bytes, the
+/// The format written with `args`, as [`format()`] writes it, a text longer than `room` bytes, the
 /// most the request's memory leaves a string, refused as it grows past it. The warnings PHP
 /// raises as it writes an argument and runs on are put in `raised`, in order.
 pub(crate) fn format_in(
@@ -153,7 +153,9 @@ pub(crate) fn format_in(
             ));
         }
         let Some(&conversion) = f.get(i) else {
-            return Err(Failed::value_error("Missing format specifier at end of string"));
+            return Err(Failed::value_error(
+                "Missing format specifier at end of string",
+            ));
         };
         i += 1;
         if spec.width > room {
@@ -203,10 +205,11 @@ fn missing(given: Given, need: usize, have: usize) -> Failed {
     }
 }
 
-/// An argument number, `n$`, where one starts at `i`: read past it.
+/// An argument number, `n$`, where one starts at `i`: read past it. A `$` with no digits before
+/// it numbers no argument.
 fn argnum(f: &[u8], i: &mut usize) -> Result<Option<usize>, Failed> {
     let digits = f[*i..].iter().take_while(|c| c.is_ascii_digit()).count();
-    if digits == 0 || f.get(*i + digits) != Some(&b'$') {
+    if f.get(*i + digits) != Some(&b'$') {
         return Ok(None);
     }
     let n = value(&f[*i..*i + digits]);
@@ -355,7 +358,11 @@ fn convert(
                 return Ok(());
             }
             let general = matches!(conversion, b'g' | b'G' | b'h' | b'H');
-            let negative = if general { x.is_sign_negative() } else { x < 0.0 };
+            let negative = if general {
+                x.is_sign_negative()
+            } else {
+                x < 0.0
+            };
             let upper = matches!(conversion, b'E' | b'G' | b'H');
             let body = match conversion {
                 b'f' | b'F' => format!("{:.*}", spec.precision.unwrap_or(6) as usize, x.abs()),
@@ -368,7 +375,10 @@ fn convert(
                         let mut shown = Vec::new();
                         crate::print::shortest(x.abs(), &mut shown);
                         if !upper {
-                            shown.iter_mut().filter(|c| **c == b'E').for_each(|c| *c = b'e');
+                            shown
+                                .iter_mut()
+                                .filter(|c| **c == b'E')
+                                .for_each(|c| *c = b'e');
                         }
                         String::from_utf8(shown).expect("digits")
                     }
@@ -410,7 +420,11 @@ fn place(out: &mut Vec<u8>, text: &[u8], spec: &Spec, signed: bool, integer: boo
     let fill = spec.width.saturating_sub(text.len());
     if spec.left {
         out.extend_from_slice(text);
-        let pad = if integer && spec.pad == b'0' { b' ' } else { spec.pad };
+        let pad = if integer && spec.pad == b'0' {
+            b' '
+        } else {
+            spec.pad
+        };
         out.extend(std::iter::repeat_n(pad, fill));
     } else if signed && spec.pad == b'0' {
         let negative = text.first() == Some(&b'-');

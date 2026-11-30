@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `clone`: a shallow copy of an object, its own id taken as `new` takes one, its properties
 //! sharing what the original's hold; then its class's `__clone` run on the copy, and PHP 8.5's
@@ -46,7 +46,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             if let Some(p) = props {
                 self.blocks.release_temp(p);
                 self.blocks.release_temp(v);
-                return Err(Refusal::at("clone() of a closure given properties to set", line));
+                return Err(Refusal::at(
+                    "clone() of a closure given properties to set",
+                    line,
+                ));
             }
             let copy = self.closure_copy(o, None, line)?;
             self.blocks.release_temp(v);
@@ -54,10 +57,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             return Ok(());
         }
         let thrown = match (v, props) {
-            // An enum's case, and an object of a plugin's class, whose Rust state PHP cannot copy
-            // but where the class is one of the base's that clones.
+            // An enum's case, a throwable, and an object of a plugin's class, whose Rust state
+            // PHP cannot copy but where the class is one of the base's that clones.
             (Value::Object(o), _)
                 if self.blocks.class_of(o).kin.kind == ClassKind::Enum
+                    || crate::throwables::is_throwable(self.blocks.class_of(o))
                     || (self.plugin_class(self.blocks.class_of(o))
                         && !self.plugin_clones(self.blocks.class_of(o)))
                     || self.blocks.generator(o).is_some() =>
@@ -185,6 +189,18 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             let Key::Str(name) = k else {
                 return Err(Refusal::at(INT_NAMED, line));
             };
+            // An element that is a reference held elsewhere too PHP throws for, in its turn.
+            if let Some(Slot::Ref(c)) = self.blocks.slot(At::Elem(a, k))
+                && self.blocks.holders(c) > 1
+            {
+                let r = Refusal::throws(
+                    ERROR,
+                    "Cannot assign by reference when cloning with updated properties",
+                    line,
+                );
+                let given = [self.stack[n - 3], self.stack[n - 1]];
+                return self.throw_named(r, Some((None, b"clone", &given)), line);
+            }
             if self.hooked(o, name, Hook::Set) {
                 self.dup(Value::Object(o));
                 self.stack.push(Value::Str(name));
@@ -205,6 +221,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// Property `name` of copy `o` set to `v` as the code calling `clone()` sets it.
     fn clone_set(&mut self, o: ObjRef, name: Str, v: Value, line: u32) -> Result<(), Refusal> {
+        let name = self.prop_name(Value::Str(name), line)?;
         let at = self
             .prop_place(o, name, false, line)?
             .expect("a property reached");
@@ -231,6 +248,17 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             .rev()
             .find(|(c, _)| *c == o)
             .is_some_and(|(_, done)| !done.contains(&i))
+    }
+
+    /// A `readonly` property of a copy being made, about to be unset: not to be set again while
+    /// the copy is made, once it is set anew.
+    pub(super) fn reopen_unset(&mut self, at: At) {
+        let At::Declared(o, i) = at else {
+            return;
+        };
+        if let Some((_, done)) = self.cloning.iter_mut().rev().find(|(c, _)| *c == o) {
+            done.push(i);
+        }
     }
 
     /// A `readonly` property of a copy being made, about to be set again: its value let go, and

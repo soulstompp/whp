@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! What PHP would hold for what a request makes, counted never below PHP's own count, against
 //! `memory_limit`. Each string, array, object and reference is counted at the size PHP's allocator
@@ -147,7 +147,9 @@ impl Held {
         }
         let most = string(len as usize);
         self.pieces = self.pieces.saturating_add(most);
-        self.least_pieces = self.least_pieces.saturating_add(alloc(len.saturating_add(PIECE_HEAD)));
+        self.least_pieces = self
+            .least_pieces
+            .saturating_add(alloc(len.saturating_add(PIECE_HEAD)));
         self.largest = self.largest.max(most);
     }
 
@@ -179,7 +181,9 @@ pub(crate) fn alloc(n: u64) -> u64 {
     if let Some(&b) = BINS.iter().find(|&&b| b >= n) {
         return b;
     }
-    n.div_ceil(PAGE).saturating_mul(PAGE).saturating_add(HUGE_HEAD)
+    n.div_ceil(PAGE)
+        .saturating_mul(PAGE)
+        .saturating_add(HUGE_HEAD)
 }
 
 /// What PHP holds for a string of `len` bytes.
@@ -196,7 +200,10 @@ fn string_asked(len: usize) -> Option<u64> {
 
 /// The places PHP gives an array that has used `used` of them.
 fn places(used: usize) -> u64 {
-    (used as u64).max(FIRST_PLACES).checked_next_power_of_two().unwrap_or(u64::MAX)
+    (used as u64)
+        .max(FIRST_PLACES)
+        .checked_next_power_of_two()
+        .unwrap_or(u64::MAX)
 }
 
 /// What PHP holds for array `a`, held as a list where whp is sure PHP holds it so, and as a table
@@ -207,7 +214,13 @@ fn array(a: &Array) -> u64 {
     }
     let made = a.entries.len().max(a.len).max(1);
     let table = alloc(places(made).saturating_mul(TABLE_SLOT));
-    let list = |used: usize| alloc(places(used).saturating_mul(LIST_SLOT).saturating_add(LIST_HEAD));
+    let list = |used: usize| {
+        alloc(
+            places(used)
+                .saturating_mul(LIST_SLOT)
+                .saturating_add(LIST_HEAD),
+        )
+    };
     let data = if a.keyed {
         table
     } else if a.packed && !a.sparse && !a.removed {
@@ -256,7 +269,9 @@ fn state(s: &(dyn Any + Send), plugins: Option<&crate::plugin::Host>) -> u64 {
     ];
     match base.iter().find(|&&(k, _)| k == t) {
         Some(&(_, n)) => n,
-        None => plugins.and_then(|h| h.state_memory(s)).unwrap_or(PLUGIN_STATE),
+        None => plugins
+            .and_then(|h| h.state_memory(s))
+            .unwrap_or(PLUGIN_STATE),
     }
 }
 
@@ -600,7 +615,9 @@ impl Blocks {
             None => own,
         };
         let own = match self.generators.get(&i) {
-            Some(g) => own.max(generator((g.state != super::State::Finished).then_some(g.frame))),
+            Some(g) => own.max(generator(
+                (g.state != super::State::Finished).then_some(g.frame),
+            )),
             None => own,
         };
         let state = match self.states.get(&i) {
@@ -614,7 +631,8 @@ impl Blocks {
     /// it was counted when made.
     pub(super) fn properties_gone(&mut self, o: ObjRef) {
         let declared = self.objects[o.index as usize].class.info.len();
-        self.mem.free(ARRAY_HEAD + alloc(places(declared + 1).saturating_mul(TABLE_SLOT)));
+        self.mem
+            .free(ARRAY_HEAD + alloc(places(declared + 1).saturating_mul(TABLE_SLOT)));
     }
 
     /// A string of `len` bytes made in block `d`.
@@ -673,7 +691,8 @@ impl Blocks {
 
     /// The table of an object's properties made, once a property is made on it.
     pub(super) fn made_properties(&mut self, props: usize) {
-        self.mem.add(ARRAY_HEAD + alloc(places(props + 1).saturating_mul(TABLE_SLOT)));
+        self.mem
+            .add(ARRAY_HEAD + alloc(places(props + 1).saturating_mul(TABLE_SLOT)));
     }
 
     /// A reference made.
@@ -683,7 +702,8 @@ impl Blocks {
 
     /// A closure that took `slots` variables and statics made, as an object of `props` slots.
     pub(super) fn made_closure(&mut self, props: usize, slots: usize) {
-        self.mem.add(closure(slots).saturating_sub(object(props, None)));
+        self.mem
+            .add(closure(slots).saturating_sub(object(props, None)));
     }
 
     /// A generator made, as an object of `props` slots, by the innermost call, whose frame it
@@ -716,6 +736,11 @@ impl Blocks {
     /// The message `error_get_last()` gives is one of `len` bytes now, none once cleared.
     pub fn memory_last_error(&mut self, len: Option<usize>) {
         self.mem.last_error(len);
+    }
+
+    /// `bytes` PHP keeps to the request's end, what the frames a fatal error left held.
+    pub fn memory_kept(&mut self, bytes: u64) {
+        self.mem.fixed = self.mem.fixed.saturating_add(bytes);
     }
 
     /// The count taken again from what the request holds: every string a variable, an element,
@@ -876,7 +901,12 @@ impl Blocks {
     /// Whether an array of `n` elements made at once fits: refused by name where it does not.
     pub fn array_fits(&self, n: u64, line: u32) -> Result<(), Refusal> {
         let used = usize::try_from(n).unwrap_or(usize::MAX);
-        let bytes = ARRAY_HEAD + alloc(places(used).saturating_mul(LIST_SLOT).saturating_add(LIST_HEAD));
+        let bytes = ARRAY_HEAD
+            + alloc(
+                places(used)
+                    .saturating_mul(LIST_SLOT)
+                    .saturating_add(LIST_HEAD),
+            );
         self.memory_fits(bytes, &format!("an array of {n} elements"), line)
     }
 
@@ -885,10 +915,17 @@ impl Blocks {
     /// Where `grown` is given, PHP grows the array as it appends, holding its room before the last
     /// growth beside the new one for a moment, with what it made for each element so far, at
     /// least the bytes `grown` says.
-    pub fn pieces_fit(&self, n: u64, strings: u64, grown: Option<u64>, line: u32) -> Result<(), Refusal> {
+    pub fn pieces_fit(
+        &self,
+        n: u64,
+        strings: u64,
+        grown: Option<u64>,
+        line: u32,
+    ) -> Result<(), Refusal> {
         let used = usize::try_from(n).unwrap_or(usize::MAX);
         let room = places(used);
-        let list = |p: u64| ARRAY_HEAD + alloc(p.saturating_mul(LIST_SLOT).saturating_add(LIST_HEAD));
+        let list =
+            |p: u64| ARRAY_HEAD + alloc(p.saturating_mul(LIST_SLOT).saturating_add(LIST_HEAD));
         let before = match grown {
             Some(each) if room > FIRST_PLACES => {
                 list(room / 2).saturating_add((room / 2).saturating_mul(each))
@@ -932,7 +969,12 @@ impl Blocks {
 
     /// What PHP holds at least for an array of `n` elements: a list's room.
     pub fn list_bytes(n: usize) -> u64 {
-        ARRAY_HEAD + alloc(places(n).saturating_mul(LIST_SLOT).saturating_add(LIST_HEAD))
+        ARRAY_HEAD
+            + alloc(
+                places(n)
+                    .saturating_mul(LIST_SLOT)
+                    .saturating_add(LIST_HEAD),
+            )
     }
 
     /// What PHP holds for a piece of `len` bytes cut from a string: nothing for an empty one, nor
@@ -981,7 +1023,11 @@ impl Blocks {
         let after = Self::array_size(self.array(r));
         match self.mem.room() {
             Some(room) if after > before && after > room => Err(Refusal::at(
-                format!("an array of {} elements, {}", self.len(r), self.mem.past_text()),
+                format!(
+                    "an array of {} elements, {}",
+                    self.len(r),
+                    self.mem.past_text()
+                ),
                 line,
             )),
             _ => Ok(()),
@@ -1039,10 +1085,12 @@ impl Blocks {
                     false => held.most(total.saturating_add(room), 0),
                 };
                 if most > limit {
-                    return Err(match own_block(room) && held.least(0).saturating_add(room) > limit {
-                        true => fatal(room),
-                        false => refused(n),
-                    });
+                    return Err(
+                        match own_block(room) && held.least(0).saturating_add(room) > limit {
+                            true => fatal(room),
+                            false => refused(n),
+                        },
+                    );
                 }
                 p
             }
@@ -1059,14 +1107,14 @@ impl Blocks {
                 held.piece(len as u64, shared);
                 count += 1;
             }
-            let now = total
-                .saturating_add(held.pieces)
-                .saturating_add(room - own);
+            let now = total.saturating_add(held.pieces).saturating_add(room - own);
             if held.most(now, own) > limit {
-                return Err(match held.least(own) > limit && held.largest <= LARGEST_IN_CHUNK {
-                    true => fatal(CHUNK),
-                    false => refused(count),
-                });
+                return Err(
+                    match held.least(own) > limit && held.largest <= LARGEST_IN_CHUNK {
+                        true => fatal(CHUNK),
+                        false => refused(count),
+                    },
+                );
             }
             held.peak = held.peak.max(now);
             if lens.peek().is_none() {
@@ -1081,12 +1129,16 @@ impl Blocks {
             if transient > limit {
                 let delta = grown.saturating_sub(room);
                 let sure = own_block(room) && own_block(grown);
-                return Err(match sure && held.least(room).saturating_add(delta) > limit {
-                    true => fatal(delta),
-                    false => refused(count + 1),
-                });
+                return Err(
+                    match sure && held.least(room).saturating_add(delta) > limit {
+                        true => fatal(delta),
+                        false => refused(count + 1),
+                    },
+                );
             }
-            held.peak = held.peak.max(now.saturating_add(if own_block(grown) { 0 } else { grown }));
+            held.peak = held
+                .peak
+                .max(now.saturating_add(if own_block(grown) { 0 } else { grown }));
             cap = cap.saturating_mul(2);
         }
     }
@@ -1132,7 +1184,10 @@ mod tests {
         assert!(string(2_000_000) >= 2_002_944);
         assert_eq!(string(40_000_000), 40_001_560);
         assert_eq!(string_asked(41_943_040), Some(41_947_136));
-        assert_eq!(string_asked(9_223_372_036_854_775_807), Some(9_223_372_036_854_779_904));
+        assert_eq!(
+            string_asked(9_223_372_036_854_775_807),
+            Some(9_223_372_036_854_779_904)
+        );
         assert_eq!(string_asked(1000), None);
         assert_eq!(object(0, None), 40);
         assert_eq!(object(3, None), 96);

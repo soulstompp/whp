@@ -1,0 +1,3 @@
+float(NAN)
+unexpected NAN value was coerced to bool
+bool(true)

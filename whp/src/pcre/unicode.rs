@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Reading the Unicode tables read off the oracle (`tables.rs`): the sets `\p` names, the classes
 //! under UCP, the caseless sets, and `\X`'s classes and joins.

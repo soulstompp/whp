@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The `Whp\` functions. `Whp\map($f)`, `Whp\filter($f)` and `Whp\take($n)` each give a closure
 //! that, given an iterable, gives a generator of its stage over it, so a page writes
@@ -28,8 +28,7 @@ use generators::{Input, Want};
 pub(crate) const PRINTED: &str = "printing a value a Whp\\ function returned";
 /// What a throwable made inside a `Whp\` function's work meets: stock PHP gives its file, line
 /// and trace through the twin's code.
-pub(super) const MADE_INSIDE: &str =
-    "a throwable made inside a Whp\\ function's call, whose trace PHP gives through the twin's code";
+pub(super) const MADE_INSIDE: &str = "a throwable made inside a Whp\\ function's call, whose trace PHP gives through the twin's code";
 /// What a throw out of a callable a `Whp\` function's generator called meets.
 pub(super) const THROWN_OUT: &str = "a throw out through a generator a Whp\\ function made";
 /// What `Generator::throw()` into one meets.
@@ -56,8 +55,13 @@ pub(super) enum WhpFn {
 }
 
 /// Every `Whp\` function's name, lowercased.
-pub(crate) const NAMES: [&[u8]; 5] =
-    [b"whp\\map", b"whp\\filter", b"whp\\take", b"whp\\array_map", b"whp\\array_filter"];
+pub(crate) const NAMES: [&[u8]; 5] = [
+    b"whp\\map",
+    b"whp\\filter",
+    b"whp\\take",
+    b"whp\\array_map",
+    b"whp\\array_filter",
+];
 
 impl WhpFn {
     /// The one lowercased `key` names.
@@ -91,7 +95,24 @@ impl WhpFn {
             WhpFn::ArrayFilter => "Whp\\array_filter",
         }
     }
+
+    /// The line of the twin's `functions.php` that throws where its callable is out of the
+    /// twin's reach: the function's own line, where its `callable` parameter refuses it; for an
+    /// old name, the line that hands its arguments to PHP's built-in.
+    fn twin_line(self) -> u32 {
+        match self {
+            WhpFn::Map => TWIN_LINES[0],
+            WhpFn::Filter => TWIN_LINES[1],
+            WhpFn::ArrayMap => TWIN_LINES[2],
+            WhpFn::ArrayFilter | WhpFn::Take => TWIN_LINES[3],
+        }
+    }
 }
+
+/// The lines of the twin's `php/functions.php` that throw for a callable out of its reach:
+/// `function map(`, `function filter(`, and the `return \array_map(...$args);` and
+/// `return \array_filter(...$args);` of its old names.
+pub(crate) const TWIN_LINES: [u32; 4] = [18, 28, 68, 86];
 
 /// The lowercased name `key`, as [`NAMES`] keeps it, where it names a `Whp\` function.
 pub(crate) fn key(key: &[u8]) -> Option<&'static [u8]> {
@@ -176,9 +197,187 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         matches!(v, Value::Array(_)) || self.own_object(v, b"traversable").is_some()
     }
 
-    /// Whether `v` is callable.
-    fn whp_callable(&self, v: Value) -> Result<bool, Refusal> {
-        Ok(self.callable_reason(v)?.is_none())
+    /// Whether `v` is callable, from code on `line`.
+    fn whp_callable(&self, v: Value, line: u32) -> Result<bool, Refusal> {
+        Ok(self.callable_reason(v, line)?.is_none())
+    }
+
+    /// Why `v`, callable where the page calls a `Whp\` function, is no callable in the twin's
+    /// own code, a function of the namespace `Whp` with no class in scope: a method only the
+    /// caller's class reaches. None where the twin can call it too. What whp refuses it refuses
+    /// on `line`.
+    fn twin_unreached(&mut self, v: Value, line: u32) -> Result<Option<String>, Refusal> {
+        self.unscoped = true;
+        let why = self.callable_reason(v, line);
+        self.unscoped = false;
+        why
+    }
+
+    /// The twin's `functions.php`, as the page required it: beside the one `whp.php` the request
+    /// has included.
+    fn twin_file(&self) -> Option<Vec<u8>> {
+        let mut loaders = self.included.iter().filter(|p| p.ends_with(b"/whp.php"));
+        let loader = loaders.next()?;
+        if loaders.next().is_some() {
+            return None;
+        }
+        let dir = &loader[..loader.len() - b"whp.php".len()];
+        Some([dir, b"functions.php"].concat())
+    }
+
+    /// The `TypeError` the twin throws for the call of `w` given `args`, a callable among them
+    /// only the caller's class reaches, with `message`: thrown at the line of the twin's code
+    /// that throws it, and, where `inner` names it, inside the call of PHP's built-in that line
+    /// makes with the same arguments.
+    fn twin_throws(
+        &mut self,
+        w: WhpFn,
+        args: Vec<Value>,
+        message: Vec<u8>,
+        inner: Option<&'static [u8]>,
+        line: u32,
+    ) -> Result<Option<Wait>, Refusal> {
+        let Some(twin) = self.twin_file() else {
+            self.whp_release(args);
+            return Err(Refusal::at(
+                format!(
+                    "{}() given a callable only the caller's class reaches, which the twin throws \
+                     for, where whp does not know the file the twin is installed in",
+                    w.shown()
+                ),
+                line,
+            ));
+        };
+        let at = w.twin_line();
+        let class = crate::throwables::class(b"typeerror").expect("PHP's TypeError");
+        let o = self.instantiate(class, line)?;
+        if let Err(r) = self.made_throwable(o, Some((None, w.shown().as_bytes(), &args)), line) {
+            self.whp_release(args);
+            self.blocks.release(Value::Object(o));
+            return Err(r);
+        }
+        let d = self.blocks.current_block();
+        let key = |k: &'static [u8]| Key::Str(Str::Page(k));
+        if let Some(name) = inner {
+            // The twin's line calls the built-in, whose frame comes first.
+            let entry = self.blocks.new_array(d);
+            let path = Value::Str(self.blocks.adopt(d, twin.clone()));
+            self.blocks.set(entry, key(b"file"), path, line)?;
+            self.blocks
+                .set(entry, key(b"line"), Value::Int(i64::from(at)), line)?;
+            self.blocks
+                .set(entry, key(b"function"), Value::Str(Str::Page(name)), line)?;
+            if !self.setting_on(b"zend.exception_ignore_args") {
+                let given = self.blocks.new_array(d);
+                for &v in &args {
+                    self.blocks.share(v);
+                    self.blocks.push(given, v, line)?;
+                }
+                self.blocks
+                    .set(entry, key(b"args"), Value::Array(given), line)?;
+            }
+            let trace = self.blocks.new_array(d);
+            self.blocks.push(trace, Value::Array(entry), line)?;
+            if let Value::Array(old) = self.own_prop(o, crate::throwables::TRACE) {
+                for (_, e) in self.blocks.entries(old) {
+                    self.blocks.share(e);
+                    self.blocks.push(trace, e, line)?;
+                }
+            }
+            self.blocks.write(
+                At::Declared(o, crate::throwables::TRACE),
+                Value::Array(trace),
+                line,
+            )?;
+        }
+        let file = Value::Str(self.blocks.adopt(d, twin));
+        self.blocks
+            .write(At::Declared(o, crate::throwables::FILE), file, line)?;
+        self.blocks.write(
+            At::Declared(o, crate::throwables::LINE),
+            Value::Int(i64::from(at)),
+            line,
+        )?;
+        let message = Value::Str(self.blocks.adopt(d, message));
+        self.blocks
+            .write(At::Declared(o, crate::throwables::MESSAGE), message, line)?;
+        self.whp_release(args);
+        self.raise(o);
+        Ok(None)
+    }
+
+    /// Where the old name `w`, its arguments on the stack from `at`, is given a callable only
+    /// the caller's class reaches: the twin hands its arguments to PHP's built-in, which checks
+    /// the callable in the twin's scope, and the message of the `TypeError` it throws there.
+    fn twin_refuses(
+        &mut self,
+        w: WhpFn,
+        at: usize,
+        argc: usize,
+        line: u32,
+    ) -> Result<Option<Vec<u8>>, Refusal> {
+        let (place, fits) = match w {
+            WhpFn::ArrayMap => (0, argc >= 2),
+            _ => (1, (2..=3).contains(&argc)),
+        };
+        let Some(&f) = self.stack.get(at + place).filter(|_| fits) else {
+            return Ok(None);
+        };
+        if matches!(f, Value::Null) || !self.whp_callable(f, line)? {
+            return Ok(None);
+        }
+        let Some(why) = self.twin_unreached(f, line)? else {
+            return Ok(None);
+        };
+        let callback = |n: u32| {
+            format!(
+                "{}(): Argument #{n} ($callback) must be a valid callback or null, {why}",
+                String::from_utf8_lossy(w.builtin().unwrap_or_default())
+            )
+            .into_bytes()
+        };
+        Ok(Some(match (w, self.stack[at]) {
+            (WhpFn::ArrayMap, _) => callback(1),
+            (_, Value::Array(_)) => callback(2),
+            // `array_filter()` reads its array first.
+            (_, Value::Object(o)) => {
+                let class = &self.blocks.class_of(o).name;
+                [
+                    &b"array_filter(): Argument #1 ($array) must be of type array, "[..],
+                    class,
+                    b" given",
+                ]
+                .concat()
+            }
+            _ => return Ok(None),
+        }))
+    }
+
+    /// What the twin's `callable` parameter says of `v`, given to `w` on `line`: `array given`
+    /// and where the call was made.
+    fn twin_param_message(&self, w: WhpFn, v: Value, line: u32) -> Vec<u8> {
+        let ty: &[u8] = if w == WhpFn::Filter {
+            b"?callable"
+        } else {
+            b"callable"
+        };
+        let given: &[u8] = match v {
+            Value::Array(_) => b"array",
+            _ => b"string",
+        };
+        let page = self.frames.last().map_or(&b""[..], |f| &f.page.path[..]);
+        [
+            w.shown().as_bytes(),
+            b"(): Argument #1 ($f) must be of type ",
+            ty,
+            b", ",
+            given,
+            b" given, called in ",
+            page,
+            b" on line ",
+            line.to_string().as_bytes(),
+        ]
+        .concat()
     }
 
     /// A call of `Whp\` function `w`, its arguments on the stack from `at`.
@@ -196,8 +395,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Err(Refusal::at(why, line))
         };
         let argc = self.stack.len() - at;
-        let args_refused =
-            |what: &str| format!("{}() given {what}, which PHP throws for through the twin", w.shown());
+        let args_refused = |what: &str| {
+            format!(
+                "{}() given {what}, which PHP throws for through the twin",
+                w.shown()
+            )
+        };
         match w {
             WhpFn::Map | WhpFn::Filter | WhpFn::Take => {
                 for (_, c) in cells {
@@ -208,14 +411,26 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     WhpFn::Filter => Lazy::Filter,
                     _ => Lazy::Take,
                 };
+                // A callable the twin's `callable` parameter cannot reach from its namespace.
+                if let (Lazy::Map | Lazy::Filter, Some(f)) = (lazy, given(self, 0))
+                    && !matches!(f, Value::Null)
+                    && self.whp_callable(f, line)?
+                    && self.twin_unreached(f, line)?.is_some()
+                {
+                    let message = self.twin_param_message(w, f, line);
+                    let args = self.stack.split_off(at);
+                    return self.twin_throws(w, args, message, None, line);
+                }
                 let option = match (lazy, given(self, 0)) {
-                    (Lazy::Map, Some(f)) if self.whp_callable(f)? => f,
+                    (Lazy::Map, Some(f)) if self.whp_callable(f, line)? => f,
                     (Lazy::Filter, None) => Value::Null,
                     (Lazy::Filter, Some(Value::Null)) => Value::Null,
-                    (Lazy::Filter, Some(f)) if self.whp_callable(f)? => f,
+                    (Lazy::Filter, Some(f)) if self.whp_callable(f, line)? => f,
                     (Lazy::Take, Some(n @ Value::Int(_))) => n,
                     (_, None) => return refused(self, args_refused("too few arguments")),
-                    (Lazy::Take, Some(_)) => return refused(self, args_refused("something other than an int")),
+                    (Lazy::Take, Some(_)) => {
+                        return refused(self, args_refused("something other than an int"));
+                    }
                     (_, Some(_)) => return refused(self, args_refused("something not callable")),
                 };
                 self.blocks.share(option);
@@ -239,12 +454,21 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.stack.push(Value::Object(o));
                 Ok(None)
             }
+            WhpFn::ArrayMap | WhpFn::ArrayFilter
+                if let Some(message) = self.twin_refuses(w, at, argc, line)? =>
+            {
+                for (_, c) in cells {
+                    self.blocks.release_cell_temp(c);
+                }
+                let args = self.stack.split_off(at);
+                self.twin_throws(w, args, message, w.builtin(), line)
+            }
             WhpFn::ArrayMap => {
                 let lazy = argc == 2
                     && given(self, 0).is_some_and(|f| !matches!(f, Value::Null))
                     && matches!(given(self, 1), Some(Value::Object(_)))
                     && given(self, 1).is_some_and(|v| self.walkable(v))
-                    && self.whp_callable(given(self, 0).expect("a callable"))?;
+                    && self.whp_callable(given(self, 0).expect("a callable"), line)?;
                 if !lazy {
                     return self.forward(callbacks::Back::Map, at, cells, line);
                 }
@@ -263,7 +487,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     && given(self, 0).is_some_and(|v| self.walkable(v))
                     && match given(self, 1) {
                         None | Some(Value::Null) => true,
-                        Some(f) => self.whp_callable(f)?,
+                        Some(f) => self.whp_callable(f, line)?,
                     }
                     && matches!(given(self, 2), None | Some(Value::Int(_)));
                 if !lazy {
@@ -301,14 +525,22 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// A call of closure `c`, which `Whp\map()`, `Whp\filter()` or `Whp\take()` made, its
     /// arguments on the stack from `at`, the closure under them, which stays there where `keep`.
-    pub(super) fn whp_apply(&mut self, c: ObjRef, at: usize, keep: bool, line: u32) -> Result<(), Refusal> {
+    pub(super) fn whp_apply(
+        &mut self,
+        c: ObjRef,
+        at: usize,
+        keep: bool,
+        line: u32,
+    ) -> Result<(), Refusal> {
         let args = self.stack.split_off(at);
         let shown = "a Whp\\ function's closure given";
         let why = match args.first() {
-            None => Some(format!("{shown} no iterable, which PHP throws for through the twin")),
-            Some(&v) if !self.walkable(v) => {
-                Some(format!("{shown} something not iterable, which PHP throws for through the twin"))
-            }
+            None => Some(format!(
+                "{shown} no iterable, which PHP throws for through the twin"
+            )),
+            Some(&v) if !self.walkable(v) => Some(format!(
+                "{shown} something not iterable, which PHP throws for through the twin"
+            )),
             _ => None,
         };
         if let Some(why) = why {
@@ -368,7 +600,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         };
         self.calls += 1;
         let frame = crate::block::frame_memory(0, FRAME_VARS, FRAME_TEMPS);
-        let o = self.blocks.native_made(HELD, Box::new(state), self.calls, frame);
+        let o = self
+            .blocks
+            .native_made(HELD, Box::new(state), self.calls, frame);
         self.hold(o, SRC, it);
         self.hold(o, CB, option);
         if let Some(c) = closure {
@@ -396,7 +630,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             // What is sent in, the twin's `yield` lets go.
             Input::Send(v) | Input::Complete(v) => self.blocks.release_temp(v),
-            Input::Close | Input::Start | Input::Next => {}
+            Input::Close | Input::Closed | Input::Start | Input::Next => {}
         }
         let collected = self.drives.last().is_some_and(|d| d.collecting());
         self.blocks.share(Value::Object(o));
@@ -558,7 +792,14 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// Calls method `key` of what generator `o` walks, its value kept where `keep`, and goes on
     /// at `then` once it has returned.
-    fn native_ask(&mut self, o: ObjRef, key: &[u8], keep: bool, then: Step, line: u32) -> Result<Flow, Refusal> {
+    fn native_ask(
+        &mut self,
+        o: ObjRef,
+        key: &[u8],
+        keep: bool,
+        then: Step,
+        line: u32,
+    ) -> Result<Flow, Refusal> {
         let it = self.slot_value(o, WALK);
         self.dup(it);
         self.native(o).step = then;
@@ -606,7 +847,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// Generator `o` has an element, `k` and `v`, one holder of each: its stage gives it on,
     /// calls its callable, or yields it.
-    fn native_element(&mut self, o: ObjRef, k: Value, v: Value, line: u32) -> Result<Flow, Refusal> {
+    fn native_element(
+        &mut self,
+        o: ObjRef,
+        k: Value,
+        v: Value,
+        line: u32,
+    ) -> Result<Flow, Refusal> {
         self.hold(o, K, k);
         self.blocks.release_temp(v);
         let (k, v) = (self.slot_value(o, K), self.slot_value(o, V));
@@ -644,7 +891,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// Calls `callable` with `args` for generator `o`, as the twin's `$f($v)` calls it: a call of
     /// a value, its arguments passed by value; the step goes on once it has returned.
-    fn native_call(&mut self, o: ObjRef, callable: Value, args: Vec<Value>, line: u32) -> Result<Flow, Refusal> {
+    fn native_call(
+        &mut self,
+        o: ObjRef,
+        callable: Value,
+        args: Vec<Value>,
+        line: u32,
+    ) -> Result<Flow, Refusal> {
         self.dup(callable);
         self.find_value(Via::Value, line)?;
         let argc = args.len();
@@ -692,7 +945,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// Generator `o` ends: what its walk holds goes, then its variables, in the twin's order, and
     /// the frame that resumed it is given what it wants.
     fn native_finish(&mut self, o: ObjRef, line: u32) -> Result<Flow, Refusal> {
-        let r = self.native(o).run.take().expect("what the frame that resumed it wants");
+        let r = self
+            .native(o)
+            .run
+            .take()
+            .expect("what the frame that resumed it wants");
         for n in [WALK, AGG, KEEPER] {
             if let Some(s) = self.blocks.take_generator_slot(o, n) {
                 self.blocks.release_slot_temp(s);
@@ -704,7 +961,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
         }
         self.calls += 1;
-        self.blocks.generator_finishes(o, Some(Value::Null), self.calls);
+        self.blocks
+            .generator_finishes(o, Some(Value::Null), self.calls);
         self.answer(r, line)?;
         self.release_run(&r);
         Ok(Flow::Go)
@@ -780,5 +1038,21 @@ pub(crate) fn is_whp_value(b: &Blocks, v: Value) -> bool {
         Some(Target::Whp(_)) => true,
         Some(Target::Builtin(name)) => key(name).is_some(),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TWIN_LINES;
+
+    #[test]
+    fn the_twins_throwing_lines_are_where_its_code_has_them() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../php/functions.php");
+        let src = std::fs::read_to_string(path).unwrap();
+        let line = |n: u32| src.lines().nth(n as usize - 1).unwrap_or_default().trim();
+        assert!(line(TWIN_LINES[0]).starts_with("function map("));
+        assert!(line(TWIN_LINES[1]).starts_with("function filter("));
+        assert_eq!(line(TWIN_LINES[2]), "return \\array_map(...$args);");
+        assert_eq!(line(TWIN_LINES[3]), "return \\array_filter(...$args);");
     }
 }

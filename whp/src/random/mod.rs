@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! PHP's random engines, and the ways PHP draws from them: `Random\Randomizer`'s methods, and
 //! `mt_rand`, `rand`, `shuffle`, `str_shuffle` and `array_rand` on the request's own Mt19937. A

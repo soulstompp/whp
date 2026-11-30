@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! PHP's math functions, each giving PHP's own bits: the trigonometric and hyperbolic families and
 //! their inverses, the exponentials and logarithms, `hypot`, `fpow` and `pow`'s float path, the
@@ -255,7 +255,10 @@ fn digit(c: u8) -> Option<u32> {
 /// from the digit that would carry it past.
 fn from_base(s: &[u8], base: u32) -> Noted<Num> {
     let start = s.iter().position(|&c| !is_space(c)).unwrap_or(s.len());
-    let end = s.iter().rposition(|&c| !is_space(c)).map_or(start, |e| e + 1);
+    let end = s
+        .iter()
+        .rposition(|&c| !is_space(c))
+        .map_or(start, |e| e + 1);
     let mut s = &s[start..end];
     let prefix = match base {
         2 => Some(b'b'),

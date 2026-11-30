@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! PDO's binding: the parameters a page binds to a statement, by value or by its variable, and
 //! the columns it binds to its variables, each with its type; what PDO makes of a value as it
@@ -124,7 +124,10 @@ pub(crate) fn at_run(ty: i64, d: &Data) -> Result<Option<(Bind, Option<Data>)>, 
             let b = text(d);
             let made = (!matches!(d, Data::Bytes(_))).then(|| Data::Bytes(b.clone()));
             let s = String::from_utf8(b).map_err(|_| {
-                Stop::from(Refusal::at("a string that is not UTF-8 bound as SQLite text", 0))
+                Stop::from(Refusal::at(
+                    "a string that is not UTF-8 bound as SQLite text",
+                    0,
+                ))
             })?;
             (Bind::Text(s), made)
         }
@@ -193,7 +196,10 @@ fn int(d: &Data) -> Result<i64, Stop> {
 
 /// A string as PHP converts it to an int.
 fn string_int(b: &[u8]) -> Result<i64, Stop> {
-    let s = &b[b.iter().take_while(|c| b" \t\n\r\x0b\x0c".contains(c)).count()..];
+    let s = &b[b
+        .iter()
+        .take_while(|c| b" \t\n\r\x0b\x0c".contains(c))
+        .count()..];
     let mut i = usize::from(matches!(s.first(), Some(b'+' | b'-')));
     let digits = s[i..].iter().take_while(|c| c.is_ascii_digit()).count();
     i += digits;

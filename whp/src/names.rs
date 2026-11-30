@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! A page's names made full before it is compiled: each class it names, and each function or
 //! constant a `use` reaches, read in the namespace and under the imports in force where the name
@@ -21,8 +21,23 @@ pub const USE_NONCOMPOUND: &str = "a use with a non-compound name in the global 
 
 /// The names a page writes where only one of PHP's own types can stand, not a class.
 const TYPES: &[&[u8]] = &[
-    b"int", b"float", b"bool", b"string", b"true", b"false", b"null", b"void", b"iterable",
-    b"object", b"mixed", b"never", b"array", b"callable", b"self", b"parent", b"static",
+    b"int",
+    b"float",
+    b"bool",
+    b"string",
+    b"true",
+    b"false",
+    b"null",
+    b"void",
+    b"iterable",
+    b"object",
+    b"mixed",
+    b"never",
+    b"array",
+    b"callable",
+    b"self",
+    b"parent",
+    b"static",
 ];
 
 /// A name the page writes, where it stands.
@@ -351,7 +366,7 @@ fn relative(written: &[u8]) -> Option<&[u8]> {
 }
 
 /// Reads the page's names in order, each in the namespace and under the imports in force where
-/// it stands; nothing of the page is changed until [`write`].
+/// it stands; nothing of the page is changed until [`write()`].
 pub fn resolve(stmts: &mut [Stmt<'_>]) -> Resolved {
     let mut scope = Scope::default();
     let mut names = Vec::new();

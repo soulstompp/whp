@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `whp serve <dir>`: the pages under a directory, over HTTP/1.1. One HTTP request is one
 //! request, on a task of its own. Its page goes out as it is written, a frame at every wait, as
@@ -325,7 +325,10 @@ fn take_head(seen: &mut Vec<u8>) -> Option<Head> {
 /// the path up to the first `?`, the `?`s that begin the query dropped, and an absolute target's
 /// scheme and host passed over.
 fn split_target(target: &[u8]) -> (&[u8], &[u8]) {
-    let target = &target[..target.iter().position(|&b| b == b'#').unwrap_or(target.len())];
+    let target = &target[..target
+        .iter()
+        .position(|&b| b == b'#')
+        .unwrap_or(target.len())];
     let (path, query) = match target.iter().position(|&b| b == b'?') {
         Some(q) => (&target[..q], &target[q + 1..]),
         None => (target, &b""[..]),
@@ -334,7 +337,9 @@ fn split_target(target: &[u8]) -> (&[u8], &[u8]) {
     let path = match path.windows(3).position(|w| w == b"://") {
         Some(s) if !path.starts_with(b"/") => {
             let rest = &path[s + 3..];
-            rest.iter().position(|&b| b == b'/').map_or(&b"/"[..], |p| &rest[p..])
+            rest.iter()
+                .position(|&b| b == b'/')
+                .map_or(&b"/"[..], |p| &rest[p..])
         }
         _ => path,
     };
@@ -531,7 +536,6 @@ fn refusal(req: &Request<Incoming>, head: Option<&Head>) -> Option<Refusal> {
     None
 }
 
-
 /// What an upload whose temporary file could not be made is refused as: PHP warns about it.
 const NO_TEMP_FILE: &str = "an upload whose temporary file whp serve could not make";
 
@@ -641,7 +645,11 @@ async fn read_body(
 ) -> Result<(Form, Uploads, Instant), Refusal> {
     if form.unread() {
         let read = Instant::now();
-        return Ok((whp::read_form_in(&form, &[], &limits)?, Uploads::default(), read));
+        return Ok((
+            whp::read_form_in(&form, &[], &limits)?,
+            Uploads::default(),
+            read,
+        ));
     }
     let mut bytes = Vec::new();
     while let Some(frame) = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await {
@@ -902,9 +910,15 @@ mod tests {
         sink.write_all(b"d").unwrap();
         sink.write_all(b"e").unwrap();
         sink.flush().unwrap();
-        assert_eq!(frames.try_recv().unwrap().unwrap(), Bytes::from_static(b"abcd"));
+        assert_eq!(
+            frames.try_recv().unwrap().unwrap(),
+            Bytes::from_static(b"abcd")
+        );
         sink.end();
-        assert_eq!(frames.try_recv().unwrap().unwrap(), Bytes::from_static(b"e"));
+        assert_eq!(
+            frames.try_recv().unwrap().unwrap(),
+            Bytes::from_static(b"e")
+        );
 
         let (to, mut frames) = unbounded_channel();
         let mut sink = Frames::new(to, false, 1);
@@ -912,7 +926,10 @@ mod tests {
         sink.flush().unwrap();
         assert!(frames.try_recv().is_err());
         sink.end();
-        assert_eq!(frames.try_recv().unwrap().unwrap(), Bytes::from_static(b"held whole"));
+        assert_eq!(
+            frames.try_recv().unwrap().unwrap(),
+            Bytes::from_static(b"held whole")
+        );
     }
 
     #[test]
@@ -1022,7 +1039,11 @@ mod tests {
         let name = temp_name();
         assert_eq!(name.len(), 22);
         assert!(name.starts_with(b"php"));
-        assert!(name[3..16].iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'v')));
+        assert!(
+            name[3..16]
+                .iter()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'v'))
+        );
         assert!(name[16..].iter().all(u8::is_ascii_alphanumeric));
         assert_ne!(temp_name(), name);
     }

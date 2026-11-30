@@ -1,0 +1,7 @@
+
+Fatal error: quiet in @@WHP_CORPUS@@/sh_fatal_silenced.php on line 3
+Stack trace:
+#0 @@WHP_CORPUS@@/sh_fatal_silenced.php(3): trigger_error('quiet', 256)
+#1 {main}
+shut
+Undefined variable $nope

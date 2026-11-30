@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The members of classes in families, as the machine reaches them: the class `self`, `parent`
 //! and `static` name, properties and methods found from the class whose code runs, static
@@ -62,8 +62,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
     }
 
-    /// The class whose method the running frame runs.
+    /// The class whose method the running frame runs: none while a callable is found as the
+    /// twin's code finds it.
     pub(super) fn scope_class(&self) -> Option<&'static Class> {
+        if self.unscoped {
+            return None;
+        }
         self.frames.last().and_then(|f| f.class)
     }
 
@@ -153,9 +157,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 &member(&class.name, b"::$", self.blocks.bytes(name)),
                 line,
             )),
-            Prop::Static if [&b"__get"[..], b"__set", b"__isset", b"__unset"]
-                .iter()
-                .any(|k| class.method(k).is_some()) =>
+            Prop::Static
+                if [&b"__get"[..], b"__set", b"__isset", b"__unset"]
+                    .iter()
+                    .any(|k| class.method(k).is_some()) =>
             {
                 Err(Refusal::at(
                     "a static property reached as an object's on a class with __get, __set, __isset or __unset",
@@ -173,7 +178,14 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 {
                     root = up;
                 }
-                if !family::reaches(&find, self.scope_class(), vis, &decl.key, &root.key) {
+                // The running code's class's own private one is reached on an object of it.
+                let own = self.scope_class().is_some_and(|s| {
+                    family::is_a(&find, class, &s.key)
+                        && family::static_of(&find, s, bytes).is_some_and(|(d, j)| {
+                            std::ptr::eq(d, s) && d.statics[j].vis == Visibility::Private
+                        })
+                });
+                if !own && !family::reaches(&find, self.scope_class(), vis, &decl.key, &root.key) {
                     // A parent's private one is none of the object's: the name is any other's.
                     if vis == Visibility::Private && decl.key != class.key {
                         return Ok(Some(At::Prop(o, name)));
@@ -190,7 +202,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 }
                 if !quiet {
                     let mut m = b"Accessing static property ".to_vec();
-                    m.extend_from_slice(&shown_member(&class.name, b"::$", self.blocks.bytes(name)));
+                    m.extend_from_slice(&shown_member(
+                        &class.name,
+                        b"::$",
+                        self.blocks.bytes(name),
+                    ));
                     m.extend_from_slice(b" as non static");
                     self.blocks.note(errors::E_NOTICE, m, line);
                 }
@@ -278,11 +294,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// The constructor `new` of `class` calls from the running code, or none.
-    pub(super) fn constructor(
-        &self,
-        class: &'static Class,
-        line: u32,
-    ) -> Result<Callee, Refusal> {
+    pub(super) fn constructor(&self, class: &'static Class, line: u32) -> Result<Callee, Refusal> {
         if class.ctor.is_none() {
             return Ok(Callee::NoCtor);
         }
@@ -313,7 +325,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             return Ok(Callee::Enum(call, class));
         }
         let find = |k: &[u8]| self.declared_class(k);
-        let m = match family::find_method(&find, f.class, class, key) {
+        let m = match family::find_static_method(&find, f.class, class, key) {
             Method::Found(m) if m.is_abstract => {
                 let mut s = b"Cannot call abstract method ".to_vec();
                 s.extend_from_slice(&self.declared_name(m));
@@ -436,30 +448,34 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         Ok(Some(At::Elem(arr, Key::Str(Str::Page(&s.name)))))
     }
 
-    /// What PHP computes as the first object of `class` is made: the constants of the class, of
-    /// each class above it and of the interfaces it implements, then the static properties of
-    /// the class and of each class above it. An enum's cases, and a plugin's constant marked
-    /// deprecated, are left to their first use.
+    /// What PHP computes as the first object of `class` is made: each class of its line from the
+    /// topmost down, the one above it done first, its own constants, then those of the
+    /// interfaces it implements, then its static properties. An enum's cases, and a plugin's
+    /// constant marked deprecated, are left to their first use.
     pub(super) fn class_ready(&mut self, class: &'static Class, line: u32) -> Result<(), Refusal> {
         let find = |k: &[u8]| self.declared_class(k);
         let mut line_of = Vec::new();
         let mut at = Some(class);
         while let Some(k) = at {
-            line_of.push(k);
+            let interfaces: Vec<&'static Class> = k
+                .kin
+                .interfaces
+                .iter()
+                .filter_map(|(key, _)| find(key))
+                .collect();
+            line_of.push((k, interfaces));
             at = family::parent_of(&find, k);
         }
-        let interfaces: Vec<&'static Class> =
-            class.kin.interfaces.iter().filter_map(|(key, _)| find(key)).collect();
-        for k in line_of.iter().chain(&interfaces) {
-            for c in &k.consts {
-                if matches!(c.value, CExpr::Case(_)) || c.deprecated.is_some() {
-                    continue;
+        for (k, interfaces) in line_of.into_iter().rev() {
+            for i in std::iter::once(k).chain(interfaces) {
+                for c in &i.consts {
+                    if matches!(c.value, CExpr::Case(_)) || c.deprecated.is_some() {
+                        continue;
+                    }
+                    let v = self.class_const(i, &c.name, Some(i), line)?;
+                    self.blocks.release_temp(v);
                 }
-                let v = self.class_const(k, &c.name, Some(k), line)?;
-                self.blocks.release_temp(v);
             }
-        }
-        for k in line_of {
             if !k.statics.is_empty() {
                 self.statics_of(k, line)?;
             }
@@ -783,6 +799,39 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             .unwrap_or(class)
             .to_ascii_lowercase();
         let scope = self.scope_class();
+        // `self::`, `static::` and `parent::` name the running code's classes.
+        let word = class.to_ascii_lowercase();
+        if matches!(&word[..], b"self" | b"static" | b"parent") {
+            let f = *self.frames.last().expect("a frame");
+            let find = |k: &[u8]| self.declared_class(k);
+            let c = match &word[..] {
+                b"self" => f.class,
+                b"static" => f.called,
+                _ => f.class.and_then(|c| family::parent_of(&find, c)),
+            };
+            let Some(c) = c else {
+                let word = String::from_utf8_lossy(&word);
+                let m = match f.class {
+                    None => format!("Cannot access \"{word}\" when no class scope is active"),
+                    Some(_) => {
+                        format!("Cannot access \"{word}\" when current class scope has no parent")
+                    }
+                };
+                return Err(Refusal::throws(ERROR, m, line));
+            };
+            let found = family::const_of(&find, c, name).is_some_and(|(decl, i)| {
+                let k = &decl.consts[i];
+                family::reaches(&find, scope, k.vis, &decl.key, &decl.key)
+            });
+            return match (defined, found) {
+                (true, _) => Ok(Value::Bool(found)),
+                (false, true) => self.class_const(c, name, scope, line),
+                (false, false) => Err(Refusal::at(
+                    "constant() of self::, static:: or parent:: naming a constant the class does not give",
+                    line,
+                )),
+            };
+        }
         if defined {
             let find = |k: &[u8]| self.declared_class(k);
             let Some(c) = find(&key) else {

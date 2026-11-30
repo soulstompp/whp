@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! What the `preg_*` functions make of the engine's matches, as PHP makes it: every match from an
 //! offset in the order `preg_match_all` takes them, a replacement and its references as
@@ -89,7 +89,11 @@ pub(crate) fn shown_groups(m: &Captures, all: bool) -> &[Option<(usize, usize)>]
     if all {
         return &m.groups;
     }
-    let count = m.groups.iter().rposition(Option::is_some).map_or(0, |i| i + 1);
+    let count = m
+        .groups
+        .iter()
+        .rposition(Option::is_some)
+        .map_or(0, |i| i + 1);
     &m.groups[..count]
 }
 
@@ -136,7 +140,9 @@ pub(crate) enum Key {
 }
 
 fn name_of(re: &Regex, group: usize) -> Option<usize> {
-    re.names().iter().position(|(_, ns)| ns.contains(&(group as u32)))
+    re.names()
+        .iter()
+        .position(|(_, ns)| ns.contains(&(group as u32)))
 }
 
 /// One part of a replacement: bytes written as they are, or a group's text (none where the
@@ -154,8 +160,14 @@ pub(crate) fn replacement(r: &[u8]) -> Vec<Part> {
     let mut lit = Vec::new();
     let mut i = 0;
     let digits = |from: usize| {
-        let n = r[from..].iter().take(2).take_while(|c| c.is_ascii_digit()).count();
-        let v = r[from..from + n].iter().fold(0usize, |v, &c| v * 10 + (c - b'0') as usize);
+        let n = r[from..]
+            .iter()
+            .take(2)
+            .take_while(|c| c.is_ascii_digit())
+            .count();
+        let v = r[from..from + n]
+            .iter()
+            .fold(0usize, |v, &c| v * 10 + (c - b'0') as usize);
         (n, v)
     };
     while i < r.len() {
@@ -328,15 +340,18 @@ mod tests {
     #[test]
     fn replacements_read_as_php_reads_them() {
         use Part::{Bytes as B, Group as G};
-        assert_eq!(replacement(b"[$0|\\1|${12}]"), vec![
-            B(b"[".to_vec()),
-            G(0),
-            B(b"|".to_vec()),
-            G(1),
-            B(b"|".to_vec()),
-            G(12),
-            B(b"]".to_vec())
-        ]);
+        assert_eq!(
+            replacement(b"[$0|\\1|${12}]"),
+            vec![
+                B(b"[".to_vec()),
+                G(0),
+                B(b"|".to_vec()),
+                G(1),
+                B(b"|".to_vec()),
+                G(12),
+                B(b"]".to_vec())
+            ]
+        );
         assert_eq!(replacement(b"$123"), vec![G(12), B(b"3".to_vec())]);
         assert_eq!(replacement(b"\\$1\\\\"), vec![B(b"$1\\".to_vec())]);
         assert_eq!(replacement(b"${012}${1"), vec![B(b"${012}${1".to_vec())]);

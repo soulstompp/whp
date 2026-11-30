@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Values, as a request holds them. A string or an array names where it lies: in the page, for a
 //! literal, or in one of the request's blocks ([`Blocks`]). A value holds no reference into a
@@ -180,6 +180,17 @@ pub fn byte(b: u8) -> Str {
 /// What PHP 8.5 warns of NAN taken as a bool and as a string.
 const NAN_BOOL: &str = "unexpected NAN value was coerced to bool";
 const NAN_STRING: &str = "unexpected NAN value was coerced to string";
+
+/// What PHP 8.5 warns of NAN made an array, an object or null by a cast or `settype()`.
+pub fn nan_made(b: &Blocks, v: Value, what: &str, line: u32) {
+    if matches!(v, Value::Float(x) if x.is_nan()) {
+        b.note(
+            E_WARNING,
+            format!("unexpected NAN value was coerced to {what}"),
+            line,
+        );
+    }
+}
 
 /// What PHP warns of an array taken as a string.
 pub const ARRAY_TO_STRING: &str = "Array to string conversion";
@@ -441,7 +452,12 @@ fn wrapped(x: f64) -> i64 {
 
 /// The warning PHP raises for a float that is no int, cast to one.
 fn not_representable(x: f64) -> Vec<u8> {
-    [&b"The float "[..], &float_shown(x), b" is not representable as an int, cast occurred"].concat()
+    [
+        &b"The float "[..],
+        &float_shown(x),
+        b" is not representable as an int, cast occurred",
+    ]
+    .concat()
 }
 
 /// `x` as an int where PHP converts it implicitly, an operand of `%` or a bitwise operator, an
@@ -578,7 +594,8 @@ pub fn object_as(to: &str, how: &str, line: u32) -> Refusal {
 }
 
 /// What PHP 8.5 deprecates of null as an array key.
-pub const NULL_KEY: &str = "Using null as an array offset is deprecated, use an empty string instead";
+pub const NULL_KEY: &str =
+    "Using null as an array offset is deprecated, use an empty string instead";
 
 /// What PHP says of object `o` taken as an `int` or a `float`, which it has no conversion to.
 pub fn not_converted(b: &Blocks, o: ObjRef, to: &str) -> Vec<u8> {
@@ -800,7 +817,11 @@ pub fn compare(b: &Blocks, x: Value, y: Value, line: u32) -> Result<Option<Order
 /// What PHP throws where a comparison meets again an array or an object it is inside on its left
 /// side.
 fn nesting_too_deep(line: u32) -> Refusal {
-    Refusal::throws(b"Error", "Nesting level too deep - recursive dependency?", line)
+    Refusal::throws(
+        b"Error",
+        "Nesting level too deep - recursive dependency?",
+        line,
+    )
 }
 
 /// One step of `compare`: the answer for `x` and `y` where it needs no pair inside them, or none
@@ -830,7 +851,9 @@ fn compare_on(
         (Object(o), w) | (w, Object(o)) if is_enum(o) && !matches!(w, Bool(_) | Null) => None,
         // So is an object whose class answers for its members, which PHP's own such classes
         // give no order.
-        (Object(p), Object(q)) if answers(p) || answers(q) => (p == q).then_some(std::cmp::Ordering::Equal),
+        (Object(p), Object(q)) if answers(p) || answers(q) => {
+            (p == q).then_some(std::cmp::Ordering::Equal)
+        }
         (Object(o), w) | (w, Object(o)) if answers(o) && !matches!(w, Bool(_) | Null) => None,
         // Any other object compares with a number as 1 of the number's kind, with PHP's notice.
         (Object(o), w @ (Int(_) | Float(_))) | (w @ (Int(_) | Float(_)), Object(o)) => {
@@ -848,9 +871,7 @@ fn compare_on(
         (Object(p), Object(q)) => return compare_objects(b, p, q, line, path, inside),
         (Null, Str(s)) => compare_strings(b"", b.bytes(s)),
         (Str(s), Null) => compare_strings(b.bytes(s), b""),
-        (Bool(_) | Null, _) | (_, Bool(_) | Null) => {
-            Some(truth(b, x).cmp(&truth(b, y)))
-        }
+        (Bool(_) | Null, _) | (_, Bool(_) | Null) => Some(truth(b, x).cmp(&truth(b, y))),
         // An object with `__toString` compares with a string as its string, which the machine
         // calls for where it can before.
         (Object(o), Str(_)) | (Str(_), Object(o)) if stringable(b, o) => {
@@ -1115,12 +1136,7 @@ fn identical_on(
                 return Err(Refusal::at(COMPARING_TOO_DEEP, line));
             }
             path.enter(p);
-            inside.push(Identical {
-                p,
-                ex,
-                ey,
-                next: 0,
-            });
+            inside.push(Identical { p, ex, ey, next: 0 });
             return Ok(None);
         }
         _ => false,

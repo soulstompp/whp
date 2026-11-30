@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! PHP's password hashing and `crypt()`, each giving PHP's bytes.
 //!
@@ -46,7 +46,11 @@ fn to64(out: &mut Vec<u8>, mut w: u32, n: usize) {
 
 /// What `crypt()` gives for a salt it cannot read: `*0`, or `*1` where the salt starts `*0`.
 fn failure(salt: &[u8]) -> Vec<u8> {
-    if salt.starts_with(b"*0") { b"*1".to_vec() } else { b"*0".to_vec() }
+    if salt.starts_with(b"*0") {
+        b"*1".to_vec()
+    } else {
+        b"*0".to_vec()
+    }
 }
 
 /// The most of a salt `crypt()` reads, `CRYPT_SALT_LENGTH`.
@@ -142,7 +146,8 @@ pub(crate) const SALT_IGNORED: &str =
     "The \"salt\" option has been ignored, since providing a custom salt is no longer supported";
 
 /// The `ValueError` for an algorithm `password_hash` does not know, after its function's name.
-pub(crate) const UNKNOWN_ALGO: &str = "Argument #2 ($algo) must be a valid password hashing algorithm";
+pub(crate) const UNKNOWN_ALGO: &str =
+    "Argument #2 ($algo) must be a valid password hashing algorithm";
 
 /// The options `password_hash` and `password_needs_rehash` read, each already an integer; an
 /// option not given is `None`.
@@ -194,27 +199,42 @@ pub(crate) fn draw_salt(algo: Algo) -> Result<Vec<u8>, getrandom::Error> {
     let mut out = Vec::new();
     argon::encode(&mut out, &raw);
     out.truncate(n);
-    out.iter_mut().filter(|c| **c == b'+').for_each(|c| *c = b'.');
+    out.iter_mut()
+        .filter(|c| **c == b'+')
+        .for_each(|c| *c = b'.');
     Ok(out)
 }
 
 /// `password_hash($password, $algo, $options)` with a salt drawn by [`draw_salt`].
-pub(crate) fn hash_drawn(password: &[u8], algo: Algo, options: &Options) -> Result<Vec<u8>, HashError> {
+pub(crate) fn hash_drawn(
+    password: &[u8],
+    algo: Algo,
+    options: &Options,
+) -> Result<Vec<u8>, HashError> {
     let salt = draw_salt(algo).map_err(HashError::Random)?;
     hash(password, algo, options, &salt)
 }
 
 /// `password_hash($password, $algo, $options)` with the salt given, as many characters as
 /// [`draw_salt`] gives.
-pub(crate) fn hash(password: &[u8], algo: Algo, options: &Options, salt: &[u8]) -> Result<Vec<u8>, HashError> {
+pub(crate) fn hash(
+    password: &[u8],
+    algo: Algo,
+    options: &Options,
+    salt: &[u8],
+) -> Result<Vec<u8>, HashError> {
     match algo {
         Algo::Bcrypt => {
             if password.contains(&0) {
-                return Err(HashError::Value("Bcrypt password must not contain null character".into()));
+                return Err(HashError::Value(
+                    "Bcrypt password must not contain null character".into(),
+                ));
             }
             let cost = options.cost();
             if !(4..=31).contains(&cost) {
-                return Err(HashError::Value(format!("Invalid bcrypt cost parameter specified: {cost}")));
+                return Err(HashError::Value(format!(
+                    "Invalid bcrypt cost parameter specified: {cost}"
+                )));
             }
             let mut setting = format!("$2y${cost:02}$").into_bytes();
             setting.extend_from_slice(salt);
@@ -223,11 +243,15 @@ pub(crate) fn hash(password: &[u8], algo: Algo, options: &Options, salt: &[u8]) 
         Algo::Argon2i | Algo::Argon2id => {
             let memory = options.memory_cost();
             if !(8..=0xffff_ffff).contains(&memory) {
-                return Err(HashError::Value("Memory cost is outside of allowed memory range".into()));
+                return Err(HashError::Value(
+                    "Memory cost is outside of allowed memory range".into(),
+                ));
             }
             let time = options.time_cost();
             if !(1..=0xffff_ffff).contains(&time) {
-                return Err(HashError::Value("Time cost is outside of allowed time range".into()));
+                return Err(HashError::Value(
+                    "Time cost is outside of allowed time range".into(),
+                ));
             }
             let threads = options.threads();
             if !(1..=0xff_ffff).contains(&threads) {
@@ -257,7 +281,12 @@ pub(crate) enum Info {
     Bcrypt { cost: i64 },
     /// `$argon2i$` or `$argon2id$`, with the options read from it, each left at its default
     /// from the first that does not read.
-    Argon2 { algo: Algo, memory_cost: i64, time_cost: i64, threads: i64 },
+    Argon2 {
+        algo: Algo,
+        memory_cost: i64,
+        time_cost: i64,
+        threads: i64,
+    },
 }
 
 impl Info {
@@ -274,7 +303,10 @@ impl Info {
 /// An integer as C's `scanf` reads `%ld`: spaces first, a sign, one digit at least; a value past
 /// 64 bits gives the nearest end. Returns the value and the rest.
 fn scan_long(s: &[u8]) -> Option<(i64, &[u8])> {
-    let mut i = s.iter().take_while(|c| matches!(c, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')).count();
+    let mut i = s
+        .iter()
+        .take_while(|c| matches!(c, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r'))
+        .count();
     let negative = match s.get(i) {
         Some(b'-') => {
             i += 1;
@@ -304,7 +336,9 @@ fn scan_long(s: &[u8]) -> Option<(i64, &[u8])> {
 fn scan_argon(rest: &[u8], mut found: [i64; 3]) -> [i64; 3] {
     let mut r = rest;
     for (i, tag) in [&b"v="[..], b"$m=", b",t=", b",p="].into_iter().enumerate() {
-        let Some((v, after)) = r.strip_prefix(tag).and_then(scan_long) else { break };
+        let Some((v, after)) = r.strip_prefix(tag).and_then(scan_long) else {
+            break;
+        };
         if i > 0 {
             found[i - 1] = v;
         }
@@ -334,8 +368,20 @@ pub(crate) fn info(hash: &[u8]) -> Info {
     } else {
         return Info::Unknown;
     };
-    let found = scan_argon(rest, [ARGON2_DEFAULT_MEMORY_COST, ARGON2_DEFAULT_TIME_COST, ARGON2_DEFAULT_THREADS]);
-    Info::Argon2 { algo, memory_cost: found[0], time_cost: found[1], threads: found[2] }
+    let found = scan_argon(
+        rest,
+        [
+            ARGON2_DEFAULT_MEMORY_COST,
+            ARGON2_DEFAULT_TIME_COST,
+            ARGON2_DEFAULT_THREADS,
+        ],
+    );
+    Info::Argon2 {
+        algo,
+        memory_cost: found[0],
+        time_cost: found[1],
+        threads: found[2],
+    }
 }
 
 /// `password_needs_rehash($hash, $algo, $options)`; an algorithm PHP does not know is `None`,

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Every hash algorithm PHP's `hash_algos()` lists, in its order, each giving PHP's digest.
 //!
@@ -413,7 +413,15 @@ impl Hasher {
         };
         let kept = kept::Kept::new(algo);
         let high = false;
-        Ok((Hasher { algo, state, kept, high }, warning))
+        Ok((
+            Hasher {
+                algo,
+                state,
+                kept,
+                high,
+            },
+            warning,
+        ))
     }
 
     /// The algorithm it runs.

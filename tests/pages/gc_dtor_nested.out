@@ -1,0 +1,21 @@
+A gone
+A under a cycle: 1 runs 1 collected 1
+A gone
+A holding an array, under a cycle: 1 runs 2 collected 2
+A gone
+A itself: 1 runs 4 collected 3
+A gone
+A itself through an array: 3 runs 6 collected 6
+A gone
+A and an object: 2 runs 8 collected 8
+A gone
+B gone
+A and B: 2 runs 10 collected 10
+A gone
+B gone
+A itself, holding B: 2 runs 12 collected 12
+A gone
+E gone
+A holding E, under a cycle: 1 runs 13 collected 13
+A gone
+A in two cycles: 2 runs 15 collected 15

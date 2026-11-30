@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The driver interface PDO's own layer is written over: a driver opens a connection from the
 //! rest of a DSN, and a connection prepares, runs, reports and quotes. What a driver gives back is
@@ -111,7 +111,11 @@ pub(crate) enum TxState {
 pub(crate) trait Driver: Send + Sync {
     /// The connection for `rest`, the DSN after its driver's name and `:`, opened as the driver's
     /// open flags `flags` say where they are given.
-    fn open(&self, rest: String, flags: Option<i64>) -> Boxed<'static, Result<Box<dyn Connection>, Fault>>;
+    fn open(
+        &self,
+        rest: String,
+        flags: Option<i64>,
+    ) -> Boxed<'static, Result<Box<dyn Connection>, Fault>>;
 
     /// The connection for `rest`, opened as `flags` say, with the user and password `new PDO` was
     /// given beside it.
@@ -160,7 +164,10 @@ pub(crate) trait Connection: Send {
         name: Option<String>,
     ) -> Boxed<'_, Result<Ran, Fault>> {
         let _ = (declared, name);
-        self.run(sql, binds.into_iter().map(|b| b.unwrap_or(Bind::Null)).collect())
+        self.run(
+            sql,
+            binds.into_iter().map(|b| b.unwrap_or(Bind::Null)).collect(),
+        )
     }
 
     /// The last id of the sequence `name`, or of the connection where there is none.
@@ -189,6 +196,10 @@ pub(crate) trait Connection: Send {
         col: usize,
     ) -> Boxed<'_, Result<Vec<(String, whp::plugin::Data)>, Fault>> {
         let _ = (sql, declared, col);
-        Box::pin(async { Err(Fault::Unread("PDOStatement::getColumnMeta() through the driver".into())) })
+        Box::pin(async {
+            Err(Fault::Unread(
+                "PDOStatement::getColumnMeta() through the driver".into(),
+            ))
+        })
     }
 }

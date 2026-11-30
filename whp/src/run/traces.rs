@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! A throwable as text: its trace, a line a frame, as `getTraceAsString()` gives it; the
 //! throwable with its trace and the chain of those before it, as its `__toString()` gives it; and
@@ -34,7 +34,12 @@ fn string_arg(s: &[u8], shown: usize, out: &mut Vec<u8>) {
             0x20..0x7f => out.push(c),
             _ => {
                 const HEX: &[u8; 16] = b"0123456789ABCDEF";
-                out.extend_from_slice(&[b'\\', b'x', HEX[(c >> 4) as usize], HEX[(c & 15) as usize]]);
+                out.extend_from_slice(&[
+                    b'\\',
+                    b'x',
+                    HEX[(c >> 4) as usize],
+                    HEX[(c & 15) as usize],
+                ]);
             }
         }
     }
@@ -78,7 +83,7 @@ pub(super) fn arg(b: &Blocks, v: Value, shown: usize, out: &mut Vec<u8>) {
 /// piece that is not UTF-8 as U+FFFD: a byte that cannot begin a character, or one that can with
 /// the continuation bytes after it, as many as it takes, where they are too few or the whole
 /// names no character.
-fn html(s: &[u8], out: &mut Vec<u8>) {
+pub(super) fn html(s: &[u8], out: &mut Vec<u8>) {
     const BAD: &[u8] = "\u{fffd}".as_bytes();
     let cont = |c: u8| (0x80..0xc0).contains(&c);
     let mut i = 0;
@@ -107,7 +112,11 @@ fn html(s: &[u8], out: &mut Vec<u8>) {
             i += 1;
             continue;
         }
-        let tail = s[i + 1..].iter().take(n - 1).take_while(|&&t| cont(t)).count();
+        let tail = s[i + 1..]
+            .iter()
+            .take(n - 1)
+            .take_while(|&&t| cont(t))
+            .count();
         let piece = &s[i..i + 1 + tail];
         match std::str::from_utf8(piece) {
             Ok(_) if tail == n - 1 => out.extend_from_slice(piece),
@@ -119,7 +128,7 @@ fn html(s: &[u8], out: &mut Vec<u8>) {
 
 impl<S: Store + ?Sized> Machine<'_, S> {
     /// The value of one of a throwable's own properties, by its place.
-    fn own_prop(&self, o: ObjRef, at: u32) -> Value {
+    pub(super) fn own_prop(&self, o: ObjRef, at: u32) -> Value {
         self.blocks
             .slot(At::Declared(o, at))
             .map_or(Value::Null, |s| self.blocks.deref(s))
@@ -127,16 +136,19 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// The message of throwable `o` as text, as `getMessage()` gives it.
     pub(super) fn message_text(&self, o: ObjRef, line: u32) -> Result<Vec<u8>, Refusal> {
-        Ok(match text_piece(&self.blocks, self.own_prop(o, throwables::MESSAGE), line)? {
-            Piece::Str(s) => self.blocks.bytes(s).to_vec(),
-            Piece::Text(t) => t.bytes().to_vec(),
-        })
+        Ok(
+            match text_piece(&self.blocks, self.own_prop(o, throwables::MESSAGE), line)? {
+                Piece::Str(s) => self.blocks.bytes(s).to_vec(),
+                Piece::Text(t) => t.bytes().to_vec(),
+            },
+        )
     }
 
     /// The bytes of a string a trace or a message shows, as `zend.exception_string_param_max_len`
     /// holds it now: those past them are written `...`.
     pub(super) fn shown_string(&self) -> usize {
-        self.setting_int(b"zend.exception_string_param_max_len").clamp(0, MOST_SHOWN) as usize
+        self.setting_int(b"zend.exception_string_param_max_len")
+            .clamp(0, MOST_SHOWN) as usize
     }
 
     /// The trace of throwable `o` as `getTraceAsString()` gives it: a line a frame, the innermost
@@ -165,7 +177,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 }
                 _ => out.extend_from_slice(b"[internal function]: "),
             }
-            if let (Some(Value::Str(c)), Some(Value::Str(t))) = (field(e, b"class"), field(e, b"type")) {
+            if let (Some(Value::Str(c)), Some(Value::Str(t))) =
+                (field(e, b"class"), field(e, b"type"))
+            {
                 out.extend_from_slice(b.bytes(c));
                 out.extend_from_slice(b.bytes(t));
             }
@@ -196,7 +210,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// Throwable `o` as PHP's own `__toString()` gives it: each in its chain of previous
     /// throwables, the innermost first, as its class, its message, its file and line and its
     /// trace, each after the first headed `Next`.
-    pub(super) fn throwable_text(&self, o: ObjRef, out: &mut Vec<u8>, line: u32) -> Result<(), Refusal> {
+    pub(super) fn throwable_text(
+        &self,
+        o: ObjRef,
+        out: &mut Vec<u8>,
+        line: u32,
+    ) -> Result<(), Refusal> {
         let mut chain = Vec::new();
         let mut at = Some(o);
         while let Some(x) = at {
@@ -224,7 +243,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             let find = |k: &[u8]| self.declared_class(k);
             let defined = message.windows(CALLED_IN.len()).any(|w| w == CALLED_IN)
                 && crate::family::is_a(&find, b.class_of(x), b"typeerror");
-            out.extend_from_slice(if defined { b" and defined in " } else { b" in " });
+            out.extend_from_slice(if defined {
+                b" and defined in "
+            } else {
+                b" in "
+            });
             if let Value::Str(f) = self.own_prop(x, throwables::FILE) {
                 out.extend_from_slice(b.bytes(f));
             }
@@ -238,19 +261,26 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         Ok(())
     }
 
-    /// What PHP prints for throwable `o`, uncaught, given its text, in `form`, with the file and
-    /// line it was made at.
-    pub(super) fn uncaught_text(&self, o: ObjRef, text: &[u8], form: Form) -> Vec<u8> {
+    /// The file and line uncaught throwable `o` names: an empty file, as a constructor may set
+    /// it, PHP's error names as `Unknown`.
+    pub(super) fn uncaught_at(&self, o: ObjRef) -> (Vec<u8>, Option<i64>) {
         let b = &self.blocks;
-        // An empty file, as a constructor may set it, PHP's error names as `Unknown`.
         let file = match self.own_prop(o, throwables::FILE) {
             Value::Str(f) if !b.bytes(f).is_empty() => b.bytes(f).to_vec(),
             _ => b"Unknown".to_vec(),
         };
         let line = match self.own_prop(o, throwables::LINE) {
-            Value::Int(l) => l.to_string(),
-            _ => String::new(),
+            Value::Int(l) => Some(l),
+            _ => None,
         };
+        (file, line)
+    }
+
+    /// What PHP prints for throwable `o`, uncaught, given its text, in `form`, with the file and
+    /// line it was made at.
+    pub(super) fn uncaught_text(&self, o: ObjRef, text: &[u8], form: Form) -> Vec<u8> {
+        let (file, line) = self.uncaught_at(o);
+        let line = line.map_or_else(String::new, |l| l.to_string());
         let mut out = Vec::new();
         let plain = |head: &[u8], out: &mut Vec<u8>| {
             out.extend_from_slice(head);

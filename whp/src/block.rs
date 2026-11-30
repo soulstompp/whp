@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! A request's blocks: the request's own, and one for each call in progress, the innermost last.
 //! A block holds what its call made: its variables, its strings, its growing strings and its
@@ -37,8 +37,10 @@ mod generators;
 pub(crate) mod memory;
 
 pub use closures::{Closure, Lazy, Target};
-pub use generators::{CLOSURE as GEN_CLOSURE, DELEGATE, FIXED as GEN_FIXED, KEY, RETURN, State, VALUE};
-pub use collect::{CYCLE_COLLECTION, Held, Kept};
+pub use collect::{COLLECTED_FINALLY, CYCLE_COLLECTION, Held, Kept, Turn};
+pub use generators::{
+    CLOSURE as GEN_CLOSURE, DELEGATE, FIXED as GEN_FIXED, KEY, RETURN, State, VALUE,
+};
 pub(crate) use memory::{CHUNK, GUARD, Made, compiled as compiled_memory, frame as frame_memory};
 
 use crate::Refusal;
@@ -285,7 +287,11 @@ impl Array {
 
     /// Whether an empty place lies between two of its elements.
     fn holes_inside(&self) -> bool {
-        let end = self.entries.iter().rposition(|e| e.is_some()).map_or(0, |p| p + 1);
+        let end = self
+            .entries
+            .iter()
+            .rposition(|e| e.is_some())
+            .map_or(0, |p| p + 1);
         self.entries[..end].iter().any(|e| e.is_none())
     }
 
@@ -342,8 +348,7 @@ impl Array {
     /// Appends an entry whose key the array does not hold.
     fn append(&mut self, hash: u64, key: Key, slot: Slot) {
         let pos = self.entries.len();
-        if self.entries.last().is_some_and(|e| e.is_none())
-            || (pos >= FIRST_ROOM && self.len < pos)
+        if self.entries.last().is_some_and(|e| e.is_none()) || (pos >= FIRST_ROOM && self.len < pos)
         {
             self.unplaced = true;
         }
@@ -626,9 +631,9 @@ impl Settling {
     /// The block it settles into.
     fn to(&self) -> Home {
         match *self {
-            Settling::Array { to, .. } | Settling::Object { to, .. } | Settling::Cell { to, .. } => {
-                to
-            }
+            Settling::Array { to, .. }
+            | Settling::Object { to, .. }
+            | Settling::Cell { to, .. } => to,
         }
     }
 }
@@ -918,6 +923,8 @@ pub struct Blocks {
     shadow: Option<Shadow>,
     /// Whether the `max()` or `min()` about to run is one OPcache may work out while it compiles.
     fold: bool,
+    /// Whether the `min()` about to run is called by its name with two arguments written.
+    pair: bool,
     /// The error the last `json_encode` left, as `json_last_error` gives it.
     json_error: i64,
     /// What the `jsonSerialize()` of each object the `json_encode` about to run encodes gave, by
@@ -951,6 +958,8 @@ pub struct Blocks {
     listed: HashSet<Box<[u8]>>,
     /// Whether the request's end has stopped running destructors: none falls due after it.
     destructors_stopped: bool,
+    /// Whether a fatal error has stopped the page: no generator runs its `finally` after it.
+    unclean: bool,
     /// The typed properties `unset` has reached, by object and place: PHP calls an object's
     /// `__get` and its kin for those, and not for one left uninitialized from its declaration.
     cleared: Vec<(ObjRef, u32)>,
@@ -1032,7 +1041,10 @@ const SCRAMBLE_SEED: u64 = match option_env!("WHP_SCRAMBLE_SEED") {
         let mut n: u64 = 0;
         let mut i = 0;
         while i < s.len() {
-            assert!(s[i].is_ascii_digit(), "WHP_SCRAMBLE_SEED is a decimal number");
+            assert!(
+                s[i].is_ascii_digit(),
+                "WHP_SCRAMBLE_SEED is a decimal number"
+            );
             n = n.wrapping_mul(10).wrapping_add((s[i] - b'0') as u64);
             i += 1;
         }
@@ -1109,6 +1121,7 @@ impl Blocks {
             gc: collect::Collector::new(),
             shadow: None,
             fold: false,
+            pair: false,
             json_error: 0,
             json_given: Vec::new(),
             preg_error: 0,
@@ -1123,6 +1136,7 @@ impl Blocks {
             globals: Vec::new(),
             listed: HashSet::new(),
             destructors_stopped: false,
+            unclean: false,
             cleared: Vec::new(),
             typed_refs: Vec::new(),
             strict: false,
@@ -1169,7 +1183,11 @@ impl Blocks {
 
     /// The levels of the messages noted past the first `from`, together.
     pub fn noted_levels(&self, from: usize) -> i64 {
-        self.noted.borrow().iter().skip(from).fold(0, |l, n| l | n.level)
+        self.noted
+            .borrow()
+            .iter()
+            .skip(from)
+            .fold(0, |l, n| l | n.level)
     }
 
     /// Takes back what was noted past the first `keep`: what a conversion tried and did not go
@@ -1318,6 +1336,11 @@ impl Blocks {
     /// The most bytes the blocks held at once.
     pub fn peak_bytes(&self) -> usize {
         self.peak
+    }
+
+    /// The bytes the request's blocks hold now.
+    pub fn live_bytes(&self) -> usize {
+        self.live
     }
 
     /// The bytes the largest block of a call held.
@@ -1668,7 +1691,11 @@ impl Blocks {
                 }
                 // One a closure holds may be held from its block still: it moves to the request's,
                 // which outlives every closure.
-                let h = if self.table[home].owned { Home::REQUEST } else { h };
+                let h = if self.table[home].owned {
+                    Home::REQUEST
+                } else {
+                    h
+                };
                 self.object_mut(o).home = h;
                 self.list_object(h, o);
                 // What a closure or a generator holds lies in its own block, which goes with
@@ -1692,7 +1719,11 @@ impl Blocks {
                 if !seen.insert(c.index) || !self.younger(home, h) {
                     return Some(Value::Null);
                 }
-                let h = if self.table[home].owned { Home::REQUEST } else { h };
+                let h = if self.table[home].owned {
+                    Home::REQUEST
+                } else {
+                    h
+                };
                 self.cell_mut(c).home = h;
                 self.list_home(h, c);
                 walk.push(Settling::Cell {
@@ -1906,7 +1937,10 @@ impl Blocks {
         let before = self.table_bytes();
         let obj = self.object_mut(o);
         let cap = obj.props.capacity();
-        let free = obj.props.get(declared..).and_then(|k| k.iter().position(Option::is_none));
+        let free = obj
+            .props
+            .get(declared..)
+            .and_then(|k| k.iter().position(Option::is_none));
         let at = match free {
             Some(i) => {
                 obj.props[declared + i] = Some(s);
@@ -1992,7 +2026,10 @@ impl Blocks {
             Some(s) => s.replace(Slot::Val(v)),
             None => {
                 self.release_temp(v);
-                return Err(Refusal::at("a write to a slot a plugin's object does not keep", line));
+                return Err(Refusal::at(
+                    "a write to a slot a plugin's object does not keep",
+                    line,
+                ));
             }
         };
         if let Some(old) = old {
@@ -2140,6 +2177,16 @@ impl Blocks {
         std::mem::take(&mut self.fold)
     }
 
+    /// The `min()` about to run is called by its name with two arguments written.
+    pub fn pair_next(&mut self) {
+        self.pair = true;
+    }
+
+    /// Whether the `min()` running is called by its name with two arguments written, asked once.
+    pub fn take_pair(&mut self) -> bool {
+        std::mem::take(&mut self.pair)
+    }
+
     /// Every property an object holds, in order: its declared ones still set, then those made on
     /// it, each by its name as `(array)` keys it, which marks a protected or a private one.
     pub fn object_props(&self, o: ObjRef) -> Vec<(Key, Slot)> {
@@ -2187,7 +2234,9 @@ impl Blocks {
     /// Whether a property an object's class declares is unset on it.
     pub fn declared_unset(&self, o: ObjRef) -> bool {
         let obj = self.object(o);
-        obj.props[..obj.class.info.len()].iter().any(Option::is_none)
+        obj.props[..obj.class.info.len()]
+            .iter()
+            .any(Option::is_none)
     }
 
     /// Whether the typed property at place `i` of object `o` was reached by `unset`.
@@ -2261,9 +2310,13 @@ impl Blocks {
         {
             return self.set_slot(d, key, s, line);
         }
+        // The base's own classes take none, as PHP's `Random` classes do, its throwables too.
         if class.kin.is_readonly
             || class.kin.kind == crate::parse::ClassKind::Enum
             || std::ptr::eq(class, &*crate::compile::CLOSURE_CLASS)
+            || std::ptr::eq(class, &*crate::compile::GENERATOR_CLASS)
+            || crate::plugin::is_base(class)
+            || (crate::throwables::is_own(class) && class.key.starts_with(b"random\\"))
         {
             let mut m = b"Cannot create dynamic property ".to_vec();
             m.extend_from_slice(&class.name);
@@ -2342,8 +2395,18 @@ impl Blocks {
             .filter(|&(i, _)| reached(i))
             .filter_map(|(i, s)| s.map(|s| (Key::Str(Str::Page(&class.props[i][..])), s)))
             .collect();
+        // One made on the object by a name the code reaches a declared one by is the declared
+        // one's shadow.
+        let reached_names: Vec<&[u8]> = (0..class.info.len())
+            .filter(|&i| reached(i))
+            .map(|i| &class.props[i][..])
+            .collect();
         if let Some(made) = obj.dynamic {
-            props.extend(self.slots(made));
+            let made = self.slots(made);
+            props.extend(made.into_iter().filter(|(k, _)| match k {
+                Key::Str(s) => !reached_names.contains(&self.bytes(*s)),
+                Key::Int(_) => true,
+            }));
         }
         self.props_to_array(props, d, line)
     }
@@ -2700,9 +2763,9 @@ impl Blocks {
             .iter()
             .filter(|&&(held, o, i)| {
                 held == c
-                    && self.live_object(o).is_some_and(|obj| {
-                        matches!(obj.props[i as usize], Some(Slot::Ref(r)) if r == c)
-                    })
+                    && self.live_object(o).is_some_and(
+                        |obj| matches!(obj.props[i as usize], Some(Slot::Ref(r)) if r == c),
+                    )
             })
             .filter_map(|&(_, o, i)| {
                 let class: &'static Class = self.object(o).class;
@@ -2761,7 +2824,7 @@ impl Blocks {
     /// `v` as every typed property that holds cell `c` takes it, a string made in the cell's
     /// home: converted as a property of its type converts it, in the mode of the code writing.
     /// Where two of them take it converted otherwise, PHP throws.
-    fn fit_cell(&mut self, c: CellRef, v: Value, line: u32) -> Result<Value, Refusal> {
+    pub fn fit_cell(&mut self, c: CellRef, v: Value, line: u32) -> Result<Value, Refusal> {
         let types = self.ref_types(c);
         let home = self.cell(c).home;
         let strict = self.strict;
@@ -3222,6 +3285,24 @@ impl Blocks {
         grow: bool,
         line: u32,
     ) -> Result<Str, Refusal> {
+        self.concat_with(d, pieces, (grow, grow), line)
+    }
+
+    /// The pieces joined as [`Blocks::concat`] joins them for `.=`, as `$s = $s . $t` joins them:
+    /// a growing buffer started, and the string a new one in PHP.
+    pub fn concat_onto(&mut self, d: Home, pieces: &[Piece], line: u32) -> Result<Str, Refusal> {
+        self.concat_with(d, pieces, (true, false), line)
+    }
+
+    /// The pieces joined: a growing buffer started where `starts`, a string grown in place
+    /// counted as PHP grows it where `grows`, otherwise as a new one.
+    fn concat_with(
+        &mut self,
+        d: Home,
+        pieces: &[Piece],
+        (starts, grows): (bool, bool),
+        line: u32,
+    ) -> Result<Str, Refusal> {
         let len: usize = pieces.iter().map(Self::piece_len).sum();
         self.string_fits(len, line)?;
         if len == 0 {
@@ -3239,7 +3320,7 @@ impl Blocks {
             }
             let grown = self.span(d, Place::Buf(i), s.at, len);
             // `.=` grows the string PHP holds; any other concatenation makes PHP a new one.
-            if grow {
+            if grows {
                 self.grew_string(d, old, len, grown);
             } else {
                 self.made_string(d, len);
@@ -3248,7 +3329,7 @@ impl Blocks {
             return Ok(grown);
         }
         self.made_string(d, len);
-        let (to, at) = if grow {
+        let (to, at) = if starts {
             let room = (2 * len).clamp(32, u32::MAX as usize).max(len);
             let blk = &mut self.table[d];
             blk.bufs.push(Vec::with_capacity(room));
@@ -3263,7 +3344,7 @@ impl Blocks {
             self.append(d, to, p);
         }
         let made = self.span(d, to, at, len);
-        if grow {
+        if starts {
             self.grown(made);
         }
         Ok(made)
@@ -3334,6 +3415,12 @@ impl Blocks {
 
     pub fn len(&self, r: ArrayRef) -> usize {
         self.array(r).len
+    }
+
+    /// Whether PHP keeps array `r` with the page's code, as `[]` or an array the code writes out
+    /// whole, so that letting go of every holder never frees it.
+    pub fn kept_with_code(&self, r: ArrayRef) -> bool {
+        matches!(self.array(r).held, Held::Empty | Held::Literal(_))
     }
 
     pub fn refs(&self, r: ArrayRef) -> u32 {
@@ -3503,7 +3590,11 @@ impl Blocks {
         if a.unplaced || a.skipped || a.twin {
             return None;
         }
-        let end = a.entries.iter().rposition(|e| e.is_some()).map_or(0, |p| p + 1);
+        let end = a
+            .entries
+            .iter()
+            .rposition(|e| e.is_some())
+            .map_or(0, |p| p + 1);
         Some(a.entries[..end].iter().map(|e| e.is_some()).collect())
     }
 
@@ -3618,6 +3709,52 @@ impl Blocks {
     /// released. It takes one holder of `value`.
     pub fn set(&mut self, r: ArrayRef, key: Key, value: Value, line: u32) -> Result<(), Refusal> {
         self.write(At::Elem(r, key), value, line)
+    }
+
+    /// Sets `key` of array `to` to the element `key` of array `from` as a copy of the array
+    /// takes it, as [`Blocks::copy`] does: a reference another holds stays one, shared.
+    pub fn copy_elem(
+        &mut self,
+        from: ArrayRef,
+        key: Key,
+        to: ArrayRef,
+        line: u32,
+    ) -> Result<(), Refusal> {
+        match self.slot(At::Elem(from, key)) {
+            Some(Slot::Ref(c)) if self.cell(c).holders > 1 => {
+                self.settle_cell(c, to.home());
+                self.cell_mut(c).holders += 1;
+                if let Some(old) = self.set_slot(to, key, Slot::Ref(c), line)? {
+                    self.release_slot_temp(old);
+                }
+                Ok(())
+            }
+            Some(Slot::Ref(c)) => {
+                let v = self.cell(c).value;
+                self.share(v);
+                self.set_apart(to, key, v, line)
+            }
+            Some(Slot::Val(v)) => {
+                self.share(v);
+                self.set_apart(to, key, v, line)
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// Sets `key` to `value` in place of what the element held, its holder of a cell let go
+    /// where it held one, in an array only whp made. It takes one holder of `value`.
+    pub fn set_apart(
+        &mut self,
+        r: ArrayRef,
+        key: Key,
+        value: Value,
+        line: u32,
+    ) -> Result<(), Refusal> {
+        if let Some(old) = self.set_slot(r, key, Slot::Val(value), line)? {
+            self.release_slot_temp(old);
+        }
+        Ok(())
     }
 
     /// Appends `s` under the next int key, and gives that key back.
@@ -4085,7 +4222,8 @@ impl Blocks {
                 let stopped = self.destructors_stopped;
                 // A generator stopped inside a try statement runs its `finally` as it is
                 // closed, as a destructor runs.
-                let closes = !self.generators.is_empty() && self.generator_closes(o);
+                let closes =
+                    !self.generators.is_empty() && !self.unclean && self.generator_closes(o);
                 let obj = self.object_mut(o);
                 let n = obj.holders;
                 debug_assert!(n > 0, "an object released more often than shared");
@@ -4210,7 +4348,7 @@ impl Blocks {
             let obj = &self.objects[i];
             obj.holders > 0
                 && !obj.destructed
-                && (obj.class.dtor.is_some() || self.generator_open(i))
+                && (obj.class.dtor.is_some() || (!self.unclean && self.generator_open(i)))
         })?;
         let obj = &mut self.objects[at];
         obj.destructed = true;
@@ -4239,6 +4377,33 @@ impl Blocks {
     /// it.
     pub fn stop_destructors(&mut self) {
         self.destructors_stopped = true;
+    }
+
+    /// A fatal error: no object alive now has its destructor run, ever. Each is given one more
+    /// holder, and is given back with the holders it had before.
+    pub fn fatal_pins(&mut self) -> Vec<(ObjRef, u32)> {
+        self.unclean = true;
+        let mut pins = Vec::new();
+        for (i, obj) in self.objects.iter_mut().enumerate() {
+            if obj.holders == 0 {
+                continue;
+            }
+            obj.destructed = true;
+            pins.push((
+                ObjRef {
+                    index: i as u32,
+                    generation: obj.generation,
+                },
+                obj.holders,
+            ));
+            obj.holders += 1;
+        }
+        pins
+    }
+
+    /// How many slots hold object `o`.
+    pub fn object_holders(&self, o: ObjRef) -> u32 {
+        self.object(o).holders
     }
 
     /// The object whose destructor is due, and the releases owed, as holders, for the audit.
@@ -4669,7 +4834,12 @@ mod tests {
         let mut b = Blocks::new();
         b.push_call(1);
         let call = b.current_block();
-        let s = b.concat(call, &[Piece::Str(Str::Page(b"made in the call"))], false, 0);
+        let s = b.concat(
+            call,
+            &[Piece::Str(Str::Page(b"made in the call"))],
+            false,
+            0,
+        );
         b.set_var(call, b"x", Value::Str(s.unwrap()));
         let c = b.cell_at(At::Var(call, b"x"), 0).unwrap();
         let a = b.new_array(Home::REQUEST);

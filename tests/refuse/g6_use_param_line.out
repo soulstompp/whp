@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use lexical variable $y as a parameter name in @@WHP_CORPUS@@/g6_use_param_line.php on line 5
+Stack trace:
+#0 {main}

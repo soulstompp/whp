@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! A user function's declared types as its calls meet them: each argument converted to its
 //! parameter's type in the mode of the code that calls, a default as the call takes it, each
@@ -21,7 +21,10 @@ const NAMED_METHOD: &str = "a callable naming its method as Class::method (PHP d
 fn called_in(from: &[u8], called: u32) -> String {
     match from.is_empty() {
         true => String::new(),
-        false => format!(", called in {} on line {called}", String::from_utf8_lossy(from)),
+        false => format!(
+            ", called in {} on line {called}",
+            String::from_utf8_lossy(from)
+        ),
     }
 }
 
@@ -49,10 +52,12 @@ pub(super) fn asker<'a>(
     process: &'static crate::ini::Process,
 ) -> Asker<'a> {
     let f = frames.last();
-    let this = f.filter(|f| f.class.is_some()).and_then(|f| match blocks.var(f.scope, b"this") {
-        Some(Value::Object(o)) => Some(blocks.class_of(o)),
-        _ => None,
-    });
+    let this = f
+        .filter(|f| f.class.is_some())
+        .and_then(|f| match blocks.var(f.scope, b"this") {
+            Some(Value::Object(o)) => Some(blocks.class_of(o)),
+            _ => None,
+        });
     Asker {
         classes,
         functions,
@@ -74,7 +79,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         line: u32,
     ) -> Fit {
         let process = self.process_settings();
-        let ask = asker(&self.classes, &self.functions, &self.frames, &self.blocks, process);
+        let ask = asker(
+            &self.classes,
+            &self.functions,
+            &self.frames,
+            &self.blocks,
+            process,
+        );
         let other = |b: &Blocks, t: &Declared, v: Value| ask.other(b, t, v);
         types::convert(&mut self.blocks, t, v, (strict, home), &other, line)
     }
@@ -83,7 +94,14 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// decide.
     pub(super) fn other(&self, b: &Blocks, t: &Declared, v: Value) -> Other {
         let process = self.process_settings();
-        asker(&self.classes, &self.functions, &self.frames, &self.blocks, process).other(b, t, v)
+        asker(
+            &self.classes,
+            &self.functions,
+            &self.frames,
+            &self.blocks,
+            process,
+        )
+        .other(b, t, v)
     }
 
     /// The name PHP writes for `func` in a message from its running call: a closure's after the
@@ -332,13 +350,20 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         };
         let m = match (never, &func.ret) {
             (true, _) => format!(
-                "{}(): never-returning function must not implicitly return",
-                self.shown_here(func)
+                "{}(): never-returning {} must not implicitly return",
+                self.shown_here(func),
+                if func.class.is_some() || f.class.is_some() {
+                    "method"
+                } else {
+                    "function"
+                }
             ),
             (false, Some(t)) => format!(
                 "{}(): Return value must be of type {}, none returned",
                 self.shown_here(func),
-                String::from_utf8_lossy(&t.shown_as(f.called.map_or(&b"static"[..], |c| &c.name[..])))
+                String::from_utf8_lossy(
+                    &t.shown_as(f.called.map_or(&b"static"[..], |c| &c.name[..]))
+                )
             ),
             (false, None) => return Ok(()),
         };
@@ -404,9 +429,10 @@ impl Asker<'_> {
                     [(Key::Int(0), Value::Str(c)), (Key::Int(1), Value::Str(m))] => {
                         self.method_callable(b.bytes(c), None, b.bytes(m))
                     }
-                    [(Key::Int(0), Value::Object(o)), (Key::Int(1), Value::Str(m))] => {
-                        self.method_callable(&[], Some(b.class_of(o)), b.bytes(m))
-                    }
+                    [
+                        (Key::Int(0), Value::Object(o)),
+                        (Key::Int(1), Value::Str(m)),
+                    ] => self.method_callable(&[], Some(b.class_of(o)), b.bytes(m)),
                     _ => Other::No,
                 }
             }

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `whp run <page> [<arg>...]`: runs a page as one request on the tokio stack and writes it to
 //! stdout. Everything after the page is the page's, as PHP's command line has it: `$argv` holds

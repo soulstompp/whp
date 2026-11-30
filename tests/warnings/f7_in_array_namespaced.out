@@ -1,0 +1,13 @@
+
+Warning: Undefined variable $u1 in @@WHP_CORPUS@@/f7_in_array_namespaced.php on line 6
+bool(false)
+
+Warning: Undefined variable $u2 in @@WHP_CORPUS@@/f7_in_array_namespaced.php on line 10
+bool(false)
+
+Warning: Undefined variable $u3 in @@WHP_CORPUS@@/f7_in_array_namespaced.php on line 15
+bool(false)
+
+Warning: Undefined variable $u4 in @@WHP_CORPUS@@/f7_in_array_namespaced.php on line 18
+bool(false)
+end

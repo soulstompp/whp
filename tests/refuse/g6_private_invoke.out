@@ -1,0 +1,12 @@
+
+Warning: The magic method Bar::__invoke() must have public visibility in @@WHP_CORPUS@@/g6_private_invoke.php on line 5
+Bar1
+Bar2
+bool(true)
+Bar3
+Bar4
+
+Fatal error: Uncaught Error: Call to private method Bar::__invoke() from global scope in @@WHP_CORPUS@@/g6_private_invoke.php:16
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/g6_private_invoke.php on line 16

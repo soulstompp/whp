@@ -1,0 +1,14 @@
+
+Fatal error: Duplicate declaration of static variable $a in @@WHP_CORPUS@@/inc/f9_dup.php on line 4
+Stack trace:
+#0 @@WHP_CORPUS@@/f9_after_dtor.php(14): load()
+#1 {main}
+shutdown 1
+shutdown 2
+destructor
+
+Fatal error: Duplicate declaration of static variable $a in @@WHP_CORPUS@@/inc/f9_dup.php on line 4
+Stack trace:
+#0 @@WHP_CORPUS@@/f9_after_dtor.php(7): trigger_error('not said', 256)
+#1 [internal function]: F9U->__destruct()
+#2 {main}

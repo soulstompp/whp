@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The round's counters, read around each request: the polls the stack gave its task, the waits
 //! it made and how often it resumed on another thread; the files the store read and the bytes the
@@ -186,7 +186,9 @@ async fn request(
             };
             // The tasks the stack holds as the request ends: this one, its own still pending, and
             // the host's.
-            let stack = tokio::runtime::Handle::current().metrics().num_alive_tasks() as u64;
+            let stack = tokio::runtime::Handle::current()
+                .metrics()
+                .num_alive_tasks() as u64;
             let pending = mine.pending();
             let (rchar1, _) = if alone { rchar() } else { (0, 0) };
             let (reads1, bytes1) = store.reads();

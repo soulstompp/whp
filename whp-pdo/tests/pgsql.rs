@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `pdo_pgsql` on `whp-pdo-host`. What needs no server runs always: the drivers listed and the
 //! DSNs refused before any connection. What needs one runs only when asked by name with
@@ -22,7 +22,9 @@ static WHP_PDO: Mutex<()> = Mutex::new(());
 
 /// `whp_pdo`, held until the guard goes, a test that failed holding it letting it go as well.
 fn whp_pdo() -> MutexGuard<'static, ()> {
-    WHP_PDO.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    WHP_PDO
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn host() -> &'static str {
@@ -121,12 +123,36 @@ fn pdo_drivers_lists_pgsql_beside_sqlite() {
 fn a_dsn_whp_pdo_does_not_read_is_refused_before_any_connection() {
     let at = "host=127.0.0.1;port=28818;dbname=whp_pdo";
     for (dsn, user, what) in [
-        (format!("{at};sslmode=require"), "'kenny'", "sslmode=require, which needs TLS"),
-        (format!("{at};sslmode=prefer"), "'kenny'", "sslmode=prefer, which needs TLS"),
-        (format!("{at};connect_timeout=5"), "'kenny'", "the pgsql DSN key connect_timeout"),
-        (format!("{at};options='-x'"), "'kenny'", "other than -c name=value settings"),
-        ("port=28818;dbname=whp_pdo".to_string(), "'kenny'", "a pgsql DSN with no host"),
-        ("host=/run/postgresql;dbname=whp_pdo".to_string(), "'kenny'", "a socket's directory"),
+        (
+            format!("{at};sslmode=require"),
+            "'kenny'",
+            "sslmode=require, which needs TLS",
+        ),
+        (
+            format!("{at};sslmode=prefer"),
+            "'kenny'",
+            "sslmode=prefer, which needs TLS",
+        ),
+        (
+            format!("{at};connect_timeout=5"),
+            "'kenny'",
+            "the pgsql DSN key connect_timeout",
+        ),
+        (
+            format!("{at};options='-x'"),
+            "'kenny'",
+            "other than -c name=value settings",
+        ),
+        (
+            "port=28818;dbname=whp_pdo".to_string(),
+            "'kenny'",
+            "a pgsql DSN with no host",
+        ),
+        (
+            "host=/run/postgresql;dbname=whp_pdo".to_string(),
+            "'kenny'",
+            "a socket's directory",
+        ),
         (at.to_string(), "null", "a pgsql connection with no user"),
     ] {
         let source = format!("<?php new PDO(\"pgsql:{dsn}\", {user});");
@@ -157,7 +183,10 @@ impl Served {
             .unwrap();
         let until = Instant::now() + Duration::from_secs(10);
         while TcpStream::connect(("127.0.0.1", port)).is_err() {
-            assert!(Instant::now() < until, "whp-pdo-host serve did not start on {port}");
+            assert!(
+                Instant::now() < until,
+                "whp-pdo-host serve did not start on {port}"
+            );
             std::thread::sleep(Duration::from_millis(20));
         }
         Served { child, port, log }
@@ -166,7 +195,11 @@ impl Served {
     /// The body `page` gives, or `None` where its response broke.
     fn get(&self, page: &str) -> Option<Vec<u8>> {
         let mut s = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
-        write!(s, "GET /{page} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").unwrap();
+        write!(
+            s,
+            "GET /{page} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
         let mut raw = Vec::new();
         s.read_to_end(&mut raw).ok()?;
         let at = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
@@ -178,7 +211,8 @@ impl Served {
         let mut out = Vec::new();
         loop {
             let end = body.windows(2).position(|w| w == b"\r\n")?;
-            let n = usize::from_str_radix(std::str::from_utf8(&body[..end]).ok()?.trim(), 16).ok()?;
+            let n =
+                usize::from_str_radix(std::str::from_utf8(&body[..end]).ok()?.trim(), 16).ok()?;
             if n == 0 {
                 return Some(out);
             }
@@ -246,8 +280,16 @@ fn pgsql_pages() -> (PathBuf, Vec<String>) {
 /// first.
 fn masked(name: &str, want: &[u8], mut got: Vec<u8>) -> Vec<u8> {
     for m in MASKS.iter().filter(|m| m.page == name) {
-        assert!(holds(want, m.oracle.as_bytes()), "{name}: the mask {} is not on the image's side", m.name);
-        assert!(holds(&got, m.whp.as_bytes()), "{name}: the mask {} is not on whp's side", m.name);
+        assert!(
+            holds(want, m.oracle.as_bytes()),
+            "{name}: the mask {} is not on the image's side",
+            m.name
+        );
+        assert!(
+            holds(&got, m.whp.as_bytes()),
+            "{name}: the mask {} is not on whp's side",
+            m.name
+        );
         got = replaced(&got, m.whp.as_bytes(), m.oracle.as_bytes());
     }
     got
@@ -268,7 +310,11 @@ fn served_pages() {
     let served = Served::start(&dir, 18384, "pgsql-pages");
     for name in names.iter().filter(|n| !UNCAUGHT.contains(&n.as_str())) {
         let want = std::fs::read(dir.join(format!("{name}.out"))).unwrap();
-        let got = masked(name, &want, served.get(&format!("{name}.php")).unwrap_or_default());
+        let got = masked(
+            name,
+            &want,
+            served.get(&format!("{name}.php")).unwrap_or_default(),
+        );
         assert_eq!(
             String::from_utf8_lossy(&got),
             String::from_utf8_lossy(&want),
@@ -291,11 +337,23 @@ fn run_pages() {
             .current_dir(&dir)
             .output()
             .unwrap();
-        let got = replaced(&out.stdout, canonical.to_string_lossy().as_bytes(), ORACLE_DIR.as_bytes());
+        let got = replaced(
+            &out.stdout,
+            canonical.to_string_lossy().as_bytes(),
+            ORACLE_DIR.as_bytes(),
+        );
         let got = masked(&name, &want, got);
         let err = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(String::from_utf8_lossy(&got), String::from_utf8_lossy(&want), "{name}: {err}");
-        let expected = if UNCAUGHT.contains(&name.as_str()) { 255 } else { 0 };
+        assert_eq!(
+            String::from_utf8_lossy(&got),
+            String::from_utf8_lossy(&want),
+            "{name}: {err}"
+        );
+        let expected = if UNCAUGHT.contains(&name.as_str()) {
+            255
+        } else {
+            0
+        };
         assert_eq!(out.status.code(), Some(expected), "{name}: {err}");
     }
 }
@@ -307,35 +365,58 @@ fn what_whp_pdo_does_not_run_on_postgresql_is_refused_by_name() {
     let dsn = "pgsql:host=127.0.0.1;port=28818;dbname=whp_pdo";
     let open = format!("<?php $p = new PDO('{dsn}', 'kenny');");
     let cases = [
-        (format!("{open} $p->query('select 1::bytea')->fetch();"), "a PostgreSQL bytea value, which PHP gives as a stream"),
-        (format!("{open} $p->query('select 1::regclass')->fetch();"), "a PostgreSQL column of type regclass"),
-        (format!("{open} $p->query('select row(1, 2)')->fetch();"), "a PostgreSQL column of type record"),
         (
-            format!("{open} $p->exec(\"set TimeZone = 'America/New_York'\"); $p->query('select now()')->fetch();"),
+            format!("{open} $p->query('select 1::bytea')->fetch();"),
+            "a PostgreSQL bytea value, which PHP gives as a stream",
+        ),
+        (
+            format!("{open} $p->query('select 1::regclass')->fetch();"),
+            "a PostgreSQL column of type regclass",
+        ),
+        (
+            format!("{open} $p->query('select row(1, 2)')->fetch();"),
+            "a PostgreSQL column of type record",
+        ),
+        (
+            format!(
+                "{open} $p->exec(\"set TimeZone = 'America/New_York'\"); $p->query('select now()')->fetch();"
+            ),
             "under the session's TimeZone America/New_York, whose rules whp does not hold",
         ),
         (
-            format!("{open} $p->exec(\"set DateStyle = 'German'\"); $p->query('select current_date')->fetch();"),
+            format!(
+                "{open} $p->exec(\"set DateStyle = 'German'\"); $p->query('select current_date')->fetch();"
+            ),
             "under the session's DateStyle German",
         ),
         (
-            format!("{open} $p->exec(\"set IntervalStyle = 'iso_8601'\"); $p->query(\"select '1 day'::interval\")->fetch();"),
+            format!(
+                "{open} $p->exec(\"set IntervalStyle = 'iso_8601'\"); $p->query(\"select '1 day'::interval\")->fetch();"
+            ),
             "under the session's IntervalStyle iso_8601",
         ),
         (
-            format!("{open} $p->exec(\"set lc_monetary = 'en_US.UTF-8'\"); $p->query('select 1::money')->fetch();"),
+            format!(
+                "{open} $p->exec(\"set lc_monetary = 'en_US.UTF-8'\"); $p->query('select 1::money')->fetch();"
+            ),
             "a PostgreSQL money value under lc_monetary",
         ),
         (
-            format!("{open} $s = $p->query('select 1.5::numeric(4,1) as n'); $s->getColumnMeta(0);"),
+            format!(
+                "{open} $s = $p->query('select 1.5::numeric(4,1) as n'); $s->getColumnMeta(0);"
+            ),
             "whose modifier sqlx does not give",
         ),
         (
-            format!("{open} $p->setAttribute(PDO::ATTR_EMULATE_PREPARES, true); $p->prepare('select 1');"),
+            format!(
+                "{open} $p->setAttribute(PDO::ATTR_EMULATE_PREPARES, true); $p->prepare('select 1');"
+            ),
             "under PDO::ATTR_EMULATE_PREPARES",
         ),
         (
-            format!("{open} $p->setAttribute(Pdo\\Pgsql::ATTR_DISABLE_PREPARES, true); $p->query('select 1');"),
+            format!(
+                "{open} $p->setAttribute(Pdo\\Pgsql::ATTR_DISABLE_PREPARES, true); $p->query('select 1');"
+            ),
             "under Pdo\\Pgsql::ATTR_DISABLE_PREPARES",
         ),
         (
@@ -343,20 +424,31 @@ fn what_whp_pdo_does_not_run_on_postgresql_is_refused_by_name() {
             "PDO::ATTR_PERSISTENT, a connection kept past its request",
         ),
         (
-            format!("{open} $p->setAttribute(PDO::ATTR_STRINGIFY_FETCHES, true); $p->query(\"select 'NaN'::float8\")->fetch();"),
+            format!(
+                "{open} $p->setAttribute(PDO::ATTR_STRINGIFY_FETCHES, true); $p->query(\"select 'NaN'::float8\")->fetch();"
+            ),
             "a NAN fetched under PDO::ATTR_STRINGIFY_FETCHES",
         ),
         (
-            format!("{open} $p->exec(\"do \\$\\$ begin raise exception 'x' using errcode = 'QQ001'; end \\$\\$\");"),
+            format!(
+                "{open} $p->exec(\"do \\$\\$ begin raise exception 'x' using errcode = 'QQ001'; end \\$\\$\");"
+            ),
             "PDO's text for the SQLSTATE QQ001",
         ),
         (
-            format!("{open} $p->exec(\"do \\$\\$ begin perform nosuch from pg_class; end \\$\\$\");"),
+            format!(
+                "{open} $p->exec(\"do \\$\\$ begin perform nosuch from pg_class; end \\$\\$\");"
+            ),
             "whose QUERY line libpq writes",
         ),
-        (format!("{open} $p->exec(\"select '日本' x y\");"), "whose width on a screen whp does not count"),
         (
-            format!("{open} $p->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_SILENT); $s = $p->prepare('select ?'); $s->execute([1, 2]);"),
+            format!("{open} $p->exec(\"select '日本' x y\");"),
+            "whose width on a screen whp does not count",
+        ),
+        (
+            format!(
+                "{open} $p->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_SILENT); $s = $p->prepare('select ?'); $s->execute([1, 2]);"
+            ),
             "a warning, which whp does not print until its warnings",
         ),
         (
@@ -385,7 +477,11 @@ fn what_whp_pdo_does_not_run_on_postgresql_is_refused_by_name() {
     let served = Served::start(&dir, 18385, "pgsql-refused");
     for (i, (source, what)) in cases.iter().enumerate() {
         let before = served.log().len();
-        assert_eq!(served.get(&format!("r{i}.php")), None, "{source}: its response did not break");
+        assert_eq!(
+            served.get(&format!("r{i}.php")),
+            None,
+            "{source}: its response did not break"
+        );
         let until = Instant::now() + Duration::from_secs(5);
         loop {
             let log = served.log();
@@ -424,12 +520,29 @@ fn every_holder_count_is_exact_on_every_pgsql_page() {
             }
         };
         let want = std::fs::read(dir.join(format!("{name}.out"))).unwrap();
-        let got = replaced(&ran.stdout, canonical.to_string_lossy().as_bytes(), ORACLE_DIR.as_bytes());
+        let got = replaced(
+            &ran.stdout,
+            canonical.to_string_lossy().as_bytes(),
+            ORACLE_DIR.as_bytes(),
+        );
         let got = masked(name, &want, got);
-        let expected = if UNCAUGHT.contains(&name.as_str()) { 255 } else { 0 };
+        let expected = if UNCAUGHT.contains(&name.as_str()) {
+            255
+        } else {
+            0
+        };
         if got != want || ran.status != expected {
-            wrong.push(format!("{name}: not its bytes or its status ({}): {}", ran.status, ran.stderr));
+            wrong.push(format!(
+                "{name}: not its bytes or its status ({}): {}",
+                ran.status, ran.stderr
+            ));
         }
     }
-    assert!(wrong.is_empty(), "{} of {} pages:\n{}", wrong.len(), names.len(), wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "{} of {} pages:\n{}",
+        wrong.len(),
+        names.len(),
+        wrong.join("\n")
+    );
 }

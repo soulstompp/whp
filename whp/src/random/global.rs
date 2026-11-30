@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The request's own Mt19937, which `mt_srand`, `srand`, `mt_rand`, `rand`, `shuffle`,
 //! `str_shuffle` and `array_rand` share.

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `whp run` gives a page the command line PHP's gives it.
 
@@ -86,7 +86,10 @@ fn whp(args: &[&str]) -> (String, String, Option<i32>) {
 fn run_m_prints_the_modules_as_php_m_does() {
     let want = "[PHP Modules]\nCore\ndate\nhash\njson\nlexbor\npcre\nrandom\nReflection\nSPL\n\
                 standard\nuri\nZend OPcache\n\n[Zend Modules]\nZend OPcache\n\n";
-    assert_eq!(whp(&["run", "-m"]), (want.to_string(), String::new(), Some(0)));
+    assert_eq!(
+        whp(&["run", "-m"]),
+        (want.to_string(), String::new(), Some(0))
+    );
 }
 
 /// Nothing is loaded at run time: `-d extension=` and `-d zend_extension=`, in either of PHP's
@@ -96,9 +99,18 @@ fn run_m_prints_the_modules_as_php_m_does() {
 fn a_setting_on_the_command_line_is_refused_by_name() {
     let loads = "loads nothing at run time; its plugins are compiled in, at -d:0\n";
     for (args, what) in [
-        (&["run", "-d", "extension=pdo_sqlite", "html_only.php"][..], "extension="),
-        (&["run", "-dextension=sodium.so", "html_only.php"][..], "extension="),
-        (&["run", "-d", "zend_extension=opcache", "html_only.php"][..], "zend_extension="),
+        (
+            &["run", "-d", "extension=pdo_sqlite", "html_only.php"][..],
+            "extension=",
+        ),
+        (
+            &["run", "-dextension=sodium.so", "html_only.php"][..],
+            "extension=",
+        ),
+        (
+            &["run", "-d", "zend_extension=opcache", "html_only.php"][..],
+            "zend_extension=",
+        ),
         (&["serve", "-d", "extension=pdo", "."][..], "extension="),
     ] {
         let (out, err, status) = whp(args);
@@ -118,5 +130,8 @@ fn a_setting_on_the_command_line_is_refused_by_name() {
     // At PHP's default, however it is spelled, it is taken.
     let (out, err, status) = whp(&["run", "-d", "zend.enable_gc=On", "html_only.php"]);
     assert_eq!((err.as_str(), status), ("", Some(0)));
-    assert_eq!(out, std::fs::read_to_string(corpus().join("html_only.out")).unwrap());
+    assert_eq!(
+        out,
+        std::fs::read_to_string(corpus().join("html_only.out")).unwrap()
+    );
 }

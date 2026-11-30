@@ -1,0 +1,74 @@
+string(4) ""Jx""
+string(12) "[["Y"],"Jx"]"
+bool(false)
+string(46) "Non-backed enums have no default serialization"
+T
+T
+evaluated
+dtor NoCtor
+bool(false)
+bool(false)
+bool(true)
+bool(true)
+bool(true)
+bool(false)
+bool(false)
+prop => T
+q => q
+z => 1
+array(3) {
+  ["prop"]=>
+  string(1) "T"
+  ["q"]=>
+  string(1) "q"
+  ["z"]=>
+  int(1)
+}
+prop => U
+z => 1
+array(2) {
+  ["prop"]=>
+  string(1) "U"
+  ["z"]=>
+  int(1)
+}
+Error: Cannot create dynamic property Random\Engine\Xoshiro256StarStar::$with
+Error: Cannot create dynamic property Random\Engine\Xoshiro256StarStar::$w2
+Error: Cannot create dynamic property Random\Engine\Mt19937::$with
+Error: Cannot create dynamic property Random\Engine\Mt19937::$w2
+Error: Cannot create dynamic property Random\Randomizer::$with
+Error: Trying to clone an uncloneable object of class Random\Randomizer
+Error: Cannot create dynamic property Random\RandomException::$with
+Error: Trying to clone an uncloneable object of class Random\RandomException
+Cannot assign by reference when cloning with updated properties
+Cannot access property starting with "\0"
+object(stdClass)#9 (3) {
+  ["a"]=>
+  int(1)
+  ["x"]=>
+  int(1)
+  ["b"]=>
+  int(2)
+}
+object(Ro)#10 (1) {
+  ["bar"]=>
+  uninitialized(stdClass)
+  ["n"]=>
+  int(1)
+}
+Cannot modify readonly property Ro::$bar
+Cannot unset readonly property Ro::$n
+object(Ro)#9 (2) {
+  ["bar"]=>
+  object(stdClass)#8 (0) {
+  }
+  ["n"]=>
+  int(1)
+}
+object(Ro)#10 (2) {
+  ["bar"]=>
+  object(stdClass)#12 (0) {
+  }
+  ["n"]=>
+  int(2)
+}

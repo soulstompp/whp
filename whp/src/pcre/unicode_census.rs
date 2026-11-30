@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The census of the engine's Unicode tables: every line of `tests/pcre/unicode.in` run on the
 //! engine and compared with PHP's answer to it, the same line of `tests/pcre/unicode.out`. Its

@@ -1,0 +1,3 @@
+bool(true)
+Implicit conversion from float 1.5 to int loses precision
+bool(false)

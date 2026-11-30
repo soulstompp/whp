@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Closures and callables. A closure is made where its expression runs: it takes the variables it
 //! takes into a block of its own (a reference's cell homed in the request's block), its `$this`
@@ -28,6 +28,12 @@ pub(super) struct Entering {
     pub by_builtin: bool,
     /// Whether a built-in's trace shows it as a frame of its own, where the call decides that.
     pub frame: Option<bool>,
+    /// How many messages the conversions had met before a built-in took its arguments: those
+    /// after it PHP meets inside the call.
+    pub noted: Option<usize>,
+    /// Whether `call_user_func()` given a spread or a named argument makes the call, from
+    /// inside its own.
+    pub user_call: bool,
 }
 
 /// `Closure`'s own methods.
@@ -69,6 +75,19 @@ fn cannot_access(class: &Class, m: &MethodEntry) -> Vec<u8> {
 /// method in a scope of its own: handed to a built-in, or asked after by `is_callable()`.
 const BY_C_M: &str = "an array callable naming a class's method by C::m, which PHP deprecates";
 
+/// What a call of `f`, one of PHP's functions that reads the frame calling it, meets where it is
+/// called with no frame of the page's running, as a shutdown function: PHP throws there, from no
+/// active file.
+pub(super) fn unframed(f: &str, line: u32) -> Refusal {
+    Refusal::at(
+        format!(
+            "{f}() called with no frame of the page's running, as a shutdown function, where PHP \
+             throws an Error from no active file"
+        ),
+        line,
+    )
+}
+
 /// What a callable resolves to: what it calls, the name it was found by (lowercased, for one of
 /// PHP's functions), and the object a method is called on or the closure, left under the call's
 /// arguments.
@@ -80,10 +99,26 @@ pub(super) struct Found {
 
 /// What PHP's `call_user_func()`, `call_user_func_array()` and `set_error_handler()` say of a
 /// callable they cannot call.
+/// The part of string `s` from byte `from` to its end, as a string of its own over the same bytes.
+fn str_from(s: Str, from: usize) -> Str {
+    match s {
+        Str::Page(b) => Str::Page(&b[from..]),
+        Str::Made(span) => Str::Made(crate::value::Span {
+            at: span.at + from as u32,
+            len: span.len - from as u32,
+            ..span
+        }),
+    }
+}
+
 fn not_a_callback(via: Via, why: &[u8]) -> Refusal {
     let name: &[u8] = match via {
-        Via::CallUserFuncArray => b"call_user_func_array(): Argument #1 ($callback) must be a valid callback, ",
-        Via::ErrorHandler => b"set_error_handler(): Argument #1 ($callback) must be a valid callback or null, ",
+        Via::CallUserFuncArray => {
+            b"call_user_func_array(): Argument #1 ($callback) must be a valid callback, "
+        }
+        Via::ErrorHandler => {
+            b"set_error_handler(): Argument #1 ($callback) must be a valid callback or null, "
+        }
         _ => b"call_user_func(): Argument #1 ($callback) must be a valid callback, ",
     };
     let mut m = name.to_vec();
@@ -95,7 +130,25 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// Whether the trace shows the call of built-in `key` about to be made with `argc`
     /// arguments as a frame of its own: as the call decided, else as the built-in is.
     pub(super) fn framed_builtin(&self, key: &[u8], argc: usize) -> bool {
-        self.entering.frame.unwrap_or_else(|| builtins::framed(key, argc))
+        self.entering
+            .frame
+            .unwrap_or_else(|| builtins::framed(key, argc))
+    }
+
+    /// Whether the call of `key` the innermost frame's instruction makes is a `sprintf()` PHP
+    /// compiles as an instruction of its own, with no frame in its trace: true where it is, false
+    /// where whp cannot tell; none where it is a call.
+    pub(super) fn sprintf_inline(&self, key: &[u8]) -> Option<bool> {
+        if key != b"sprintf" || self.entering.of_value {
+            return None;
+        }
+        let f = self.frames.last()?;
+        let pc = f.pc.checked_sub(1)? as u32;
+        f.code
+            .sprintfs
+            .iter()
+            .find(|&&(at, _)| at == pc)
+            .map(|&(_, sure)| sure)
     }
 
     /// `function () use (…) { … }` or `fn () => …` reached in frame `f`: a closure of the page's
@@ -255,11 +308,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                             base: Some(v),
                         },
                         Target::Function(page, func) => {
-                            let this = match c.this_at().and_then(|n| self.blocks.closure_slot(o, n))
-                            {
-                                Some(Slot::Val(Value::Object(t))) => Some(t),
-                                _ => None,
-                            };
+                            let this =
+                                match c.this_at().and_then(|n| self.blocks.closure_slot(o, n)) {
+                                    Some(Slot::Val(Value::Object(t))) => Some(t),
+                                    _ => None,
+                                };
                             match (this, func.class_at) {
                                 (Some(t), _) => Found {
                                     callee: Callee::Method(page, func),
@@ -296,7 +349,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     });
                 }
                 let class = self.blocks.class_of(o);
-                if class.method(b"__invoke").is_none() {
+                let Some(m) = class.method(b"__invoke") else {
                     if via != Via::Value {
                         return Err(not_a_callback(via, b"no array or string given"));
                     }
@@ -304,8 +357,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     m.extend_from_slice(&class.name);
                     m.extend_from_slice(b" is not callable");
                     return Err(Refusal::throws(ERROR, m, line));
-                }
-                let callee = self.instance_method(class, b"__invoke", Str::Page(b"__invoke"), line)?;
+                };
+                // An object called is its `__invoke`'s call, whatever its visibility.
+                let (page, func) = self.func_at(class, m.at);
+                let callee = Callee::Method(page, func);
                 Ok(Found {
                     callee,
                     name: b"",
@@ -317,7 +372,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 let bytes = written.strip_prefix(b"\\").unwrap_or(written);
                 if let Some(at) = bytes.windows(2).position(|w| w == b"::") {
                     let (class, method) = (&bytes[..at], &bytes[at + 2..]);
-                    return self.static_callable(class, method, via, line);
+                    let named = str_from(s, written.len() - bytes.len() + at + 2);
+                    return self.static_callable(class, (method, named), via, line);
                 }
                 let key = bytes.to_ascii_lowercase();
                 if let Some((&k, _)) = self.functions.get_key_value(&key[..]) {
@@ -328,7 +384,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     });
                 }
                 if self.plugin_function(&key).is_some() {
-                    return Err(Refusal::at("a plugin's function called through a value", line));
+                    return Err(Refusal::at(
+                        "a plugin's function called through a value",
+                        line,
+                    ));
                 }
                 if let Some(k) = super::lazy::key(&key) {
                     return Ok(Found {
@@ -358,21 +417,31 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 }
             }
             Value::Array(a) => {
-                let (first, second) = match (self.blocks.get(a, Key::Int(0)), self.blocks.get(a, Key::Int(1))) {
+                let (first, second) = match (
+                    self.blocks.get(a, Key::Int(0)),
+                    self.blocks.get(a, Key::Int(1)),
+                ) {
                     (Some(x), Some(y)) if self.blocks.len(a) == 2 => (x, y),
                     _ if via != Via::Value => {
-                        return Err(not_a_callback(via, b"array callback must have exactly two members"));
+                        return Err(not_a_callback(
+                            via,
+                            b"array callback must have exactly two members",
+                        ));
                     }
                     _ => {
-                        return Err(Refusal::throws(
-                            ERROR,
-                            "Array callback must have exactly two elements",
-                            line,
-                        ));
+                        let m = if self.blocks.len(a) == 2 {
+                            "Array callback has to contain indices 0 and 1"
+                        } else {
+                            "Array callback must have exactly two elements"
+                        };
+                        return Err(Refusal::throws(ERROR, m, line));
                     }
                 };
                 let Value::Str(m) = second else {
-                    return Err(Refusal::at("an array callable whose method is not a string", line));
+                    return Err(Refusal::at(
+                        "an array callable whose method is not a string",
+                        line,
+                    ));
                 };
                 let method = self.blocks.bytes(m);
                 match first {
@@ -390,25 +459,45 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                         let key = method.to_ascii_lowercase();
                         let find = |k: &[u8]| self.declared_class(k);
                         let found = family::find_method(&find, self.scope_class(), class, &key);
-                        if !matches!(found, Method::Found(_)) && class.method(b"__call").is_some() {
-                            return Err(Refusal::at(MAGIC, line));
+                        // A method the object has none of, or the code may not reach, its class's
+                        // `__call` answers, given the name.
+                        if !matches!(found, Method::Found(_))
+                            && let Some(call) = class.method(b"__call")
+                        {
+                            if method.contains(&0) {
+                                return Err(Refusal::at(MAGIC, line));
+                            }
+                            let (page, func) = self.func_at(class, call.at);
+                            return Ok(Found {
+                                callee: Callee::Hooked {
+                                    page,
+                                    func,
+                                    name: m,
+                                    this: Some(o),
+                                    called: class,
+                                    under: true,
+                                },
+                                name: b"",
+                                base: Some(first),
+                            });
                         }
                         if let (Method::Hidden(h), false) = (found, via == Via::Value) {
                             return Err(not_a_callback(via, &cannot_access(class, h)));
                         }
-                        let callee = self.instance_method(class, &key, m, line).map_err(|e| {
-                            match (via, e.thrown.is_some()) {
-                                (Via::Value, _) | (_, false) => e,
-                                _ => {
-                                    let mut why = b"class ".to_vec();
-                                    why.extend_from_slice(&class.name);
-                                    why.extend_from_slice(b" does not have a method \"");
-                                    why.extend_from_slice(method);
-                                    why.push(b'"');
-                                    not_a_callback(via, &why)
+                        let callee =
+                            self.instance_method(class, &key, m, line).map_err(|e| {
+                                match (via, e.thrown.is_some()) {
+                                    (Via::Value, _) | (_, false) => e,
+                                    _ => {
+                                        let mut why = b"class ".to_vec();
+                                        why.extend_from_slice(&class.name);
+                                        why.extend_from_slice(b" does not have a method \"");
+                                        why.extend_from_slice(method);
+                                        why.push(b'"');
+                                        not_a_callback(via, &why)
+                                    }
                                 }
-                            }
-                        })?;
+                            })?;
                         Ok(Found {
                             callee,
                             name: b"",
@@ -423,11 +512,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     Value::Str(c) => {
                         let class = self.blocks.bytes(c);
                         let class = class.strip_prefix(b"\\").unwrap_or(class);
-                        self.static_callable(class, method, via, line)
+                        self.static_callable(class, (method, m), via, line)
                     }
-                    _ if via != Via::Value => {
-                        Err(not_a_callback(via, b"first array member is not a valid class name or object"))
-                    }
+                    _ if via != Via::Value => Err(not_a_callback(
+                        via,
+                        b"first array member is not a valid class name or object",
+                    )),
                     _ => Err(Refusal::throws(
                         ERROR,
                         "First array member is not a valid class name or object",
@@ -444,12 +534,23 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     fn static_callable(
         &self,
         class: &[u8],
-        method: &[u8],
+        (method, named): (&[u8], Str),
         via: Via,
         line: u32,
     ) -> Result<Found, Refusal> {
         let lower = class.to_ascii_lowercase();
-        let f = *self.frames.last().expect("a frame");
+        let Some(&f) = self.frames.last() else {
+            return Err(Refusal::at(
+                "a callable naming a class's method, found with no frame of the page's running",
+                line,
+            ));
+        };
+        let mut f = f;
+        // Found as the twin's code finds it: in a function of its namespace.
+        if self.unscoped {
+            f.class = None;
+            f.called = None;
+        }
         // `self`, `parent` and `static` name the class as they would in the running code, the
         // class called carried on.
         let scoped = match &lower[..] {
@@ -494,6 +595,26 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         let key = method.to_ascii_lowercase();
         if c.kin.kind != ClassKind::Trait {
+            // A method the class has none of, or the code may not reach, `__call` or
+            // `__callStatic` answers, given its name.
+            if let Some(found) = self.missing_static(&f, spec, c, &key, named, line) {
+                // A call of a value passes no object, so `__call` is a method not static.
+                if let (Ok(Callee::Hooked { this: Some(_), .. }), Via::Value) = (&found, via) {
+                    let mut s = b"Non-static method ".to_vec();
+                    s.extend_from_slice(&super::members::member(
+                        &c.name,
+                        b"::",
+                        self.blocks.bytes(named),
+                    ));
+                    s.extend_from_slice(b"() cannot be called statically");
+                    return Err(Refusal::throws(ERROR, s, line));
+                }
+                return found.map(|callee| Found {
+                    callee,
+                    name: b"",
+                    base: None,
+                });
+            }
             self.callable_method(&f, spec, c, &key, via, line)?;
         }
         let callee = self
@@ -535,11 +656,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         via: Via,
         line: u32,
     ) -> Result<(), Refusal> {
-        if self.missing_static(f, c, key, Str::Page(b""), line).is_some() {
-            return Err(Refusal::at(MAGIC, line));
-        }
         let find = |k: &[u8]| self.declared_class(k);
-        let found = family::find_method(&find, f.class, c, key);
+        let found = family::find_static_method(&find, f.class, c, key);
         let named = |m: &MethodEntry| super::members::member(&c.name, b"::", &m.name);
         if via == Via::Value {
             if let Method::Found(m) = found
@@ -566,9 +684,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Method::Found(m) | Method::Hidden(m) if m.is_abstract => {
                 [&b"cannot call abstract method "[..], &named(m), b"()"].concat()
             }
-            Method::Found(m) | Method::Hidden(m) if !m.is_static && !with_this => {
-                [&b"non-static method "[..], &named(m), b"() cannot be called statically"].concat()
-            }
+            Method::Found(m) | Method::Hidden(m) if !m.is_static && !with_this => [
+                &b"non-static method "[..],
+                &named(m),
+                b"() cannot be called statically",
+            ]
+            .concat(),
             Method::Hidden(m) => cannot_access(c, m),
             Method::Found(_) | Method::Missing => return Ok(()),
         };
@@ -583,10 +704,32 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         v: Value,
         line: u32,
     ) -> Result<(Callee, &'static [u8], Option<Value>), Refusal> {
-        let found = self.resolve(v, Via::ErrorHandler, line).map_err(|r| Refusal { line, ..r })?;
-        if matches!(found.callee, Callee::Plugin(_) | Callee::PluginMethod | Callee::Added(..)) {
-            return Err(Refusal::at("a plugin's function or method kept as a callable", line));
+        let found = self
+            .resolve(v, Via::ErrorHandler, line)
+            .map_err(|r| Refusal { line, ..r })?;
+        if matches!(
+            found.callee,
+            Callee::Plugin(_) | Callee::PluginMethod | Callee::Added(..)
+        ) {
+            return Err(Refusal::at(
+                "a plugin's function or method kept as a callable",
+                line,
+            ));
         }
+        Ok((found.callee, found.name, found.base))
+    }
+
+    /// What callable `v` calls, found as `register_shutdown_function()` finds it, in the scope
+    /// that registers it, to be called once no frame is left: the function, the name it was
+    /// found by, and the object left under the call's arguments.
+    pub(super) fn resolve_registered(
+        &self,
+        v: Value,
+        line: u32,
+    ) -> Result<(Callee, &'static [u8], Option<Value>), Refusal> {
+        let found = self
+            .resolve(v, Via::CallUserFunc, line)
+            .map_err(|r| Refusal { line, ..r })?;
         Ok((found.callee, found.name, found.base))
     }
 
@@ -612,7 +755,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 &b[..b.windows(2).position(|w| w == b"::")?]
             }
             Value::Array(a) if self.blocks.len(a) == 2 => {
-                match (self.blocks.get(a, Key::Int(0)), self.blocks.get(a, Key::Int(1))) {
+                match (
+                    self.blocks.get(a, Key::Int(0)),
+                    self.blocks.get(a, Key::Int(1)),
+                ) {
                     (Some(Value::Str(c)), Some(Value::Str(_))) => self.blocks.bytes(c),
                     _ => return None,
                 }
@@ -656,8 +802,14 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     self.stack.push(b);
                 }
                 self.blocks.release_temp(v);
-                if matches!(found.callee, Callee::Plugin(_) | Callee::PluginMethod | Callee::Added(..)) {
-                    return Err(Refusal::at("a plugin's function or method called through a value", line));
+                if matches!(
+                    found.callee,
+                    Callee::Plugin(_) | Callee::PluginMethod | Callee::Added(..)
+                ) {
+                    return Err(Refusal::at(
+                        "a plugin's function or method called through a value",
+                        line,
+                    ));
                 }
                 let mut p = Pending::of(found.callee, found.name);
                 p.by_value = via == Via::CallUserFunc;
@@ -687,8 +839,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         argc: usize,
         line: u32,
     ) -> Result<(), Refusal> {
-        const REFUSED: &str =
-            "a parameter taken by reference given a value by call_user_func(), a warning PHP prints";
+        const REFUSED: &str = "a parameter taken by reference given a value by call_user_func(), a warning PHP prints";
         let (page, func) = match callee {
             Callee::Own(page, func)
             | Callee::Method(page, func)
@@ -783,6 +934,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             | Callee::Back(_)
             | Callee::Handlers(_)
             | Callee::Whp(_)
+            // Called through the closure, these throw as any call of a value of them does.
+            | Callee::NumArgs
+            | Callee::GetArgs
                 if !p.name.is_empty() =>
             {
                 (Target::Builtin(p.name), None, None, None)
@@ -815,7 +969,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             statics: 0,
             this: this.is_some(),
         };
-        let slots = this.map(|t| Some(Slot::Val(Value::Object(t)))).into_iter().collect();
+        let slots = this
+            .map(|t| Some(Slot::Val(Value::Object(t))))
+            .into_iter()
+            .collect();
         let home = self.blocks.current_block();
         let o = self.blocks.new_closure(c, slots, home);
         self.stack.push(Value::Object(o));
@@ -828,7 +985,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     pub(super) fn closure_copy(
         &mut self,
         o: ObjRef,
-        rebound: Option<(Option<ObjRef>, Option<&'static Class>, Option<&'static Class>)>,
+        rebound: Option<(
+            Option<ObjRef>,
+            Option<&'static Class>,
+            Option<&'static Class>,
+        )>,
         line: u32,
     ) -> Result<ObjRef, Refusal> {
         let c = *self.blocks.closure(o).expect("a closure");
@@ -843,12 +1004,18 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         if !matches!(c.target, Target::Code(..) | Target::Whp(_)) {
             if rebound.is_some() {
-                return Err(Refusal::at("rebinding a first-class callable, which PHP warns on", line));
+                return Err(Refusal::at(
+                    "rebinding a first-class callable, which PHP warns on",
+                    line,
+                ));
             }
             if let Some(t) = this {
                 self.blocks.share(Value::Object(t));
             }
-            let slots = this.map(|t| Some(Slot::Val(Value::Object(t)))).into_iter().collect();
+            let slots = this
+                .map(|t| Some(Slot::Val(Value::Object(t))))
+                .into_iter()
+                .collect();
             return Ok(self.blocks.new_closure(c, slots, home));
         }
         self.calls += 1;
@@ -949,7 +1116,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Some(Value::Object(o)) => self.blocks.class_of(o),
             Some(Value::Null) => return Ok(Some(None)),
             Some(_) => {
-                return Err(Refusal::at("a closure bound to a scope named by neither a string nor an object", line));
+                return Err(Refusal::at(
+                    "a closure bound to a scope named by neither a string nor an object",
+                    line,
+                ));
             }
         };
         Ok(Some(Some(class)))
@@ -973,8 +1143,20 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let this = match new_this {
             Value::Object(t) => Some(t),
             Value::Null => None,
-            _ => return Err(Refusal::at("a closure bound to a $this that is not an object", line)),
+            _ => {
+                return Err(Refusal::at(
+                    "a closure bound to a $this that is not an object",
+                    line,
+                ));
+            }
         };
+        // PHP scopes a closure bound to an object with a null scope to `Closure` itself.
+        if this.is_some() && matches!(new_scope, Some(Value::Null)) {
+            return Err(Refusal::at(
+                "a closure bound to an object with a null scope, which PHP scopes to Closure",
+                line,
+            ));
+        }
         // The scope is found first: a name no class has binds nothing.
         let Some(scope) = self.new_scope(new_scope, c.scope, line)? else {
             return Ok(None);
@@ -1011,7 +1193,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Some(t) => Some(self.blocks.class_of(t)),
             None => scope,
         };
-        self.closure_copy(o, Some((this, scope, called)), line).map(Some)
+        self.closure_copy(o, Some((this, scope, called)), line)
+            .map(Some)
     }
 
     /// One of `Closure`'s own methods, its arguments on the stack from `at`, the closure under
@@ -1033,7 +1216,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let arity = |lo: usize, hi: usize| -> Result<(), Refusal> {
             if args.len() < lo || args.len() > hi {
                 return Err(Refusal::at(
-                    format!("{name}() given {} arguments, an error PHP throws", args.len()),
+                    format!(
+                        "{name}() given {} arguments, an error PHP throws",
+                        args.len()
+                    ),
                     line,
                 ));
             }
@@ -1076,13 +1262,19 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             Own::Call => {
                 if args.is_empty() {
-                    return Err(Refusal::at("Closure::call() given no object, an error PHP throws", line));
+                    return Err(Refusal::at(
+                        "Closure::call() given no object, an error PHP throws",
+                        line,
+                    ));
                 }
                 let Value::Object(o) = self.stack[at - 1] else {
                     unreachable!("a closure")
                 };
                 let Value::Object(t) = args[0] else {
-                    return Err(Refusal::at("Closure::call() given something other than an object, an error PHP throws", line));
+                    return Err(Refusal::at(
+                        "Closure::call() given something other than an object, an error PHP throws",
+                        line,
+                    ));
                 };
                 let scope = Some(self.blocks.class_of(t));
                 if !self.classes.contains_key(&self.blocks.class_of(t).key[..]) {
@@ -1093,7 +1285,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     return Err(Refusal::at(super::lazy::BOUND, line));
                 }
                 let Target::Code(page, func) = c.target else {
-                    return Err(Refusal::at("Closure::call() of a first-class callable", line));
+                    return Err(Refusal::at(
+                        "Closure::call() of a first-class callable",
+                        line,
+                    ));
                 };
                 if func.closure.as_ref().is_some_and(|d| d.is_static) {
                     return Err(Refusal::at(BIND_WARNS, line));
@@ -1128,7 +1323,19 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 if self.scoped(v).is_some() {
                     return Err(Refusal::at(SCOPED, line));
                 }
-                let found = self.resolve(v, Via::Value, line)?;
+                // What is no callback PHP throws for as `call_user_func()` would, in its own words.
+                let found = self.resolve(v, Via::CallUserFunc, line).map_err(|mut e| {
+                    const GIVEN: &[u8] =
+                        b"call_user_func(): Argument #1 ($callback) must be a valid callback, ";
+                    if let Some(t) = e.thrown.as_mut()
+                        && let Some(why) = t.message.strip_prefix(GIVEN)
+                    {
+                        t.message =
+                            [&b"Failed to create closure from callable: "[..], why].concat();
+                        e.line = line;
+                    }
+                    e
+                })?;
                 self.stack.truncate(at);
                 if let Some(b) = found.base {
                     self.blocks.share(b);
@@ -1142,6 +1349,42 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
     }
 
+    /// What PHP throws for a call of `func_get_args()` or `func_num_args()`, `name`, given the
+    /// `argc` arguments on the stack from `at`: given any, or called other than by its name
+    /// (a value's call, a built-in's callback) from anywhere but the page's own top level, where
+    /// what it says of that is said instead. Thrown inside the call, its arguments let go; gives
+    /// back whether it threw.
+    pub(super) fn args_misasked(
+        &mut self,
+        name: &'static [u8],
+        (at, argc): (usize, usize),
+        line: u32,
+    ) -> Result<bool, Refusal> {
+        let Some(f) = self.frames.last() else {
+            return Ok(false);
+        };
+        let shown = String::from_utf8_lossy(name);
+        let r = if argc != 0 {
+            Refusal::throws(
+                b"ArgumentCountError",
+                format!("{shown}() expects exactly 0 arguments, {argc} given"),
+                line,
+            )
+        } else if self.entering.by_builtin
+            || (self.entering.of_value && !matches!(f.kind, FrameKind::Main))
+        {
+            Refusal::throws(ERROR, format!("Cannot call {shown}() dynamically"), line)
+        } else {
+            return Ok(false);
+        };
+        let args: Vec<Value> = self.stack[at..].to_vec();
+        let thrown = self.throw_named(r, Some((None, name, &args)), line);
+        for v in self.stack.split_off(at) {
+            self.blocks.release_temp(v);
+        }
+        thrown.map(|()| true)
+    }
+
     /// `func_get_args()` in the innermost frame: the arguments its call was given, those its
     /// function names as its parameters now hold them, then those past them.
     pub(super) fn func_get_args(&mut self, argc: usize, line: u32) -> Result<(), Refusal> {
@@ -1151,7 +1394,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 line,
             ));
         }
-        let f = *self.frames.last().expect("a frame");
+        let Some(&f) = self.frames.last() else {
+            return Err(unframed("func_get_args", line));
+        };
         match (f.kind, f.func) {
             (FrameKind::Function, Some((func, n))) => {
                 let d = self.blocks.current_block();
@@ -1195,12 +1440,18 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.stack.push(Value::Array(a));
                 Ok(())
             }
-            (FrameKind::Main, _) => Err(Refusal::throws(
-                ERROR,
-                "func_get_args() cannot be called from the global scope",
+            (FrameKind::Main, _) => {
+                let r = Refusal::throws(
+                    ERROR,
+                    "func_get_args() cannot be called from the global scope",
+                    line,
+                );
+                self.throw_named(r, Some((None, b"func_get_args", &[])), line)
+            }
+            _ => Err(Refusal::at(
+                "func_get_args() outside a function's own code",
                 line,
             )),
-            _ => Err(Refusal::at("func_get_args() outside a function's own code", line)),
         }
     }
 
@@ -1284,9 +1535,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let func = match c.target {
             Target::Whp(_) => unreachable!("refused above"),
             Target::Code(page, func) => {
-                self.blocks.set(a, key(b"name"), Value::Str(Str::Page(&func.name)), line)?;
-                self.blocks.set(a, key(b"file"), Value::Str(Str::Page(&page.path)), line)?;
-                self.blocks.set(a, key(b"line"), Value::Int(func.line as i64), line)?;
+                self.blocks
+                    .set(a, key(b"name"), Value::Str(Str::Page(&func.name)), line)?;
+                self.blocks
+                    .set(a, key(b"file"), Value::Str(Str::Page(&page.path)), line)?;
+                self.blocks
+                    .set(a, key(b"line"), Value::Int(func.line as i64), line)?;
                 let def = func.closure.as_ref().expect("a closure's code");
                 if !def.captures.is_empty() || !def.statics.is_empty() {
                     let s = self.blocks.new_array(d);
@@ -1322,11 +1576,54 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             Target::Function(page, func) => {
                 let shown = self.blocks.adopt(d, func.shown().into_bytes());
-                self.blocks.set(a, key(b"function"), Value::Str(shown), line)?;
+                self.blocks
+                    .set(a, key(b"function"), Value::Str(shown), line)?;
+                // The function's statics, as they stand: one not set yet as its initializer
+                // written as a value gives it.
+                let ops = &func.code.ops;
+                let statics: Vec<(u32, u32, Option<&Op>)> = ops
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(at, op)| match *op {
+                        Op::StaticBind {
+                            var,
+                            id,
+                            top: false,
+                            ..
+                        } => {
+                            let init = match (ops.get(at + 1), ops.get(at + 2)) {
+                                (Some(l @ Op::Lit(_)), Some(Op::StaticInit { .. })) => Some(l),
+                                _ => None,
+                            };
+                            Some((var, id, init))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                if !statics.is_empty() {
+                    let s = self.blocks.new_array(d);
+                    for (var, id, init) in statics {
+                        let v = match (self.static_cell(page, id, false), init) {
+                            (Some(c), _) => self.blocks.cell_value(c),
+                            (None, Some(&Op::Lit(l))) => lit(&page.lits[l as usize]),
+                            (None, _) => {
+                                return Err(Refusal::at(
+                                    "a first-class callable printed before its function set a static its initializer computes",
+                                    line,
+                                ));
+                            }
+                        };
+                        self.blocks.share(v);
+                        self.blocks
+                            .set(s, key(&page.names[var as usize]), v, line)?;
+                    }
+                    self.blocks.set(a, key(b"static"), Value::Array(s), line)?;
+                }
                 Some((page, func))
             }
             Target::Builtin(name) => {
-                self.blocks.set(a, key(b"function"), Value::Str(Str::Page(name)), line)?;
+                self.blocks
+                    .set(a, key(b"function"), Value::Str(Str::Page(name)), line)?;
                 None
             }
         };
@@ -1373,27 +1670,32 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             let list = self.blocks.new_array(d);
             for (text, required) in params {
                 let k = Key::Str(self.blocks.adopt(d, text));
-                let v: &'static [u8] = if required { b"<required>" } else { b"<optional>" };
+                let v: &'static [u8] = if required {
+                    b"<required>"
+                } else {
+                    b"<optional>"
+                };
                 self.blocks.set(list, k, Value::Str(Str::Page(v)), line)?;
             }
-            self.blocks.set(a, key(b"parameter"), Value::Array(list), line)?;
+            self.blocks
+                .set(a, key(b"parameter"), Value::Array(list), line)?;
         }
         Ok(a)
     }
 
     /// Why `v` is no callable the running code may call, as PHP's own code gives the reason for a
-    /// callback: none where it is one.
-    pub(super) fn callable_reason(&self, v: Value) -> Result<Option<String>, Refusal> {
+    /// callback: none where it is one. What whp refuses it refuses on `line`.
+    pub(super) fn callable_reason(&self, v: Value, line: u32) -> Result<Option<String>, Refusal> {
         const SAID: &[u8] = b"call_user_func(): Argument #1 ($callback) must be a valid callback, ";
         if self.scoped(v).is_some() {
-            return Err(Refusal::at(SCOPED, 0));
+            return Err(Refusal::at(SCOPED, line));
         }
-        match self.resolve(v, Via::CallUserFunc, 0) {
+        match self.resolve(v, Via::CallUserFunc, line) {
             Ok(_) => Ok(None),
             Err(r) => match r.thrown.as_deref() {
-                Some(t) if t.message.starts_with(SAID) => {
-                    Ok(Some(String::from_utf8_lossy(&t.message[SAID.len()..]).into_owned()))
-                }
+                Some(t) if t.message.starts_with(SAID) => Ok(Some(
+                    String::from_utf8_lossy(&t.message[SAID.len()..]).into_owned(),
+                )),
                 _ => Err(r),
             },
         }
@@ -1491,14 +1793,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         };
         match v {
             Value::Array(a) if b.len(a) == 2 => {
-                let (Some(first), Some(Value::Str(m))) = (b.get(a, Key::Int(0)), b.get(a, Key::Int(1)))
+                let (Some(first), Some(Value::Str(m))) =
+                    (b.get(a, Key::Int(0)), b.get(a, Key::Int(1)))
                 else {
                     return None;
                 };
                 let m = b.bytes(m);
                 match first {
                     Value::Object(o) if b.closure(o).is_some() => Some(
-                        is(m, &crate::builtins::CLOSURE_METHODS) || m.eq_ignore_ascii_case(b"__invoke"),
+                        is(m, &crate::builtins::CLOSURE_METHODS)
+                            || m.eq_ignore_ascii_case(b"__invoke"),
                     ),
                     Value::Object(o) if b.generator(o).is_some() => {
                         Some(is(m, &super::GENERATOR_METHODS))

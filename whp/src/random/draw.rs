@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! How `Random\Randomizer` draws from its engine. A draw is written once, over a source of
 //! outputs that may make it wait: an engine of PHP's gives each at once, and a page's engine gives
@@ -172,7 +172,11 @@ impl Pending {
     /// Runs the draw on as far as it goes: what it gives, or none where it waits on the
     /// engine's next `generate()`.
     pub fn step(&mut self) -> Option<Result<Drawn, Failure>> {
-        match self.draw.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+        match self
+            .draw
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+        {
             Poll::Ready(d) => Some(d),
             Poll::Pending => None,
         }

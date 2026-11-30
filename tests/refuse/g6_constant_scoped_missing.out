@@ -1,0 +1,8 @@
+string(1) "x"
+
+Fatal error: Uncaught Error: Undefined constant static::Q in @@WHP_CORPUS@@/g6_constant_scoped_missing.php:8
+Stack trace:
+#0 @@WHP_CORPUS@@/g6_constant_scoped_missing.php(8): constant('static::Q')
+#1 @@WHP_CORPUS@@/g6_constant_scoped_missing.php(11): A::t()
+#2 {main}
+  thrown in @@WHP_CORPUS@@/g6_constant_scoped_missing.php on line 8

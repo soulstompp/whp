@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The math census: every line of `tests/math/census.out`, PHP's own answers, against the module,
 //! every float compared by its bits; and `tests/math/built.php`, the built-ins' own math, run on
@@ -26,7 +26,10 @@ fn float(s: &str) -> f64 {
 }
 
 fn int(s: &str) -> i64 {
-    s.strip_prefix('i').expect("an int").parse().expect("an int")
+    s.strip_prefix('i')
+        .expect("an int")
+        .parse()
+        .expect("an int")
 }
 
 fn string(s: &str) -> Vec<u8> {
@@ -100,12 +103,10 @@ fn answer(f: &str, args: &[&str]) -> String {
         ("atan2", 2) => binary(atan2),
         ("hypot", 2) => binary(hypot),
         ("fpow", 2) => binary(fpow),
-        ("log", 1 | 2) => {
-            match log(float(args[0]), args.get(1).map(|b| float(b))) {
-                Ok(x) => enc_float(x),
-                Err(t) => enc_thrown(&t),
-            }
-        }
+        ("log", 1 | 2) => match log(float(args[0]), args.get(1).map(|b| float(b))) {
+            Ok(x) => enc_float(x),
+            Err(t) => enc_thrown(&t),
+        },
         ("pow", 2) => {
             let n = pow(number(args[0]), number(args[1]));
             noted(enc_num(n.value), n.deprecated)

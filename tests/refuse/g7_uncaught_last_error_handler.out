@@ -1,0 +1,9 @@
+Error handler called (Undefined variable $undefined)
+
+Fatal error: Uncaught ErrorException: Undefined variable $undefined in @@WHP_CORPUS@@/g7_uncaught_last_error_handler.php:12
+Stack trace:
+#0 @@WHP_CORPUS@@/g7_uncaught_last_error_handler.php(12): {closure:@@WHP_CORPUS@@/g7_uncaught_last_error_handler.php:3}(2, 'Undefined varia...', '@@WHP_CORPUS:15@@...', 12)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/g7_uncaught_last_error_handler.php on line 12
+Shutting down
+1 12

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Character sets: the classes `[...]`, the escapes `\d \w \s \h \v` and their negations, the
 //! POSIX classes and the Unicode properties, as PHP's PCRE reads them: with its default (C locale)

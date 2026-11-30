@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Every page of the corpus gives PHP's own bytes, as `tests/pages/<page>.out` holds them.
 
@@ -40,8 +40,8 @@ impl Store for Files {
     }
 
     fn load(&self, path: &[u8], from_dir: &[u8], cwd: &[u8]) -> Result<&'static Page, Refusal> {
-        let real =
-            resolve(path, from_dir, cwd).ok_or_else(|| Refusal::at("a page that cannot be found", 0))?;
+        let real = resolve(path, from_dir, cwd)
+            .ok_or_else(|| Refusal::at("a page that cannot be found", 0))?;
         let mut kept = self.kept.lock().unwrap();
         if let Some(page) = kept.get(&real) {
             return Ok(page);
@@ -112,7 +112,11 @@ fn page_args(page: &Path) -> Vec<Vec<u8>> {
         return Vec::new();
     };
     let mut args = Vec::new();
-    let mut chars = text.trim().trim_start_matches('[').trim_end_matches(']').chars();
+    let mut chars = text
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .chars();
     while let Some(c) = chars.next() {
         if c != '"' {
             continue;
@@ -192,7 +196,10 @@ fn replaced(bytes: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
 /// `@@WHP_CORPUS@@` is the directory's path.
 fn expanded(stored: &[u8], dir: &Path) -> Vec<u8> {
     let d = dir.as_os_str().as_bytes();
-    assert!(d.len() >= 15, "a corpus directory's path shorter than 15 bytes");
+    assert!(
+        d.len() >= 15,
+        "a corpus directory's path shorter than 15 bytes"
+    );
     let cut = [b"'", &d[..15], b"...'"].concat();
     let once = replaced(stored, b"'@@WHP_CORPUS:15@@...'", &cut);
     replaced(&once, b"@@WHP_CORPUS@@", d)
@@ -282,7 +289,7 @@ fn a_class_is_refused_before_anything_runs() {
         b"<?php echo 'a'; class A implements SplObserver {}",
     )
     .unwrap_err();
-    assert!(err.what.contains("classes"), "{err}");
+    assert_eq!(err.what, "a class implementing SplObserver", "{err}");
 }
 
 /// The line a refusal page says whp refuses it at, if it says one: the line holding
@@ -332,8 +339,7 @@ fn every_refusal_page_gives_phps_bytes_or_is_refused_at_its_line() {
         };
         let store = Files::default();
         let mut got = Vec::new();
-        let result =
-            entry_of(&store, page, &dir).and_then(|p| run_page(&store, p, page, &mut got));
+        let result = entry_of(&store, page, &dir).and_then(|p| run_page(&store, p, page, &mut got));
         match (refused_at(&src), result) {
             (Some(line), Err(r)) if r.line == line => {}
             (Some(line), Err(r)) => {
@@ -387,8 +393,8 @@ fn no_page_of_either_corpus_panics() {
             std::panic::catch_unwind(|| {
                 let store = Files::default();
                 let mut got = Vec::new();
-                let _ = entry_of(&store, page, dir)
-                    .and_then(|p| run_page(&store, p, page, &mut got));
+                let _ =
+                    entry_of(&store, page, dir).and_then(|p| run_page(&store, p, page, &mut got));
             })
             .is_err()
         })
@@ -623,7 +629,10 @@ fn an_id_opcache_moves_is_refused_only_where_the_request_is_served() {
             Err(r) => break r,
         }
     };
-    assert_eq!(err.what, "an object id PHP's server gives in OPcache's order");
+    assert_eq!(
+        err.what,
+        "an object id PHP's server gives in OPcache's order"
+    );
     assert_eq!(err.line, 6);
     assert_eq!(got, b"f1:\n");
 }
@@ -645,12 +654,15 @@ fn an_uncaught_throwable_is_printed_as_phps_server_prints_it_where_served() {
     let trace = "Stack trace:\n#0 /w/u.php(7): M->go('<arg>&')\n#1 {main}";
     let served = format!(
         "before\n<br />\n<b>Fatal error</b>:  Uncaught Exception: inner &lt;i&gt; in /w/u.php:4\n{h}\n\nNext LogicException: msg &lt;b&gt;&amp;amp;&lt;/b&gt; 'q' &quot;dq&quot;\nline2 in /w/u.php:4\n{h}\n  thrown in <b>/w/u.php</b> on line <b>4</b><br />\n~a\n",
-        h = trace.replace("->", "-&gt;").replace("<arg>&", "&lt;arg&gt;&amp;"),
+        h = trace
+            .replace("->", "-&gt;")
+            .replace("<arg>&", "&lt;arg&gt;&amp;"),
     );
     let plain = format!(
         "before\n\nFatal error: Uncaught Exception: inner <i> in /w/u.php:4\n{trace}\n\nNext LogicException: msg <b>&amp;</b> 'q' \"dq\"\nline2 in /w/u.php:4\n{trace}\n  thrown in /w/u.php on line 4\n~a\n",
     );
-    let page: &'static Page = Box::leak(Box::new(compile_page(b"/w/u.php", src.as_bytes()).unwrap()));
+    let page: &'static Page =
+        Box::leak(Box::new(compile_page(b"/w/u.php", src.as_bytes()).unwrap()));
     let store = Files::default();
     for (serve, want) in [(true, served), (false, plain)] {
         let mut got = Vec::new();
@@ -730,11 +742,17 @@ fn a_warning_is_printed_as_phps_server_prints_it_where_served() {
         ("/w/form_basic.php", basic, true, served),
         ("/w/form_basic.php", basic, false, plain.to_string()),
         ("/w/srv_ctl.php", ctl, true, ctl_served),
-        ("/w/form_html_chars.php", keys, true, keys_served.to_string()),
+        (
+            "/w/form_html_chars.php",
+            keys,
+            true,
+            keys_served.to_string(),
+        ),
     ];
     for (path, src, serve, want) in cases {
-        let page: &'static Page =
-            Box::leak(Box::new(compile_page(path.as_bytes(), src.as_bytes()).unwrap()));
+        let page: &'static Page = Box::leak(Box::new(
+            compile_page(path.as_bytes(), src.as_bytes()).unwrap(),
+        ));
         let mut got = Vec::new();
         let mut request = whp::Request::new(&store, page);
         if serve {
@@ -743,7 +761,11 @@ fn a_warning_is_printed_as_phps_server_prints_it_where_served() {
         let whp::Step::Done(outcome) = request.resume(&mut got).unwrap() else {
             panic!("a page that waits")
         };
-        assert_eq!(String::from_utf8_lossy(&got), want, "{path}, served: {serve}");
+        assert_eq!(
+            String::from_utf8_lossy(&got),
+            want,
+            "{path}, served: {serve}"
+        );
         assert_eq!(outcome.status, 0);
         assert!(request.stderr().is_empty());
     }
@@ -754,10 +776,23 @@ fn a_warning_is_printed_as_phps_server_prints_it_where_served() {
 #[test]
 fn an_uncaught_message_not_utf8_is_printed_as_phps_server_prints_it() {
     let cases = [
-        "\\xC3", "\\xE2\\x82", "\\xF0\\x9F\\x98", "\\x80", "\\xC0\\xAF", "\\xED\\xA0\\x80",
-        "\\xF4\\x90\\x80\\x80", "\\xFF", "\\xE2\\x82\\xAC", "\\xC3\\xC3\\xA9", "\\xE2\\x28\\xA1",
-        "\\xF0\\x28\\x8C\\xBC", "\\xC1\\xBF", "\\xE0\\x80\\xAF", "\\xF8\\x88\\x80\\x80\\x80",
-        "\\xEF\\xBF\\xBF", "\\xF0\\x90\\x80",
+        "\\xC3",
+        "\\xE2\\x82",
+        "\\xF0\\x9F\\x98",
+        "\\x80",
+        "\\xC0\\xAF",
+        "\\xED\\xA0\\x80",
+        "\\xF4\\x90\\x80\\x80",
+        "\\xFF",
+        "\\xE2\\x82\\xAC",
+        "\\xC3\\xC3\\xA9",
+        "\\xE2\\x28\\xA1",
+        "\\xF0\\x28\\x8C\\xBC",
+        "\\xC1\\xBF",
+        "\\xE0\\x80\\xAF",
+        "\\xF8\\x88\\x80\\x80\\x80",
+        "\\xEF\\xBF\\xBF",
+        "\\xF0\\x90\\x80",
     ];
     let message: Vec<String> = cases
         .iter()
@@ -765,7 +800,8 @@ fn an_uncaught_message_not_utf8_is_printed_as_phps_server_prints_it() {
         .map(|(i, c)| format!("[{i}:\" . \"{c}\" . \"]"))
         .collect();
     let src = format!("<?php\nthrow new Exception(\"{}\");\n", message.join(""));
-    let page: &'static Page = Box::leak(Box::new(compile_page(b"/w/u.php", src.as_bytes()).unwrap()));
+    let page: &'static Page =
+        Box::leak(Box::new(compile_page(b"/w/u.php", src.as_bytes()).unwrap()));
     let store = Files::default();
     let mut got = Vec::new();
     let mut request = whp::Request::new(&store, page);
@@ -807,7 +843,11 @@ fn the_superglobals_are_refused_where_the_host_fills_none() {
             "$_SERVER",
             3,
         ),
-        ("<?php\necho 'a';\necho count($GLOBALS);", "$GLOBALS as a whole", 3),
+        (
+            "<?php\necho 'a';\necho count($GLOBALS);",
+            "$GLOBALS as a whole",
+            3,
+        ),
         (
             "<?php\necho 'a';\n$n = '_ENV';\necho isset($$n) ? 'y' : 'n';",
             "$_ENV",
@@ -817,7 +857,11 @@ fn the_superglobals_are_refused_where_the_host_fills_none() {
         let (out, result) = served(src);
         let r = result.expect_err(src);
         let what = format!("{what}{unfilled}");
-        assert_eq!((out.as_str(), r.what.as_str(), r.line), ("a", what.as_str(), line), "{src}");
+        assert_eq!(
+            (out.as_str(), r.what.as_str(), r.line),
+            ("a", what.as_str(), line),
+            "{src}"
+        );
     }
     let (out, result) = served("<?php echo isset($argv) ? 'y' : 'n', isset($argc) ? 'y' : 'n';");
     assert!(result.is_ok());
@@ -910,7 +954,10 @@ fn an_http_request_fills_the_superglobals_as_phps_server_does() {
     assert_eq!(out, "_GET,_POST,_COOKIE,_FILESn");
 
     // A query past max_input_vars keeps its first 1000, and PHP warns before the page.
-    let many = (1..=1001).map(|i| format!("v{i}=1")).collect::<Vec<_>>().join("&");
+    let many = (1..=1001)
+        .map(|i| format!("v{i}=1"))
+        .collect::<Vec<_>>()
+        .join("&");
     let count = "<?php echo count($_GET);";
     let (out, result) = served(count, given(&many, &[]));
     assert!(result.is_ok(), "{result:?}");

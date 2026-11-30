@@ -1,0 +1,7 @@
+
+Fatal error: Maximum execution time of 1 second exceeded in @@WHP_CORPUS@@/sh_fatal_time_top.php on line 8
+Stack trace:
+#0 {main}
+shut 1 8 type,message,file,line,trace
+array(0) {
+}

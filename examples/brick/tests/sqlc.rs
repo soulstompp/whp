@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `Whp\Sqlc\prepare()` on `whp-brick`. What needs no server runs always, on templates of its own
 //! and SQLite in memory: what stops the host's start, what the function prepares and binds, and
@@ -12,14 +12,16 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use whp_pdo::sqlc::sql_composer::Dialect;
 use whp_pdo::sqlc::sql_composer::parser::parse_template_file;
 use whp_pdo::sqlc::sql_composer::source::{self, Flags};
-use whp_pdo::sqlc::sql_composer::Dialect;
 
 /// A directory of its own under the tests' scratch directory, each of its files written again by
 /// each run.
 fn scratch(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("brick").join(name);
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("brick")
+        .join(name);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -53,17 +55,38 @@ fn templates(dir: &Path, files: &[(&str, &str)]) -> PathBuf {
 #[test]
 fn a_template_that_does_not_compose_stops_the_start() {
     for (name, text, said) in [
-        ("missing", "SELECT * FROM (:compose(gone.sqlc)) g", "template not found: gone.sqlc"),
-        ("unfilled", "SELECT * FROM (:compose(shape.sqlc)) s", "leaves @rows of "),
-        ("endless", "SELECT x FROM t WHERE x IN (:bind(xs EXPECTING 2))", "binding 'xs' expects at least 2 value(s) and names no most"),
+        (
+            "missing",
+            "SELECT * FROM (:compose(gone.sqlc)) g",
+            "template not found: gone.sqlc",
+        ),
+        (
+            "unfilled",
+            "SELECT * FROM (:compose(shape.sqlc)) s",
+            "leaves @rows of ",
+        ),
+        (
+            "endless",
+            "SELECT x FROM t WHERE x IN (:bind(xs EXPECTING 2))",
+            "binding 'xs' expects at least 2 value(s) and names no most",
+        ),
     ] {
         let dir = scratch(name);
-        let sqlc = templates(&dir, &[("shape.sqlc", "SELECT * FROM (:compose(@rows)) r"), ("bad.sqlc", text)]);
+        let sqlc = templates(
+            &dir,
+            &[
+                ("shape.sqlc", "SELECT * FROM (:compose(@rows)) r"),
+                ("bad.sqlc", text),
+            ],
+        );
         let (out, err, status) = run(&dir, &sqlc, "<?php echo 'ran';");
         assert_eq!(status, Some(1), "{name}: {err}");
         assert_eq!(out, "", "{name}");
         let bad = sqlc.join("bad.sqlc");
-        assert!(err.starts_with(&format!("whp-brick: {}: ", bad.display())), "{name}: {err}");
+        assert!(
+            err.starts_with(&format!("whp-brick: {}: ", bad.display())),
+            "{name}: {err}"
+        );
         assert!(err.contains(said), "{name}: {err}");
     }
 }
@@ -166,7 +189,11 @@ fn composed(template: &str, list: Option<(&str, usize)>) -> String {
     let Some((name, n)) = list else {
         return one.sql;
     };
-    let mut values: BTreeMap<String, Vec<()>> = one.bind_params.iter().map(|p| (p.clone(), vec![()])).collect();
+    let mut values: BTreeMap<String, Vec<()>> = one
+        .bind_params
+        .iter()
+        .map(|p| (p.clone(), vec![()]))
+        .collect();
     values.insert(name.to_string(), vec![(); n]);
     composer.compose_with_values(&parsed, &values).unwrap().sql
 }
@@ -175,8 +202,16 @@ fn composed(template: &str, list: Option<(&str, usize)>) -> String {
 #[ignore = "needs sqlc_brick on 127.0.0.1:28818"]
 fn prepare_gives_the_statement_sql_composer_composes() {
     let mut calls = vec![
-        ("sets/select_set_parts.sqlc", "['set_num' => '10182-1']".to_string(), None),
-        ("parts/search_parts.sqlc", "['words' => 'technic beam', 'top' => 10]".to_string(), None),
+        (
+            "sets/select_set_parts.sqlc",
+            "['set_num' => '10182-1']".to_string(),
+            None,
+        ),
+        (
+            "parts/search_parts.sqlc",
+            "['words' => 'technic beam', 'top' => 10]".to_string(),
+            None,
+        ),
     ];
     for n in 1..=20 {
         let ids: Vec<String> = (1..=n).map(|i| i.to_string()).collect();
@@ -190,7 +225,9 @@ fn prepare_gives_the_statement_sql_composer_composes() {
         "<?php\n$pdo = new PDO('pgsql:host=127.0.0.1;port=28818;dbname=sqlc_brick', 'kenny');\n",
     );
     for (template, values, _) in &calls {
-        page.push_str(&format!("echo Whp\\Sqlc\\prepare($pdo, '{template}', {values})->queryString, \"\\0\";\n"));
+        page.push_str(&format!(
+            "echo Whp\\Sqlc\\prepare($pdo, '{template}', {values})->queryString, \"\\0\";\n"
+        ));
     }
     let dir = scratch("statements");
     let (out, err, status) = run(&dir, &brick(), &page);
@@ -202,8 +239,17 @@ fn prepare_gives_the_statement_sql_composer_composes() {
         let file = committed.join(source::composed_file(Path::new(template)));
         if list.is_none_or(|(_, n)| n == 1) {
             let sql = std::fs::read_to_string(&file).unwrap();
-            assert_eq!(prepared[i], sql, "{template} {values}: the committed {}", file.display());
+            assert_eq!(
+                prepared[i],
+                sql,
+                "{template} {values}: the committed {}",
+                file.display()
+            );
         }
-        assert_eq!(prepared[i], composed(template, *list), "{template} {values}: sql-composer's");
+        assert_eq!(
+            prepared[i],
+            composed(template, *list),
+            "{template} {values}: sql-composer's"
+        );
     }
 }

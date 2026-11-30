@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! PHP's throwables: `Throwable`, `Exception`, `Error` and the classes PHP derives from them,
 //! written as a page of PHP that every request has. Where PHP's own code does what a page cannot
@@ -102,6 +102,7 @@ class ErrorException extends Exception {
         $this->severity = $severity;
         if ($filename !== null) {
             $this->file = $filename;
+            $this->line = 0;
         }
         if ($line !== null) {
             $this->line = $line;
@@ -126,6 +127,7 @@ class RangeException extends RuntimeException {}
 class UnderflowException extends RuntimeException {}
 class UnexpectedValueException extends RuntimeException {}
 class JsonException extends Exception {}
+class ClosedGeneratorException extends Exception {}
 class TypeError extends Error {}
 class ArgumentCountError extends TypeError {}
 class ValueError extends Error {}
@@ -268,7 +270,11 @@ pub fn sensitive(name: &[u8], at: usize) -> bool {
 
 /// Whether objects of `class` are throwables.
 pub fn is_throwable(class: &Class) -> bool {
-    class.kin.interfaces.iter().any(|(k, _)| **k == *b"throwable")
+    class
+        .kin
+        .interfaces
+        .iter()
+        .any(|(k, _)| **k == *b"throwable")
 }
 
 /// The places of a throwable's message, and of the properties PHP fills itself: its file, its

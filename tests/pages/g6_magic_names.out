@@ -1,0 +1,36 @@
+call [1 f]
+static [1 f] 0
+call [1 g]
+static [1 g] 0
+call [0 ]
+static [0 ] 0
+call [0 ]
+static [0 ] 0
+call [0 ]
+static [0 ] 0
+a
+a
+a
+a
+static [3 foo] 0
+int(7)
+static [3 foo] 1
+int(7)
+static [3 bar] 2
+int(7)
+static [3 baz] 0
+int(7)
+static [3 qux] 1
+int(7)
+static [1 m] 1
+static [1 m] 1
+array(2) {
+  [0]=>
+  int(7)
+  [1]=>
+  int(7)
+}
+bool(true)
+bool(true)
+static [3 dyn] 1
+int(7)

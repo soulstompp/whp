@@ -1,0 +1,51 @@
+t1
+NULL
+string(1) "b"
+t2
+NULL
+array(1) {
+  ["k"]=>
+  string(1) "b"
+}
+t3
+NULL
+array(1) {
+  ["b"]=>
+  int(1)
+}
+t4
+object(stdClass)#1 (0) {
+}
+object(stdClass)#2 (1) {
+  ["p"]=>
+  string(1) "b"
+}
+t5
+string(1) "x"
+string(2) "yb"
+t6
+array(1) {
+  ["k"]=>
+  string(1) "x"
+}
+array(1) {
+  ["k"]=>
+  string(2) "yb"
+}
+t7
+array(1) {
+  ["k"]=>
+  string(1) "b"
+}
+NULL
+t8
+NULL
+array(1) {
+  ["k"]=>
+  array(1) {
+    ["j"]=>
+    string(1) "b"
+  }
+}
+t9
+int(1)

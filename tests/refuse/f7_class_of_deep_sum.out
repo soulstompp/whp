@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use "::class" on int in @@WHP_CORPUS@@/f7_class_of_deep_sum.php on line 4
+Stack trace:
+#0 {main}

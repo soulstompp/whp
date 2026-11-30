@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The lexer: a page's bytes into tokens, named as PHP's manual names them.
 //!
@@ -376,7 +376,10 @@ fn names_enum(s: &[u8]) -> bool {
         }
     }
     let rest = &s[i..];
-    let starts = |w: &[u8]| rest.get(..w.len()).is_some_and(|t| t.eq_ignore_ascii_case(w));
+    let starts = |w: &[u8]| {
+        rest.get(..w.len())
+            .is_some_and(|t| t.eq_ignore_ascii_case(w))
+    };
     rest.first().is_some_and(|&b| ident_start(b)) && !starts(b"extends") && !starts(b"implements")
 }
 
@@ -646,7 +649,9 @@ impl<'s> Lexer<'s> {
                 word_kind(word)
             };
             // `enum` before a name, and a visibility with `(set)` after it, are tokens of their own.
-            let set = rest.get(n..n + 5).is_some_and(|t| t.eq_ignore_ascii_case(b"(set)"));
+            let set = rest
+                .get(n..n + 5)
+                .is_some_and(|t| t.eq_ignore_ascii_case(b"(set)"));
             let (kind, n) = match kind {
                 Kind::String if word.eq_ignore_ascii_case(b"enum") && names_enum(&rest[n..]) => {
                     (Kind::Enum, n)

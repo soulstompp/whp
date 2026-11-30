@@ -10,6 +10,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 readme.workspace = true
+exclude = ["tests/", "pages/", "pages-pgsql/"]
 
 [lints]
 workspace = true
@@ -20,6 +21,9 @@ sqlite = ["sqlx/sqlite"]
 pgsql = ["sqlx/postgres"]
 sqlc = ["dep:sql-composer"]
 count = ["whp/count"]
+
+[package.metadata.docs.rs]
+features = ["sqlite", "pgsql", "sqlc"]
 
 [[bin]]
 name = "whp-pdo-host"
@@ -33,8 +37,8 @@ path = "tests/pgsql.rs"
 required-features = ["pgsql"]
 
 [dependencies]
-whp = { path = "../whp", version = "0.0.1" }
-whp-tokio = { path = "../whp-tokio", version = "0.0.1" }
+whp = { path = "../whp", version = "0.0.2" }
+whp-tokio = { path = "../whp-tokio", version = "0.0.2" }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio"] }
 sql-composer = { version = "0.1.1", optional = true }
 

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! PDO's fetch modes: a mode as a fetch is given it or a statement keeps it, read with its
 //! arguments as PHP reads them, and the rows each mode makes, one at a time, or all at once,
@@ -93,7 +93,8 @@ impl Mode {
 }
 
 fn copies(args: &Option<Vec<Data>>) -> Option<Vec<Data>> {
-    args.as_ref().map(|a| a.iter().filter_map(Data::copied).collect())
+    args.as_ref()
+        .map(|a| a.iter().filter_map(Data::copied).collect())
 }
 
 impl Clone for Base {
@@ -259,7 +260,8 @@ pub(crate) fn mode_of(
     if mode < 0 {
         return Err(value_error("must be a bitmask of PDO::FETCH_* constants"));
     }
-    let flags = mode & (FETCH_GROUP | FETCH_UNIQUE | FETCH_CLASSTYPE | FETCH_PROPS_LATE | FETCH_SERIALIZE);
+    let flags =
+        mode & (FETCH_GROUP | FETCH_UNIQUE | FETCH_CLASSTYPE | FETCH_PROPS_LATE | FETCH_SERIALIZE);
     let base = mode & !flags;
     if flags & (FETCH_CLASSTYPE | FETCH_PROPS_LATE | FETCH_SERIALIZE) != 0 && base != FETCH_CLASS {
         return Err(value_error(
@@ -270,10 +272,14 @@ pub(crate) fn mode_of(
         return Err(value_error("must be a bitmask of PDO::FETCH_* constants"));
     }
     if base == FETCH_LAZY && at.all {
-        return Err(value_error("PDO::FETCH_LAZY cannot be used with PDOStatement::fetchAll()"));
+        return Err(value_error(
+            "PDO::FETCH_LAZY cannot be used with PDOStatement::fetchAll()",
+        ));
     }
     if base == FETCH_INTO && at.all {
-        return Err(value_error("PDO::FETCH_INTO cannot be used with PDOStatement::fetchAll()"));
+        return Err(value_error(
+            "PDO::FETCH_INTO cannot be used with PDOStatement::fetchAll()",
+        ));
     }
     if base == FETCH_FUNC {
         return func_mode(flags, rest, at, call).map(Some);
@@ -300,7 +306,11 @@ pub(crate) fn mode_of(
         )
         .into()
     };
-    let flagged = |base: Base| Mode { base, group, unique };
+    let flagged = |base: Base| Mode {
+        base,
+        group,
+        unique,
+    };
     let plain = |base: Base| -> Result<Option<Mode>, Stop> {
         match rest.is_empty() {
             true => Ok(Some(flagged(base))),
@@ -326,7 +336,10 @@ pub(crate) fn mode_of(
         FETCH_KEY_PAIR => plain(Base::KeyPair),
         FETCH_COLUMN => match rest {
             [] if at.set => Err(count("exactly", 2)),
-            [] => Ok(Some(flagged(Base::Column { col: 0, named: kept }))),
+            [] => Ok(Some(flagged(Base::Column {
+                col: 0,
+                named: kept,
+            }))),
             [Data::Int(c)] if *c < 0 => {
                 let m = format!(
                     "{}(): Argument #{} must be greater than or equal to 0",
@@ -335,8 +348,13 @@ pub(crate) fn mode_of(
                 );
                 Err(Throw::new("ValueError", m).into())
             }
-            [Data::Int(c)] => Ok(Some(flagged(Base::Column { col: *c, named: true }))),
-            [_] => Err(Refusal::at("a fetch mode's column given as something not an int", 0).into()),
+            [Data::Int(c)] => Ok(Some(flagged(Base::Column {
+                col: *c,
+                named: true,
+            }))),
+            [_] => {
+                Err(Refusal::at("a fetch mode's column given as something not an int", 0).into())
+            }
             _ if at.set => Err(count("exactly", 2)),
             _ => Err(Refusal::at("PDO::FETCH_COLUMN given more than its column", 0).into()),
         },
@@ -412,18 +430,28 @@ fn class_mode(
                 })?,
         ),
         Some(_) => {
-            return Err(Refusal::at("constructor arguments given as something not an array", 0).into());
+            return Err(
+                Refusal::at("constructor arguments given as something not an array", 0).into(),
+            );
         }
     };
     if rest.len() > 2 {
-        return Err(Refusal::at("PDO::FETCH_CLASS given more than its class and arguments", 0).into());
+        return Err(Refusal::at(
+            "PDO::FETCH_CLASS given more than its class and arguments",
+            0,
+        )
+        .into());
     }
     let mut is_abstract = false;
     let class = match class {
         None => None,
         Some(name) => {
             let Some(found) = call.class(&name) else {
-                let m = format!("{}(): Argument #{} must be a valid class", at.method, at.before + 2);
+                let m = format!(
+                    "{}(): Argument #{} must be a valid class",
+                    at.method,
+                    at.before + 2
+                );
                 return Err(Throw::new("TypeError", m).into());
             };
             if !found.constructor && args.as_ref().is_some_and(|a| !a.is_empty()) {
@@ -436,7 +464,11 @@ fn class_mode(
                 return Err(Throw::new("ValueError", m).into());
             }
             if !found.instantiable && !found.is_abstract {
-                return Err(Refusal::at(format!("a fetch class {} that is not a class", found.name), 0).into());
+                return Err(Refusal::at(
+                    format!("a fetch class {} that is not a class", found.name),
+                    0,
+                )
+                .into());
             }
             is_abstract = found.is_abstract;
             Some(found.name)
@@ -474,7 +506,9 @@ pub(crate) fn value(c: &Cell, v: Values) -> Data {
         Cell::Int(i) => Data::Int(*i),
         Cell::Bool(b) if v.stringify => Data::bytes(if *b { "1" } else { "0" }),
         Cell::Bool(b) => Data::Bool(*b),
-        Cell::Real(x) if v.stringify => Data::Bytes(whp::plugin::text(&Data::Float(*x)).unwrap_or_default()),
+        Cell::Real(x) if v.stringify => {
+            Data::Bytes(whp::plugin::text(&Data::Float(*x)).unwrap_or_default())
+        }
         Cell::Real(x) => Data::Float(*x),
         Cell::Text(b) | Cell::Blob(b) => Data::Bytes(b.clone()),
     }
@@ -505,20 +539,35 @@ fn int_key(b: &[u8]) -> Option<i64> {
         [b'1'..=b'9', rest @ ..] => rest.iter().all(u8::is_ascii_digit),
         _ => false,
     };
-    canonical.then(|| std::str::from_utf8(b).ok()?.parse().ok()).flatten()
+    canonical
+        .then(|| std::str::from_utf8(b).ok()?.parse().ok())
+        .flatten()
 }
 
 /// The result's columns as a fetch names them, its case folded.
 pub(crate) type Names<'a> = &'a [Vec<u8>];
 
 /// The values of `row` at `cols`, named.
-fn named<'a>(names: Names<'a>, row: &'a [Cell], cols: &'a [usize], v: Values) -> impl Iterator<Item = (Key, Data)> + 'a {
-    cols.iter().map(move |&i| (Key::Bytes(names[i].clone()), value(&row[i], v)))
+fn named<'a>(
+    names: Names<'a>,
+    row: &'a [Cell],
+    cols: &'a [usize],
+    v: Values,
+) -> impl Iterator<Item = (Key, Data)> + 'a {
+    cols.iter()
+        .map(move |&i| (Key::Bytes(names[i].clone()), value(&row[i], v)))
 }
 
 /// What a row's place at `cols` makes in mode `base`, its object of class `class` where it is one
 /// whose class each row names.
-fn shape(base: &Base, names: Names<'_>, row: &[Cell], cols: &[usize], v: Values, class: Option<&str>) -> Data {
+fn shape(
+    base: &Base,
+    names: Names<'_>,
+    row: &[Cell],
+    cols: &[usize],
+    v: Values,
+    class: Option<&str>,
+) -> Data {
     match base {
         Base::Lazy => unreachable!("a PDORow, which the statement makes"),
         Base::Assoc => Data::Map(named(names, row, cols, v).collect()),
@@ -574,7 +623,9 @@ fn shape(base: &Base, names: Names<'_>, row: &[Cell], cols: &[usize], v: Values,
             Data::Instance(named(names, row, cols, v).fold(o, |o, (k, d)| o.with(k, d)))
         }
         Base::ClassType { args, late } => {
-            let args = args.as_ref().map_or_else(Vec::new, |a| a.iter().filter_map(Data::copied).collect());
+            let args = args
+                .as_ref()
+                .map_or_else(Vec::new, |a| a.iter().filter_map(Data::copied).collect());
             let mut o = Instance::new(class.unwrap_or("stdClass")).constructed(args);
             if *late {
                 o = o.late();
@@ -603,12 +654,27 @@ fn class_named(c: &Cell, call: &mut Call<'_>) -> Result<String, Stop> {
         return Ok(found.name);
     }
     if found.is_abstract {
-        return Err(Throw::new("Error", format!("Cannot instantiate abstract class {}", found.name)).into());
+        return Err(Throw::new(
+            "Error",
+            format!("Cannot instantiate abstract class {}", found.name),
+        )
+        .into());
     }
     if found.is_interface {
-        return Err(Throw::new("Error", format!("Cannot instantiate interface {}", found.name)).into());
+        return Err(Throw::new(
+            "Error",
+            format!("Cannot instantiate interface {}", found.name),
+        )
+        .into());
     }
-    Err(Refusal::at(format!("a row naming {}, a class PHP cannot make an object of", found.name), 0).into())
+    Err(Refusal::at(
+        format!(
+            "a row naming {}, a class PHP cannot make an object of",
+            found.name
+        ),
+        0,
+    )
+    .into())
 }
 
 /// What a fetch meets where PDO itself fails: its message, the SQLSTATE `HY000`.
@@ -631,7 +697,8 @@ impl From<Refusal> for Fail {
 }
 
 /// PDO's message where `PDO::FETCH_KEY_PAIR` meets a result of other than two columns.
-const KEY_PAIR: &str = "PDO::FETCH_KEY_PAIR fetch mode requires the result set to contain exactly 2 columns.";
+const KEY_PAIR: &str =
+    "PDO::FETCH_KEY_PAIR fetch mode requires the result set to contain exactly 2 columns.";
 
 /// PDO's message where `PDO::FETCH_INTO` has no object.
 pub(crate) const NO_INTO: &str = "No fetch-into object specified.";
@@ -645,7 +712,13 @@ pub(crate) fn column_ok(c: i64, n: usize) -> Result<(), Stop> {
 }
 
 /// One row in mode `mode`, as a fetch of one row makes it: its flags of no account.
-pub(crate) fn one(mode: &Mode, names: Names<'_>, row: &[Cell], v: Values, call: &mut Call<'_>) -> Result<Data, Fail> {
+pub(crate) fn one(
+    mode: &Mode,
+    names: Names<'_>,
+    row: &[Cell],
+    v: Values,
+    call: &mut Call<'_>,
+) -> Result<Data, Fail> {
     let all: Vec<usize> = (0..row.len()).collect();
     match &mode.base {
         Base::Lazy => Err(Refusal::at("a PDORow made of a row apart from its statement", 0).into()),
@@ -657,7 +730,9 @@ pub(crate) fn one(mode: &Mode, names: Names<'_>, row: &[Cell], v: Values, call: 
         Base::Into(None) => Err(Fail::Pdo(NO_INTO)),
         Base::Into(Some(k)) => {
             let Data::Given(g) = call.kept(*k)? else {
-                return Err(Refusal::at("a fetch into an object the statement no longer keeps", 0).into());
+                return Err(
+                    Refusal::at("a fetch into an object the statement no longer keeps", 0).into(),
+                );
             };
             let o = named(names, row, &all, v).fold(Instance::onto(&g), |o, (k, d)| o.with(k, d));
             Ok(Data::Instance(o))
@@ -667,7 +742,14 @@ pub(crate) fn one(mode: &Mode, names: Names<'_>, row: &[Cell], v: Values, call: 
                 Some(c) => class_named(c, call)?,
                 None => "stdClass".into(),
             };
-            Ok(shape(&mode.base, names, row, &all[1.min(all.len())..], v, Some(&class)))
+            Ok(shape(
+                &mode.base,
+                names,
+                row,
+                &all[1.min(all.len())..],
+                v,
+                Some(&class),
+            ))
         }
         base => Ok(shape(base, names, row, &all, v, None)),
     }
@@ -686,7 +768,11 @@ pub(crate) fn all(
     let n = names.len();
     match &mode.base {
         Base::Lazy => {
-            return Err(Refusal::at("PDO::FETCH_LAZY fetching all rows, which PHP throws for first", 0).into());
+            return Err(Refusal::at(
+                "PDO::FETCH_LAZY fetching all rows, which PHP throws for first",
+                0,
+            )
+            .into());
         }
         Base::KeyPair => {
             if !rows.is_empty() && n != 2 {
@@ -739,7 +825,9 @@ pub(crate) fn all(
         };
         let key = match mode.keyed() {
             true => {
-                let k = r.get(at).map_or(Key::Bytes(Vec::new()), |c| key_of(&value(c, v)));
+                let k = r
+                    .get(at)
+                    .map_or(Key::Bytes(Vec::new()), |c| key_of(&value(c, v)));
                 at += 1;
                 Some(k)
             }
@@ -755,7 +843,10 @@ pub(crate) fn all(
         .into_iter()
         .map(|(k, d)| (k.expect("a key"), d))
         .collect();
-    let objects = matches!(mode.base, Base::Obj | Base::Class { .. } | Base::ClassType { .. });
+    let objects = matches!(
+        mode.base,
+        Base::Obj | Base::Class { .. } | Base::ClassType { .. }
+    );
     if objects && mode.group && !mode.unique && !in_order(&pairs) {
         return Err(Refusal::at(
             "objects of rows gathered by PDO::FETCH_GROUP in another order than PHP makes them",

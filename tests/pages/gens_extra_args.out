@@ -1,0 +1,14 @@
+a gone
+extra1 gone
+extra2 gone
+-- not begun
+a gone
+b gone
+extra1 gone
+extra2 gone
+-- begun
+not begun: 1
+begun: 1
+1
+in foreach gone
+end

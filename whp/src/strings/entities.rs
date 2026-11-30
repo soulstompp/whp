@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `htmlentities`, `htmlspecialchars`, `html_entity_decode` and `get_html_translation_table`
 //! over the tables `entities.txt` holds, each read off PHP itself.

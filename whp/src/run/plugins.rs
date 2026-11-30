@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! A plugin's calls, as the machine runs them: a function a page calls, and a method of a
 //! plugin's class, which the page whp wrote for the class hands to its Rust method. Each reads
@@ -7,10 +7,10 @@
 //! page, throws where the call was made, refuses by name, naming its extension, and gives back
 //! plain data the machine copies in, or a wait the request hands its host.
 
+use super::throwing;
 use super::*;
 use crate::compile::const_key;
 use crate::plugin::{self, Answer, Data, Host, Stop, Target, Throw};
-use super::throwing;
 
 /// A value a plugin declares, as the request holds it.
 pub(super) fn scalar_value(v: plugin::Scalar) -> Value {
@@ -105,10 +105,15 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.blocks.set_state(o, state);
         match copy {
             Ok(s) => Ok(Some(s)),
-            Err(Stop::Throw(t)) => match crate::throwables::class(t.class.to_ascii_lowercase().as_bytes()) {
-                Some(c) => Err(Refusal::throws(&c.name, t.message, line)),
-                None => Err(Refusal::at("a clone throwing a class whp does not have", line)),
-            },
+            Err(Stop::Throw(t)) => {
+                match crate::throwables::class(t.class.to_ascii_lowercase().as_bytes()) {
+                    Some(c) => Err(Refusal::throws(&c.name, t.message, line)),
+                    None => Err(Refusal::at(
+                        "a clone throwing a class whp does not have",
+                        line,
+                    )),
+                }
+            }
             Err(Stop::Refused(r)) => Err(Refusal { line, ..r }),
         }
     }
@@ -116,7 +121,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// Whether a page's class, whose parent the lowercased `parent` names, may be declared with
     /// a plugin's class as its parent: where the parent is one and the page was compiled for the
     /// request's host. Where it is a plugin's class and the page was not, the refusal.
-    pub(super) fn plugin_parent(&self, page: &Page, parent: &[u8], line: u32) -> Option<Result<(), Refusal>> {
+    pub(super) fn plugin_parent(
+        &self,
+        page: &Page,
+        parent: &[u8],
+        line: u32,
+    ) -> Option<Result<(), Refusal>> {
         let host = self.plugins?;
         host.class_named(parent)?;
         let compiled_for = page
@@ -227,7 +237,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             unreachable!("a method's object")
         };
         let held = (!keep).then(|| self.stack.remove(at - 1));
-        let ran = self.plugin_run(Target::Added { addition, method }, Some(o), args, strict, line);
+        let ran = self.plugin_run(
+            Target::Added { addition, method },
+            Some(o),
+            args,
+            strict,
+            line,
+        );
         match (&ran, held) {
             (Ok(Some(_)), Some(v)) => match self.later.as_mut() {
                 Some(w) => w.held = Some(v),
@@ -321,8 +337,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             for v in self.stack.split_off(at) {
                 self.blocks.release_temp(v);
             }
-            return Err(Refusal::at("a plugin's method called with no object of its class", at_line)
-                .in_file(file));
+            return Err(Refusal::at(
+                "a plugin's method called with no object of its class",
+                at_line,
+            )
+            .in_file(file));
         };
         let mut args = self.stack.split_off(at);
         // A method taking a parameter by reference names every parameter in the page whp wrote,
@@ -585,12 +604,18 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             unreachable!("a constructor")
         };
         let Data::Object(made) = d else {
-            return Err(Refusal::at("a plugin's constructor that answered no object of its class", line));
+            return Err(Refusal::at(
+                "a plugin's constructor that answered no object of its class",
+                line,
+            ));
         };
         let (_, type_id, state, props) = plugin::object_parts(made);
         let host = self.plugins.expect("a host with plugins");
         if host.state_at(class) != type_id {
-            return Err(Refusal::at("a plugin's constructor that answered an object of another class", line));
+            return Err(Refusal::at(
+                "a plugin's constructor that answered an object of another class",
+                line,
+            ));
         }
         self.blocks.set_state(o, state);
         self.plugin_props(o, props, line)
@@ -800,7 +825,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// The throwable `(class, message)` a plugin's class names, thrown on `line` where the page
     /// is, in no call: `new` of a class whose objects PHP makes only by its own code
     /// ([`plugin::Class::NEW_THROWS`]).
-    pub(super) fn raise_named(&mut self, (named, message): (&str, &str), line: u32) -> Result<(), Refusal> {
+    pub(super) fn raise_named(
+        &mut self,
+        (named, message): (&str, &str),
+        line: u32,
+    ) -> Result<(), Refusal> {
         let key = named.trim_start_matches('\\').to_ascii_lowercase();
         let host = self.plugins.expect("a host with plugins");
         let class = match crate::throwables::class(key.as_bytes()) {
@@ -840,11 +869,17 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.made_throwable(o, inside, line)?;
         let d = self.blocks.current_block();
         let message = self.blocks.adopt(d, t.message);
-        self.blocks
-            .write(At::Declared(o, crate::throwables::MESSAGE), Value::Str(message), line)?;
+        self.blocks.write(
+            At::Declared(o, crate::throwables::MESSAGE),
+            Value::Str(message),
+            line,
+        )?;
         if t.code != 0 {
-            self.blocks
-                .write(At::Declared(o, crate::throwables::CODE), Value::Int(t.code), line)?;
+            self.blocks.write(
+                At::Declared(o, crate::throwables::CODE),
+                Value::Int(t.code),
+                line,
+            )?;
         }
         self.plugin_props(o, t.props, line)
     }
@@ -1041,7 +1076,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.data_value(then, line)?
             }
             Data::Given(g) => {
-                if !self.answer_objects.contains(&g.obj) && !self.handed.contains(&g.obj)
+                if !self.answer_objects.contains(&g.obj)
+                    && !self.handed.contains(&g.obj)
                     && !self.reachable.contains(&g.obj)
                 {
                     return Err(Refusal::at(
@@ -1159,7 +1195,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.after_applied(array, key, line);
         let name = self.found_name();
         if self.call(name, argc, false, false, line)?.is_some() {
-            return Err(Refusal::at("a callable a plugin's answer calls that waits", line));
+            return Err(Refusal::at(
+                "a callable a plugin's answer calls that waits",
+                line,
+            ));
         }
         if self.frames.len() > frames {
             self.frame().inner = Inner::Keep;
@@ -1194,7 +1233,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let made = self
             .blocks
             .push(a, Value::Object(engine), line)
-            .and_then(|_| self.blocks.push(a, Value::Str(Str::Page(b"generate")), line));
+            .and_then(|_| {
+                self.blocks
+                    .push(a, Value::Str(Str::Page(b"generate")), line)
+            });
         if let Err(r) = made {
             self.blocks.release_temp(Value::Array(a));
             self.give_up_generating();
@@ -1209,7 +1251,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.after_generated(line);
         let name = self.found_name();
         if self.call(name, 0, false, false, line)?.is_some() {
-            return Err(Refusal::at("a page's Random\\Engine whose generate() waits", line));
+            return Err(Refusal::at(
+                "a page's Random\\Engine whose generate() waits",
+                line,
+            ));
         }
         if self.frames.len() > frames {
             self.frame().inner = Inner::Keep;
@@ -1222,7 +1267,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// base's call runs again from its start and is given what it drew.
     pub(super) fn generated_step(&mut self, line: u32) -> Result<(), Refusal> {
         let v = self.pop();
-        let mut waiting = self.generating.pop().expect("a base's call waiting on generate()");
+        let mut waiting = self
+            .generating
+            .pop()
+            .expect("a base's call waiting on generate()");
         let given = match v {
             Value::Str(s) => Some(self.blocks.bytes(s).to_vec()),
             _ => None,
@@ -1252,7 +1300,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.base_drawn = None;
         match ran? {
             None => Ok(()),
-            Some(_) => Err(Refusal::at("a base's call over a page's engine that waits", at)),
+            Some(_) => Err(Refusal::at(
+                "a base's call over a page's engine that waits",
+                at,
+            )),
         }
     }
 
@@ -1295,7 +1346,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let pair: Option<Vec<&Data>> = match value {
             Data::List(items) if items.len() == 2 => Some(items.iter().collect()),
             Data::Map(m) if m.len() == 2 => {
-                let at = |n: i64| m.iter().find(|(k, _)| *k == plugin::Key::Int(n)).map(|(_, d)| d);
+                let at = |n: i64| {
+                    m.iter()
+                        .find(|(k, _)| *k == plugin::Key::Int(n))
+                        .map(|(_, d)| d)
+                };
                 at(0).zip(at(1)).map(|(a, b)| vec![a, b])
             }
             _ => None,
@@ -1315,7 +1370,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             _ => return Ok(Some("no array or string given".into())),
         };
-        let why = self.callable_reason(v);
+        let why = self.callable_reason(v, 0);
         self.blocks.release_temp(v);
         why
     }
@@ -1344,7 +1399,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         };
         if class.kin.is_abstract || class.kin.kind != crate::parse::ClassKind::Class {
             return Err(Refusal::at(
-                format!("an object of {}, a class PHP cannot make an object of", inst.class),
+                format!(
+                    "an object of {}, a class PHP cannot make an object of",
+                    inst.class
+                ),
                 line,
             ));
         }
@@ -1700,7 +1758,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             late: m.late,
         });
         self.after_made(line);
-        self.enter(page, func, at, Vec::new(), false, (Some(o), Some(class)), None, line)?;
+        self.enter(
+            page,
+            func,
+            at,
+            Vec::new(),
+            false,
+            (Some(o), Some(class)),
+            None,
+            line,
+        )?;
         let frame = self.frame();
         frame.inner = Inner::Drop;
         frame.base -= 1;
@@ -1722,7 +1789,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// Object `o`, of a class not a plugin's, given the values of the properties `props`, each
     /// one its class declares, of any visibility, or one made on a `stdClass`, as PHP's own code
     /// sets them.
-    fn made_props(&mut self, o: ObjRef, props: Vec<(Str, Value)>, line: u32) -> Result<(), Refusal> {
+    fn made_props(
+        &mut self,
+        o: ObjRef,
+        props: Vec<(Str, Value)>,
+        line: u32,
+    ) -> Result<(), Refusal> {
         let class = self.blocks.class_of(o);
         let mut props = props.into_iter();
         while let Some((name, v)) = props.next() {
@@ -1739,25 +1811,27 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 }
             };
             let v = match (&at, at_info(class, &at)) {
-                (At::Declared(..), Some(t)) => match self.fit(t, v, self.blocks.current_block(), false, line) {
-                    Ok(v) => v,
-                    Err(r) => {
-                        self.blocks.release_temp(v);
-                        for (_, v) in props {
+                (At::Declared(..), Some(t)) => {
+                    match self.fit(t, v, self.blocks.current_block(), false, line) {
+                        Ok(v) => v,
+                        Err(r) => {
                             self.blocks.release_temp(v);
-                        }
-                        return Err(match r.what == typed::NOT_ITS_TYPE {
-                            true => Refusal::at(
-                                format!(
-                                    "a value of another type for its property ${}",
-                                    String::from_utf8_lossy(&key)
+                            for (_, v) in props {
+                                self.blocks.release_temp(v);
+                            }
+                            return Err(match r.what == typed::NOT_ITS_TYPE {
+                                true => Refusal::at(
+                                    format!(
+                                        "a value of another type for its property ${}",
+                                        String::from_utf8_lossy(&key)
+                                    ),
+                                    line,
                                 ),
-                                line,
-                            ),
-                            false => r,
-                        });
+                                false => r,
+                            });
+                        }
                     }
-                },
+                }
                 _ => v,
             };
             self.blocks.write(at, v, line)?;
@@ -1794,16 +1868,17 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// the object it names must be that one, and the place it names one it has not let go since.
     fn kept_owner(&self, k: Option<plugin::Kept>) -> Result<ObjRef, Refusal> {
         let Some(o) = self.reaching_this else {
-            return Err(Refusal::at("a plugin's call keeping a value with no object of its own", 0));
+            return Err(Refusal::at(
+                "a plugin's call keeping a value with no object of its own",
+                0,
+            ));
         };
         match k {
             Some(k) if k.object != o.index || k.generation != o.generation => Err(Refusal::at(
                 "a plugin's object reaching what another object keeps",
                 0,
             )),
-            Some(k) if !self.blocks.kept_live(o, k.at, k.kept) => {
-                Err(Refusal::at(LET_GO, 0))
-            }
+            Some(k) if !self.blocks.kept_live(o, k.at, k.kept) => Err(Refusal::at(LET_GO, 0)),
             _ => Ok(o),
         }
     }
@@ -1845,7 +1920,10 @@ impl<S: Store + ?Sized> plugin::Reach for Machine<'_, S> {
     fn static_get(&mut self, class: &str, name: &str) -> Result<Data, Refusal> {
         let key = class.trim_start_matches('\\').to_ascii_lowercase();
         let Some(c) = self.declared_class(key.as_bytes()) else {
-            return Err(Refusal::at(format!("a static property of {class}, a class not declared"), 0));
+            return Err(Refusal::at(
+                format!("a static property of {class}, a class not declared"),
+                0,
+            ));
         };
         let at = self.static_place(c, name.as_bytes(), false, 0)?;
         let v = at.and_then(|at| self.value_at(at)).unwrap_or(Value::Null);
@@ -1855,10 +1933,16 @@ impl<S: Store + ?Sized> plugin::Reach for Machine<'_, S> {
     fn static_set(&mut self, class: &str, name: &str, value: Data) -> Result<(), Refusal> {
         let key = class.trim_start_matches('\\').to_ascii_lowercase();
         let Some(c) = self.declared_class(key.as_bytes()) else {
-            return Err(Refusal::at(format!("a static property of {class}, a class not declared"), 0));
+            return Err(Refusal::at(
+                format!("a static property of {class}, a class not declared"),
+                0,
+            ));
         };
         let Some(at) = self.static_place(c, name.as_bytes(), false, 0)? else {
-            return Err(Refusal::at(format!("the static property {class}::${name}, not reached"), 0));
+            return Err(Refusal::at(
+                format!("the static property {class}::${name}, not reached"),
+                0,
+            ));
         };
         let v = self.data_value(value, 0)?;
         let v = match self.fit_at(at, v, 0) {
@@ -1873,7 +1957,10 @@ impl<S: Store + ?Sized> plugin::Reach for Machine<'_, S> {
 
     fn write_back(&mut self, n: usize, value: Data) -> Result<(), Refusal> {
         let Some(p) = self.reaching.and_then(|ps| ps.get(n)).filter(|p| p.by_ref) else {
-            return Err(Refusal::at("a plugin's write back to a parameter not taken by reference", 0));
+            return Err(Refusal::at(
+                "a plugin's write back to a parameter not taken by reference",
+                0,
+            ));
         };
         let scope = self.frames.last().expect("a method's frame").scope;
         let v = self.data_value(value, 0)?;
@@ -1882,7 +1969,10 @@ impl<S: Store + ?Sized> plugin::Reach for Machine<'_, S> {
 
     fn keep_ref(&mut self, n: usize) -> Result<plugin::Kept, Refusal> {
         let Some(p) = self.reaching.and_then(|ps| ps.get(n)).filter(|p| p.by_ref) else {
-            return Err(Refusal::at("a plugin's object keeping a parameter not taken by reference", 0));
+            return Err(Refusal::at(
+                "a plugin's object keeping a parameter not taken by reference",
+                0,
+            ));
         };
         let o = self.kept_owner(None)?;
         let scope = self.frames.last().expect("a method's frame").scope;
@@ -1915,7 +2005,11 @@ impl<S: Store + ?Sized> plugin::Reach for Machine<'_, S> {
         let o = self.kept_owner(Some(k))?;
         // PHP runs a destructor at the release that makes it due, before the call goes on; whp
         // runs one only once the call is done.
-        if self.blocks.kept(o, k.at).is_some_and(|s| self.blocks.would_destruct(s)) {
+        if self
+            .blocks
+            .kept(o, k.at)
+            .is_some_and(|s| self.blocks.would_destruct(s))
+        {
             return Err(Refusal::at(
                 "a plugin's call letting go of the last holder of an object whose destructor PHP runs at once, in the call",
                 0,
@@ -1935,7 +2029,10 @@ impl<S: Store + ?Sized> plugin::Reach for Machine<'_, S> {
         let host: &'static Host = self.plugins.expect("a host with plugins");
         let key = plugin::INTERNAL.to_ascii_lowercase();
         let Some(class) = host.class_named(key.as_bytes()).map(|c| host.compiled(c)) else {
-            return Err(Refusal::at("an InternalIterator from a host with no class that iterates", 0));
+            return Err(Refusal::at(
+                "an InternalIterator from a host with no class that iterates",
+                0,
+            ));
         };
         // A walk's iterator is the object PHP makes for the walk, made before the value it stands
         // on. Asked for by the page, it is made after that value and holds the walk's object,
@@ -1957,7 +2054,9 @@ impl<S: Store + ?Sized> plugin::Reach for Machine<'_, S> {
             }
             false => {
                 let d = self.blocks.current_block();
-                let inner = self.blocks.new_object(&crate::compile::STD_CLASS, Vec::new(), d);
+                let inner = self
+                    .blocks
+                    .new_object(&crate::compile::STD_CLASS, Vec::new(), d);
                 let made = first.map(|d| self.data_value(d, 0)).transpose();
                 let current = match made {
                     Ok(v) => v.unwrap_or(Value::Null),
@@ -2006,7 +2105,11 @@ impl<S: Store + ?Sized> plugin::Reach for Machine<'_, S> {
             .line_of(class)
             .find_map(|c| host.class_at(c).filter(|&i| host.iterates(i)))
         else {
-            return Err(Refusal::at("an InternalIterator over an object of no class that iterates", 0).into());
+            return Err(Refusal::at(
+                "an InternalIterator over an object of no class that iterates",
+                0,
+            )
+            .into());
         };
         let Some(mut state) = self.blocks.take_state(over) else {
             let object = String::from_utf8_lossy(&class.name).into_owned();
@@ -2050,15 +2153,20 @@ impl<S: Store + ?Sized> plugin::Reach for Machine<'_, S> {
 
     fn base_property(&mut self, o: Option<ObjRef>, name: &str) -> Result<Data, Refusal> {
         let Some(o) = o.or(self.reaching_this) else {
-            return Err(Refusal::at("a property read by the base's call with no object", 0));
+            return Err(Refusal::at(
+                "a property read by the base's call with no object",
+                0,
+            ));
         };
-        let found = self
-            .blocks
-            .object_props(o)
-            .into_iter()
-            .find(|(k, _)| matches!(k, Key::Str(s) if self.blocks.bytes(*s) == name.as_bytes()));
+        let found =
+            self.blocks.object_props(o).into_iter().find(
+                |(k, _)| matches!(k, Key::Str(s) if self.blocks.bytes(*s) == name.as_bytes()),
+            );
         let Some((_, s)) = found else {
-            return Err(Refusal::at(format!("the property ${name}, which the object does not hold"), 0));
+            return Err(Refusal::at(
+                format!("the property ${name}, which the object does not hold"),
+                0,
+            ));
         };
         let v = self.blocks.deref(s);
         let mut found = Vec::new();
@@ -2116,7 +2224,10 @@ impl<S: Store + ?Sized> plugin::Reach for Machine<'_, S> {
     fn keep_given(&mut self, o: ObjRef) -> Result<plugin::Kept, Refusal> {
         let owner = self.kept_owner(None)?;
         if !self.blocks.is_live(o) {
-            return Err(Refusal::at("a plugin's object keeping an object that has gone", 0));
+            return Err(Refusal::at(
+                "a plugin's object keeping an object that has gone",
+                0,
+            ));
         }
         let v = Value::Object(o);
         self.blocks.share(v);

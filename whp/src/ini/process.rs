@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The settings of one process: what its files and flags gave it, checked once at startup, and
 //! read by every request it runs. A request's own changes are its own and go with it; nothing a
@@ -55,7 +55,11 @@ impl Process {
         let mut values = Vec::with_capacity(startup.settings.len());
         for (s, value) in startup.settings {
             if let Some(why) = refused(s, way, value.as_deref()) {
-                return Err(given_at(Refusal::at(why, 0), &startup.config, s.name().as_bytes()));
+                return Err(given_at(
+                    Refusal::at(why, 0),
+                    &startup.config,
+                    s.name().as_bytes(),
+                ));
             }
             values.push(value);
         }
@@ -69,7 +73,11 @@ impl Process {
                      startup",
                     String::from_utf8_lossy(v)
                 );
-                return Err(given_at(Refusal::at(why, 0), &startup.config, name.as_bytes()));
+                return Err(given_at(
+                    Refusal::at(why, 0),
+                    &startup.config,
+                    name.as_bytes(),
+                ));
             }
         }
         // PHP's server raises them once, as it starts, where no page sees them.
@@ -77,7 +85,11 @@ impl Process {
             && let Some(name) = startup.deprecated.first()
         {
             let why = format!("the setting {name}, which PHP's server deprecates as it starts");
-            return Err(given_at(Refusal::at(why, 0), &startup.config, name.as_bytes()));
+            return Err(given_at(
+                Refusal::at(why, 0),
+                &startup.config,
+                name.as_bytes(),
+            ));
         }
         let mut process = Process {
             way,
@@ -92,7 +104,10 @@ impl Process {
         // The names a comma or a space parts, each as written: one in another case than a
         // function's own disables nothing. `exit` and `die` cannot be disabled, and PHP warns of
         // each at startup, naming the list from that name on.
-        let list = process.get(b"disable_functions").unwrap_or_default().to_vec();
+        let list = process
+            .get(b"disable_functions")
+            .unwrap_or_default()
+            .to_vec();
         let mut at = 0;
         for name in list.split(|&b| matches!(b, b',' | b' ')) {
             if matches!(name, b"exit" | b"die") {
@@ -106,10 +121,18 @@ impl Process {
         if way == Way::Serve && !process.startup.is_empty() {
             let why = "disable_functions naming exit or die, which PHP's server warns of on its \
                        console at startup";
-            return Err(given_at(Refusal::at(why, 0), &process.config, b"disable_functions"));
+            return Err(given_at(
+                Refusal::at(why, 0),
+                &process.config,
+                b"disable_functions",
+            ));
         }
         if let Some((name, why)) = process.memory_warns() {
-            return Err(given_at(Refusal::at(why, 0), &process.config, name.as_bytes()));
+            return Err(given_at(
+                Refusal::at(why, 0),
+                &process.config,
+                name.as_bytes(),
+            ));
         }
         Ok(process)
     }
@@ -141,7 +164,9 @@ impl Process {
         match quantity(most) {
             None => warns("max_memory_limit", most, "a quantity PHP does not read"),
             Some(-1) => None,
-            Some(m) if m < chunk => warns("max_memory_limit", most, "below the memory PHP has in use"),
+            Some(m) if m < chunk => {
+                warns("max_memory_limit", most, "below the memory PHP has in use")
+            }
             Some(m) if l == -1 || l > m => warns("memory_limit", limit, "past max_memory_limit"),
             Some(_) => None,
         }
@@ -370,15 +395,33 @@ mod tests {
     fn ini_set_answers_as_the_oracle_does() {
         let s = |n: &str| setting(n.as_bytes()).unwrap();
         let run = Way::Run;
-        assert_eq!(set_answer(s("post_max_size"), run, b"1M", None), SetAnswer::False);
+        assert_eq!(
+            set_answer(s("post_max_size"), run, b"1M", None),
+            SetAnswer::False
+        );
         let tz = s("date.timezone");
-        assert_eq!(set_answer(tz, run, b"Europe/Lisbon", None), SetAnswer::Takes);
+        assert_eq!(
+            set_answer(tz, run, b"Europe/Lisbon", None),
+            SetAnswer::Takes
+        );
         let za = s("zend.assertions");
         assert_eq!(set_answer(za, run, b"-1", Some(b"1")), SetAnswer::Warns);
         assert_eq!(set_answer(za, run, b"0", Some(b"1")), SetAnswer::Takes);
-        assert_eq!(set_answer(s("opcache.jit"), run, b"tracing", None), SetAnswer::Warns);
-        assert_eq!(set_answer(s("memory_limit"), run, b"128m", None), SetAnswer::Takes);
-        assert_eq!(set_answer(s("memory_limit"), run, b"77M", None), SetAnswer::Takes);
-        assert_eq!(set_answer(s("memory_limit"), run, b"1M", None), SetAnswer::Warns);
+        assert_eq!(
+            set_answer(s("opcache.jit"), run, b"tracing", None),
+            SetAnswer::Warns
+        );
+        assert_eq!(
+            set_answer(s("memory_limit"), run, b"128m", None),
+            SetAnswer::Takes
+        );
+        assert_eq!(
+            set_answer(s("memory_limit"), run, b"77M", None),
+            SetAnswer::Takes
+        );
+        assert_eq!(
+            set_answer(s("memory_limit"), run, b"1M", None),
+            SetAnswer::Warns
+        );
     }
 }

@@ -1,0 +1,72 @@
+handler: Undefined variable $c
+dtor old
+exists new NULL
+bool(true)
+dtor new
+handler: Undefined variable $c
+dtor old
+exists new NULL
+get new
+bool(false)
+dtor new
+handler: Undefined variable $c
+dtor old
+bool(false)
+handler: Undefined variable $c
+dtor old
+bool(false)
+handler: Undefined variable $c
+exists new NULL
+bool(true)
+dtor new
+handler: Undefined variable $c
+exists old NULL
+get old
+dtor old
+int(1)
+dtor new
+handler: Undefined variable $c
+dtor old
+unset new
+dtor new
+handler: Undefined variable $c
+exists old NULL
+get old
+dtor old
+bool(false)
+handler: Undefined variable $c
+dtor new
+exists local NULL
+bool(true)
+dtor local
+binding: Undefined variable $c
+dtor first
+bool(false)
+dtor bound
+binding: Undefined variable $c
+dtor second
+exists bound NULL
+bool(true)
+binding: Undefined variable $c
+dtor first
+bool(true)
+dtor old
+exists new 0
+exists new 1
+get new
+exists new 2
+get new
+bool(true)
+bool(false)
+int(1)
+dtor new
+bool(true)
+int(1)
+exists new 0
+get new
+bool(false)
+end
+dtor new
+dtor new
+dtor bound
+dtor bound

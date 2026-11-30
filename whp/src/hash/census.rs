@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The hash census: every line of `tests/hash/census.out`, PHP's own digests, against the module.
 //! Lines of an algorithm whp does not yet hold are counted apart, and must be only those.

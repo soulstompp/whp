@@ -1,0 +1,41 @@
+object(B)#1 (0) {
+}
+object(stdClass)#1 (0) {
+}
+object(stdClass)#2 (0) {
+}
+string(3) "Foo"
+string(3) "Bar"
+string(1) "P"
+string(3) "Foo"
+string(3) "Bar"
+string(1) "P"
+string(3) "Foo"
+string(3) "Bar"
+string(1) "P"
+Undefined constant Foo::class
+bool(true)
+string(0) ""
+bool(true)
+string(0) ""
+bool(true)
+string(2) "pc"
+bool(true)
+string(2) "by"
+bool(true)
+string(0) ""
+bool(false)
+bool(false)
+string(0) ""
+string(0) ""
+string(3) "Foo"
+string(0) ""
+string(0) ""
+string(0) ""
+Cannot access "self" when no class scope is active
+Cannot access "self" when no class scope is active
+Cannot access "static" when no class scope is active
+Cannot access "static" when no class scope is active
+Cannot access "parent" when no class scope is active
+Cannot access "parent" when no class scope is active
+Cannot access "parent" when current class scope has no parent

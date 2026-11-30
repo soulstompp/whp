@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! PHP's own interfaces that whp runs: `Traversable`, `Iterator`, `IteratorAggregate`,
 //! `ArrayAccess`, `Countable`, `Stringable`, `JsonSerializable`, and the random extension's
@@ -136,12 +136,17 @@ pub fn returns_shown(returns: Returns) -> &'static [u8] {
 }
 
 /// The method of PHP's interfaces that `key`, lowercased, names, with the return type a method of
-/// a class that declares one may give it: the interface's own, or, for `getIterator`, an
-/// interface that extends `Traversable`.
+/// a class that declares one may give it: the interface's own, any but `void` where theirs is
+/// `mixed`, or, for `getIterator`, an interface that extends `Traversable`.
 pub fn fits_own_return(key: &[u8], returns: Returns) -> bool {
     OWN.iter().flat_map(|i| i.methods).any(|m| {
         *m.key == *key
             && (m.returns == returns
+                || (m.returns == Returns::Mixed
+                    && matches!(
+                        returns,
+                        Returns::Bool | Returns::Int | Returns::Str | Returns::Iface(_)
+                    ))
                 || (*key == *b"getiterator"
                     && matches!(returns, Returns::Iface(b"iterator" | b"iteratoraggregate"))))
     })
@@ -150,7 +155,10 @@ pub fn fits_own_return(key: &[u8], returns: Returns) -> bool {
 /// What a return type written as `name` is, where it is one whp checks: `mixed`, `void`, `bool`,
 /// `int`, `string`, or one of PHP's interfaces that `foreach` walks.
 pub fn returns_of(name: &[u8]) -> Option<Returns> {
-    let name = name.strip_prefix(b"\\").unwrap_or(name).to_ascii_lowercase();
+    let name = name
+        .strip_prefix(b"\\")
+        .unwrap_or(name)
+        .to_ascii_lowercase();
     Some(match name.as_slice() {
         b"mixed" => Returns::Mixed,
         b"void" => Returns::Void,

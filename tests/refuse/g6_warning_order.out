@@ -1,0 +1,136 @@
+A
+
+Warning: Undefined variable $a1 in @@WHP_CORPUS@@/g6_warning_order.php on line 10
+
+Warning: Undefined variable $b1 in @@WHP_CORPUS@@/g6_warning_order.php on line 10
+
+Warning: Trying to access array offset on null in @@WHP_CORPUS@@/g6_warning_order.php on line 10
+B
+
+Warning: Undefined variable $b2 in @@WHP_CORPUS@@/g6_warning_order.php on line 12
+
+Warning: Undefined variable $a2 in @@WHP_CORPUS@@/g6_warning_order.php on line 12
+
+Warning: Trying to access array offset on null in @@WHP_CORPUS@@/g6_warning_order.php on line 12
+C
+f
+
+Warning: Undefined variable $a3 in @@WHP_CORPUS@@/g6_warning_order.php on line 14
+
+Warning: Trying to access array offset on null in @@WHP_CORPUS@@/g6_warning_order.php on line 14
+D
+
+Warning: Undefined variable $a4 in @@WHP_CORPUS@@/g6_warning_order.php on line 16
+
+Warning: Undefined variable $b4 in @@WHP_CORPUS@@/g6_warning_order.php on line 16
+
+Warning: Trying to access array offset on null in @@WHP_CORPUS@@/g6_warning_order.php on line 16
+
+Warning: Undefined variable $c4 in @@WHP_CORPUS@@/g6_warning_order.php on line 16
+
+Warning: Trying to access array offset on null in @@WHP_CORPUS@@/g6_warning_order.php on line 16
+E
+
+Warning: Undefined variable $a5 in @@WHP_CORPUS@@/g6_warning_order.php on line 18
+
+Warning: Undefined variable $b5 in @@WHP_CORPUS@@/g6_warning_order.php on line 18
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/g6_warning_order.php on line 18
+
+Warning: Undefined array key "" in @@WHP_CORPUS@@/g6_warning_order.php on line 18
+F
+
+Warning: Undefined variable $b6 in @@WHP_CORPUS@@/g6_warning_order.php on line 20
+
+Warning: Undefined variable $a6 in @@WHP_CORPUS@@/g6_warning_order.php on line 20
+
+Warning: Undefined array key "" in @@WHP_CORPUS@@/g6_warning_order.php on line 20
+I
+
+Warning: Undefined variable $a9 in @@WHP_CORPUS@@/g6_warning_order.php on line 22
+
+Warning: Undefined variable $b9 in @@WHP_CORPUS@@/g6_warning_order.php on line 22
+
+Warning: Attempt to read property "" on null in @@WHP_CORPUS@@/g6_warning_order.php on line 22
+NULL
+J
+
+Warning: Undefined variable $b10 in @@WHP_CORPUS@@/g6_warning_order.php on line 24
+
+Warning: Undefined variable $a10 in @@WHP_CORPUS@@/g6_warning_order.php on line 24
+
+Warning: Attempt to read property "" on null in @@WHP_CORPUS@@/g6_warning_order.php on line 24
+NULL
+K
+
+Warning: Undefined variable $b11 in @@WHP_CORPUS@@/g6_warning_order.php on line 26
+bool(false)
+L
+
+Warning: Undefined variable $b12 in @@WHP_CORPUS@@/g6_warning_order.php on line 28
+M
+
+Warning: Undefined variable $b13 in @@WHP_CORPUS@@/g6_warning_order.php on line 31
+
+Warning: String offset cast occurred in @@WHP_CORPUS@@/g6_warning_order.php on line 31
+string(1) "s"
+N
+
+Warning: Undefined variable $b14 in @@WHP_CORPUS@@/g6_warning_order.php on line 34
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/g6_warning_order.php on line 34
+
+Warning: Undefined array key "" in @@WHP_CORPUS@@/g6_warning_order.php on line 34
+NULL
+O
+
+Warning: Undefined variable $a15 in @@WHP_CORPUS@@/g6_warning_order.php on line 36
+
+Warning: Undefined variable $b15 in @@WHP_CORPUS@@/g6_warning_order.php on line 36
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in @@WHP_CORPUS@@/g6_warning_order.php on line 36
+
+Warning: Undefined array key "" in @@WHP_CORPUS@@/g6_warning_order.php on line 36
+array(1) {
+  [""]=>
+  int(1)
+}
+P
+
+Warning: Undefined variable $a in @@WHP_CORPUS@@/g6_warning_order.php on line 39
+
+Warning: Trying to access array offset on null in @@WHP_CORPUS@@/g6_warning_order.php on line 39
+NULL
+
+Warning: Undefined variable $a in @@WHP_CORPUS@@/g6_warning_order.php on line 40
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/g6_warning_order.php on line 40
+
+Warning: Trying to access array offset on null in @@WHP_CORPUS@@/g6_warning_order.php on line 40
+NULL
+
+Warning: Undefined variable $a in @@WHP_CORPUS@@/g6_warning_order.php on line 41
+int(1)
+
+Warning: Undefined variable $a in @@WHP_CORPUS@@/g6_warning_order.php on line 42
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/g6_warning_order.php on line 42
+int(0)
+
+Warning: Undefined variable $a in @@WHP_CORPUS@@/g6_warning_order.php on line 43
+NULL
+
+Warning: Undefined variable $b in @@WHP_CORPUS@@/g6_warning_order.php on line 44
+int(1)
+
+Warning: Attempt to read property "1" on int in @@WHP_CORPUS@@/g6_warning_order.php on line 45
+NULL
+
+Warning: Undefined variable $c in @@WHP_CORPUS@@/g6_warning_order.php on line 46
+
+Warning: Trying to access array offset on null in @@WHP_CORPUS@@/g6_warning_order.php on line 46
+
+Warning: Attempt to read property "1" on int in @@WHP_CORPUS@@/g6_warning_order.php on line 46
+
+Warning: Attempt to read property "" on null in @@WHP_CORPUS@@/g6_warning_order.php on line 46
+NULL

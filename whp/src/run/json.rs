@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `json_encode` of a value that holds `JsonSerializable` objects: each object's
 //! `jsonSerialize()` called at PHP's moment, as the encoding reaches it, before the built-in runs
@@ -66,6 +66,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         };
         let found = builtins::json_next(&self.blocks, &self.stack[at..], &given, line);
         // What the calls made changed of what was walked before them: PHP had encoded it already.
+        // A walk that meets no part after calls were made met a value they changed.
+        if mine && found.is_none() {
+            return Err(Refusal::at(CHANGED, line));
+        }
         if let (true, Some((_, trail))) = (mine, &found) {
             let before = &self.jsoned.last().expect("a json_encode").trail;
             if trail.len() < before.len() || trail[..before.len()] != before[..] {

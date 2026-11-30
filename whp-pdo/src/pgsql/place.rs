@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! What PDO reads of a statement's text before PostgreSQL has it: its own placeholders, `?` and
 //! `:name`, rewritten as PostgreSQL's `$1`, `$2`, …, outside string literals, quoted names,
@@ -85,9 +85,12 @@ fn skipped(s: &[u8], i: usize) -> Option<usize> {
             Some(literal(s, i, b'\'', escapes))
         }
         b'"' => Some(literal(s, i, b'"', false)),
-        b'-' if s.get(i + 1) == Some(&b'-') => {
-            Some(s[i..].iter().position(|&c| c == b'\n').map_or(s.len(), |p| i + p + 1))
-        }
+        b'-' if s.get(i + 1) == Some(&b'-') => Some(
+            s[i..]
+                .iter()
+                .position(|&c| c == b'\n')
+                .map_or(s.len(), |p| i + p + 1),
+        ),
         b'/' if s.get(i + 1) == Some(&b'*') => Some(
             s[i + 2..]
                 .windows(2)
@@ -136,7 +139,9 @@ pub(crate) fn rewrite(sql: &str) -> Result<Rewritten, Mixed> {
                 out.extend_from_slice(&s[i..i + n]);
                 i += n;
             }
-            b':' if s.get(i + 1).is_some_and(|&c| name_char(c)) && !(i > 0 && name_char(s[i - 1])) => {
+            b':' if s.get(i + 1).is_some_and(|&c| name_char(c))
+                && !(i > 0 && name_char(s[i - 1])) =>
+            {
                 named = true;
                 let n = 1 + s[i + 1..].iter().take_while(|&&c| name_char(c)).count();
                 let name = sql[i..i + n].to_string();
@@ -172,7 +177,10 @@ pub(crate) fn statements(sql: &str) -> usize {
     let mut content = false;
     let mut i = 0;
     while i < s.len() {
-        let comment = matches!((s[i], s.get(i + 1)), (b'-', Some(b'-')) | (b'/', Some(b'*')));
+        let comment = matches!(
+            (s[i], s.get(i + 1)),
+            (b'-', Some(b'-')) | (b'/', Some(b'*'))
+        );
         if let Some(end) = skipped(s, i) {
             content |= !comment;
             i = end;
@@ -204,15 +212,33 @@ mod tests {
         assert_eq!(text("select ?, ?"), "select $1, $2");
         assert_eq!(text("select :x, :y, :x"), "select $1, $2, $1");
         assert_eq!(text("select :x::int + 1"), "select $1::int + 1");
-        assert_eq!(text("select '?', ':x', \"?\", \"a\"\"?\", ?"), "select '?', ':x', \"?\", \"a\"\"?\", $1");
-        assert_eq!(text("select E'it\\'s ?', 'a\\', ?"), "select E'it\\'s ?', 'a\\', $1");
+        assert_eq!(
+            text("select '?', ':x', \"?\", \"a\"\"?\", ?"),
+            "select '?', ':x', \"?\", \"a\"\"?\", $1"
+        );
+        assert_eq!(
+            text("select E'it\\'s ?', 'a\\', ?"),
+            "select E'it\\'s ?', 'a\\', $1"
+        );
         assert_eq!(text("select ? -- ? :x\n, ?"), "select $1 -- ? :x\n, $2");
         assert_eq!(text("select ? /* ? :x */, ?"), "select $1 /* ? :x */, $2");
-        assert_eq!(text("select $$a ? :x$$, $t$ ? $$ ?$t$, ?"), "select $$a ? :x$$, $t$ ? $$ ?$t$, $1");
-        assert_eq!(text("select a ?? 'b', a ??| c, ?"), "select a ? 'b', a ?| c, $1");
+        assert_eq!(
+            text("select $$a ? :x$$, $t$ ? $$ ?$t$, ?"),
+            "select $$a ? :x$$, $t$ ? $$ ?$t$, $1"
+        );
+        assert_eq!(
+            text("select a ?? 'b', a ??| c, ?"),
+            "select a ? 'b', a ?| c, $1"
+        );
         assert_eq!(text("select ?1, $1, a$b, ?"), "select $11, $1, a$b, $2");
-        assert_eq!(text("select :x:y:z, x:w, (:v):u"), "select $1:y:z, x:w, ($2)$3");
-        assert_eq!(text("select :a1, :_c, :1, :Ab, :é"), "select $1, $2, $3, $4, :é");
+        assert_eq!(
+            text("select :x:y:z, x:w, (:v):u"),
+            "select $1:y:z, x:w, ($2)$3"
+        );
+        assert_eq!(
+            text("select :a1, :_c, :1, :Ab, :é"),
+            "select $1, $2, $3, $4, :é"
+        );
         assert_eq!(text("select ? /* ?"), "select $1 /* ?");
         let r = rewrite("select :a, :b, :a").unwrap();
         assert_eq!((r.params.count, r.params.place(":b")), (2, Some(2)));

@@ -1,0 +1,35 @@
+__call missing [1,2]
+string(8) "rmissing"
+__call other []
+string(6) "rother"
+__call other {"x":1}
+string(6) "rother"
+__call cuf [3]
+string(4) "rcuf"
+__call cufa [4,5]
+string(5) "rcufa"
+__call mapped [1]
+array(1) {
+  [0]=>
+  string(7) "rmapped"
+}
+__call priv [5]
+string(5) "rpriv"
+string(4) "priv"
+__call nope [2]
+string(5) "rnope"
+__callStatic stat [1]
+string(5) "sstat"
+bool(true)
+call m
+dtor
+after
+call q
+mid
+dtor
+end
+Q p
+Exception: B x in @@WHP_CORPUS@@/f6_array_call_magic.php:38
+Stack trace:
+#0 @@WHP_CORPUS@@/f6_array_call_magic.php(39): B->__call('x', Array)
+#1 {main}

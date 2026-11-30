@@ -1,0 +1,17 @@
+before
+dtor b
+none
+
+Fatal error: Uncaught LogicException: boom in @@WHP_CORPUS@@/sh_uncaught.php:9
+Stack trace:
+#0 @@WHP_CORPUS@@/sh_uncaught.php(11): f(1)
+#1 {main}
+  thrown in @@WHP_CORPUS@@/sh_uncaught.php on line 9
+shut 1 sh_uncaught.php 9 type,message,file,line
+Uncaught LogicException: boom in DIR/sh_uncaught.php:9
+Stack trace:
+#0 DIR/sh_uncaught.php(11): f(1)
+#1 {main}
+  thrown
+dtor a
+last 1 9

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The math functions and the random ones: each over the module that computes it
 //! ([`crate::math`], [`crate::random`]), its arguments already taken into their parameters' types
@@ -65,7 +65,9 @@ pub fn find(name: &[u8]) -> Option<Builtin> {
 /// `shuffle(&$array)`: the elements in the order the request's Mt19937 draws, numbered from 0.
 pub fn shuffle(b: &mut Blocks, a: ArrayRef, _: &[Value], line: u32) -> Result<Value, Refusal> {
     let mut order: Vec<usize> = (0..b.len(a)).collect();
-    b.random().shuffle(&mut order).map_err(|f| failed(f, line))?;
+    b.random()
+        .shuffle(&mut order)
+        .map_err(|f| failed(f, line))?;
     b.reorder(a, &order, true);
     Ok(Value::Bool(true))
 }
@@ -139,9 +141,20 @@ fn is_nan(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<
     Ok(Value::Bool(m::is_nan(float(b, args, 0, "is_nan", line)?)))
 }
 
-fn is_infinite(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+fn is_infinite(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
     arity(args, 1, 1, "is_infinite", line)?;
-    Ok(Value::Bool(m::is_infinite(float(b, args, 0, "is_infinite", line)?)))
+    Ok(Value::Bool(m::is_infinite(float(
+        b,
+        args,
+        0,
+        "is_infinite",
+        line,
+    )?)))
 }
 
 /// `log($num, $base)`.
@@ -152,7 +165,9 @@ fn log(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Val
         None => None,
         Some(_) => Some(float(b, args, 1, "log", line)?),
     };
-    m::log(x, base).map(Value::Float).map_err(|t| thrown(t, line))
+    m::log(x, base)
+        .map(Value::Float)
+        .map_err(|t| thrown(t, line))
 }
 
 /// `pow($num, $exponent)`: as `**`.
@@ -220,13 +235,23 @@ fn base_convert(
 // ---------------------------------------------------------------------------------------------
 // Random
 
-fn getrandmax(_: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+fn getrandmax(
+    _: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
     arity(args, 0, 0, "getrandmax", line)?;
     Ok(Value::Int(RAND_MAX))
 }
 
 /// The two bounds of `mt_rand` and `rand`, none where they are given none.
-fn bounds(b: &Blocks, args: &[Value], name: &str, line: u32) -> Result<Option<(i64, i64)>, Refusal> {
+fn bounds(
+    b: &Blocks,
+    args: &[Value],
+    name: &str,
+    line: u32,
+) -> Result<Option<(i64, i64)>, Refusal> {
     match args {
         [] => Ok(None),
         [min, max] => Ok(Some((int_arg(b, *min, line)?, int_arg(b, *max, line)?))),
@@ -313,14 +338,21 @@ fn random_bytes(
     }
     b.string_made_fits(usize::try_from(n).unwrap_or(usize::MAX))
         .map_err(|o| o.refusal(line))?;
-    let bytes = Randomizer { engine: &mut Secure }
-        .get_bytes(n as usize)
-        .map_err(|f| failed(f, line))?;
+    let bytes = Randomizer {
+        engine: &mut Secure,
+    }
+    .get_bytes(n as usize)
+    .map_err(|f| failed(f, line))?;
     Ok(made(b, bytes))
 }
 
 /// `random_int($min, $max)`: from the operating system.
-fn random_int(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+fn random_int(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
     arity(args, 2, 2, "random_int", line)?;
     let (min, max) = (int_arg(b, args[0], line)?, int_arg(b, args[1], line)?);
     if min > max {
@@ -330,10 +362,12 @@ fn random_int(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Res
             line,
         ));
     }
-    Randomizer { engine: &mut Secure }
-        .get_int(min, max)
-        .map(Value::Int)
-        .map_err(|f| failed(f, line))
+    Randomizer {
+        engine: &mut Secure,
+    }
+    .get_int(min, max)
+    .map(Value::Int)
+    .map_err(|f| failed(f, line))
 }
 
 /// `str_shuffle($string)`: its bytes in the order the request's Mt19937 draws.
@@ -351,12 +385,16 @@ fn str_shuffle(
 
 /// What a draw of one key meets on an array an element was removed from, whose empty places
 /// PHP's draw counts and whp does not hold as PHP does.
-const RAND_OVER_EMPTY_PLACES: &str =
-    "array_rand() of one key from an array an element was removed from, whose empty places whp does not hold as PHP does";
+const RAND_OVER_EMPTY_PLACES: &str = "array_rand() of one key from an array an element was removed from, whose empty places whp does not hold as PHP does";
 
 /// `array_rand($array, $num)`: one key, or `$num` keys in the array's order, drawn by the
 /// request's Mt19937.
-fn array_rand(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<Value, Refusal> {
+fn array_rand(
+    b: &mut Blocks,
+    args: &[Value],
+    _: &mut Vec<u8>,
+    line: u32,
+) -> Result<Value, Refusal> {
     arity(args, 1, 2, "array_rand", line)?;
     let a = array_arg(args[0], "array_rand", line)?;
     let num = match args.get(1) {
@@ -380,7 +418,9 @@ fn array_rand(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Res
     }
     // One key is drawn over the places PHP holds the elements in, the empty ones among them.
     let places = match num == 1 && b.removed(a) {
-        true => b.places(a).ok_or_else(|| Refusal::at(RAND_OVER_EMPTY_PLACES, line))?,
+        true => b
+            .places(a)
+            .ok_or_else(|| Refusal::at(RAND_OVER_EMPTY_PLACES, line))?,
         false => vec![true; n],
     };
     let picked = b

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Closures. A closure is an object of the class `Closure`, counted as every object is, with a
 //! record beside it: what it calls, the class its code runs in and the class `static` names

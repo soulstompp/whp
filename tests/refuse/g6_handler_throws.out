@@ -1,0 +1,9 @@
+h1 first
+
+Fatal error: Uncaught Exception: from h1 in @@WHP_CORPUS@@/g6_handler_throws.php:6
+Stack trace:
+#0 [internal function]: h1(Object(Exception))
+#1 {main}
+  thrown in @@WHP_CORPUS@@/g6_handler_throws.php on line 6
+NULL
+string(2) "h1"

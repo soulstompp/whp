@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! A PDO page run in this process as `whp-pdo-host run` runs it, with whp's holder audit on: its
 //! settings what the command line's would be, its working directory the page's, every plugin's
@@ -75,7 +75,8 @@ pub struct Audited {
 impl Audited {
     pub fn new(dir: &Path) -> Audited {
         let dir = dir.canonicalize().unwrap().into_os_string().into_vec();
-        let env = |name: &[u8]| std::env::var_os(OsStr::from_bytes(name)).map(OsStringExt::into_vec);
+        let env =
+            |name: &[u8]| std::env::var_os(OsStr::from_bytes(name)).map(OsStringExt::into_vec);
         let given = whp::ini::Host {
             way: Way::Run,
             cwd: &dir,
@@ -163,15 +164,13 @@ impl Audited {
                 }
                 Ok(Step::Wait(Wait::Sleep(d))) => std::thread::sleep(d),
                 Ok(Step::Wait(Wait::Append { .. })) => panic!("no PDO page logs to a file"),
-                Ok(Step::Wait(Wait::Page { path, .. })) => {
-                    match store.load(&path, b"", b"") {
-                        Ok(p) => request.loaded(p),
-                        Err(r) => {
-                            stderr.extend(format!("{}\n", request.failed(r)).bytes());
-                            break 3;
-                        }
+                Ok(Step::Wait(Wait::Page { path, .. })) => match store.load(&path, b"", b"") {
+                    Ok(p) => request.loaded(p),
+                    Err(r) => {
+                        stderr.extend(format!("{}\n", request.failed(r)).bytes());
+                        break 3;
                     }
-                }
+                },
                 Err(r) => {
                     stderr.extend(format!("{r}\n").bytes());
                     break 3;

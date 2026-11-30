@@ -1,0 +1,22 @@
+before
+
+Deprecated: Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in @@WHP_CORPUS@@/sh_fatal_user.php on line 23
+
+Fatal error: custom in @@WHP_CORPUS@@/sh_fatal_user.php on line 23
+Stack trace:
+#0 @@WHP_CORPUS@@/sh_fatal_user.php(23): trigger_error('custom', 256)
+#1 @@WHP_CORPUS@@/sh_fatal_user.php(22): g(Object(D), 'two')
+#2 @@WHP_CORPUS@@/sh_fatal_user.php(25): f(Object(D))
+#3 {main}
+shut 1
+256 sh_fatal_user.php 23 custom
+trigger_error 23 ["custom",256]
+g 22 [{"n":"p"},"two"]
+f 25 [{"n":"p"}]
+a is a
+dtor s
+object(stdClass)#8 (0) {
+}
+shut 2 arg
+shut 3
+dtor g

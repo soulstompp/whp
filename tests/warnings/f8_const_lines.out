@@ -1,0 +1,24 @@
+A TypeError: Unsupported operand types: array + int @15
+B TypeError: Unsupported operand types: array + int @18
+C TypeError: Unsupported operand types: array + int @23
+I TypeError: Unsupported operand types: array + int @24
+D TypeError: Unsupported operand types: array + int @29
+Enum TypeError: Unsupported operand types: array + int @32
+G TypeError: Unsupported operand types: array + int @33
+ARR TypeError: Unsupported operand types: int + array @36
+lower TypeError: Unsupported operand types: array + int @39
+Later TypeError: Unsupported operand types: array + int @44
+nope Error: Undefined constant A::NOPE @46
+nope2 Error: Undefined constant A::NOPE @49
+missing Error: Class "Missing" not found @51
+dyn Error: Undefined constant A::NOPE @54
+strlen TypeError: strlen(): Argument #1 ($string) must be of type string, array given @55
+
+Warning: Array to string conversion in @@WHP_CORPUS@@/f8_const_lines.php on line 58
+neg TypeError: Unsupported operand types: array * int @61
+key TypeError: Cannot access offset of type array on array @65
+
+Warning: Array to string conversion in @@WHP_CORPUS@@/f8_const_lines.php on line 68
+Array
+self TypeError: Unsupported operand types: array + int @72
+static TypeError: Unsupported operand types: array + int @76

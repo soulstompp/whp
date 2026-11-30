@@ -1,0 +1,4 @@
+
+Fatal error: Cannot take reference of a nullsafe chain in @@WHP_CORPUS@@/name_nullsafe_reference.php on line 4
+Stack trace:
+#0 {main}

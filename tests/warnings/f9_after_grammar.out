@@ -1,0 +1,8 @@
+
+Fatal error: Duplicate declaration of static variable $a in @@WHP_CORPUS@@/inc/f9_dup.php on line 4
+Stack trace:
+#0 @@WHP_CORPUS@@/f9_after_grammar.php(9): load()
+#1 {main}
+shutdown 1
+
+Fatal error: __HALT_COMPILER() can only be used from the outermost scope in @@WHP_CORPUS@@/inc/f9_grammar.php on line 3

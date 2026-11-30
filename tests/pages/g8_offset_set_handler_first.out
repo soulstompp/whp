@@ -1,0 +1,21 @@
+h Undefined variable $c
+set 1 NULL 1
+dtor 1
+dtor 0
+h Undefined variable $d
+set 2 1 NULL
+dtor 2
+dtor 0
+h Undefined variable $e
+set 3 NULL NULL
+dtor 3
+h Undefined variable $f
+dtor 0
+set 4 NULL 4
+dtor 0
+h Undefined variable $g
+set 5 'k' NULL
+dtor 5
+end
+dtor 0
+dtor 4

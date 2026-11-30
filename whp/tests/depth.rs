@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! No walk over a page's values recurses on the thread's stack: each page here nests arrays or
 //! objects deeply and runs on a thread with a small stack, so a walk left recursive overflows it
@@ -271,11 +271,15 @@ fn calls_run_within_the_count_of_phps_memory_and_no_further() {
     // PHP runs 915,009 and stops at 915,010 for its memory_limit; whp's count of the frames is
     // never below PHP's, so whp refuses before PHP stops, and runs well short of it.
     let (out, refused_at) = run(calls(600_000));
-    assert_eq!((String::from_utf8_lossy(&out).as_ref(), refused_at), ("ok\n", None));
+    assert_eq!(
+        (String::from_utf8_lossy(&out).as_ref(), refused_at),
+        ("ok\n", None)
+    );
     let (out, refused_at) = run(calls(915_010));
     let r = refused_at.expect("refused");
     assert!(
-        r.what.starts_with("a request whose memory, as whp counts what PHP would hold,"),
+        r.what
+            .starts_with("a request whose memory, as whp counts what PHP would hold,"),
         "{r}"
     );
     assert_eq!(r.line, 2);

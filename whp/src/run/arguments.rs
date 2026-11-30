@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! What PHP does with a call's arguments: a built-in's, too few or too many, each taken into its
 //! parameter's type in the mode of the calling code or thrown for; a function given fewer than it
@@ -84,8 +84,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let Some(p) = self.pending.last() else {
             return Ok(false);
         };
-        // A reference `call_user_func()` passes by value is warned about first, by the call.
-        if !builtin(p.callee) || (p.by_value && matches!(p.callee, Callee::ByRef(..))) {
+        // A reference `call_user_func()` passes by value is warned about first, by the call; one
+        // `call_user_func()` makes from inside its own call deprecates its nulls inside it.
+        if !builtin(p.callee)
+            || (p.by_value && matches!(p.callee, Callee::ByRef(..)))
+            || p.user_call
+        {
             return Ok(false);
         }
         let at = self.stack.len() - argc;
@@ -115,7 +119,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         let other = |b: &Blocks, t: &Declared, v: Value| self.other(b, t, v);
         let said = match builtins::bind(&self.blocks, key, &shown, strict, &other, line) {
-            Some(Bound::Taken { said, .. }) if said.len() >= raised.unwrap_or(0) => said,
+            Some(Bound::Taken { said, .. } | Bound::ThrowsAfter { said, .. })
+                if said.len() >= raised.unwrap_or(0) =>
+            {
+                said
+            }
             _ if all && raised.is_some() => return Err(Refusal::at(NULL_CHANGED, line)),
             _ => return Ok(false),
         };
@@ -210,9 +218,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if !builtin(callee) {
             return Ok(false);
         }
+        // The `mhash*` functions, deprecated whole, PHP deprecates before it takes their
+        // arguments: each refuses its call by name.
+        if key.starts_with(b"mhash") {
+            return Ok(false);
+        }
         // A variable taken by reference shows as it stands.
         let shown = self.shown_args(at, cells);
-        let strict = self.frames.last().is_some_and(|f| f.page.strict);
+        // A call one of PHP's built-ins makes, calling back, takes its arguments as code outside
+        // strict mode passes them.
+        let strict = !self.entering.by_builtin && self.frames.last().is_some_and(|f| f.page.strict);
         let other = |b: &Blocks, t: &Declared, v: Value| self.other(b, t, v);
         let bound = builtins::bind(&self.blocks, key, &shown, strict, &other, line);
         let r = match bound {
@@ -230,7 +245,25 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             Some(Bound::Throws(_, r)) => r,
             Some(Bound::Speaks(r)) => return Err(r),
-            Some(Bound::Taken { converted, said, .. }) => {
+            // What PHP deprecates taking the others is raised first, as with a call it makes.
+            Some(Bound::ThrowsAfter { thrown, said, .. }) => {
+                if said
+                    .iter()
+                    .any(|&(n, _)| cells.iter().any(|&(i, _)| i as usize == n))
+                {
+                    return Err(Refusal::at(builtins::NULL_SCALAR, line));
+                }
+                if said.len() > raised && self.handles(errors::E_DEPRECATED) {
+                    return Err(Refusal::at(NULL_MADE, line));
+                }
+                for (_, text) in said.into_iter().skip(raised) {
+                    self.raise_error(errors::E_DEPRECATED, &text, line)?;
+                }
+                thrown
+            }
+            Some(Bound::Taken {
+                converted, said, ..
+            }) => {
                 // What PHP deprecates taking the arguments is raised first, in their order.
                 if said
                     .iter()
@@ -258,8 +291,14 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                         Decided::Text(t) => Value::Str(self.blocks.adopt(home, t.bytes().to_vec())),
                         _ => continue,
                     };
+                    // PHP converts an argument into a string where it lies, which its trace then
+                    // shows; one into any other type stays as it was given, kept for the trace
+                    // until the call is made.
                     let old = std::mem::replace(&mut self.stack[at + n], new);
-                    self.blocks.release_temp(old);
+                    match new {
+                        Value::Str(_) => self.blocks.release_temp(old),
+                        _ => self.given.push((n, old)),
+                    }
                 }
                 return Ok(false);
             }
@@ -319,9 +358,22 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             | Callee::Method(page, func)
             | Callee::Static { page, func, .. }
             | Callee::Closure(page, func, _) => {
-                let last = func.params.last().filter(|_| func.variadic);
-                let &p = func.params.get(n as usize).or(last)?;
-                (func.shown(), String::from_utf8_lossy(&page.names[p as usize]).into_owned())
+                let fixed = func.params.len() - usize::from(func.variadic);
+                if func.variadic && n as usize >= fixed {
+                    let shown = func.shown();
+                    return Some(
+                        format!(
+                            "{shown}(): Argument #{} could not be passed by reference",
+                            n + 1
+                        )
+                        .into_bytes(),
+                    );
+                }
+                let &p = func.params.get(n as usize)?;
+                (
+                    func.shown(),
+                    String::from_utf8_lossy(&page.names[p as usize]).into_owned(),
+                )
             }
             Callee::ByRef(_, key) => (
                 String::from_utf8_lossy(key).into_owned(),

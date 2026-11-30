@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Generators. A generator is an object of the class `Generator`, counted as every object is,
 //! with a record beside it and a block of its own: the block of the call that made it, which left
@@ -62,6 +62,9 @@ pub struct Generator {
     pub returned: bool,
     /// What its frame takes of PHP's memory, which the generator holds until it finishes.
     pub frame: u64,
+    /// The objects of the `new`s whose arguments it stopped inside, which go with no destructor
+    /// to run where it is freed stopped.
+    pub newing: Vec<ObjRef>,
 }
 
 impl Blocks {
@@ -116,7 +119,11 @@ impl Blocks {
         let d = self.current_block();
         let call = self.table[d].call;
         self.table[d].owned = true;
-        let names: Vec<Vec<u8>> = self.table[d].vars.keys().map(|n| n.bytes().to_vec()).collect();
+        let names: Vec<Vec<u8>> = self.table[d]
+            .vars
+            .keys()
+            .map(|n| n.bytes().to_vec())
+            .collect();
         for name in names {
             match self.table[d].vars.get(&name[..]).copied() {
                 Some(Slot::Val(v)) => {
@@ -154,6 +161,7 @@ impl Blocks {
                 past_first: false,
                 returned: false,
                 frame,
+                newing: Vec::new(),
             },
         );
         o
@@ -163,7 +171,13 @@ impl Blocks {
     /// for what it holds, and `state`, its own: a block of its own, numbered `call`, on no list,
     /// what enters it copied there. Its frame takes `frame` bytes of PHP's memory. Gives back the
     /// generator, with one holder, homed in the innermost block.
-    pub fn native_made(&mut self, held: usize, state: Box<dyn Any + Send>, call: u64, frame: u64) -> ObjRef {
+    pub fn native_made(
+        &mut self,
+        held: usize,
+        state: Box<dyn Any + Send>,
+        call: u64,
+        frame: u64,
+    ) -> ObjRef {
         let d = self.closure_block(call);
         let home = self.current_block();
         let props = FIXED + held;
@@ -182,6 +196,7 @@ impl Blocks {
                 past_first: false,
                 returned: false,
                 frame,
+                newing: Vec::new(),
             },
         );
         o
@@ -189,13 +204,17 @@ impl Blocks {
 
     /// Whether `o` is a generator of one of the `Whp\` functions.
     pub fn is_native(&self, o: ObjRef) -> bool {
-        self.generators.get(&o.index).is_some_and(|g| g.code.is_none())
+        self.generators
+            .get(&o.index)
+            .is_some_and(|g| g.code.is_none())
     }
 
     /// Generator `o`, of a `Whp\` function, runs its own step: its block is the innermost on
     /// the list, as a generator's is while its frame runs.
     pub fn native_lists(&mut self, o: ObjRef) {
-        let (d, _) = self.generators[&o.index].block.expect("a generator's block");
+        let (d, _) = self.generators[&o.index]
+            .block
+            .expect("a generator's block");
         if self.list.last() == Some(&d.0) {
             return;
         }
@@ -222,31 +241,46 @@ impl Blocks {
 
     /// Generator `o` runs: its block is the innermost on the list.
     pub fn generator_resumes(&mut self, o: ObjRef) {
-        let (d, _) = self.generators[&o.index].block.expect("a generator's block");
+        let (d, _) = self.generators[&o.index]
+            .block
+            .expect("a generator's block");
         self.table[d].rank = self.list.len() as u32;
         self.list.push(d.0);
-        self.generators.get_mut(&o.index).expect("a generator").state = State::Running;
+        self.generators
+            .get_mut(&o.index)
+            .expect("a generator")
+            .state = State::Running;
     }
 
     /// Generator `o`, running, stops at a `yield`: its block leaves the list.
     pub fn generator_suspends(&mut self, o: ObjRef) {
-        let (d, _) = self.generators[&o.index].block.expect("a generator's block");
+        let (d, _) = self.generators[&o.index]
+            .block
+            .expect("a generator's block");
         let place = self.list.pop().expect("a generator's block");
         debug_assert_eq!(place, d.0);
         self.table[d].rank = u32::MAX;
-        self.generators.get_mut(&o.index).expect("a generator").state = State::Suspended;
+        self.generators
+            .get_mut(&o.index)
+            .expect("a generator")
+            .state = State::Suspended;
     }
 
     /// Generator `o`, running, has ended, its variables let go, having returned `rv` where it
     /// returned: its block leaves the list and goes, what it yielded last and `rv` kept in a
     /// block of their own, numbered `call`, where they need one. It takes one holder of `rv`.
     pub fn generator_finishes(&mut self, o: ObjRef, rv: Option<Value>, call: u64) {
-        let (d, made) = self.generators[&o.index].block.expect("a generator's block");
+        let (d, made) = self.generators[&o.index]
+            .block
+            .expect("a generator's block");
         if self.list.last() == Some(&d.0) {
             self.list.pop();
         }
         self.table[d].rank = u32::MAX;
-        self.generators.get_mut(&o.index).expect("a generator").returned = rv.is_some();
+        self.generators
+            .get_mut(&o.index)
+            .expect("a generator")
+            .returned = rv.is_some();
         self.keep_finished(o, (d, made), rv, call);
     }
 
@@ -255,7 +289,10 @@ impl Blocks {
     /// one, and its block goes.
     fn keep_finished(&mut self, o: ObjRef, (d, made): (Home, u32), rv: Option<Value>, call: u64) {
         let needs = |v: &Option<Slot>| {
-            matches!(v, Some(Slot::Val(Value::Str(Str::Made(_)) | Value::Array(_))))
+            matches!(
+                v,
+                Some(Slot::Val(Value::Str(Str::Made(_)) | Value::Array(_)))
+            )
         };
         let kept: Vec<Option<Slot>> = [VALUE, KEY]
             .iter()
@@ -328,8 +365,8 @@ impl Blocks {
         obj.props.truncate(FIXED);
         obj.props.extend(held.into_iter().map(Some));
         let grown = obj.props.capacity();
-        self.prop_bytes = self.prop_bytes + grown * size_of::<Option<Slot>>()
-            - cap * size_of::<Option<Slot>>();
+        self.prop_bytes =
+            self.prop_bytes + grown * size_of::<Option<Slot>>() - cap * size_of::<Option<Slot>>();
         let after = self.table_bytes();
         self.resized(Home::REQUEST, before, after);
         self.generators.get_mut(&o.index).expect("a generator").lead = lead;
@@ -343,7 +380,7 @@ impl Blocks {
 
     /// Whether the last holder of object `o` going closes a generator suspended inside a try
     /// statement whose `finally` runs first, as a destructor runs.
-    pub(super) fn generator_closes(&self, o: ObjRef) -> bool {
+    pub fn generator_closes(&self, o: ObjRef) -> bool {
         self.generators
             .get(&o.index)
             .is_some_and(|g| g.closes && g.state == State::Suspended)
@@ -357,6 +394,12 @@ impl Blocks {
         let before = self.table_bytes();
         let props = std::mem::take(&mut self.object_mut(o).props);
         let cap = props.capacity();
+        let g = self.generators.get_mut(&o.index).expect("a generator");
+        for n in std::mem::take(&mut g.newing) {
+            if self.live_object(n).is_some() {
+                self.never_destruct(n);
+            }
+        }
         let g = &self.generators[&o.index];
         let (lead, code) = (g.lead as usize, g.code);
         let running_vars = !matches!(g.state, State::Finished);
@@ -372,7 +415,11 @@ impl Blocks {
             && let Some((page, func)) = code
         {
             out.push(props[DELEGATE as usize]);
-            out.extend(props[FIXED..FIXED + lead.min(props.len() - FIXED)].iter().copied());
+            out.extend(
+                props[FIXED..FIXED + lead.min(props.len() - FIXED)]
+                    .iter()
+                    .copied(),
+            );
             out.extend(self.take_vars(d, page, func).into_iter().map(Some));
             out.extend(props.iter().skip(FIXED + lead).copied());
         } else {
@@ -384,10 +431,51 @@ impl Blocks {
         let g = self.generators.get_mut(&o.index).expect("a generator");
         g.state = State::Finished;
         g.closes = false;
-        self.prop_bytes =
-            self.prop_bytes + out.capacity() * size_of::<Option<Slot>>() - cap * size_of::<Option<Slot>>();
+        self.prop_bytes = self.prop_bytes + out.capacity() * size_of::<Option<Slot>>()
+            - cap * size_of::<Option<Slot>>();
         let after = self.table_bytes();
         self.resized(Home::REQUEST, before, after);
+        out
+    }
+
+    /// What the variables of generator `o` hold while it has not finished, in its code's order,
+    /// then those named by a name made while it ran, then any other by name: none for one of a
+    /// `Whp\` function's, which holds its own in its slots.
+    pub(super) fn generator_vars(&self, o: ObjRef) -> Vec<Slot> {
+        let Some(g) = self.generators.get(&o.index) else {
+            return Vec::new();
+        };
+        let (Some((d, _)), Some((page, func))) = (g.block, g.code) else {
+            return Vec::new();
+        };
+        if g.state == State::Finished {
+            return Vec::new();
+        }
+        let vars = &self.table[d].vars;
+        let mut seen: Vec<&[u8]> = Vec::new();
+        let mut out = Vec::new();
+        for &n in &func.code.vars {
+            let name = &page.names[n as usize][..];
+            if let Some(&s) = vars.get(name) {
+                seen.push(name);
+                out.push(s);
+            }
+        }
+        for name in &self.table[d].named {
+            if !seen.contains(&&name[..])
+                && let Some(&s) = vars.get(&name[..])
+            {
+                seen.push(name);
+                out.push(s);
+            }
+        }
+        let mut rest: Vec<(&[u8], Slot)> = vars
+            .iter()
+            .map(|(n, &s)| (n.bytes(), s))
+            .filter(|(n, _)| !seen.contains(n))
+            .collect();
+        rest.sort_by(|a, b| a.0.cmp(b.0));
+        out.extend(rest.into_iter().map(|(_, s)| s));
         out
     }
 
@@ -407,7 +495,11 @@ impl Blocks {
                 out.push(s);
             }
         }
-        let rest: Vec<Vec<u8>> = self.table[d].vars.keys().map(|n| n.bytes().to_vec()).collect();
+        let rest: Vec<Vec<u8>> = self.table[d]
+            .vars
+            .keys()
+            .map(|n| n.bytes().to_vec())
+            .collect();
         for name in rest {
             if let Some(s) = self.remove_var(d, &name) {
                 out.push(s);

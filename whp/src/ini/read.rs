@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The php.ini reader: one file, or one `-d` line, read as PHP reads it, into the configuration
 //! the files and flags build together.
@@ -605,7 +605,10 @@ impl Reader<'_> {
             }
             Some(b'[') => return self.syntax("unexpected TC_SECTION, expecting '='", self.line),
             Some(c) if line_special(c) => {
-                return self.syntax(format!("unexpected '{}', expecting '='", c as char), self.line);
+                return self.syntax(
+                    format!("unexpected '{}', expecting '='", c as char),
+                    self.line,
+                );
             }
             Some(_) => return self.syntax("unexpected TC_LABEL, expecting '='", self.line),
         }
@@ -900,10 +903,8 @@ impl Reader<'_> {
                 }
                 Some(b':') if self.at(1) == Some(b'-') => {
                     if self.p - start < 2 {
-                        return self.syntax(
-                            "unexpected TC_FALLBACK, expecting TC_VARNAME",
-                            self.line,
-                        );
+                        return self
+                            .syntax("unexpected TC_FALLBACK, expecting TC_VARNAME", self.line);
                     }
                     let name = trim(&self.s[start..self.p]).to_vec();
                     self.p += 2;

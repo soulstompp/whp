@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The string functions of milestone 10 whose work is an exact algorithm or a table: each a
 //! function over bytes and the plain arguments it takes, giving PHP's answer.

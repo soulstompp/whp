@@ -1,0 +1,24 @@
+Cannot add element to the array as the next element is already occupied
+int(1)
+Cannot create references to/from string offsets
+Cannot use a scalar value as an array
+
+Deprecated: Automatic conversion of false to array is deprecated in @@WHP_CORPUS@@/g7_assign_ref_call_reach.php on line 13
+
+Notice: Only variables should be assigned by reference in @@WHP_CORPUS@@/g7_assign_ref_call_reach.php on line 13
+array(1) {
+  [0]=>
+  int(42)
+}
+
+Notice: Only variables should be assigned by reference in @@WHP_CORPUS@@/g7_assign_ref_call_reach.php on line 16
+array(1) {
+  ["a"]=>
+  array(1) {
+    ["b"]=>
+    int(42)
+  }
+}
+
+Notice: Only variables should be assigned by reference in @@WHP_CORPUS@@/g7_assign_ref_call_reach.php on line 18
+int(42)

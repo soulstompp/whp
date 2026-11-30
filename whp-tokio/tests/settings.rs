@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The settings corpus, `tests/settings/`: each page run by `whp run` as the oracle runs it, with
 //! the flags in `<page>.flags` before it, the arguments in `<page>.args` after it, and the
@@ -37,7 +37,11 @@ fn sidecar(page: &Path, ext: &str) -> Vec<String> {
         return Vec::new();
     };
     let mut items = Vec::new();
-    let mut chars = text.trim().trim_start_matches('[').trim_end_matches(']').chars();
+    let mut chars = text
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .chars();
     while let Some(c) = chars.next() {
         if c != '"' {
             continue;
@@ -187,5 +191,10 @@ fn every_settings_page_gives_phps_bytes_or_is_refused_at_its_line() {
             awaiting.join(", ")
         );
     }
-    assert!(wrong.is_empty(), "{} pages:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "{} pages:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
 }

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! PHP's extensions as its stock image registers them, from `extensions.txt`, which is generated
 //! from the oracle (`ORACLE`) and never edited by hand: each with its version, its functions and
@@ -103,7 +103,10 @@ static TABLE: LazyLock<Table> = LazyLock::new(|| {
                 classes: Vec::new(),
             }),
             ["f", ext, name, at] if exts.last().is_some_and(|e| e.name == ext) => {
-                exts.last_mut().expect("an extension").functions.push((name, Where::read(at)));
+                exts.last_mut()
+                    .expect("an extension")
+                    .functions
+                    .push((name, Where::read(at)));
             }
             ["c", ext, name, _] if exts.last().is_some_and(|e| e.name == ext) => {
                 exts.last_mut().expect("an extension").classes.push(name);
@@ -162,7 +165,10 @@ pub fn of_function(key: &[u8]) -> Option<(&'static Ext, &'static str, Where)> {
 
 /// What whp refuses a name of an extension outside the base as: the name, and its extension.
 pub fn lacking(name: &str, ext: &str) -> String {
-    format!("{name}: the extension {} is not in whp", ext.to_ascii_lowercase())
+    format!(
+        "{name}: the extension {} is not in whp",
+        ext.to_ascii_lowercase()
+    )
 }
 
 /// Why whp refuses the function of lowercased name `key`, where it is of an extension outside
@@ -173,7 +179,11 @@ pub fn lacking_function(key: &[u8]) -> Option<&'static str> {
 
 /// Whether the class of lowercased name `key` is one of an extension of the base's.
 pub fn base_class(key: &[u8]) -> bool {
-    base().any(|e| e.classes.iter().any(|c| c.as_bytes().eq_ignore_ascii_case(key)))
+    base().any(|e| {
+        e.classes
+            .iter()
+            .any(|c| c.as_bytes().eq_ignore_ascii_case(key))
+    })
 }
 
 /// Why whp refuses the class of lowercased name `key`, where it is of an extension outside the
@@ -198,7 +208,10 @@ mod tests {
     #[test]
     fn names_find_their_extensions() {
         assert_eq!(of_function(b"strlen").map(|f| f.0.name), Some("Core"));
-        assert_eq!(lacking_class(b"pdo"), Some("PDO: the extension pdo is not in whp"));
+        assert_eq!(
+            lacking_class(b"pdo"),
+            Some("PDO: the extension pdo is not in whp")
+        );
         assert_eq!(lacking_class(b"stdclass"), None);
         assert_eq!(
             lacking_function(b"mb_strlen"),

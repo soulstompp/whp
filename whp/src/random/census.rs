@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The census: every line of `tests/random/*.out`, PHP's own answers, against the module. A text
 //! PHP wrote as its length and CRC-32 is compared the same way.

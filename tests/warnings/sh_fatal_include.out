@@ -1,0 +1,8 @@
+before
+
+Fatal error: Duplicate declaration of static variable $a in @@WHP_CORPUS@@/inc/sh_static.php on line 5
+Stack trace:
+#0 @@WHP_CORPUS@@/sh_fatal_include.php(9): load('x')
+#1 {main}
+shut 64 inc/sh_static.php 5 Duplicate declaration of static variable $a type,message,file,line,trace
+load 9 ["x"]

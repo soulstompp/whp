@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The constants PHP gives every page, with PHP's values, from `constants.txt`, which is
 //! generated from the oracle (`ORACLE`) and never edited by hand. whp holds those of the base's
@@ -97,7 +97,10 @@ fn hex(s: &str) -> Option<Vec<u8>> {
 /// Why whp refuses constant `e`, read where `served` says which of PHP's to follow.
 fn refused(e: &Entry, served: bool) -> Option<String> {
     if !e.base {
-        return Some(crate::extensions::lacking(&format!("the constant {}", e.name), e.ext));
+        return Some(crate::extensions::lacking(
+            &format!("the constant {}", e.name),
+            e.ext,
+        ));
     }
     if matches!(&*e.name, "PHP_EXTENSION_DIR" | "PEAR_EXTENSION_DIR") {
         return Some(format!(
@@ -153,9 +156,16 @@ pub fn php_defines(name: &[u8], served: bool) -> Result<bool, String> {
         return Ok(false);
     };
     if !e.base {
-        return Err(crate::extensions::lacking(&format!("the constant {}", e.name), e.ext));
+        return Err(crate::extensions::lacking(
+            &format!("the constant {}", e.name),
+            e.ext,
+        ));
     }
-    Ok(if served { e.server.is_some() } else { e.cli.is_some() })
+    Ok(if served {
+        e.server.is_some()
+    } else {
+        e.cli.is_some()
+    })
 }
 
 /// Whether PHP has a constant by exactly `name` of an extension whp lacks, which whp's own
@@ -202,9 +212,18 @@ mod tests {
 
     #[test]
     fn values_are_php_s() {
-        assert_eq!(php_constant(b"E_ALL", false), Some(Ok(&PhpValue::Int(30719))));
-        assert_eq!(php_folds(b"PHP_EOL"), Some(&PhpValue::Str(b"\n".as_slice().into())));
-        assert_eq!(php_folds(b"PHP_FLOAT_EPSILON"), Some(&PhpValue::Float(f64::EPSILON)));
+        assert_eq!(
+            php_constant(b"E_ALL", false),
+            Some(Ok(&PhpValue::Int(30719)))
+        );
+        assert_eq!(
+            php_folds(b"PHP_EOL"),
+            Some(&PhpValue::Str(b"\n".as_slice().into()))
+        );
+        assert_eq!(
+            php_folds(b"PHP_FLOAT_EPSILON"),
+            Some(&PhpValue::Float(f64::EPSILON))
+        );
         assert_eq!(php_folds(b"PHP_SAPI"), None);
         assert_eq!(
             php_constant(b"PHP_SAPI", true),

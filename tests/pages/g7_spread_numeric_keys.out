@@ -1,0 +1,15 @@
+string(5) "first"
+string(6) "second"
+array(2) {
+  [0]=>
+  string(5) "third"
+  ["named"]=>
+  string(6) "fourth"
+}
+string(1) "a"
+string(1) "b"
+array(1) {
+  ["07"]=>
+  string(1) "c"
+}
+Cannot use positional argument after named argument during unpacking

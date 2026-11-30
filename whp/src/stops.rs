@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The errors that stop a page as PHP reads or compiles it, read off the page's tree before whp
 //! compiles it: each with PHP's own words and line. What PHP rejects as it reads the page's
@@ -20,8 +20,19 @@ const HALT: &str = "__halt_compiler(), which whp does not run yet";
 
 /// The type names a type declaration writes unqualified only, as PHP names them.
 const UNQUALIFIED: &[&[u8]] = &[
-    b"int", b"float", b"bool", b"string", b"true", b"false", b"null", b"void", b"iterable",
-    b"object", b"mixed", b"never", b"static",
+    b"int",
+    b"float",
+    b"bool",
+    b"string",
+    b"true",
+    b"false",
+    b"null",
+    b"void",
+    b"iterable",
+    b"object",
+    b"mixed",
+    b"never",
+    b"static",
 ];
 
 /// What the tree of a page holds that stops it, read before its names are made full: what PHP
@@ -75,14 +86,52 @@ enum Node<'a, 's> {
 /// The type a value written as `e` has as PHP compiles it, where it is constant: PHP's name for
 /// it, and whether `e` is a number written as one.
 fn constant(e: &Expr<'_>) -> Option<(&'static str, bool)> {
-    use crate::parse::{BinOp, UnOp};
+    folded(e).map(|(t, number, _)| (t, number))
+}
+
+/// What [`constant`] gives for `e`, with the int a constant expression of ints gives where it
+/// stays an int. A chain along its first operands, however long, is followed on a stack of its
+/// own, not the thread's; each part else nests no deeper than the page's code.
+fn folded(e: &Expr<'_>) -> Option<(&'static str, bool, Option<i64>)> {
+    use crate::parse::BinOp;
+    let mut chain = Vec::new();
+    let mut at = e;
+    while let Expr::Bin(op, a, b, _) = at {
+        chain.push((*op, &**b));
+        at = a;
+    }
+    let mut made = first_folded(at)?;
+    for (op, b) in chain.into_iter().rev() {
+        let ((ta, _, na), (tb, _, nb)) = (made, folded(b)?);
+        let n = na.zip(nb).and_then(|(x, y)| match op {
+            BinOp::Add => x.checked_add(y),
+            BinOp::Sub => x.checked_sub(y),
+            BinOp::Mul => x.checked_mul(y),
+            _ => None,
+        });
+        made = match op {
+            BinOp::Concat if ta != "array" && tb != "array" => ("string", false, None),
+            BinOp::Add | BinOp::Sub | BinOp::Mul if n.is_some() => ("int", false, n),
+            BinOp::Add | BinOp::Sub | BinOp::Mul => match (ta, tb) {
+                ("float", "int" | "float") | ("int", "float") => ("float", false, None),
+                _ => return None,
+            },
+            _ => return None,
+        };
+    }
+    Some(made)
+}
+
+/// What [`folded`] gives for `e`, the first operand at the end of a chain: no operator.
+fn first_folded(e: &Expr<'_>) -> Option<(&'static str, bool, Option<i64>)> {
+    use crate::parse::UnOp;
     Some(match e {
-        Expr::Int(_) => ("int", true),
-        Expr::Float(_) => ("float", true),
-        Expr::Bool(true) => ("true", false),
-        Expr::Bool(false) => ("false", false),
-        Expr::Null => ("null", false),
-        Expr::Str(_) => ("string", false),
+        Expr::Int(n) => ("int", true, Some(*n)),
+        Expr::Float(_) => ("float", true, None),
+        Expr::Bool(true) => ("true", false, None),
+        Expr::Bool(false) => ("false", false, None),
+        Expr::Null => ("null", false, None),
+        Expr::Str(_) => ("string", false, None),
         Expr::Array(items, _, _) => {
             let all = items.iter().all(|i| {
                 i.by_ref.is_none()
@@ -92,41 +141,22 @@ fn constant(e: &Expr<'_>) -> Option<(&'static str, bool)> {
             if !all {
                 return None;
             }
-            ("array", false)
+            ("array", false, None)
         }
-        Expr::Unary(UnOp::Neg | UnOp::Plus, a, _) => match constant(a)? {
-            ("int", _) if int(e).is_some() => ("int", false),
-            ("float", _) => ("float", false),
-            _ => return None,
-        },
-        Expr::Bin(op, a, b, _) => {
-            let (ta, tb) = (constant(a)?.0, constant(b)?.0);
-            match op {
-                BinOp::Concat if ta != "array" && tb != "array" => ("string", false),
-                BinOp::Add | BinOp::Sub | BinOp::Mul if int(e).is_some() => ("int", false),
-                BinOp::Add | BinOp::Sub | BinOp::Mul => match (ta, tb) {
-                    ("float", "int" | "float") | ("int", "float") => ("float", false),
-                    _ => return None,
-                },
+        Expr::Unary(op @ (UnOp::Neg | UnOp::Plus), a, _) => {
+            let (t, _, n) = folded(a)?;
+            let n = match op {
+                UnOp::Neg => n.and_then(i64::checked_neg),
+                _ => n,
+            };
+            match t {
+                "int" if n.is_some() => ("int", false, n),
+                "float" => ("float", false, None),
                 _ => return None,
             }
         }
         _ => return None,
     })
-}
-
-/// The int a constant expression of ints gives, where it stays an int.
-fn int(e: &Expr<'_>) -> Option<i64> {
-    use crate::parse::{BinOp, UnOp};
-    match e {
-        Expr::Int(n) => Some(*n),
-        Expr::Unary(UnOp::Plus, a, _) => int(a),
-        Expr::Unary(UnOp::Neg, a, _) => int(a)?.checked_neg(),
-        Expr::Bin(BinOp::Add, a, b, _) => int(a)?.checked_add(int(b)?),
-        Expr::Bin(BinOp::Sub, a, b, _) => int(a)?.checked_sub(int(b)?),
-        Expr::Bin(BinOp::Mul, a, b, _) => int(a)?.checked_mul(int(b)?),
-        _ => None,
-    }
 }
 
 /// Whether `e`, written on the right of a list that binds by reference, is a place PHP can bind
@@ -171,7 +201,11 @@ fn class_name(ns: &[u8], c: &Class<'_>) -> Vec<u8> {
 /// known as it compiles.
 fn written_type(t: &TypeDecl<'_>, class: Option<&Class<'_>>, found: &mut Found) {
     let reserved = |s: &[u8]| {
-        let last = s.rsplit(|&b| b == b'\\').next().unwrap_or(s).to_ascii_lowercase();
+        let last = s
+            .rsplit(|&b| b == b'\\')
+            .next()
+            .unwrap_or(s)
+            .to_ascii_lowercase();
         UNQUALIFIED.contains(&&last[..]) || last == b"array"
     };
     for n in &t.names {
@@ -182,7 +216,10 @@ fn written_type(t: &TypeDecl<'_>, class: Option<&Class<'_>>, found: &mut Found) 
             let low = r.to_ascii_lowercase();
             if !r.contains(&b'\\') {
                 if matches!(&low[..], b"self" | b"parent") {
-                    let what = format!("'\\{}' is an invalid class name", String::from_utf8_lossy(r));
+                    let what = format!(
+                        "'\\{}' is an invalid class name",
+                        String::from_utf8_lossy(r)
+                    );
                     found.compile(say(what), t.line);
                 } else if UNQUALIFIED.contains(&&low[..]) {
                     let what = format!(
@@ -191,7 +228,10 @@ fn written_type(t: &TypeDecl<'_>, class: Option<&Class<'_>>, found: &mut Found) 
                     );
                     found.compile(say(what), t.line);
                 } else if low == b"array" {
-                    found.compile(&b"Cannot use \"array\" as a type name as it is reserved"[..], t.line);
+                    found.compile(
+                        &b"Cannot use \"array\" as a type name as it is reserved"[..],
+                        t.line,
+                    );
                 }
             } else if reserved(r) {
                 let what = format!(
@@ -278,10 +318,18 @@ fn magic(c: &Class<'_>, named: &[u8], found: &mut Found) {
         if lower == b"__debuginfo"
             && let Some(t) = &m.returns
             && !t.names.iter().all(|n| {
-                n.plain && n.group == 0 && matches!(&n.text.to_ascii_lowercase()[..], b"array" | b"null")
+                n.plain
+                    && n.group == 0
+                    && matches!(&n.text.to_ascii_lowercase()[..], b"array" | b"null")
             })
         {
-            let what = [named, b"::", m.name, b"(): Return type must be ?array when declared"].concat();
+            let what = [
+                named,
+                b"::",
+                m.name,
+                b"(): Return type must be ?array when declared",
+            ]
+            .concat();
             found.compile(what, m.line);
         }
     }
@@ -310,7 +358,9 @@ pub(crate) fn written(stmts: &[Stmt<'_>]) -> Found {
             }
             // A constant the global namespace declares takes its name there; one a namespace
             // declares, its namespaced name, which no import's name is.
-            StmtKind::Const(items) if ns.is_empty() => consts.extend(items.iter().map(|(n, _, _)| *n)),
+            StmtKind::Const(items) if ns.is_empty() => {
+                consts.extend(items.iter().map(|(n, _, _)| *n))
+            }
             StmtKind::Use(imports) => {
                 for i in imports.iter().filter(|i| i.kind == UseKind::Const) {
                     let alias = i.alias_or_last();
@@ -342,7 +392,10 @@ pub(crate) fn written(stmts: &[Stmt<'_>]) -> Found {
             match node {
                 Node::Stmt(s, ctx) => {
                     statement(s, ctx, &mut found, &mut statics);
-                    let inner = Ctx { nested: true, ..ctx };
+                    let inner = Ctx {
+                        nested: true,
+                        ..ctx
+                    };
                     let mut bodies: Vec<Node<'_, '_>> = Vec::new();
                     match &s.kind {
                         StmtKind::Function(f) => {
@@ -369,7 +422,9 @@ pub(crate) fn written(stmts: &[Stmt<'_>]) -> Found {
                                 }
                             }
                         }
-                        _ => crate::tree::stmt_bodies(s, &mut |b| bodies.push(Node::Stmt(b, inner))),
+                        _ => {
+                            crate::tree::stmt_bodies(s, &mut |b| bodies.push(Node::Stmt(b, inner)))
+                        }
                     }
                     let mut exprs: Vec<Node<'_, '_>> = Vec::new();
                     // A constant's value, a default, a static's start and a directive's value
@@ -438,7 +493,11 @@ fn statement<'a, 's>(
                     s.line,
                 );
             } else if let Some(open) = ctx.braced {
-                found.read(Compiled::Parse, format!("Unclosed '{{' on line {open}"), s.line);
+                found.read(
+                    Compiled::Parse,
+                    format!("Unclosed '{{' on line {open}"),
+                    s.line,
+                );
             } else {
                 found.refused.push((HALT, s.line));
             }
@@ -482,7 +541,8 @@ fn statement<'a, 's>(
 /// What PHP rejects in class `c` as written: a name it reserves as its parent or an interface,
 /// a magic method's types, its types, its traits' aliases.
 fn class<'a, 's>(c: &'a Class<'s>, ctx: Ctx<'a, 's>, found: &mut Found) {
-    let reserved = |n: &[u8]| matches!(&n.to_ascii_lowercase()[..], b"self" | b"parent" | b"static");
+    let reserved =
+        |n: &[u8]| matches!(&n.to_ascii_lowercase()[..], b"self" | b"parent" | b"static");
     let as_class = c.kind != ClassKind::Interface;
     for n in &c.extends {
         if reserved(n) {
@@ -548,12 +608,58 @@ fn class<'a, 's>(c: &'a Class<'s>, ctx: Ctx<'a, 's>, found: &mut Found) {
     }
 }
 
+/// Whether a call of `name`, written as `form` in a block of namespace `ns`, with `args`, is one
+/// of PHP's built-ins it compiles as no call (`strlen($s)`, `is_int($v)`, …): its result is no
+/// function's, and PHP rejects it where a variable is written or passed by reference.
+pub(crate) fn uncalled_builtin(name: &[u8], form: Form, args: &[Expr<'_>], ns: &[u8]) -> bool {
+    const ONE: &[&[u8]] = &[
+        b"boolval",
+        b"count",
+        b"sizeof",
+        b"defined",
+        b"doubleval",
+        b"floatval",
+        b"intval",
+        b"strval",
+        b"gettype",
+        b"is_array",
+        b"is_bool",
+        b"is_double",
+        b"is_float",
+        b"is_int",
+        b"is_integer",
+        b"is_long",
+        b"is_null",
+        b"is_object",
+        b"is_resource",
+        b"is_scalar",
+        b"is_string",
+        b"strlen",
+        b"get_class",
+    ];
+    if !(form == Form::Fully || (form == Form::Unqualified && ns.is_empty())) {
+        return false;
+    }
+    if args
+        .iter()
+        .any(|a| matches!(a, Expr::Spread(..) | Expr::Named { .. } | Expr::Fcc(_)))
+    {
+        return false;
+    }
+    let key = name.to_ascii_lowercase();
+    match args.len() {
+        0 => matches!(&key[..], b"get_class" | b"get_called_class"),
+        1 => ONE.contains(&&key[..]),
+        2 => key == b"array_key_exists",
+        _ => false,
+    }
+}
+
 /// What PHP rejects in expression `x`, standing where `ctx` says.
 fn expression<'a, 's>(x: &'a Expr<'s>, ctx: Ctx<'a, 's>, found: &mut Found) {
     let not_a_string = |e: &Expr<'_>| constant(e).is_some_and(|(t, _)| t != "string");
     match x {
-        Expr::MethodCall { name, line, .. } | Expr::StaticCall { name, line, .. }
-            if matches!(name, MemberName::Dynamic(e) if not_a_string(e)) =>
+        Expr::MethodCall { name, line, .. } | Expr::StaticCall { name, line, .. } if matches!(name, MemberName::Dynamic(e) if not_a_string(e)) =>
         {
             found.compile(&b"Method name must be a string"[..], *line);
         }
@@ -561,7 +667,11 @@ fn expression<'a, 's>(x: &'a Expr<'s>, ctx: Ctx<'a, 's>, found: &mut Found) {
     }
     match x {
         // A constant expression's classes PHP reads by rules of its own.
-        Expr::New { .. } | Expr::StaticProp { .. } | Expr::StaticCall { .. } | Expr::ClassConst { .. } | Expr::ClassName(..)
+        Expr::New { .. }
+        | Expr::StaticProp { .. }
+        | Expr::StaticCall { .. }
+        | Expr::ClassConst { .. }
+        | Expr::ClassName(..)
             if ctx.konst => {}
         Expr::New { class, line, .. }
         | Expr::StaticProp { class, line, .. }
@@ -585,14 +695,55 @@ fn expression<'a, 's>(x: &'a Expr<'s>, ctx: Ctx<'a, 's>, found: &mut Found) {
             line,
             ..
         } if matches!(args[..], [Expr::Fcc(_)]) && (*nullsafe || base.nullsafe_chain()) => {
-            found.compile(&b"Cannot combine nullsafe operator with Closure creation"[..], *line);
+            found.compile(
+                &b"Cannot combine nullsafe operator with Closure creation"[..],
+                *line,
+            );
+        }
+        Expr::AssignRef(_, value, _) if matches!(&**value, Expr::Call { name, form, args, .. } if uncalled_builtin(name, *form, args, ctx.ns)) =>
+        {
+            let Expr::Call { line, ends, .. } = &**value else {
+                unreachable!("a call")
+            };
+            found.compile(
+                &b"Cannot use result of built-in function in write context"[..],
+                (*ends).max(*line),
+            );
         }
         Expr::Destructure(p, value, line) if p.has_ref() && !referenceable(value) => {
-            found.compile(&b"Cannot assign reference to non referenceable value"[..], *line);
+            found.compile(
+                &b"Cannot assign reference to non referenceable value"[..],
+                *line,
+            );
         }
         Expr::Closure(c) => {
             for t in c.params.iter().flat_map(|p| &p.ty).chain(&c.returns) {
                 written_type(t, ctx.class, found);
+            }
+            // What PHP rejects in the closure's `use`, each on the line PHP names.
+            for (n, u) in c.uses.iter().enumerate() {
+                let name = String::from_utf8_lossy(u.name);
+                let (text, line) = if u.name == b"this" {
+                    ("Cannot use $this as lexical variable".to_string(), c.line)
+                } else if u.name == b"GLOBALS" || crate::compile::SUPERGLOBALS.contains(&u.name) {
+                    (
+                        "Cannot use auto-global as lexical variable".to_string(),
+                        c.line,
+                    )
+                } else if c.params.iter().any(|p| p.name == u.name) {
+                    // PHP names the line of the last parameter.
+                    let last = c.params.last().map_or(c.line, |p| p.line);
+                    (
+                        format!("Cannot use lexical variable ${name} as a parameter name"),
+                        last,
+                    )
+                } else if let Some(d) = c.uses[..n].iter().find(|d| d.name == u.name) {
+                    (format!("Cannot use variable ${name} twice"), d.line)
+                } else {
+                    continue;
+                };
+                found.compile(text.into_bytes(), line);
+                break;
             }
         }
         _ => {}
@@ -605,7 +756,10 @@ pub(crate) fn resolved(stmts: &[Stmt<'_>]) -> Vec<Stop> {
     let mut found = Found::default();
     for c in crate::tree::classes(stmts) {
         let dynamic = c.attributes.iter().any(|a| {
-            a.name.strip_prefix(b"\\").unwrap_or(a.name).eq_ignore_ascii_case(b"AllowDynamicProperties")
+            a.name
+                .strip_prefix(b"\\")
+                .unwrap_or(a.name)
+                .eq_ignore_ascii_case(b"AllowDynamicProperties")
         });
         let kind = match c.kind {
             ClassKind::Enum => Some("enum"),
@@ -670,7 +824,13 @@ fn redundant(t: &TypeDecl<'_>, found: &mut Found) {
     for (i, g) in groups.iter().enumerate() {
         for h in &groups[..i] {
             let what = match (within(g, h), within(h, g)) {
-                (true, true) => [&b"Type "[..], &joined(g), b" is redundant with type ", &joined(h)].concat(),
+                (true, true) => [
+                    &b"Type "[..],
+                    &joined(g),
+                    b" is redundant with type ",
+                    &joined(h),
+                ]
+                .concat(),
                 (false, true) => [
                     &b"Type "[..],
                     &joined(g),

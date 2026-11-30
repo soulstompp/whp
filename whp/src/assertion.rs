@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The description PHP gives an `assert()` written with none: the call as PHP writes it back from
 //! what it read. Every expression is in PHP's own spelling: spaces around its operators, a string
@@ -195,14 +195,19 @@ impl Writer {
                 }
                 self.out.push(b']');
             }
-            Expr::Call { name, form, args, .. } => {
+            Expr::Call {
+                name, form, args, ..
+            } => {
                 self.name(name, *form);
                 self.out.push(b'(');
                 self.args(args)?;
                 self.out.push(b')');
             }
             Expr::CallValue { callee, args, .. } => {
-                if matches!(&**callee, Expr::Str(_) | Expr::Interp(..) | Expr::Closure(_)) {
+                if matches!(
+                    &**callee,
+                    Expr::Str(_) | Expr::Interp(..) | Expr::Closure(_)
+                ) {
                     return Err("an assertion calling a string or a closure written in it");
                 }
                 self.expr(callee, 0)?;
@@ -271,7 +276,9 @@ impl Writer {
                 self.put(b"= ");
                 self.expr(v, hold::ASSIGN)?;
             }
-            Expr::IncDec { pre, inc, place, .. } => {
+            Expr::IncDec {
+                pre, inc, place, ..
+            } => {
                 let op: &[u8] = if *inc { b"++" } else { b"--" };
                 if *pre {
                     self.put(op);
@@ -314,7 +321,10 @@ impl Writer {
                     ClassRef::Dynamic(x)
                         if !matches!(
                             &**x,
-                            Expr::Var(..) | Expr::Prop { .. } | Expr::StaticProp { .. } | Expr::Dim(..)
+                            Expr::Var(..)
+                                | Expr::Prop { .. }
+                                | Expr::StaticProp { .. }
+                                | Expr::Dim(..)
                         ) =>
                     {
                         return Err("an assertion making an object of a class named by a value");
@@ -325,12 +335,23 @@ impl Writer {
                 self.args(args)?;
                 self.out.push(b')');
             }
-            Expr::Prop { base, name, nullsafe, .. } => {
+            Expr::Prop {
+                base,
+                name,
+                nullsafe,
+                ..
+            } => {
                 self.expr(base, 0)?;
                 self.put(if *nullsafe { b"?->" } else { b"->" });
                 self.member(name)?;
             }
-            Expr::MethodCall { base, name, args, nullsafe, .. } => {
+            Expr::MethodCall {
+                base,
+                name,
+                args,
+                nullsafe,
+                ..
+            } => {
                 self.expr(base, 0)?;
                 self.put(if *nullsafe { b"?->" } else { b"->" });
                 self.member(name)?;
@@ -351,7 +372,9 @@ impl Writer {
                     }
                 }
             }
-            Expr::StaticCall { class, name, args, .. } => {
+            Expr::StaticCall {
+                class, name, args, ..
+            } => {
                 self.class(class)?;
                 self.put(b"::");
                 self.member(name)?;
@@ -461,7 +484,12 @@ impl Writer {
             if n > 0 {
                 self.put(b", ");
             }
-            let Some(ListPlace { key, target, by_ref }) = place else {
+            let Some(ListPlace {
+                key,
+                target,
+                by_ref,
+            }) = place
+            else {
                 continue;
             };
             if let Some(k) = key {

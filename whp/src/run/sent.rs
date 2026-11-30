@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! What PHP does with a call's spreads and named arguments: each argument goes to a parameter by
 //! its position or by its name, one no parameter takes collected by name where a variadic or
@@ -163,7 +163,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Callee::NoCtor => Goes::Unknown,
             Callee::Enum(..) => Goes::Unheld(ENUM_NAMED),
             Callee::Plugin(n) => self.plugin_goes(Target::Function(n), name),
-            Callee::Added(addition, method) => self.plugin_goes(Target::Added { addition, method }, name),
+            Callee::Added(addition, method) => {
+                self.plugin_goes(Target::Added { addition, method }, name)
+            }
             Callee::PluginMethod => match self.plugin_method_target() {
                 Some(t) => self.plugin_goes(t, name),
                 None => Goes::Unheld(PLUGIN_NAMED),
@@ -208,15 +210,18 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             Goes::At(p) => Ok(Dest::At(p)),
             Goes::Extra | Goes::NoUnknown
-                if s.dest.iter().any(
-                    |d| matches!(d, Dest::Extra(k) if self.blocks.bytes(*k) == bytes),
-                ) =>
+                if s.dest
+                    .iter()
+                    .any(|d| matches!(d, Dest::Extra(k) if self.blocks.bytes(*k) == bytes)) =>
             {
                 overwrites()
             }
             Goes::Extra | Goes::NoUnknown => Ok(Dest::Extra(name)),
             Goes::Unknown => {
-                let m = format!("Unknown named parameter ${}", String::from_utf8_lossy(bytes));
+                let m = format!(
+                    "Unknown named parameter ${}",
+                    String::from_utf8_lossy(bytes)
+                );
                 Err(Refusal::throws(ERROR, m, line))
             }
             Goes::Unheld(what) => Err(Refusal::at(what, line)),
@@ -280,9 +285,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         values: ArrayRef,
         line: u32,
     ) -> Result<(), Refusal> {
+        // A string written as a whole decimal int goes by position, as an array's key would.
         let key = match k {
             Value::Int(i) => Some(Key::Int(i)),
-            Value::Str(s) => Some(Key::Str(s)),
+            Value::Str(s) => Some(match crate::value::int_key(self.blocks.bytes(s)) {
+                Some(i) => Key::Int(i),
+                None => Key::Str(s),
+            }),
             _ => None,
         };
         let s = self.pending.last().and_then(|p| p.sent.as_ref());
@@ -406,7 +415,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 }
             }
         }
-        let gaps: Vec<u32> = (0..s.count).filter(|&n| slots[n as usize].is_none()).collect();
+        let gaps: Vec<u32> = (0..s.count)
+            .filter(|&n| slots[n as usize].is_none())
+            .collect();
         let shown: Vec<Value> = slots.iter().map(|v| v.unwrap_or(Value::Null)).collect();
         let own = matches!(
             callee,

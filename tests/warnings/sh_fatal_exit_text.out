@@ -1,0 +1,10 @@
+
+Deprecated: Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in @@WHP_CORPUS@@/sh_fatal_exit_text.php on line 4
+
+Fatal error: custom in @@WHP_CORPUS@@/sh_fatal_exit_text.php on line 4
+Stack trace:
+#0 @@WHP_CORPUS@@/sh_fatal_exit_text.php(4): trigger_error('custom', 256)
+#1 {main}
+shut 1
+bye
+dtor

@@ -1539,7 +1539,7 @@ dependencies = [
 
 [[package]]
 name = "whp"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "argon2",
  "blowfish",
@@ -1560,7 +1560,7 @@ dependencies = [
 
 [[package]]
 name = "whp-brick"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "whp",
  "whp-pdo",
@@ -1569,7 +1569,7 @@ dependencies = [
 
 [[package]]
 name = "whp-pdo"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "sql-composer",
  "sqlx",
@@ -1580,7 +1580,7 @@ dependencies = [
 
 [[package]]
 name = "whp-test-plugin"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "tokio",
  "whp",
@@ -1589,7 +1589,7 @@ dependencies = [
 
 [[package]]
 name = "whp-tokio"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "hyper",
  "hyper-util",

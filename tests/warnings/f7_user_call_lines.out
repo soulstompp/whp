@@ -1,0 +1,21 @@
+ArgumentCountError 6: Too few arguments to function f(), 0 passed in @@WHP_CORPUS@@/f7_user_call_lines.php on line 15 and exactly 1 expected
+ArgumentCountError 87: Too few arguments to function later(), 0 passed in @@WHP_CORPUS@@/f7_user_call_lines.php on line 19 and exactly 1 expected
+ArgumentCountError 21: strlen() expects exactly 1 argument, 0 given
+ArgumentCountError 6: Too few arguments to function f(), 0 passed in @@WHP_CORPUS@@/f7_user_call_lines.php on line 25 and exactly 1 expected
+ArgumentCountError 12: Too few arguments to function O::s(), 0 passed in @@WHP_CORPUS@@/f7_user_call_lines.php on line 28 and exactly 1 expected
+ArgumentCountError 12: Too few arguments to function O::m(), 0 passed in @@WHP_CORPUS@@/f7_user_call_lines.php on line 31 and exactly 1 expected
+ArgumentCountError 6: Too few arguments to function f(), 0 passed in @@WHP_CORPUS@@/f7_user_call_lines.php on line 34 and exactly 1 expected
+ArgumentCountError 37: Too few arguments to function {closure:@@WHP_CORPUS@@/f7_user_call_lines.php:37}(), 0 passed in @@WHP_CORPUS@@/f7_user_call_lines.php on line 37 and exactly 1 expected
+TypeError 7: g(): Argument #1 ($a) must be of type int, string given, called in @@WHP_CORPUS@@/f7_user_call_lines.php on line 42
+  from line 47
+TypeError 50: call_user_func(): Argument #1 ($callback) must be a valid callback, function "nope" not found or invalid function name
+
+Warning: Undefined variable $u in @@WHP_CORPUS@@/f7_user_call_lines.php on line 59
+TypeError 7: g(): Argument #1 ($a) must be of type int, string given, called in @@WHP_CORPUS@@/f7_user_call_lines.php on line 64
+TypeError 67: call_user_func_array(): Argument #1 ($callback) must be a valid callback, function "nope" not found or invalid function name
+  from line 74
+ArgumentCountError 6: Too few arguments to function f(), 0 passed in @@WHP_CORPUS@@/f7_user_call_lines.php on line 79 and exactly 1 expected
+
+Notice: w in @@WHP_CORPUS@@/f7_user_call_lines.php on line 9
+9
+end

@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use "static" as class name, as it is reserved in @@WHP_CORPUS@@/name_static_as_class_name.php on line 3
+Stack trace:
+#0 {main}

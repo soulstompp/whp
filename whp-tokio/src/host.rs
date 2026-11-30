@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! One request on the tokio stack: each wait the request hands back is an await, so its thread
 //! runs other requests meanwhile, and the page's bytes so far go out at every wait. A plugin's
@@ -111,7 +111,9 @@ async fn away(later: Later) -> Result<Data, Stop> {
         Ok(answer) => answer,
         Err(e) => match e.try_into_panic() {
             Ok(panic) => std::panic::resume_unwind(panic),
-            Err(e) => Err(Refusal::at(format!("a plugin's wait ended before its answer: {e}"), 0).into()),
+            Err(e) => {
+                Err(Refusal::at(format!("a plugin's wait ended before its answer: {e}"), 0).into())
+            }
         },
     }
 }

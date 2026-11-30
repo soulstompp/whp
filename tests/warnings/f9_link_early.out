@@ -1,0 +1,36 @@
+
+Fatal error: Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x) in @@WHP_CORPUS@@/inc/f9_link.php on line 3
+Stack trace:
+#0 {main}
+== shutdown, error_reporting 30719
+  before: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  a warning: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  a deprecation: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  a notice: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  E_USER_WARNING: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  E_USER_NOTICE: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  E_USER_DEPRECATED: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+== shutdown, a handler set in it, error_reporting 30719
+  before: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  a warning: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  a deprecation: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  a notice: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  E_USER_WARNING: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  E_USER_NOTICE: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  E_USER_DEPRECATED: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+== destructor of a local, error_reporting 30719
+  before: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  a warning: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  a deprecation: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  a notice: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  E_USER_WARNING: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  E_USER_NOTICE: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  E_USER_DEPRECATED: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+== destructor at the end, error_reporting 30719
+  before: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  a warning: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  a deprecation: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  a notice: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  E_USER_WARNING: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  E_USER_NOTICE: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)
+  E_USER_DEPRECATED: 64 Declaration of F9B::f(string $x) must be compatible with F9A::f(int $x)

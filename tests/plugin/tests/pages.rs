@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Every page of the test plugin gives on the test host the bytes its plain-PHP twin gives on
 //! PHP's own binary, as `pages/<page>.out` holds them; a call PHP warns in is refused by name; and
@@ -62,7 +62,11 @@ fn every_page_gives_its_twin_s_bytes() {
     for name in names {
         let want = std::fs::read(pages().join(format!("{name}.out"))).unwrap();
         let (got, err, status) = run(&format!("{name}.php"));
-        assert_eq!(as_twin(&got), String::from_utf8_lossy(&want), "{name}: {err}");
+        assert_eq!(
+            as_twin(&got),
+            String::from_utf8_lossy(&want),
+            "{name}: {err}"
+        );
         assert_eq!(status, Some(status_of(&name)), "{name}: {err}");
     }
 }
@@ -94,8 +98,9 @@ impl Store for Source {
 /// `source` run as one request by `whp::run`, with `host`'s plugins.
 fn run_with(host: Host, source: &str) -> Result<Vec<u8>, Refusal> {
     let host: &'static Host = Box::leak(Box::new(host));
-    let page: &'static Page =
-        Box::leak(Box::new(compile_page(b"/page.php", source.as_bytes()).unwrap()));
+    let page: &'static Page = Box::leak(Box::new(
+        compile_page(b"/page.php", source.as_bytes()).unwrap(),
+    ));
     let store = Source(page);
     let mut out = Vec::new();
     let mut request = whp::Request::new(&store, page);
@@ -176,7 +181,10 @@ whp::extension! {
 fn a_plugin_takes_no_name_whp_has() {
     let taken = std::panic::catch_unwind(|| Host::new().with(Taking)).unwrap_err();
     let why = taken.downcast_ref::<String>().unwrap();
-    assert!(why.contains("strlen() takes a name whp or a plugin compiled in has"), "{why}");
+    assert!(
+        why.contains("strlen() takes a name whp or a plugin compiled in has"),
+        "{why}"
+    );
     let needs = std::panic::catch_unwind(|| Host::new().with(Needing)).unwrap_err();
     let why = needs.downcast_ref::<String>().unwrap();
     assert!(why.contains("requires pdo"), "{why}");
@@ -316,16 +324,19 @@ fn a_plugin_class_names_only_what_whp_has() {
 /// plugin's method again only with a signature that fits the plugin's.
 #[test]
 fn a_page_class_extends_a_plugin_class_on_its_host_s_page() {
-    let page = "<?php\nclass Mine extends WhpTest\\Counter {}\n$m = new Mine(1);\necho $m->add();\n";
+    let page =
+        "<?php\nclass Mine extends WhpTest\\Counter {}\n$m = new Mine(1);\necho $m->add();\n";
     let plain = Host::new().with(whp_test_plugin::Test);
     let r = run_with(plain, page).unwrap_err();
     assert!(r.what.contains("not compiled for its host"), "{r}");
     let host = Host::new().with(whp_test_plugin::Test);
-    let over = "<?php\nclass Mine extends WhpTest\\Counter {\n    public function add($by = 1) {}\n}\n";
+    let over =
+        "<?php\nclass Mine extends WhpTest\\Counter {\n    public function add($by = 1) {}\n}\n";
     assert!(host.compile_page(b"/page.php", over.as_bytes()).is_ok());
-    let narrow =
-        "<?php\nclass Mine extends WhpTest\\Counter {\n    public function add(string $by = '') {}\n}\n";
-    let r = host.compile_page(b"/page.php", narrow.as_bytes()).unwrap_err();
+    let narrow = "<?php\nclass Mine extends WhpTest\\Counter {\n    public function add(string $by = '') {}\n}\n";
+    let r = host
+        .compile_page(b"/page.php", narrow.as_bytes())
+        .unwrap_err();
     assert!(r.what.contains("a class PHP rejects"), "{r}");
     assert_eq!(r.line, 3);
 }
@@ -371,7 +382,9 @@ fn a_method_declared_again_fits_the_plugin_s_signature() {
         "private function put(string $item): int { return 1; }",
     ];
     for body in rejected {
-        let r = both().compile_page(b"/page.php", class(body).as_bytes()).unwrap_err();
+        let r = both()
+            .compile_page(b"/page.php", class(body).as_bytes())
+            .unwrap_err();
         assert!(r.what.contains("a class PHP rejects"), "{body}: {r}");
         assert_eq!(r.line, 3, "{body}");
     }
@@ -379,7 +392,9 @@ fn a_method_declared_again_fits_the_plugin_s_signature() {
         "public function items() { return []; }",
         "public function items(): string { return ''; }",
     ] {
-        let r = both().compile_page(b"/page.php", class(body).as_bytes()).unwrap_err();
+        let r = both()
+            .compile_page(b"/page.php", class(body).as_bytes())
+            .unwrap_err();
         assert!(r.what.contains("a deprecation PHP prints"), "{body}: {r}");
     }
     for body in [
@@ -431,12 +446,18 @@ fn what_is_deprecated_is_refused_by_name() {
     for (code, notice) in cases {
         let page = format!("<?php\necho 'a';\n{code}\n");
         let r = run_on(both(), &page).unwrap_err();
-        assert!(r.what.contains("a deprecation, which whp does not print"), "{code}: {r}");
+        assert!(
+            r.what.contains("a deprecation, which whp does not print"),
+            "{code}: {r}"
+        );
         assert!(r.what.contains(notice), "{code}: {r}");
     }
     let page = "<?php\nvar_dump(defined('WhpTest\\Shelf::OLD'), defined('WhpTest\\OLD_ANSWER'), WhpTest\\Shelf::WIDE);\n";
     let out = run_on(both(), page).unwrap();
-    assert_eq!(String::from_utf8_lossy(&out), "bool(true)\nbool(true)\nint(2)\n");
+    assert_eq!(
+        String::from_utf8_lossy(&out),
+        "bool(true)\nbool(true)\nint(2)\n"
+    );
 }
 
 whp::extension! {
@@ -457,7 +478,10 @@ whp::extension! {
 fn an_addition_needs_its_class() {
     let r = std::panic::catch_unwind(|| Host::new().with(Adding)).unwrap_err();
     let why = r.downcast_ref::<String>().unwrap();
-    assert!(why.contains("adds to the class WhpTest\\Shelf, which no extension"), "{why}");
+    assert!(
+        why.contains("adds to the class WhpTest\\Shelf, which no extension"),
+        "{why}"
+    );
     assert!(std::panic::catch_unwind(|| both().with(Adding)).is_ok());
 }
 
@@ -482,8 +506,9 @@ fn every_holder_count_is_exact_on_every_page() {
         let path = pages().join(format!("{name}.php"));
         let source = std::fs::read(&path).unwrap();
         let real = path.canonicalize().unwrap().to_string_lossy().into_owned();
-        let page: &'static Page =
-            Box::leak(Box::new(host.compile_page(real.as_bytes(), &source).unwrap()));
+        let page: &'static Page = Box::leak(Box::new(
+            host.compile_page(real.as_bytes(), &source).unwrap(),
+        ));
         let store = Source(page);
         let mut request = whp::Request::new(&store, page);
         request.plugins(host);
@@ -589,7 +614,10 @@ impl Class for Stale {
     ];
 
     fn construct(_: &Args, _: &mut Call<'_>) -> Result<Self, Stop> {
-        Ok(Stale { now: None, old: None })
+        Ok(Stale {
+            now: None,
+            old: None,
+        })
     }
 }
 
@@ -610,12 +638,20 @@ whp::extension! {
 #[test]
 fn a_reference_let_go_is_never_reached_again() {
     let page = |call: &str| {
-        format!("<?php\n$h = new Kept\\Stale();\n$a = 1;\n$b = 2;\n$h->watch($a);\n$h->watch($b);\necho 'kept';\n$h->{call}();\n")
+        format!(
+            "<?php\n$h = new Kept\\Stale();\n$a = 1;\n$b = 2;\n$h->watch($a);\n$h->watch($b);\necho 'kept';\n$h->{call}();\n"
+        )
     };
     for call in ["old", "drop_old"] {
         let r = run_on(Host::new().with(Keeping), &page(call)).unwrap_err();
-        assert!(r.what.contains("a reference a plugin's object has let go"), "{call}: {r}");
-        assert!(r.what.contains(&format!("Kept\\Stale::{call}()")), "{call}: {r}");
+        assert!(
+            r.what.contains("a reference a plugin's object has let go"),
+            "{call}: {r}"
+        );
+        assert!(
+            r.what.contains(&format!("Kept\\Stale::{call}()")),
+            "{call}: {r}"
+        );
         assert_eq!(r.line, 8, "{call}: {r}");
     }
     let fine = "<?php\n$h = new Kept\\Stale();\n$a = 1;\n$h->watch($a);\n$b = 2;\n$h->watch($b);\necho 'ok';\n";
@@ -757,7 +793,10 @@ fn a_plugin_declares_nothing_only_the_base_may() {
     let w = why(|| Host::new().with(OnlyBaseMagic));
     assert!(w.contains("__debugInfo() is not a name it may take"), "{w}");
     let w = why(|| Host::new().with(OnlyBaseTaken));
-    assert!(w.contains("Random\\Randomizer takes a name whp or a plugin compiled in has"), "{w}");
+    assert!(
+        w.contains("Random\\Randomizer takes a name whp or a plugin compiled in has"),
+        "{w}"
+    );
     let w = why(|| Host::new().with(OnlyBaseLater));
     assert!(w.contains("DateTime is one of PHP's own"), "{w}");
 }

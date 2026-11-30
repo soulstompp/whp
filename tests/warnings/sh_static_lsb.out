@@ -1,0 +1,8 @@
+Foo::__construct
+FooChild::__construct
+Foo::__destruct
+FooChild::__destruct
+end
+Foo::bar
+FooChild::bar
+FooChild::bar

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! What a page asks of the settings, and what it sets: the process's settings as its files and
 //! flags gave them, under the request's own changes, which go with the request. A setting whp
@@ -212,7 +212,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// it, after the page `auto_prepend_file` names where there is one.
     pub(super) fn entry_begins(&mut self) -> Result<(), Refusal> {
         let entry = self.frames[0].page;
-        self.superglobals_of(entry);
+        self.superglobals_of(entry)?;
         // The request's variables are walked at its end in the order they were made, the
         // superglobals first, then the entry page's in the order its code first names them,
         // then those made while it runs.
@@ -259,7 +259,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.included.insert(&page.path);
         self.runs += 1;
         self.opcache_begins(page, false)?;
-        self.included_says(page, 0).map_err(|r| r.in_file(&page.path))?;
+        self.included_says(page, 0)
+            .map_err(|r| r.in_file(&page.path))?;
         self.declare(page, self.runs, 0)?;
         let (base, walks) = (self.stack.len(), self.walks.len());
         self.frames.push(Frame {
@@ -286,11 +287,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             marks: self.marks(),
             strict_call: false,
             unseen: None,
+            user_call: false,
             closure: None,
             generating: None,
         });
         self.page_statics.push(Vec::new());
-        self.superglobals_of(page);
+        self.superglobals_of(page)?;
         let names = page.main.vars.iter().map(|&n| &*page.names[n as usize]);
         let names = self.blocks.list_globals(names);
         self.include_names.push(names);
@@ -310,7 +312,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     pub(super) fn settings_read(&mut self) {
         self.blocks.precision = self.setting_int(b"precision");
         self.blocks.serialize_precision = self.setting_int(b"serialize_precision");
-        self.blocks.charset = self.setting(b"default_charset").unwrap_or_default().to_vec();
+        self.blocks.charset = self
+            .setting(b"default_charset")
+            .unwrap_or_default()
+            .to_vec();
         self.html_errors = self.setting_on(b"html_errors");
         self.memory_limit_read();
         // A PCRE limit below PHP's default is one a match may reach, as PCRE counts it.
@@ -457,9 +462,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         // PHP's compiler writes the floats of the page's constant expressions as text at the
         // precision it compiles at, which whp does not follow expression by expression.
-        if s.name() == "precision"
-            && ini::leading_int(&value) != self.process().int(b"precision")
-        {
+        if s.name() == "precision" && ini::leading_int(&value) != self.process().int(b"precision") {
             return Err(Refusal::at(
                 format!(
                     "{f}() of precision to {shown:?} while the page runs, where PHP has written \
@@ -496,7 +499,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.blocks
                     .set(d, Key::Str(Str::Page(b"global_value")), g, line)?;
                 let l = self.setting_value(now);
-                self.blocks.set(d, Key::Str(Str::Page(b"local_value")), l, line)?;
+                self.blocks
+                    .set(d, Key::Str(Str::Page(b"local_value")), l, line)?;
                 self.blocks.set(
                     d,
                     Key::Str(Str::Page(b"access")),
@@ -539,7 +543,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 let name = self.setting_name(ask, args[0], line)?;
                 match ini::index_of(&name) {
                     Some(i) => {
-                        let v = self.setting_now(i).unwrap_or_default().to_vec();
+                        let gc = (&name[..] == b"zend.enable_gc")
+                            .then(|| self.blocks.gc_setting())
+                            .flatten();
+                        let v = gc
+                            .unwrap_or(self.setting_now(i).unwrap_or_default())
+                            .to_vec();
                         Ok(self.string(&v))
                     }
                     None => match ini::others_setting(&name) {

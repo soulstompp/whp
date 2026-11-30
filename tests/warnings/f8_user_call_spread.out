@@ -1,0 +1,19 @@
+int(5)
+int(3)
+array(3) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+  ["x"]=>
+  int(3)
+}
+
+Warning: r(): Argument #1 ($x) must be passed by reference, value given in @@WHP_CORPUS@@/f8_user_call_spread.php on line 13
+1
+int(3)
+string(4) "abab"
+array(1) {
+  [0]=>
+  string(4) "abab"
+}

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! MurmurHash3: `murmur3a` (x86, 32 bits), `murmur3c` (x86, 128 bits) and `murmur3f` (x64, 128
 //! bits), each word of the digest written most significant byte first.
@@ -180,7 +180,12 @@ impl Murmur {
                 }
                 let (blocks, tail) = rest.as_chunks::<16>();
                 if let Some(b) = blocks.last() {
-                    w = c_k([le32(&b[0..4]), le32(&b[4..8]), le32(&b[8..12]), le32(&b[12..16])]);
+                    w = c_k([
+                        le32(&b[0..4]),
+                        le32(&b[4..8]),
+                        le32(&b[8..12]),
+                        le32(&b[12..16]),
+                    ]);
                 }
                 for &b in tail {
                     w[n / 4] = (w[n / 4] >> 8) | (u32::from(b) << 24);

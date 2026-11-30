@@ -1,0 +1,5 @@
+Only variables should be assigned by reference
+array(1) {
+  [0]=>
+  NULL
+}

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Where PHP finds its settings and in what order it applies them: from what a host gives (the
 //! flags, `PHPRC`, `PHP_INI_SCAN_DIR`, the way of running) to the files read and the settings
@@ -203,7 +203,10 @@ fn read_file(
 /// `r` placed where `name` was last given: its file and line, or `-d`.
 pub(crate) fn given_at(r: Refusal, config: &Config, name: &[u8]) -> Refusal {
     match config.origin(name) {
-        Some((from, line)) if r.file.is_empty() => Refusal { line, ..r.in_file(from) },
+        Some((from, line)) if r.file.is_empty() => Refusal {
+            line,
+            ..r.in_file(from)
+        },
         _ => r,
     }
 }

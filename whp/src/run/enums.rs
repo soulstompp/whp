@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Enums: each case one object for the request, made at its first use and kept by the enum's
 //! table of constants; a backed enum's cases all made together at the first use of any, once
@@ -172,7 +172,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         // What PHP throws in the call it throws inside it, the call the trace's first entry.
         let r = match r {
             Err(r) if r.thrown.is_some() => {
-                let inside = (Some((&class.name[..], b"::".as_slice())), call.name(), &args[..]);
+                let inside = (
+                    Some((&class.name[..], b"::".as_slice())),
+                    call.name(),
+                    &args[..],
+                );
                 let thrown = self.throw_named(r, Some(inside), line);
                 for a in args {
                     self.blocks.release_temp(a);
@@ -244,9 +248,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 _ => return Err(wrong(&self.blocks, args[0])),
             },
             (Backing::Str, Value::Str(s)) => Value::Str(s),
-            (Backing::Str, Value::Int(i)) => {
-                Value::Str(self.blocks.adopt(self.blocks.current_block(), i.to_string().into_bytes()))
-            }
+            (Backing::Str, Value::Int(i)) => Value::Str(
+                self.blocks
+                    .adopt(self.blocks.current_block(), i.to_string().into_bytes()),
+            ),
             (_, Value::Null) => {
                 return Err(Refusal::at(
                     format!("{name}::{shown}() given null, a deprecation PHP prints"),

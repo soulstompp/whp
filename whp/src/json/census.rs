@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The census of `json_encode`, `json_decode` and `json_validate`: every case of
 //! `tests/json/census.out`, PHP's own answers, against the module. Each case is written back in

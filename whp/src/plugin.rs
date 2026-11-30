@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The plugin interface: the one part of whp a plugin uses, and nothing else of whp is it.
 //!
@@ -1160,7 +1160,11 @@ pub(crate) trait Reach {
     fn keep_given(&mut self, o: crate::value::ObjRef) -> Result<Kept, Refusal>;
     /// The value of the property `name` of object `o`, or of the running method's own object
     /// where none, as the base's code reads it: an object it holds the call may give back.
-    fn base_property(&mut self, o: Option<crate::value::ObjRef>, name: &str) -> Result<Data, Refusal>;
+    fn base_property(
+        &mut self,
+        o: Option<crate::value::ObjRef>,
+        name: &str,
+    ) -> Result<Data, Refusal>;
     /// The state object `o` holds, taken out for the base's call to run on, given back by
     /// [`Reach::base_return`].
     fn base_lend(&mut self, o: crate::value::ObjRef) -> Option<Box<dyn Any + Send>>;
@@ -1337,8 +1341,15 @@ impl Call<'_> {
 
     /// The static property `name` of the class of full name `class` given `value`, as
     /// `Class::$name = …` writes it from the class's own scope, of the property's type.
-    pub fn set_static_property(&mut self, class: &str, name: &str, value: Data) -> Result<(), Stop> {
-        self.reach()?.static_set(class, name, value).map_err(Stop::from)
+    pub fn set_static_property(
+        &mut self,
+        class: &str,
+        name: &str,
+        value: Data,
+    ) -> Result<(), Stop> {
+        self.reach()?
+            .static_set(class, name, value)
+            .map_err(Stop::from)
     }
 
     /// The variable the caller passed to parameter `n`, one the method takes by reference
@@ -1393,7 +1404,9 @@ impl Call<'_> {
     /// than an object is refused by name.
     pub fn keep(&mut self, d: &Data) -> Result<Kept, Stop> {
         let Data::Given(g) = d else {
-            return Err(Refusal::at("a plugin's object keeping a value that is not an object", 0).into());
+            return Err(
+                Refusal::at("a plugin's object keeping a value that is not an object", 0).into(),
+            );
         };
         let o = g.obj;
         self.reach()?.keep_given(o).map_err(Stop::from)
@@ -1415,7 +1428,11 @@ impl Call<'_> {
     /// nothing of it, for the method's object to find it again by ([`Call::watched`]).
     pub fn keeping(&mut self, o: Object) -> Result<Object, Stop> {
         let Some(owner) = self.reach()?.running() else {
-            return Err(Refusal::at("an object made to keep the method's own where no method runs", 0).into());
+            return Err(Refusal::at(
+                "an object made to keep the method's own where no method runs",
+                0,
+            )
+            .into());
         };
         Ok(Object {
             keeps: Some(owner),
@@ -1729,7 +1746,11 @@ pub trait Class: Sized + Send + 'static {
     /// The object's state, made of `new`'s arguments, where it constructs
     /// ([`Class::CONSTRUCTS`]).
     fn construct(_args: &Args, _call: &mut Call<'_>) -> Result<Self, Stop> {
-        Err(Refusal::at("a plugin's class with no constructor of its own constructed", 0).into())
+        Err(Refusal::at(
+            "a plugin's class with no constructor of its own constructed",
+            0,
+        )
+        .into())
     }
 
     /// The object its constructor makes of `new`'s arguments, where it constructs: by default
@@ -1764,7 +1785,9 @@ pub trait Class: Sized + Send + 'static {
     /// what PHP's own class throws there.
     fn uninitialized(class: &str) -> Stop {
         Refusal::at(
-            format!("a plugin's method called on an object of {class} its constructor did not make"),
+            format!(
+                "a plugin's method called on an object of {class} its constructor did not make"
+            ),
             0,
         )
         .into()
@@ -1835,25 +1858,41 @@ pub trait Class: Sized + Send + 'static {
 
     /// The value of member `at`, where the class answers for its members.
     fn answer(&self, _at: Member<'_>) -> Result<Data, Stop> {
-        Err(Refusal::at("a member of a plugin's class read that does not answer for them", 0).into())
+        Err(Refusal::at(
+            "a member of a plugin's class read that does not answer for them",
+            0,
+        )
+        .into())
     }
 
     /// What `isset`, `empty` or `property_exists` finds of member `at` ([`Has`]), where the class
     /// answers for its members.
     fn has(&self, _at: Member<'_>, _how: Has) -> Result<bool, Stop> {
-        Err(Refusal::at("a member of a plugin's class asked after that does not answer for them", 0).into())
+        Err(Refusal::at(
+            "a member of a plugin's class asked after that does not answer for them",
+            0,
+        )
+        .into())
     }
 
     /// What `var_dump` and `print_r` show of an object of the class, where it answers for its
     /// members: its members by name, in order, a string key kept as a string.
     fn shown(&self) -> Result<Vec<(Key, Data)>, Stop> {
-        Err(Refusal::at("an object of a plugin's class printed that does not answer for its members", 0).into())
+        Err(Refusal::at(
+            "an object of a plugin's class printed that does not answer for its members",
+            0,
+        )
+        .into())
     }
 
     /// What a page's change to a member of an object of the class meets, where it answers for
     /// its members: the throwable PHP throws.
     fn changed(_what: Change) -> Stop {
-        Refusal::at("a member of a plugin's class changed that answers for its members", 0).into()
+        Refusal::at(
+            "a member of a plugin's class changed that answers for its members",
+            0,
+        )
+        .into()
     }
 
     /// What PHP's memory holds for an object of the class as it stands, beside the object and
@@ -1981,7 +2020,8 @@ trait Erased: Send + Sync {
     fn constructs(&self) -> bool;
     fn statics(&self) -> &'static [Function];
     fn uninitialized(&self, class: &str) -> Stop;
-    fn parent_state<'a>(&self, state: &'a mut (dyn Any + Send)) -> Option<&'a mut (dyn Any + Send)>;
+    fn parent_state<'a>(&self, state: &'a mut (dyn Any + Send))
+    -> Option<&'a mut (dyn Any + Send)>;
     fn constructor(&self) -> &'static [Param];
     fn methods(&self) -> Vec<(&'static str, &'static [Param])>;
     /// Method `n`'s return type and whether it is deprecated.
@@ -1997,7 +2037,8 @@ trait Erased: Send + Sync {
     ) -> Result<Answer, Stop>;
     fn destruct(&self, state: &mut (dyn Any + Send), call: &mut Call<'_>) -> Result<(), Stop>;
     fn iterates(&self) -> bool;
-    fn step(&self, state: &mut (dyn Any + Send), call: &mut Call<'_>) -> Result<Option<Data>, Stop>;
+    fn step(&self, state: &mut (dyn Any + Send), call: &mut Call<'_>)
+    -> Result<Option<Data>, Stop>;
     fn holds(&self, state: &mut (dyn Any + Send), k: Kept);
     fn private_constructor(&self) -> bool;
     fn clones(&self) -> bool;
@@ -2060,7 +2101,10 @@ impl<T: Class> Erased for Of<T> {
         T::uninitialized(class)
     }
 
-    fn parent_state<'a>(&self, state: &'a mut (dyn Any + Send)) -> Option<&'a mut (dyn Any + Send)> {
+    fn parent_state<'a>(
+        &self,
+        state: &'a mut (dyn Any + Send),
+    ) -> Option<&'a mut (dyn Any + Send)> {
         state.downcast_mut::<T>()?.parent_state()
     }
 
@@ -2107,7 +2151,11 @@ impl<T: Class> Erased for Of<T> {
         T::ITERATES
     }
 
-    fn step(&self, state: &mut (dyn Any + Send), call: &mut Call<'_>) -> Result<Option<Data>, Stop> {
+    fn step(
+        &self,
+        state: &mut (dyn Any + Send),
+        call: &mut Call<'_>,
+    ) -> Result<Option<Data>, Stop> {
         let state = state.downcast_mut::<T>().expect("an object's own state");
         state.step(call)
     }
@@ -2431,7 +2479,12 @@ impl Default for Host {
 impl fmt::Debug for Host {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list()
-            .entries(self.extensions.iter().filter(|e| !e.base).map(|e| e.ext.name()))
+            .entries(
+                self.extensions
+                    .iter()
+                    .filter(|e| !e.base)
+                    .map(|e| e.ext.name()),
+            )
             .finish()
     }
 }
@@ -2515,9 +2568,7 @@ fn literal(v: Scalar) -> String {
         Scalar::Int(i64::MIN) => "\\PHP_INT_MIN".into(),
         Scalar::Int(i) => i.to_string(),
         Scalar::Float(x) if x.is_nan() => "\\NAN".into(),
-        Scalar::Float(x) if x.is_infinite() => {
-            if x > 0.0 { "\\INF" } else { "-\\INF" }.into()
-        }
+        Scalar::Float(x) if x.is_infinite() => if x > 0.0 { "\\INF" } else { "-\\INF" }.into(),
         Scalar::Float(x) => format!("{x:?}"),
         Scalar::Str(s) => format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'")),
         Scalar::EmptyArray => "[]".into(),
@@ -2549,7 +2600,10 @@ fn interface_methods(interfaces: &[&str]) -> Vec<&'static crate::interfaces::Own
 /// `__toString`, as PHP gives a class.
 fn implemented(d: &dyn Erased) -> Vec<&'static str> {
     let mut out = d.interfaces().to_vec();
-    if d.methods().iter().any(|(m, _)| m.eq_ignore_ascii_case("__tostring")) {
+    if d.methods()
+        .iter()
+        .any(|(m, _)| m.eq_ignore_ascii_case("__tostring"))
+    {
         out.push("Stringable");
     }
     out
@@ -2595,7 +2649,10 @@ fn params_text(params: &[Param]) -> String {
     let list: Vec<String> = params
         .iter()
         .map(|p| {
-            let default = p.default.map(|v| format!(" = {}", literal(v))).unwrap_or_default();
+            let default = p
+                .default
+                .map(|v| format!(" = {}", literal(v)))
+                .unwrap_or_default();
             let by_ref = if p.by_ref { "&" } else { "" };
             let variadic = if p.variadic { "..." } else { "" };
             let ty = type_text(p.ty, p.nullable);
@@ -2621,7 +2678,10 @@ const SIGNATURES: &str = "__whp_signature_";
 fn signature_source(c: &PluginClass, n: usize) -> (String, Vec<(String, bool, bool)>) {
     let d = &c.decl.0;
     let (space, _) = split_name(d.name());
-    let mut s = format!("namespace {space} {{\nabstract class {} {{\n", signature_class(n));
+    let mut s = format!(
+        "namespace {space} {{\nabstract class {} {{\n",
+        signature_class(n)
+    );
     let mut marks = Vec::new();
     let theirs = interface_methods(&implemented(&**d));
     for (i, (m, params)) in d.methods().into_iter().enumerate() {
@@ -2642,7 +2702,10 @@ fn signature_source(c: &PluginClass, n: usize) -> (String, Vec<(String, bool, bo
         marks.push((key, false, tentative));
     }
     for f in d.statics() {
-        let ret = f.returns.map(|r| format!(": {}", r.text)).unwrap_or_default();
+        let ret = f
+            .returns
+            .map(|r| format!(": {}", r.text))
+            .unwrap_or_default();
         s.push_str(&format!(
             "    abstract public static function {}({}){ret};\n",
             f.name,
@@ -2692,9 +2755,17 @@ fn class_source(c: &PluginClass) -> String {
         .chain(d.static_properties().iter().map(|p| (p, "static ")))
     {
         let readonly = if p.readonly { "readonly " } else { "" };
-        let ty = p.ty.map(|t| format!("{} ", type_text(t, p.nullable))).unwrap_or_default();
-        let default = p.default.map(|v| format!(" = {}", literal(v))).unwrap_or_default();
-        s.push_str(&format!("    public {kind}{readonly}{ty}${}{default};\n", p.name));
+        let ty =
+            p.ty.map(|t| format!("{} ", type_text(t, p.nullable)))
+                .unwrap_or_default();
+        let default = p
+            .default
+            .map(|v| format!(" = {}", literal(v)))
+            .unwrap_or_default();
+        s.push_str(&format!(
+            "    public {kind}{readonly}{ty}${}{default};\n",
+            p.name
+        ));
     }
     if d.constructs() {
         s.push_str("    public function __construct(...$args) { \\__whp_plugin(...$args); }\n");
@@ -2710,7 +2781,11 @@ fn class_source(c: &PluginClass) -> String {
         if key.starts_with("__") && key != "__tostring" {
             let (returns, _) = d.method_marks(i);
             let ret = returns.map(|r| format!(": {}", r.text)).unwrap_or_default();
-            let give = if returns.is_some_and(|r| r.text == "void") { "" } else { "return " };
+            let give = if returns.is_some_and(|r| r.text == "void") {
+                ""
+            } else {
+                "return "
+            };
             let (taken, passed) = match params.len() {
                 0 => ("", ""),
                 _ => ("...$args", "...$args"),
@@ -2752,7 +2827,11 @@ fn class_source(c: &PluginClass) -> String {
             continue;
         };
         let ret = own_return(own.returns);
-        let give = if own.returns == Returns::Void { "" } else { "return " };
+        let give = if own.returns == Returns::Void {
+            ""
+        } else {
+            "return "
+        };
         if own.params == 0 && key != "__tostring" {
             s.push_str(&format!(
                 "    public function {m}(...$args): {ret} {{ {give}\\__whp_plugin(...$args); }}\n"
@@ -2797,16 +2876,22 @@ fn check_class(decl: &ClassDecl, before: &dyn Fn(&str) -> bool, base: bool) -> R
         ));
     }
     if d.private_constructor() && d.constructs() {
-        return Err(format!("its class {name} has a private constructor and one of its own"));
+        return Err(format!(
+            "its class {name} has a private constructor and one of its own"
+        ));
     }
     if d.new_throws().is_some() && (d.constructs() || d.private_constructor()) {
-        return Err(format!("its class {name} throws for new and has a constructor"));
+        return Err(format!(
+            "its class {name} throws for new and has a constructor"
+        ));
     }
     if d.answers()
         && (!d.is_final()
             || d.iterates()
             || !d.interfaces().is_empty()
-            || d.properties().iter().any(|p| p.ty.is_none() || p.default.is_some()))
+            || d.properties()
+                .iter()
+                .any(|p| p.ty.is_none() || p.default.is_some()))
     {
         return Err(format!(
             "its class {name} answers for its members and is not final, iterates, implements an \
@@ -2832,37 +2917,55 @@ fn check_class(decl: &ClassDecl, before: &dyn Fn(&str) -> bool, base: bool) -> R
     }
     let mut names: Vec<String> = Vec::new();
     for c in d.constants() {
-        if !plain(c.name) || c.name.eq_ignore_ascii_case("class") || names.contains(&c.name.into()) {
-            return Err(format!("its constant {name}::{} is not a name it may take", c.name));
+        if !plain(c.name) || c.name.eq_ignore_ascii_case("class") || names.contains(&c.name.into())
+        {
+            return Err(format!(
+                "its constant {name}::{} is not a name it may take",
+                c.name
+            ));
         }
         names.push(c.name.into());
     }
     names.clear();
     for p in d.properties() {
         if !plain(p.name) || names.contains(&p.name.into()) || (p.readonly && p.ty.is_none()) {
-            return Err(format!("its property {name}::${} is not one whp declares", p.name));
+            return Err(format!(
+                "its property {name}::${} is not one whp declares",
+                p.name
+            ));
         }
         if p.readonly && p.default.is_some() {
-            return Err(format!("its read-only property {name}::${} has a default", p.name));
+            return Err(format!(
+                "its read-only property {name}::${} has a default",
+                p.name
+            ));
         }
         names.push(p.name.into());
     }
     for p in d.static_properties() {
         if !plain(p.name) || names.contains(&p.name.into()) || p.readonly {
-            return Err(format!("its static property {name}::${} is not one whp declares", p.name));
+            return Err(format!(
+                "its static property {name}::${} is not one whp declares",
+                p.name
+            ));
         }
         names.push(p.name.into());
     }
     if !d.constructs() && !d.constructor().is_empty() {
-        return Err(format!("its class {name} takes constructor parameters with no constructor"));
+        return Err(format!(
+            "its class {name} takes constructor parameters with no constructor"
+        ));
     }
     check_params(name, d.constructor(), false)?;
     let mut keys: Vec<String> = Vec::new();
     for (m, params) in d.methods() {
         let k = m.to_ascii_lowercase();
         let magic = k.starts_with("__") && k != "__tostring";
-        if !plain(m) || (magic && !(base && BASE_MAGIC.contains(&k.as_str()))) || keys.contains(&k) {
-            return Err(format!("its method {name}::{m}() is not a name it may take"));
+        if !plain(m) || (magic && !(base && BASE_MAGIC.contains(&k.as_str()))) || keys.contains(&k)
+        {
+            return Err(format!(
+                "its method {name}::{m}() is not a name it may take"
+            ));
         }
         if let Some(own) = theirs.iter().find(|o| *o.key == *k.as_bytes())
             && (own.params > 0 || k == "__tostring")
@@ -2877,14 +2980,20 @@ fn check_class(decl: &ClassDecl, before: &dyn Fn(&str) -> bool, base: bool) -> R
         if let (Some(r), _) = d.method_marks(keys.len())
             && !type_written(r.text)
         {
-            return Err(format!("its method {name}::{m}() returns {}, not a type whp writes", r.text));
+            return Err(format!(
+                "its method {name}::{m}() returns {}, not a type whp writes",
+                r.text
+            ));
         }
         keys.push(k);
     }
     for f in d.statics() {
         let k = f.name.to_ascii_lowercase();
         if !plain(f.name) || k.starts_with("__") || keys.contains(&k) {
-            return Err(format!("its static method {name}::{}() is not a name it may take", f.name));
+            return Err(format!(
+                "its static method {name}::{}() is not a name it may take",
+                f.name
+            ));
         }
         check_params(f.name, f.params, false)?;
         if let Some(r) = f.returns
@@ -2959,9 +3068,8 @@ impl Host {
     fn add(mut self, extension: impl Extension, how: Adding) -> Self {
         let base = how != Adding::Plugin;
         let ext = extension.name();
-        let stop = |why: String| -> ! {
-            panic!("the extension {ext} cannot be compiled in: {why}")
-        };
+        let stop =
+            |why: String| -> ! { panic!("the extension {ext} cannot be compiled in: {why}") };
         let taken = |n: &str| {
             BASE.iter().any(|b| b.eq_ignore_ascii_case(n))
                 || self
@@ -2987,7 +3095,10 @@ impl Host {
             if let Some(r) = f.returns
                 && !type_written(r.text)
             {
-                stop(format!("its function {}() returns {}, not a type whp writes", f.name, r.text));
+                stop(format!(
+                    "its function {}() returns {}, not a type whp writes",
+                    f.name, r.text
+                ));
             }
             self.by_name
                 .insert(key.into_bytes().into(), self.functions.len() as u32);
@@ -3001,7 +3112,9 @@ impl Host {
                 stop(format!("its class {name} {TAKEN}"));
             }
             if !base && crate::extensions::base_class(key.as_bytes()) {
-                stop(format!("its class {name} is one of PHP's own, which only whp's base declares"));
+                stop(format!(
+                    "its class {name} is one of PHP's own, which only whp's base declares"
+                ));
             }
             let before = |k: &str| self.class_keys.contains_key(k.as_bytes());
             check_class(&decl, &before, base).unwrap_or_else(|w| stop(w));
@@ -3017,7 +3130,12 @@ impl Host {
                 .statics()
                 .iter()
                 .enumerate()
-                .map(|(i, f)| (f.name.to_ascii_lowercase().into_bytes().into_boxed_slice(), i))
+                .map(|(i, f)| {
+                    (
+                        f.name.to_ascii_lowercase().into_bytes().into_boxed_slice(),
+                        i,
+                    )
+                })
                 .collect();
             self.class_keys
                 .insert(key.into_bytes().into(), self.classes.len() as u32);
@@ -3037,7 +3155,9 @@ impl Host {
         }
         // PHP's `InternalIterator`, which the classes that iterate give, written once, with the
         // first extension that has one.
-        let iterates = self.classes[first_class..].iter().any(|c| c.decl.0.iterates());
+        let iterates = self.classes[first_class..]
+            .iter()
+            .any(|c| c.decl.0.iterates());
         let internal = key_of(INTERNAL);
         if iterates && !self.class_keys.contains_key(internal.as_bytes()) {
             let decl = ClassDecl::of::<Internal>();
@@ -3066,17 +3186,25 @@ impl Host {
         for adds in additions {
             let target = adds.0.class();
             let Some(&ci) = self.class_keys.get(key_of(target).as_bytes()) else {
-                stop(format!("it adds to the class {target}, which no extension compiled in has"));
+                stop(format!(
+                    "it adds to the class {target}, which no extension compiled in has"
+                ));
             };
             let class = &mut self.classes[ci as usize];
             if state_type(class) != adds.0.state() {
-                stop(format!("it adds to the class {target} as a class of another state"));
+                stop(format!(
+                    "it adds to the class {target} as a class of another state"
+                ));
             }
             let mut names: Vec<&str> = class.decl.0.constants().iter().map(|k| k.name).collect();
             names.extend(class.added_consts.iter().map(|k| k.name));
             for k in adds.0.constants() {
-                if !plain(k.name) || k.name.eq_ignore_ascii_case("class") || names.contains(&k.name) {
-                    stop(format!("the constant it adds, {target}::{}, is not a name it may take", k.name));
+                if !plain(k.name) || k.name.eq_ignore_ascii_case("class") || names.contains(&k.name)
+                {
+                    stop(format!(
+                        "the constant it adds, {target}::{}, is not a name it may take",
+                        k.name
+                    ));
                 }
                 names.push(k.name);
             }
@@ -3086,7 +3214,9 @@ impl Host {
                 let key: Box<[u8]> = k.as_bytes().into();
                 let own = class.methods.contains_key(&key) || class.statics.contains_key(&key);
                 if !plain(m) || k.starts_with("__") || own || class.added.contains_key(&key) {
-                    stop(format!("the method it adds, {target}::{m}(), is not a name it may take"));
+                    stop(format!(
+                        "the method it adds, {target}::{m}(), is not a name it may take"
+                    ));
                 }
                 check_params(m, params, false).unwrap_or_else(|w| stop(w));
                 class.added.insert(key, (self.added.len() as u32, i as u32));
@@ -3113,7 +3243,10 @@ impl Host {
             for c in &self.classes[first_class..] {
                 let compiled = &page.classes[c.at];
                 if *compiled.key != *key_of(c.name()).as_bytes() {
-                    stop(format!("its class {} was not written as declared", c.name()));
+                    stop(format!(
+                        "its class {} was not written as declared",
+                        c.name()
+                    ));
                 }
                 if compiled.kin.rejected.is_some() {
                     stop(format!("its class {} is one PHP rejects", c.name()));
@@ -3132,15 +3265,18 @@ impl Host {
                 c.name.trim_start_matches('\\').as_bytes(),
             ))
             .into_owned();
-            let php = !key.contains('\\')
-                && builtins::php_defines(key.as_bytes(), false).unwrap_or(true);
+            let php =
+                !key.contains('\\') && builtins::php_defines(key.as_bytes(), false).unwrap_or(true);
             let other = self
                 .extensions
                 .iter()
                 .flat_map(|e| e.ext.constants())
                 .any(|o| o.name.trim_start_matches('\\') == c.name.trim_start_matches('\\'));
             if c.value == Scalar::EmptyArray {
-                stop(format!("its constant {} is an array, which only a class constant may be", c.name));
+                stop(format!(
+                    "its constant {} is an array, which only a class constant may be",
+                    c.name
+                ));
             }
             if php || other || seen.contains(&key) {
                 stop(format!("its constant {} {TAKEN}", c.name));
@@ -3160,7 +3296,10 @@ impl Host {
                 .flat_map(|e| e.ext.settings())
                 .any(|o| o.name == s.name);
             if other || settings.iter().any(|(n, _)| *n == s.name) {
-                stop(format!("its setting {} takes a name a plugin compiled in has", s.name));
+                stop(format!(
+                    "its setting {} takes a name a plugin compiled in has",
+                    s.name
+                ));
             }
             settings.push((s.name, s.default.as_bytes().to_vec()));
         }
@@ -3206,7 +3345,10 @@ impl Host {
         for (n, c) in self.classes.iter().filter(|c| !c.base).enumerate() {
             let sig = &signed.classes[n];
             if !sig.key.ends_with(signature_class(n).as_bytes()) {
-                return Err(format!("the signatures of {} were not written as declared", c.name()));
+                return Err(format!(
+                    "the signatures of {} were not written as declared",
+                    c.name()
+                ));
             }
             let compiled = &mut page.classes[c.at];
             for (key, is_static, tentative) in &marks[n] {
@@ -3225,7 +3367,11 @@ impl Host {
                     continue;
                 };
                 let said = dep.notice(&format!("Constant {}::{}", c.name(), k.name));
-                if let Some(at) = compiled.consts.iter_mut().find(|x| *x.name == *k.name.as_bytes()) {
+                if let Some(at) = compiled
+                    .consts
+                    .iter_mut()
+                    .find(|x| *x.name == *k.name.as_bytes())
+                {
                     at.deprecated = Some(said.into());
                 }
             }
@@ -3259,7 +3405,8 @@ impl Host {
             };
             let class = &self.classes[i as usize];
             if let Some(&(addition, method)) = class.added.get(key) {
-                let (name, _, dep) = self.added[addition as usize].adds.0.methods()[method as usize];
+                let (name, _, dep) =
+                    self.added[addition as usize].adds.0.methods()[method as usize];
                 let said = dep.map(|d| d.notice(&format!("Method {}::{name}()", class.name())));
                 return Some((Target::Added { addition, method }, said));
             }
@@ -3272,7 +3419,11 @@ impl Host {
         let d = match t {
             Target::Function(n) => self.functions[n as usize].1.deprecated,
             Target::Method { class, method } => {
-                self.classes[class as usize].decl.0.method_marks(method as usize).1
+                self.classes[class as usize]
+                    .decl
+                    .0
+                    .method_marks(method as usize)
+                    .1
             }
             Target::Static { class, method } => {
                 self.classes[class as usize].decl.0.statics()[method as usize].deprecated
@@ -3346,9 +3497,7 @@ impl Host {
         if self.class_keys.is_empty() {
             return None;
         }
-        self.class_keys
-            .get(key)
-            .map(|&i| &self.classes[i as usize])
+        self.class_keys.get(key).map(|&i| &self.classes[i as usize])
     }
 
     /// The page whp wrote for every plugin class compiled in, the base's apart.
@@ -3371,7 +3520,9 @@ impl Host {
 
     /// Every class compiled in, as the request runs it, with the page it is on.
     pub(crate) fn classes(&self) -> impl Iterator<Item = (&'static Compiled, &'static Page)> + '_ {
-        self.classes.iter().map(|c| (self.compiled(c), self.page_of(c)))
+        self.classes
+            .iter()
+            .map(|c| (self.compiled(c), self.page_of(c)))
     }
 
     /// The place of a class whp runs, where it is a plugin's.
@@ -3477,7 +3628,11 @@ impl Host {
             }
             Target::Construct { class } => {
                 let c = &self.classes[class as usize];
-                (c.ext, format!("{}::__construct", c.name()), c.decl.0.constructor())
+                (
+                    c.ext,
+                    format!("{}::__construct", c.name()),
+                    c.decl.0.constructor(),
+                )
             }
             Target::Method { class, method } => {
                 let c = &self.classes[class as usize];
@@ -3549,7 +3704,11 @@ impl Host {
     /// What the `__debugInfo` of an object of the base's class `class`, holding `state`, gives:
     /// run with no arguments and reaching nothing of the request, as the base's own reach
     /// nothing there. None for a class of a page's plugin, or one with no `__debugInfo`.
-    pub(crate) fn base_debug(&self, class: &Compiled, state: &mut (dyn Any + Send)) -> Option<Data> {
+    pub(crate) fn base_debug(
+        &self,
+        class: &Compiled,
+        state: &mut (dyn Any + Send),
+    ) -> Option<Data> {
         if !is_base(class) {
             return None;
         }
@@ -3657,7 +3816,12 @@ impl Host {
     }
 
     /// The value of member `at` of an object of plugin class `class` holding `state`.
-    pub(crate) fn answer(&self, class: u32, state: &(dyn Any + Send), at: Member<'_>) -> Result<Data, Stop> {
+    pub(crate) fn answer(
+        &self,
+        class: u32,
+        state: &(dyn Any + Send),
+        at: Member<'_>,
+    ) -> Result<Data, Stop> {
         self.classes[class as usize].decl.0.answer(state, at)
     }
 
@@ -3674,7 +3838,11 @@ impl Host {
     }
 
     /// What the printers show of an object of plugin class `class` holding `state`.
-    pub(crate) fn shown(&self, class: u32, state: &(dyn Any + Send)) -> Result<Vec<(Key, Data)>, Stop> {
+    pub(crate) fn shown(
+        &self,
+        class: u32,
+        state: &(dyn Any + Send),
+    ) -> Result<Vec<(Key, Data)>, Stop> {
         self.classes[class as usize].decl.0.shown(state)
     }
 
@@ -3728,16 +3896,27 @@ fn check_params(owner: &str, params: &[Param], by_ref: bool) -> Result<(), Strin
     let mut optional = false;
     for (i, p) in params.iter().enumerate() {
         let plain = !p.name.is_empty()
-            && p.name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            && p.name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_')
             && !p.name.as_bytes()[0].is_ascii_digit();
         if !plain || params[..i].iter().any(|q| q.name == p.name) {
-            return Err(format!("{owner}: its parameter ${} is not a name it may take", p.name));
+            return Err(format!(
+                "{owner}: its parameter ${} is not a name it may take",
+                p.name
+            ));
         }
         if !p.ty.written() {
-            return Err(format!("{owner}: its parameter ${} has a type whp does not declare", p.name));
+            return Err(format!(
+                "{owner}: its parameter ${} has a type whp does not declare",
+                p.name
+            ));
         }
         if p.variadic && (i + 1 != params.len() || p.default.is_some()) {
-            return Err(format!("{owner}: its variadic parameter ${} is not its last", p.name));
+            return Err(format!(
+                "{owner}: its variadic parameter ${} is not its last",
+                p.name
+            ));
         }
         if p.by_ref && !by_ref {
             return Err(format!(
@@ -3746,7 +3925,10 @@ fn check_params(owner: &str, params: &[Param], by_ref: bool) -> Result<(), Strin
             ));
         }
         if optional && p.default.is_none() && !p.variadic {
-            return Err(format!("{owner}: its parameter ${} follows an optional one", p.name));
+            return Err(format!(
+                "{owner}: its parameter ${} follows an optional one",
+                p.name
+            ));
         }
         optional |= p.default.is_some();
     }
@@ -3828,7 +4010,11 @@ pub(crate) fn bind(
     for p in params.iter().take(fixed).skip(given) {
         values.push(p.default.expect("an optional parameter").data());
     }
-    Ok(Args { values, given, fixed })
+    Ok(Args {
+        values,
+        given,
+        fixed,
+    })
 }
 
 /// What a plugin is given of an argument: a copy of it as plain data, an array's elements in

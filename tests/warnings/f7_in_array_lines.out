@@ -1,0 +1,56 @@
+
+Warning: Undefined variable $u1 in @@WHP_CORPUS@@/f7_in_array_lines.php on line 8
+bool(false)
+
+Warning: Undefined variable $u2 in @@WHP_CORPUS@@/f7_in_array_lines.php on line 13
+bool(false)
+
+Warning: Undefined variable $u3 in @@WHP_CORPUS@@/f7_in_array_lines.php on line 17
+bool(false)
+
+Warning: Undefined variable $u4 in @@WHP_CORPUS@@/f7_in_array_lines.php on line 21
+bool(false)
+
+Warning: Undefined variable $u5 in @@WHP_CORPUS@@/f7_in_array_lines.php on line 26
+bool(false)
+
+Warning: Undefined variable $u6 in @@WHP_CORPUS@@/f7_in_array_lines.php on line 30
+bool(false)
+
+Warning: Undefined variable $u7 in @@WHP_CORPUS@@/f7_in_array_lines.php on line 35
+bool(false)
+
+Warning: Undefined variable $u8 in @@WHP_CORPUS@@/f7_in_array_lines.php on line 40
+bool(false)
+
+Warning: Undefined variable $u9 in @@WHP_CORPUS@@/f7_in_array_lines.php on line 43
+bool(false)
+
+Warning: Undefined variable $u10 in @@WHP_CORPUS@@/f7_in_array_lines.php on line 47
+bool(false)
+
+Warning: Undefined variable $u11 in @@WHP_CORPUS@@/f7_in_array_lines.php on line 52
+
+Warning: Undefined variable $t in @@WHP_CORPUS@@/f7_in_array_lines.php on line 52
+
+Deprecated: in_array(): Passing null to parameter #3 ($strict) of type bool is deprecated in @@WHP_CORPUS@@/f7_in_array_lines.php on line 52
+bool(false)
+
+Warning: Undefined variable $u12 in @@WHP_CORPUS@@/f7_in_array_lines.php on line 58
+bool(false)
+
+Warning: Undefined variable $u13 in @@WHP_CORPUS@@/f7_in_array_lines.php on line 63
+bool(false)
+
+Warning: Undefined variable $u14 in @@WHP_CORPUS@@/f7_in_array_lines.php on line 68
+bool(false)
+
+Warning: Undefined variable $u15 in @@WHP_CORPUS@@/f7_in_array_lines.php on line 73
+bool(false)
+
+Warning: Undefined variable $u16 in @@WHP_CORPUS@@/f7_in_array_lines.php on line 77
+bool(false)
+
+Warning: Undefined variable $u17 in @@WHP_CORPUS@@/f7_in_array_lines.php on line 83
+bool(false)
+end

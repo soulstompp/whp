@@ -1,0 +1,13 @@
+
+Fatal error: Duplicate declaration of static variable $a in @@WHP_CORPUS@@/inc/f9_dup.php on line 4
+Stack trace:
+#0 @@WHP_CORPUS@@/f9_after_throw.php(17): load()
+#1 {main}
+shutdown 1
+
+Fatal error: Uncaught Exception: thrown in a shutdown function in @@WHP_CORPUS@@/f9_after_throw.php:13
+Stack trace:
+#0 [internal function]: {closure:@@WHP_CORPUS@@/f9_after_throw.php:10}()
+#1 {main}
+  thrown in @@WHP_CORPUS@@/f9_after_throw.php on line 13
+destructor 1 13

@@ -1,0 +1,32 @@
+== shutdown, error_reporting 30719
+  before: 64 Duplicate declaration of static variable $a
+  a warning: 64 Duplicate declaration of static variable $a
+  a deprecation: 64 Duplicate declaration of static variable $a
+  a notice: 64 Duplicate declaration of static variable $a
+  E_USER_WARNING: 64 Duplicate declaration of static variable $a
+  E_USER_NOTICE: 64 Duplicate declaration of static variable $a
+  E_USER_DEPRECATED: 64 Duplicate declaration of static variable $a
+== shutdown, a handler set in it, error_reporting 30719
+  before: 64 Duplicate declaration of static variable $a
+  a warning: 64 Duplicate declaration of static variable $a
+  a deprecation: 64 Duplicate declaration of static variable $a
+  a notice: 64 Duplicate declaration of static variable $a
+  E_USER_WARNING: 64 Duplicate declaration of static variable $a
+  E_USER_NOTICE: 64 Duplicate declaration of static variable $a
+  E_USER_DEPRECATED: 64 Duplicate declaration of static variable $a
+== destructor of a local, error_reporting 30719
+  before: 64 Duplicate declaration of static variable $a
+  a warning: 64 Duplicate declaration of static variable $a
+  a deprecation: 64 Duplicate declaration of static variable $a
+  a notice: 64 Duplicate declaration of static variable $a
+  E_USER_WARNING: 64 Duplicate declaration of static variable $a
+  E_USER_NOTICE: 64 Duplicate declaration of static variable $a
+  E_USER_DEPRECATED: 64 Duplicate declaration of static variable $a
+== destructor at the end, error_reporting 30719
+  before: 64 Duplicate declaration of static variable $a
+  a warning: 64 Duplicate declaration of static variable $a
+  a deprecation: 64 Duplicate declaration of static variable $a
+  a notice: 64 Duplicate declaration of static variable $a
+  E_USER_WARNING: 64 Duplicate declaration of static variable $a
+  E_USER_NOTICE: 64 Duplicate declaration of static variable $a
+  E_USER_DEPRECATED: 64 Duplicate declaration of static variable $a

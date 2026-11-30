@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! PostgreSQL's values as `pdo_pgsql` gives them, written by whp from the binary form sqlx reads:
 //! the integers and `oid` as ints, the floats as the double nearest the server's text, a boolean
@@ -87,10 +87,14 @@ pub(crate) fn kind(info: &PgTypeInfo) -> Result<Kind, Unwritten> {
     let o = info.oid().map(|o| o.0).unwrap_or(0);
     use oid::*;
     match o {
-        BOOL | BYTEA | CHAR | NAME | INT8 | INT2 | INT4 | TEXT | OID | JSON | XML | POINT | CIDR | FLOAT4
-        | FLOAT8 | UNKNOWN | MONEY | INET | BPCHAR | VARCHAR | DATE | TIME | TIMESTAMP | TIMESTAMPTZ
-        | INTERVAL | TIMETZ | BIT | VARBIT | NUMERIC | UUID | JSONB | REGTYPE => Ok(Kind::Base(o)),
-        _ => Err(format!("a PostgreSQL column of type {}", info.name().to_ascii_lowercase())),
+        BOOL | BYTEA | CHAR | NAME | INT8 | INT2 | INT4 | TEXT | OID | JSON | XML | POINT
+        | CIDR | FLOAT4 | FLOAT8 | UNKNOWN | MONEY | INET | BPCHAR | VARCHAR | DATE | TIME
+        | TIMESTAMP | TIMESTAMPTZ | INTERVAL | TIMETZ | BIT | VARBIT | NUMERIC | UUID | JSONB
+        | REGTYPE => Ok(Kind::Base(o)),
+        _ => Err(format!(
+            "a PostgreSQL column of type {}",
+            info.name().to_ascii_lowercase()
+        )),
     }
 }
 
@@ -101,7 +105,16 @@ impl Kind {
         match self {
             Kind::Base(o) => matches!(
                 *o,
-                FLOAT4 | FLOAT8 | POINT | MONEY | DATE | TIME | TIMETZ | TIMESTAMP | TIMESTAMPTZ | INTERVAL
+                FLOAT4
+                    | FLOAT8
+                    | POINT
+                    | MONEY
+                    | DATE
+                    | TIME
+                    | TIMETZ
+                    | TIMESTAMP
+                    | TIMESTAMPTZ
+                    | INTERVAL
             ),
             Kind::Enum => false,
             Kind::Array(k) => k.follows_session(),
@@ -112,12 +125,23 @@ impl Kind {
 /// The value of `bytes`, of kind `kind`, as PDO gives it.
 pub(crate) fn cell(kind: &Kind, bytes: &[u8], s: Option<&Session>) -> Result<Cell, Unwritten> {
     use oid::*;
-    let short = || format!("a PostgreSQL value shorter than its type: {} bytes", bytes.len());
+    let short = || {
+        format!(
+            "a PostgreSQL value shorter than its type: {} bytes",
+            bytes.len()
+        )
+    };
     Ok(match kind {
-        Kind::Base(INT2) => Cell::Int(i16::from_be_bytes(bytes.try_into().map_err(|_| short())?).into()),
-        Kind::Base(INT4) => Cell::Int(i32::from_be_bytes(bytes.try_into().map_err(|_| short())?).into()),
+        Kind::Base(INT2) => {
+            Cell::Int(i16::from_be_bytes(bytes.try_into().map_err(|_| short())?).into())
+        }
+        Kind::Base(INT4) => {
+            Cell::Int(i32::from_be_bytes(bytes.try_into().map_err(|_| short())?).into())
+        }
         Kind::Base(INT8) => Cell::Int(i64::from_be_bytes(bytes.try_into().map_err(|_| short())?)),
-        Kind::Base(OID) => Cell::Int(u32::from_be_bytes(bytes.try_into().map_err(|_| short())?).into()),
+        Kind::Base(OID) => {
+            Cell::Int(u32::from_be_bytes(bytes.try_into().map_err(|_| short())?).into())
+        }
         Kind::Base(BOOL) => Cell::Bool(bytes.first().is_some_and(|&b| b != 0)),
         Kind::Base(BYTEA) => {
             return Err("a PostgreSQL bytea value, which PHP gives as a stream".into());
@@ -182,13 +206,24 @@ pub(crate) fn text(kind: &Kind, bytes: &[u8], s: Option<&Session>) -> Result<Str
                 Some(&b) if b < 0x80 => Ok(char::from(b).to_string()),
                 Some(&b) => Ok(format!("\\{b:03o}")),
             },
-            BOOL => Ok(if bytes.first().is_some_and(|&b| b != 0) { "t" } else { "f" }.into()),
+            BOOL => Ok(if bytes.first().is_some_and(|&b| b != 0) {
+                "t"
+            } else {
+                "f"
+            }
+            .into()),
             INT2 => Ok(i16_at(bytes, 0)?.to_string()),
             INT4 => Ok(i32_at(bytes, 0)?.to_string()),
             INT8 => Ok(i64_at(bytes, 0)?.to_string()),
             OID => Ok(u32::from_be_bytes(be(bytes, 0)?).to_string()),
-            FLOAT4 => Ok(float4(f32::from_be_bytes(be(bytes, 0)?), session(s)?.extra_float_digits)),
-            FLOAT8 => Ok(float8(f64::from_be_bytes(be(bytes, 0)?), session(s)?.extra_float_digits)),
+            FLOAT4 => Ok(float4(
+                f32::from_be_bytes(be(bytes, 0)?),
+                session(s)?.extra_float_digits,
+            )),
+            FLOAT8 => Ok(float8(
+                f64::from_be_bytes(be(bytes, 0)?),
+                session(s)?.extra_float_digits,
+            )),
             POINT => {
                 let d = session(s)?.extra_float_digits;
                 let x = f64::from_be_bytes(be(bytes, 0)?);
@@ -210,7 +245,11 @@ pub(crate) fn text(kind: &Kind, bytes: &[u8], s: Option<&Session>) -> Result<Str
             }
             TIMETZ => {
                 iso(session(s)?)?;
-                Ok(format!("{}{}", clock(i64_at(bytes, 0)?), zone(-i32_at(bytes, 8)?)))
+                Ok(format!(
+                    "{}{}",
+                    clock(i64_at(bytes, 0)?),
+                    zone(-i32_at(bytes, 8)?)
+                ))
             }
             TIMESTAMP => {
                 iso(session(s)?)?;
@@ -235,10 +274,16 @@ pub(crate) fn text(kind: &Kind, bytes: &[u8], s: Option<&Session>) -> Result<Str
                         s.interval_style
                     ));
                 }
-                Ok(interval(i64_at(bytes, 0)?, i32_at(bytes, 8)?, i32_at(bytes, 12)?))
+                Ok(interval(
+                    i64_at(bytes, 0)?,
+                    i32_at(bytes, 8)?,
+                    i32_at(bytes, 12)?,
+                ))
             }
             BYTEA => Err("a PostgreSQL bytea value, which PHP gives as a stream".into()),
-            other => Err(format!("a PostgreSQL value of the type whose OID is {other}")),
+            other => Err(format!(
+                "a PostgreSQL value of the type whose OID is {other}"
+            )),
         },
     }
 }
@@ -247,7 +292,10 @@ pub(crate) fn text(kind: &Kind, bytes: &[u8], s: Option<&Session>) -> Result<Str
 fn iso(s: &Session) -> Result<(), Unwritten> {
     match s.date_style.split(',').next().map(str::trim) {
         Some("ISO") => Ok(()),
-        _ => Err(format!("a PostgreSQL date or time under the session's DateStyle {}", s.date_style)),
+        _ => Err(format!(
+            "a PostgreSQL date or time under the session's DateStyle {}",
+            s.date_style
+        )),
     }
 }
 
@@ -312,7 +360,11 @@ fn float(x: f64, digits: i32, base: i32, shortest: impl Fn(f64) -> String) -> St
 /// Digits `ds` (the first before the point) at decimal exponent `exp`, as `d.ddde+XX`.
 fn exponent_form(ds: &str, exp: i32) -> String {
     let (first, rest) = ds.split_at(1);
-    let rest = if rest.is_empty() { String::new() } else { format!(".{rest}") };
+    let rest = if rest.is_empty() {
+        String::new()
+    } else {
+        format!(".{rest}")
+    };
     let sign = if exp < 0 { '-' } else { '+' };
     format!("{first}{rest}e{sign}{:02}", exp.abs())
 }
@@ -346,7 +398,13 @@ fn numeric(b: &[u8]) -> Result<String, Unwritten> {
     let digits = (0..ndigits.max(0) as usize)
         .map(|i| i16_at(b, 8 + 2 * i))
         .collect::<Result<Vec<_>, _>>()?;
-    let group = |i: i32| -> i16 { usize::try_from(i).ok().and_then(|i| digits.get(i)).copied().unwrap_or(0) };
+    let group = |i: i32| -> i16 {
+        usize::try_from(i)
+            .ok()
+            .and_then(|i| digits.get(i))
+            .copied()
+            .unwrap_or(0)
+    };
     let mut out = String::new();
     if sign == 0x4000 {
         out.push('-');
@@ -379,26 +437,45 @@ fn numeric(b: &[u8]) -> Result<String, Unwritten> {
 fn uuid(b: &[u8]) -> Result<String, Unwritten> {
     let b: [u8; 16] = be(b, 0)?;
     let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    Ok(format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32]))
+    Ok(format!(
+        "{}-{}-{}-{}-{}",
+        &h[0..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..32]
+    ))
 }
 
 /// An inet's or cidr's text.
 fn inet(b: &[u8]) -> Result<String, Unwritten> {
     let [family, bits, is_cidr, n]: [u8; 4] = be(b, 0)?;
-    let addr = b.get(4..4 + usize::from(n)).ok_or("a PostgreSQL inet cut short")?;
+    let addr = b
+        .get(4..4 + usize::from(n))
+        .ok_or("a PostgreSQL inet cut short")?;
     let (text, max) = match (family, addr.len()) {
-        (2, 4) => (format!("{}.{}.{}.{}", addr[0], addr[1], addr[2], addr[3]), 32),
+        (2, 4) => (
+            format!("{}.{}.{}.{}", addr[0], addr[1], addr[2], addr[3]),
+            32,
+        ),
         (3, 16) => (ipv6(addr), 128),
         _ => return Err(format!("a PostgreSQL inet of family {family}")),
     };
-    Ok(if is_cidr != 0 || bits != max { format!("{text}/{bits}") } else { text })
+    Ok(if is_cidr != 0 || bits != max {
+        format!("{text}/{bits}")
+    } else {
+        text
+    })
 }
 
 /// An IPv6 address as text: its groups in hexadecimal, the longest run of two or more zero
 /// groups, the first of the longest, written `::`, and an IPv4 address mapped or compatible
 /// written in its dotted form.
 fn ipv6(a: &[u8]) -> String {
-    let g: Vec<u16> = a.chunks(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+    let g: Vec<u16> = a
+        .chunks(2)
+        .map(|c| u16::from_be_bytes([c[0], c[1]]))
+        .collect();
     let v4 = |a: &[u8]| format!("{}.{}.{}.{}", a[12], a[13], a[14], a[15]);
     if g[..5].iter().all(|&x| x == 0) && g[5] == 0xffff {
         return format!("::ffff:{}", v4(a));
@@ -419,7 +496,12 @@ fn ipv6(a: &[u8]) -> String {
             i += 1;
         }
     }
-    let hex = |s: &[u16]| s.iter().map(|x| format!("{x:x}")).collect::<Vec<_>>().join(":");
+    let hex = |s: &[u16]| {
+        s.iter()
+            .map(|x| format!("{x:x}"))
+            .collect::<Vec<_>>()
+            .join(":")
+    };
     if best_len < 2 {
         return hex(&g);
     }
@@ -429,7 +511,10 @@ fn ipv6(a: &[u8]) -> String {
 /// A money's text under `lc_monetary`, where it is the C locale.
 fn money(cents: i64, s: &Session) -> Result<String, Unwritten> {
     if !matches!(s.lc_monetary.as_str(), "C" | "C.UTF-8" | "C.utf8" | "POSIX") {
-        return Err(format!("a PostgreSQL money value under lc_monetary {}", s.lc_monetary));
+        return Err(format!(
+            "a PostgreSQL money value under lc_monetary {}",
+            s.lc_monetary
+        ));
     }
     let n = cents.unsigned_abs();
     let (whole, frac) = (n / 100, n % 100);
@@ -441,14 +526,24 @@ fn money(cents: i64, s: &Session) -> Result<String, Unwritten> {
         }
         grouped.push(c);
     }
-    Ok(format!("{}${grouped}.{frac:02}", if cents < 0 { "-" } else { "" }))
+    Ok(format!(
+        "{}${grouped}.{frac:02}",
+        if cents < 0 { "-" } else { "" }
+    ))
 }
 
 fn bits(b: &[u8]) -> Result<String, Unwritten> {
-    let len = usize::try_from(i32_at(b, 0)?).map_err(|_| "a PostgreSQL bit string of negative length")?;
+    let len =
+        usize::try_from(i32_at(b, 0)?).map_err(|_| "a PostgreSQL bit string of negative length")?;
     let data = &b[4..];
     Ok((0..len)
-        .map(|i| if data.get(i / 8).is_some_and(|&x| x & (0x80 >> (i % 8)) != 0) { '1' } else { '0' })
+        .map(|i| {
+            if data.get(i / 8).is_some_and(|&x| x & (0x80 >> (i % 8)) != 0) {
+                '1'
+            } else {
+                '0'
+            }
+        })
         .collect())
 }
 
@@ -502,7 +597,10 @@ fn seconds(sec: i64, usec: i64) -> String {
 fn clock(us: i64) -> String {
     let (h, rest) = (us / 3_600_000_000, us % 3_600_000_000);
     let (m, rest) = (rest / 60_000_000, rest % 60_000_000);
-    format!("{h:02}:{m:02}:{}", seconds(rest / 1_000_000, rest % 1_000_000))
+    format!(
+        "{h:02}:{m:02}:{}",
+        seconds(rest / 1_000_000, rest % 1_000_000)
+    )
 }
 
 /// A zone's offset east of UTC in seconds, as `+HH`, `+HH:MM` or `+HH:MM:SS`.
@@ -526,7 +624,10 @@ fn timestamp(us: i64, east: Option<i32>) -> String {
         _ => {}
     }
     let local = us + i64::from(east.unwrap_or(0)) * 1_000_000;
-    let (days, time) = (local.div_euclid(USECS_PER_DAY), local.rem_euclid(USECS_PER_DAY));
+    let (days, time) = (
+        local.div_euclid(USECS_PER_DAY),
+        local.rem_euclid(USECS_PER_DAY),
+    );
     let (y, m, d) = civil(EPOCH_JDATE + days);
     let (t, bc) = ymd(y, m, d);
     let mut out = format!("{t} {}", clock(time));
@@ -545,13 +646,20 @@ fn interval(us: i64, days: i32, months: i32) -> String {
     let mut out = String::new();
     let mut zero = true;
     let mut before = false;
-    for (v, unit) in [(i64::from(year), "year"), (i64::from(mon), "mon"), (i64::from(days), "day")] {
+    for (v, unit) in [
+        (i64::from(year), "year"),
+        (i64::from(mon), "mon"),
+        (i64::from(days), "day"),
+    ] {
         if v == 0 {
             continue;
         }
         let plural = if v != 1 { "s" } else { "" };
         let plus = if before && v > 0 { "+" } else { "" };
-        out.push_str(&format!("{}{plus}{v} {unit}{plural}", if zero { "" } else { " " }));
+        out.push_str(&format!(
+            "{}{plus}{v} {unit}{plural}",
+            if zero { "" } else { " " }
+        ));
         before = v < 0;
         zero = false;
     }
@@ -560,7 +668,13 @@ fn interval(us: i64, days: i32, months: i32) -> String {
     let (s, f) = (rest / 1_000_000, rest % 1_000_000);
     if zero || us != 0 {
         let minus = us < 0;
-        let sign = if minus { "-" } else if before { "+" } else { "" };
+        let sign = if minus {
+            "-"
+        } else if before {
+            "+"
+        } else {
+            ""
+        };
         out.push_str(&format!(
             "{}{sign}{:02}:{:02}:{}",
             if zero { "" } else { " " },
@@ -576,7 +690,12 @@ fn interval(us: i64, days: i32, months: i32) -> String {
 fn quoted(t: &str) -> bool {
     t.is_empty()
         || t.eq_ignore_ascii_case("NULL")
-        || t.bytes().any(|b| matches!(b, b'"' | b'\\' | b'{' | b'}' | b',' | b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c))
+        || t.bytes().any(|b| {
+            matches!(
+                b,
+                b'"' | b'\\' | b'{' | b'}' | b',' | b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c
+            )
+        })
 }
 
 /// An array's text: its elements of kind `elem` in braces, each dimension's bounds before them
@@ -600,7 +719,9 @@ fn array(elem: &Kind, b: &[u8], s: Option<&Session>) -> Result<String, Unwritten
             elems.push("NULL".to_string());
             continue;
         }
-        let data = b.get(at..at + len as usize).ok_or("a PostgreSQL array cut short")?;
+        let data = b
+            .get(at..at + len as usize)
+            .ok_or("a PostgreSQL array cut short")?;
         at += len as usize;
         let t = text(elem, data, s)?;
         elems.push(if quoted(&t) {
@@ -659,7 +780,10 @@ mod tests {
         assert_eq!(date(9798), "2026-10-29");
         assert_eq!(clock(49_506_500_000), "13:45:06.5");
         assert_eq!(zone(19_800), "+05:30");
-        assert_eq!(interval(14_706_700_000, 3, 14), "1 year 2 mons 3 days 04:05:06.7");
+        assert_eq!(
+            interval(14_706_700_000, 3, 14),
+            "1 year 2 mons 3 days 04:05:06.7"
+        );
         assert_eq!(interval(0, -1, 0), "-1 days");
         assert_eq!(interval(0, 0, 0), "00:00:00");
     }

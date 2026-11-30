@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The functions that format and parse text, as PHP gives them, over bytes and plain arguments.
 //!
@@ -82,10 +82,14 @@ pub(crate) enum Arg<'a> {
     /// A float, and the `precision` it is written as text at.
     Float(f64, i64),
     Str(&'a [u8]),
-    Array { empty: bool },
+    Array {
+        empty: bool,
+    },
     /// An object the caller has not turned into a string or a number: whether its class has
     /// `__toString`.
-    Object { stringable: bool },
+    Object {
+        stringable: bool,
+    },
 }
 
 impl Arg<'_> {

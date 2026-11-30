@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Classes in families: a class's parents, who may reach a member, and which property or method a
 //! name finds from the class whose code runs. The machine and the built-ins find classes the same
@@ -81,9 +81,7 @@ pub fn find_prop(
     if let Some(s) = scope
         && is_a(find, c, &s.key)
         && let Some(i) = (0..c.props.len()).find(|&i| {
-            *c.props[i] == *name
-                && c.info[i].vis == Visibility::Private
-                && c.info[i].owner == s.key
+            *c.props[i] == *name && c.info[i].vis == Visibility::Private && c.info[i].owner == s.key
         })
     {
         return Prop::Declared(i);
@@ -103,7 +101,11 @@ pub fn find_prop(
 
 /// The class of `c`'s line, `c` first, that declares the static property `name`, with the
 /// property's place among its own.
-pub fn static_of(find: Classes<'_>, c: &'static Class, name: &[u8]) -> Option<(&'static Class, usize)> {
+pub fn static_of(
+    find: Classes<'_>,
+    c: &'static Class,
+    name: &[u8],
+) -> Option<(&'static Class, usize)> {
     let mut at = Some(c);
     while let Some(k) = at {
         if let Some(i) = k.statics.iter().position(|s| *s.name == *name) {
@@ -117,7 +119,11 @@ pub fn static_of(find: Classes<'_>, c: &'static Class, name: &[u8]) -> Option<(&
 /// The class of `c`'s line, `c` first, or else the interface of `c`'s, that declares the
 /// constant `name`, with the constant's place among its own. A private constant of a parent is
 /// not inherited.
-pub fn const_of(find: Classes<'_>, c: &'static Class, name: &[u8]) -> Option<(&'static Class, usize)> {
+pub fn const_of(
+    find: Classes<'_>,
+    c: &'static Class,
+    name: &[u8],
+) -> Option<(&'static Class, usize)> {
     let mut at = Some(c);
     while let Some(k) = at {
         if let Some(i) = k.consts.iter().position(|s| *s.name == *name) {
@@ -154,9 +160,10 @@ pub fn find_method(
 ) -> Method<'static> {
     if let Some(s) = scope
         && is_a(find, c, &s.key)
-        && let Some(m) = s.table.iter().find(|m| {
-            *m.key == *key && m.vis == Visibility::Private && m.owner == s.key
-        })
+        && let Some(m) = s
+            .table
+            .iter()
+            .find(|m| *m.key == *key && m.vis == Visibility::Private && m.owner == s.key)
     {
         return Method::Found(m);
     }
@@ -164,5 +171,20 @@ pub fn find_method(
         Some(m) if reaches(find, scope, m.vis, &m.owner, &m.root) => Method::Found(m),
         Some(m) => Method::Hidden(m),
         None => Method::Missing,
+    }
+}
+
+/// The method `key` finds on class `c` through `::` from code running in `scope`: the one in the
+/// class's table, else the scope's own private one where `c` is of the scope's class.
+pub fn find_static_method(
+    find: Classes<'_>,
+    scope: Option<&'static Class>,
+    c: &'static Class,
+    key: &[u8],
+) -> Method<'static> {
+    match c.method(key) {
+        Some(m) if reaches(find, scope, m.vis, &m.owner, &m.root) => Method::Found(m),
+        Some(m) => Method::Hidden(m),
+        None => find_method(find, scope, c, key),
     }
 }

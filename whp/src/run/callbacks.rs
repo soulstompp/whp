@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! PHP's built-ins that call a callable back: `array_map`, `array_filter`, `array_reduce`,
 //! `array_walk`, `array_walk_recursive`, `usort`, `uasort`, `uksort`, `preg_replace_callback` and
@@ -34,6 +34,20 @@ const BOOL_ANSWER: &str = "a comparison callback answering with a bool, which PH
 /// The most elements a sort takes with a callback: past them, checking every pair costs more
 /// than the round has priced.
 const MOST_SORTED: usize = 256;
+
+/// A function `register_shutdown_function()` registered: the callable as the page gave it and
+/// its arguments, and what it calls, found where it was registered: the function, the name it
+/// was found by, the object under the call's arguments, and the `$this` a method named through
+/// `::` takes from the scope that registered it, which it holds.
+#[derive(Clone)]
+pub(super) struct Shutdown {
+    given: Value,
+    args: Vec<Value>,
+    callee: Callee,
+    name: &'static [u8],
+    base: Option<Value>,
+    this: Option<ObjRef>,
+}
 
 /// The built-ins that call a callable back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,17 +217,82 @@ pub(super) enum ShownBy {
 
 /// The built-ins a comparison callback may call: none writes or prints.
 const SILENT_BUILTINS: &[&[u8]] = &[
-    b"abs", b"array_key_first", b"array_key_last", b"array_keys", b"array_product",
-    b"array_search", b"array_slice", b"array_sum", b"array_values", b"bin2hex", b"boolval",
-    b"ceil", b"chr", b"count", b"crc32", b"dechex", b"explode", b"floatval", b"floor", b"fmod",
-    b"gettype", b"hexdec", b"implode", b"in_array", b"intdiv", b"intval", b"is_array",
-    b"is_bool", b"is_float", b"is_int", b"is_null", b"is_numeric", b"is_object", b"is_scalar",
-    b"is_string", b"join", b"lcfirst", b"levenshtein", b"ltrim", b"max", b"mb_strlen",
-    b"mb_strtolower", b"mb_strtoupper", b"mb_substr", b"md5", b"min", b"ord", b"pow", b"round",
-    b"rtrim", b"sha1", b"sizeof", b"sprintf", b"sqrt", b"str_contains", b"str_ends_with",
-    b"str_pad", b"str_repeat", b"str_starts_with", b"strcasecmp", b"strcmp", b"stripos",
-    b"strlen", b"strnatcasecmp", b"strnatcmp", b"strncasecmp", b"strncmp", b"strpos", b"strrev",
-    b"strrpos", b"strtolower", b"strtoupper", b"strval", b"substr", b"trim", b"ucfirst",
+    b"abs",
+    b"array_key_first",
+    b"array_key_last",
+    b"array_keys",
+    b"array_product",
+    b"array_search",
+    b"array_slice",
+    b"array_sum",
+    b"array_values",
+    b"bin2hex",
+    b"boolval",
+    b"ceil",
+    b"chr",
+    b"count",
+    b"crc32",
+    b"dechex",
+    b"explode",
+    b"floatval",
+    b"floor",
+    b"fmod",
+    b"gettype",
+    b"hexdec",
+    b"implode",
+    b"in_array",
+    b"intdiv",
+    b"intval",
+    b"is_array",
+    b"is_bool",
+    b"is_float",
+    b"is_int",
+    b"is_null",
+    b"is_numeric",
+    b"is_object",
+    b"is_scalar",
+    b"is_string",
+    b"join",
+    b"lcfirst",
+    b"levenshtein",
+    b"ltrim",
+    b"max",
+    b"mb_strlen",
+    b"mb_strtolower",
+    b"mb_strtoupper",
+    b"mb_substr",
+    b"md5",
+    b"min",
+    b"ord",
+    b"pow",
+    b"round",
+    b"rtrim",
+    b"sha1",
+    b"sizeof",
+    b"sprintf",
+    b"sqrt",
+    b"str_contains",
+    b"str_ends_with",
+    b"str_pad",
+    b"str_repeat",
+    b"str_starts_with",
+    b"strcasecmp",
+    b"strcmp",
+    b"stripos",
+    b"strlen",
+    b"strnatcasecmp",
+    b"strnatcmp",
+    b"strncasecmp",
+    b"strncmp",
+    b"strpos",
+    b"strrev",
+    b"strrpos",
+    b"strtolower",
+    b"strtoupper",
+    b"strval",
+    b"substr",
+    b"trim",
+    b"ucfirst",
     b"version_compare",
 ];
 
@@ -269,9 +348,14 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let entry = self.blocks.new_array(d);
         if let Some(c) = caller {
             let at = c.code.lines[c.pc.saturating_sub(1)];
+            self.blocks.set(
+                entry,
+                key(b"file"),
+                Value::Str(Str::Page(&c.page.path)),
+                line,
+            )?;
             self.blocks
-                .set(entry, key(b"file"), Value::Str(Str::Page(&c.page.path)), line)?;
-            self.blocks.set(entry, key(b"line"), Value::Int(at as i64), line)?;
+                .set(entry, key(b"line"), Value::Int(at as i64), line)?;
         }
         self.blocks
             .set(entry, key(b"function"), Value::Str(Str::Page(name)), line)?;
@@ -281,9 +365,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.blocks.share(v);
                 self.blocks.push(args, v, line)?;
             }
-            self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
+            self.blocks
+                .set(entry, key(b"args"), Value::Array(args), line)?;
         }
-        self.blocks.push(trace, Value::Array(entry), line).map(|_| ())
+        self.blocks
+            .push(trace, Value::Array(entry), line)
+            .map(|_| ())
     }
 
     // -----------------------------------------------------------------------------------------
@@ -306,7 +393,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         {
             *s = self.blocks.cell_value(c);
         }
-        self.throw_named(Refusal::throws(class, m, line), Some((None, back.name(), &shown)), line)?;
+        self.throw_named(
+            Refusal::throws(class, m, line),
+            Some((None, back.name(), &shown)),
+            line,
+        )?;
         if let Some(c) = cell {
             self.blocks.release_cell_temp(c);
         }
@@ -317,8 +408,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// Why `v` is no callback, in PHP's words, where it is none.
-    fn not_callback(&self, v: Value) -> Result<Option<String>, Refusal> {
-        self.callable_reason(v)
+    fn not_callback(&self, v: Value, line: u32) -> Result<Option<String>, Refusal> {
+        self.callable_reason(v, line)
     }
 
     /// The call of built-in `back`, its arguments on the stack from `at`, the variables it takes
@@ -373,8 +464,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let (cb_at, nullable) = match back {
             Back::Map => (Some(0), true),
             Back::Filter => (Some(1).filter(|&n| n < argc), true),
-            Back::Reduce | Back::Walk | Back::WalkRecursive | Back::Usort | Back::Uasort
-            | Back::Uksort | Back::Replace => (Some(1), false),
+            Back::Reduce
+            | Back::Walk
+            | Back::WalkRecursive
+            | Back::Usort
+            | Back::Uasort
+            | Back::Uksort
+            | Back::Replace => (Some(1), false),
             Back::ReplaceArray => (None, false),
         };
         // The array it walks: given, or in the variable it takes.
@@ -383,42 +479,51 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Back::Replace | Back::ReplaceArray => usize::MAX,
             _ => 0,
         };
-        if array_at != usize::MAX {
-            let v = match cell {
-                Some(c) if array_at == 0 && back.by_ref_at() == Some(0) => self.blocks.cell_value(c),
-                _ => arg(self, array_at),
-            };
-            if let Value::Object(_) = v
-                && matches!(back, Back::Walk | Back::WalkRecursive)
-            {
-                if let Some(c) = cell {
-                    self.blocks.release_cell_temp(c);
+        // The arguments are checked in their order: the callable first where it comes first.
+        let callback_first = cb_at.is_some_and(|n| n < array_at);
+        for callback_now in [callback_first, !callback_first] {
+            if !callback_now && array_at != usize::MAX {
+                let v = match cell {
+                    Some(c) if array_at == 0 && back.by_ref_at() == Some(0) => {
+                        self.blocks.cell_value(c)
+                    }
+                    _ => arg(self, array_at),
+                };
+                if let Value::Object(_) = v
+                    && matches!(back, Back::Walk | Back::WalkRecursive)
+                {
+                    if let Some(c) = cell {
+                        self.blocks.release_cell_temp(c);
+                    }
+                    for v in self.stack.split_off(at) {
+                        self.blocks.release_temp(v);
+                    }
+                    return Err(Refusal::at(
+                        format!("{name}() over an object's properties"),
+                        line,
+                    ));
                 }
-                for v in self.stack.split_off(at) {
-                    self.blocks.release_temp(v);
+                if !matches!(v, Value::Array(_)) {
+                    let m = format!(
+                        "{name}(): Argument #{} ($array) must be of type array, {} given",
+                        array_at + 1,
+                        String::from_utf8_lossy(&crate::types::given(&self.blocks, v))
+                    );
+                    return self.back_throws(back, at, cell, m, TYPE_ERROR, line);
                 }
-                return Err(Refusal::at(format!("{name}() over an object's properties"), line));
             }
-            if !matches!(v, Value::Array(_)) {
-                let m = format!(
-                    "{name}(): Argument #{} ($array) must be of type array, {} given",
-                    array_at + 1,
-                    String::from_utf8_lossy(&crate::types::given(&self.blocks, v))
-                );
-                return self.back_throws(back, at, cell, m, TYPE_ERROR, line);
-            }
-        }
-        if let Some(n) = cb_at {
-            let cb = arg(self, n);
-            if !(nullable && matches!(cb, Value::Null))
-                && let Some(why) = self.not_callback(cb)?
-            {
-                let or_null = if nullable { " or null" } else { "" };
-                let m = format!(
-                    "{name}(): Argument #{} ($callback) must be a valid callback{or_null}, {why}",
-                    n + 1
-                );
-                return self.back_throws(back, at, cell, m, TYPE_ERROR, line);
+            if let Some(n) = cb_at.filter(|_| callback_now) {
+                let cb = arg(self, n);
+                if !(nullable && matches!(cb, Value::Null))
+                    && let Some(why) = self.not_callback(cb, line)?
+                {
+                    let or_null = if nullable { " or null" } else { "" };
+                    let m = format!(
+                        "{name}(): Argument #{} ($callback) must be a valid callback{or_null}, {why}",
+                        n + 1
+                    );
+                    return self.back_throws(back, at, cell, m, TYPE_ERROR, line);
+                }
             }
         }
         // `array_map`'s arrays after the first.
@@ -507,7 +612,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.dup(Value::Array(a));
                 return Ok(false);
             }
-            let n = arrays.iter().map(|&a| self.blocks.len(a)).max().unwrap_or(0);
+            let n = arrays
+                .iter()
+                .map(|&a| self.blocks.len(a))
+                .max()
+                .unwrap_or(0);
             let made = self.blocks.new_array(home);
             let lists: Vec<Vec<Value>> = arrays
                 .iter()
@@ -526,7 +635,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             return Ok(false);
         }
         b.poss = vec![0; arrays.len()];
-        b.calls = arrays.iter().map(|&a| self.blocks.len(a)).max().unwrap_or(0);
+        b.calls = arrays
+            .iter()
+            .map(|&a| self.blocks.len(a))
+            .max()
+            .unwrap_or(0);
         let made = self.blocks.new_array(home);
         self.stack.push(Value::Array(made));
         Ok(b.calls > 0)
@@ -539,12 +652,15 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         };
         let home = self.blocks.current_block();
         let made = self.blocks.new_array(home);
-        let cb = if b.argc > 1 { self.stack[b.at + 1] } else { Value::Null };
+        let cb = if b.argc > 1 {
+            self.stack[b.at + 1]
+        } else {
+            Value::Null
+        };
         if matches!(cb, Value::Null) {
             for (k, v) in self.blocks.entries(a) {
                 if truthy(&self.blocks, v, line)? {
-                    self.blocks.share(v);
-                    self.blocks.set(made, k, v, line)?;
+                    self.blocks.copy_elem(a, k, made, line)?;
                 }
             }
             self.stack.push(Value::Array(made));
@@ -555,7 +671,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Some(&Value::Int(m)) => m,
             Some(_) => {
                 self.blocks.release_temp(Value::Array(made));
-                return Err(Refusal::at("array_filter() given a mode that is not an int", line));
+                return Err(Refusal::at(
+                    "array_filter() given a mode that is not an int",
+                    line,
+                ));
             }
         };
         b.poss = vec![0];
@@ -597,7 +716,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             .blocks
             .slots(a)
             .into_iter()
-            .map(|(k, s)| if by_key { k.value() } else { self.blocks.deref(s) })
+            .map(|(k, s)| {
+                if by_key {
+                    k.value()
+                } else {
+                    self.blocks.deref(s)
+                }
+            })
             .collect();
         let n = b.things.len();
         if n < 2 {
@@ -629,7 +754,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let subject_at = if b.back == Back::Replace { 2 } else { 1 };
         b.subject = match self.stack[b.at + subject_at] {
             Value::Array(_) => {
-                return Err(Refusal::at(format!("{name}() given an array of subjects"), line));
+                return Err(Refusal::at(
+                    format!("{name}() given an array of subjects"),
+                    line,
+                ));
             }
             v => match text_piece(&self.blocks, v, line)? {
                 Piece::Str(s) => self.blocks.bytes(s).to_vec(),
@@ -640,25 +768,38 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             match m.stack.get(b.at + n) {
                 None => Ok(default),
                 Some(&Value::Int(i)) => Ok(i),
-                Some(_) => Err(Refusal::at(format!("{name}() given a limit or flags not an int"), line)),
+                Some(_) => Err(Refusal::at(
+                    format!("{name}() given a limit or flags not an int"),
+                    line,
+                )),
             }
         };
-        let (limit_at, flags_at) = if b.back == Back::Replace { (3, 5) } else { (2, 4) };
+        let (limit_at, flags_at) = if b.back == Back::Replace {
+            (3, 5)
+        } else {
+            (2, 4)
+        };
         b.mode = int_at(self, flags_at, 0)?;
         let limit = int_at(self, limit_at, -1)?;
         b.made = usize::try_from(limit).unwrap_or(usize::MAX);
         match b.back {
             Back::Replace => {
                 if matches!(self.stack[b.at], Value::Array(_)) {
-                    return Err(Refusal::at(format!("{name}() given an array of patterns"), line));
+                    return Err(Refusal::at(
+                        format!("{name}() given an array of patterns"),
+                        line,
+                    ));
                 }
             }
             _ => {
                 let Value::Array(pairs) = self.stack[b.at] else {
-                    return Err(Refusal::at(format!("{name}() given patterns not in an array"), line));
+                    return Err(Refusal::at(
+                        format!("{name}() given patterns not in an array"),
+                        line,
+                    ));
                 };
                 for (k, cb) in self.blocks.entries(pairs) {
-                    if !matches!(k, Key::Str(_)) || self.not_callback(cb)?.is_some() {
+                    if !matches!(k, Key::Str(_)) || self.not_callback(cb, line)?.is_some() {
                         return Err(Refusal::at(
                             format!("{name}() given a pattern or a callback PHP does not take"),
                             line,
@@ -682,7 +823,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     let Value::Array(pairs) = self.stack[b.at] else {
                         unreachable!("an array, checked")
                     };
-                    self.blocks.entries(pairs).get(b.pattern).map(|&(k, _)| k.value())
+                    self.blocks
+                        .entries(pairs)
+                        .get(b.pattern)
+                        .map(|&(k, _)| k.value())
                 }
             };
             let Some(pattern) = pattern else {
@@ -788,7 +932,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     let Value::Array(a) = self.stack[b.at + n] else {
                         unreachable!("an array, checked")
                     };
-                    let v = self.next_entry(a, &mut b.poss[n - 1]).map_or(Value::Null, |e| e.1);
+                    let v = self
+                        .next_entry(a, &mut b.poss[n - 1])
+                        .map_or(Value::Null, |e| e.1);
                     args.push(v);
                 }
                 Ok(Some((args, Vec::new())))
@@ -937,7 +1083,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 None => self.dup(v),
             }
         }
-        self.pending.last_mut().expect("a found call").cells.extend(passed);
+        self.pending
+            .last_mut()
+            .expect("a found call")
+            .cells
+            .extend(passed);
         let frames = self.frames.len();
         self.after_back(line);
         let called = self.called_back(argc, line)?;
@@ -995,9 +1145,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     let Value::Array(made) = self.stack[made_at] else {
                         unreachable!("the array made")
                     };
-                    let v = self.blocks.get(a, k).expect("the element filtered");
-                    self.blocks.share(v);
-                    self.blocks.set(made, k, v, line)?;
+                    self.blocks.copy_elem(a, k, made, line)?;
                 }
             }
             Back::Reduce => {
@@ -1110,7 +1258,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         order.sort_by_key(|&i| (rank[i], i));
         let c = b.cell.expect("the variable sorted");
         let Value::Array(a) = self.blocks.cell_value(c) else {
-            return Err(Refusal::at("a sort's variable changed while its callback ran", line));
+            return Err(Refusal::at(
+                "a sort's variable changed while its callback ran",
+                line,
+            ));
         };
         if self.walks.iter().any(|w| w.cell == Some(c)) {
             return Err(Refusal::at(REORDERING_A_WALK, line));
@@ -1186,6 +1337,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Op::Lit(_)
             | Op::Load(_)
             | Op::LoadQuiet(_)
+            | Op::LoadAsked(_)
+            | Op::Reread(_)
+            | Op::KeyVar(..)
             | Op::Dim
             | Op::DimQuiet
             | Op::DimAsk
@@ -1266,7 +1420,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// `register_shutdown_function()`, `set_exception_handler()` or
     /// `restore_exception_handler()`, its arguments on the stack from `at`.
-    pub(super) fn handlers_call(&mut self, h: Handlers, at: usize, line: u32) -> Result<(), Refusal> {
+    pub(super) fn handlers_call(
+        &mut self,
+        h: Handlers,
+        at: usize,
+        line: u32,
+    ) -> Result<(), Refusal> {
         let mut args = self.stack.split_off(at);
         let let_go = |m: &mut Self, args: Vec<Value>| {
             for v in args {
@@ -1296,26 +1455,52 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         if let Some(&cb) = args.first()
             && !(nullable && matches!(cb, Value::Null))
-            && let Some(why) = self.not_callback(cb)?
+            && let Some(why) = self.not_callback(cb, line)?
         {
             let or_null = if nullable { " or null" } else { "" };
             let m = format!(
                 "{}(): Argument #1 ($callback) must be a valid callback{or_null}, {why}",
                 String::from_utf8_lossy(name)
             );
-            let r = self.throw_named(Refusal::throws(TYPE_ERROR, m, line), Some((None, name, &args)), line);
+            let r = self.throw_named(
+                Refusal::throws(TYPE_ERROR, m, line),
+                Some((None, name, &args)),
+                line,
+            );
             let_go(self, args);
             return r;
         }
         match h {
             Handlers::Shutdown => {
+                // PHP finds what the callable calls here, in the scope registering it.
+                let (callee, found_name, base) = match self.resolve_registered(args[0], line) {
+                    Ok(found) => found,
+                    Err(r) => {
+                        let_go(self, args);
+                        return Err(r);
+                    }
+                };
                 let cb = args.remove(0);
                 let given = args
                     .into_iter()
                     .map(|v| self.blocks.settle(v, Home::REQUEST))
                     .collect();
                 let cb = self.blocks.settle(cb, Home::REQUEST);
-                self.shutdowns.push((cb, given));
+                let this = match callee {
+                    Callee::Static { this: Some(t), .. } => Some(t),
+                    _ => None,
+                };
+                if let Some(t) = this {
+                    self.blocks.share(Value::Object(t));
+                }
+                self.shutdowns.push(Shutdown {
+                    given: cb,
+                    args: given,
+                    callee,
+                    name: found_name,
+                    base,
+                    this,
+                });
                 self.stack.push(Value::Null);
             }
             Handlers::Set => {
@@ -1339,10 +1524,19 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     pub(super) fn shutdown_next(&mut self, line: u32) -> Result<Flow, Refusal> {
         self.shutting = true;
         // The function and its arguments stay registered until the request's last phase.
-        let (cb, args) = self.shutdowns[self.shut].clone();
+        let s = self.shutdowns[self.shut].clone();
         self.shut += 1;
-        self.dup(cb);
-        self.find_value(Via::Value, line)?;
+        if matches!(
+            s.callee,
+            Callee::Plugin(_) | Callee::PluginMethod | Callee::Added(..)
+        ) {
+            return Err(Refusal::at(
+                "a plugin's function or method called through a value",
+                line,
+            ));
+        }
+        self.push_kept(s.callee, s.name, s.base);
+        let args = s.args;
         let argc = args.len();
         for v in args {
             self.dup(v);
@@ -1386,10 +1580,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// The request's last phase lets go of the shutdown functions and their arguments, and of
     /// the exception handlers, with no destructor run.
     pub(super) fn release_handlers(&mut self) {
-        for (cb, args) in std::mem::take(&mut self.shutdowns) {
-            self.blocks.release(cb);
-            for v in args {
+        for s in std::mem::take(&mut self.shutdowns) {
+            self.blocks.release(s.given);
+            for v in s.args {
                 self.blocks.release(v);
+            }
+            if let Some(t) = s.this {
+                self.blocks.release(Value::Object(t));
             }
         }
         self.shut = 0;
@@ -1412,8 +1609,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// Where an exception handler is set, it takes the throwable no frame caught, called as a
-    /// frame, the handler unset while it runs. A handler that threw is done first: the
-    /// throwable it threw goes to the handler it set, or is printed.
+    /// frame, the handler unset while it runs and kept where `restore_exception_handler()` takes
+    /// it back. A handler that threw is done first: the throwable it threw goes to the handler
+    /// it set, or is printed.
     pub(super) fn handler_takes(&mut self, line: u32) -> Result<bool, Refusal> {
         // The shutdown function or the handler the throw left is done.
         let mut done = None;
@@ -1426,19 +1624,17 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             self.drives.pop();
         }
-        let handler = self.exception_handler;
-        if matches!(handler, Value::Null) {
-            // The handler that threw is set again, for what comes after the throw it printed.
-            if let Some(h) = done {
-                self.exception_handler = h;
-            }
-            return Ok(false);
-        }
         if let Some(h) = done {
             self.blocks.release(h);
         }
+        let handler = self.exception_handler;
+        if matches!(handler, Value::Null) {
+            return Ok(false);
+        }
         self.silences_left(0);
         self.exception_handler = Value::Null;
+        self.blocks.share(handler);
+        self.handlers.push(handler);
         self.handling.push(handler);
         let o = self.throws.pop().expect("a throw").obj;
         self.dup(handler);
@@ -1458,15 +1654,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         Ok(true)
     }
 
-    /// The exception handler has returned, or its call was given up: it is set again unless it
-    /// set another, and the request goes on to its end as after a throwable printed.
+    /// The exception handler has returned, or its call was given up: where none is set, the
+    /// one `restore_exception_handler()` would take back is set, and the request goes on to its
+    /// end as after a throwable printed.
     pub(super) fn exception_handler_returned(&mut self) {
         let Some(h) = self.handling.pop() else {
             return;
         };
-        match self.exception_handler {
-            Value::Null => self.exception_handler = h,
-            _ => self.blocks.release(h),
+        self.blocks.release(h);
+        if matches!(self.exception_handler, Value::Null) {
+            self.exception_handler = self.handlers.pop().unwrap_or(Value::Null);
         }
         if let Some(main) = self.frames.first_mut()
             && main.kind == FrameKind::Main
@@ -1480,13 +1677,50 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     #[cfg(feature = "count")]
     pub(super) fn handlers_held(&self) -> Vec<(Slot, &'static str)> {
         let mut out = Vec::new();
-        for (cb, args) in &self.shutdowns {
-            out.push((Slot::Val(*cb), "a shutdown function"));
-            out.extend(args.iter().map(|&v| (Slot::Val(v), "a shutdown function's argument")));
+        for s in &self.shutdowns {
+            out.push((Slot::Val(s.given), "a shutdown function"));
+            out.extend(
+                s.args
+                    .iter()
+                    .map(|&v| (Slot::Val(v), "a shutdown function's argument")),
+            );
+            if let Some(t) = s.this {
+                out.push((Slot::Val(Value::Object(t)), "a shutdown function's $this"));
+            }
+        }
+        out.extend(
+            self.fatal_trace
+                .map(|t| (Slot::Val(t), "a fatal error's trace")),
+        );
+        out.extend(
+            self.errors_trace()
+                .map(|t| (Slot::Val(t), "the trace error_get_last() gives")),
+        );
+        out.extend(self.fatal_kept.iter().map(|&o| {
+            (
+                Slot::Val(Value::Object(o)),
+                "what a frame a fatal error left held",
+            )
+        }));
+        if let Some((pins, _)) = &self.fatal_end {
+            out.extend(pins.iter().map(|&(o, _)| {
+                (
+                    Slot::Val(Value::Object(o)),
+                    "an object pinned after a fatal error",
+                )
+            }));
         }
         out.push((Slot::Val(self.exception_handler), "the exception handler"));
-        out.extend(self.handlers.iter().map(|&v| (Slot::Val(v), "an exception handler set before")));
-        out.extend(self.handling.iter().map(|&v| (Slot::Val(v), "an exception handler running")));
+        out.extend(
+            self.handlers
+                .iter()
+                .map(|&v| (Slot::Val(v), "an exception handler set before")),
+        );
+        out.extend(
+            self.handling
+                .iter()
+                .map(|&v| (Slot::Val(v), "an exception handler running")),
+        );
         for b in &self.backs {
             if let (Some(c), true) = (b.cell, b.holds_cell) {
                 out.push((Slot::Ref(c), "a built-in calling back"));

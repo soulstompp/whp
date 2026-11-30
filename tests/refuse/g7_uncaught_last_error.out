@@ -1,0 +1,13 @@
+
+Fatal error: Uncaught ErrorException: boom in x.php:7
+Stack trace:
+#0 @@WHP_CORPUS@@/g7_uncaught_last_error.php(10): f()
+#1 {main}
+  thrown in x.php on line 7
+Shutting down
+1 7 x.php
+Uncaught ErrorException: boom in x.php:7
+Stack trace:
+#0 @@WHP_CORPUS@@/g7_uncaught_last_error.php(10): f()
+#1 {main}
+  thrown

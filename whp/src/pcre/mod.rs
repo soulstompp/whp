@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! whp's own regex engine: a pattern as PHP's `preg_*` functions take it, delimiters and
 //! modifiers included, and one match from an offset, as PHP's PCRE gives it.

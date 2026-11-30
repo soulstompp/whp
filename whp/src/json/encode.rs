@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! A tree as `json_encode` writes it.
 
@@ -10,7 +10,7 @@ use super::{
 };
 use crate::value::{Numeric, numeric};
 
-/// What [`encode`] asks of its caller: the tree an [`Tree::Opaque`] stands for, at the moment PHP
+/// What [`encode_at`] asks of its caller: the tree an [`Tree::Opaque`] stands for, at the moment PHP
 /// asks the object for its encoding. Asking may stop the encoding (a call that throws).
 pub(crate) trait Supply {
     /// What stops the encoding.
@@ -19,7 +19,7 @@ pub(crate) trait Supply {
     fn expand(&mut self, id: usize) -> Result<Tree, Self::Stop>;
 }
 
-/// What [`encode`] wrote: the text so far, the last error it met, and the most arrays and
+/// What [`encode_at`] wrote: the text so far, the last error it met, and the most arrays and
 /// objects it was inside at once.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Encoded {
@@ -28,7 +28,7 @@ pub(crate) struct Encoded {
     pub deepest: usize,
 }
 
-/// Why [`encode`] wrote no text.
+/// Why [`encode_at`] wrote no text.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Failed<S> {
     /// The text reached the ceiling the caller gave, at this many bytes: PHP runs out of memory
@@ -38,12 +38,7 @@ pub(crate) enum Failed<S> {
     Stopped(S),
 }
 
-/// The text of `tree` as `json_encode($value, $flags, $depth)` writes it. An error PHP stops at
-/// ends the text there unless `JSON_PARTIAL_OUTPUT_ON_ERROR` is given, where the part in error is
-/// written in its place (`null`, `0` or `""`) and the text goes on; the error kept is the last
-/// one met. An array or object deeper than `depth` is an error once it is closed. The arrays and
-/// objects being written are kept on a list of the walk's own, never on the thread's stack.
-/// Floats are written at PHP's own `serialize_precision`.
+/// The text of `tree` as [`encode_at`] writes it, its floats at PHP's own `serialize_precision`.
 #[cfg(test)]
 pub(crate) fn encode<S: Supply>(
     tree: Tree,
@@ -52,11 +47,22 @@ pub(crate) fn encode<S: Supply>(
     supply: &mut S,
     ceiling: usize,
 ) -> Result<Encoded, Failed<S::Stop>> {
-    encode_at(tree, flags, depth, supply, ceiling, crate::print::SERIALIZE_PRECISION)
+    encode_at(
+        tree,
+        flags,
+        depth,
+        supply,
+        ceiling,
+        crate::print::SERIALIZE_PRECISION,
+    )
 }
 
-/// The text of `tree` as [`encode`] writes it, its floats at a `serialize_precision` holding
-/// `precision`.
+/// The text of `tree` as `json_encode($value, $flags, $depth)` writes it, its floats at a
+/// `serialize_precision` holding `precision`. An error PHP stops at ends the text there unless
+/// `JSON_PARTIAL_OUTPUT_ON_ERROR` is given, where the part in error is written in its place
+/// (`null`, `0` or `""`) and the text goes on; the error kept is the last one met. An array or
+/// object deeper than `depth` is an error once it is closed. The arrays and objects being written
+/// are kept on a list of the walk's own, never on the thread's stack.
 pub(crate) fn encode_at<S: Supply>(
     tree: Tree,
     flags: i64,

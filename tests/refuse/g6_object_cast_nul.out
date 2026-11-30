@@ -1,0 +1,10 @@
+object(stdClass)#1 (2) {
+  ["a"]=>
+  int(1)
+  ["b"]=>
+  int(2)
+}
+string(1) "b"
+int(42)
+string(1) "c"
+int(24)

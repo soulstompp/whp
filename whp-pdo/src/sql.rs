@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! What PDO reads of a statement's text before the driver has it: where its first statement
 //! ends, and its parameters, each by the place SQLite gives it, as SQLite's own grammar reads
@@ -55,10 +55,16 @@ pub(crate) fn read(sql: &str) -> Read {
             }
             b'[' => {
                 empty = false;
-                i = s[i..].iter().position(|&c| c == b']').map_or(s.len(), |p| i + p + 1);
+                i = s[i..]
+                    .iter()
+                    .position(|&c| c == b']')
+                    .map_or(s.len(), |p| i + p + 1);
             }
             b'-' if s.get(i + 1) == Some(&b'-') => {
-                i = s[i..].iter().position(|&c| c == b'\n').map_or(s.len(), |p| i + p + 1);
+                i = s[i..]
+                    .iter()
+                    .position(|&c| c == b'\n')
+                    .map_or(s.len(), |p| i + p + 1);
             }
             b'/' if s.get(i + 1) == Some(&b'*') => {
                 i = s[i + 2..]
@@ -158,8 +164,7 @@ fn quoted(s: &[u8], i: usize, q: u8) -> usize {
 fn in_trigger(words: &[String]) -> bool {
     let is = |n: usize, w: &str| words.get(n).is_some_and(|x| x.eq_ignore_ascii_case(w));
     is(0, "create")
-        && (is(1, "trigger")
-            || ((is(1, "temp") || is(1, "temporary")) && is(2, "trigger")))
+        && (is(1, "trigger") || ((is(1, "temp") || is(1, "temporary")) && is(2, "trigger")))
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! whp's count of PHP's memory is never below PHP's own on a page holding PDO's statements: each
 //! page of `tests/settings/refuse/` named `mem_pdo_*` prints a label and `memory_get_usage()` on
@@ -60,7 +60,10 @@ fn pages() -> Vec<PathBuf> {
         .map(|e| e.unwrap().path())
         .filter(|p| {
             p.extension().is_some_and(|e| e == "php")
-                && p.file_name().unwrap().to_string_lossy().starts_with("mem_pdo_")
+                && p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("mem_pdo_")
         })
         .collect();
     pages.sort();
@@ -71,8 +74,9 @@ fn pages() -> Vec<PathBuf> {
 fn counted(page: &Path, host: &'static Host) -> String {
     let source = std::fs::read(page).unwrap();
     let path = page.to_string_lossy().into_owned();
-    let page: &'static Page =
-        Box::leak(Box::new(compile_page(path.as_bytes(), &source).expect("the page compiles")));
+    let page: &'static Page = Box::leak(Box::new(
+        compile_page(path.as_bytes(), &source).expect("the page compiles"),
+    ));
     let store = One(page);
     let mut out = Vec::new();
     let mut request = Request::new(&store, page);
@@ -118,9 +122,14 @@ fn the_count_is_never_below_phps_with_statements_held() {
             awaiting.push(name);
             continue;
         };
-        let (ours, theirs): (Vec<&str>, Vec<&str>) = (ours.lines().collect(), theirs.lines().collect());
+        let (ours, theirs): (Vec<&str>, Vec<&str>) =
+            (ours.lines().collect(), theirs.lines().collect());
         if ours.len() != theirs.len() {
-            wrong.push(format!("{name}: {} lines, where PHP gave {}", ours.len(), theirs.len()));
+            wrong.push(format!(
+                "{name}: {} lines, where PHP gave {}",
+                ours.len(),
+                theirs.len()
+            ));
             continue;
         }
         for (o, t) in ours.iter().zip(&theirs) {
@@ -131,7 +140,11 @@ fn the_count_is_never_below_phps_with_statements_held() {
         }
     }
     if !awaiting.is_empty() {
-        eprintln!("{} pages await their output from the oracle: {}", awaiting.len(), awaiting.join(", "));
+        eprintln!(
+            "{} pages await their output from the oracle: {}",
+            awaiting.len(),
+            awaiting.join(", ")
+        );
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

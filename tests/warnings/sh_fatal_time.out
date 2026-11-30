@@ -1,0 +1,8 @@
+before
+
+Fatal error: Maximum execution time of 1 second exceeded in @@WHP_CORPUS@@/sh_fatal_time.php on line 8
+Stack trace:
+#0 @@WHP_CORPUS@@/sh_fatal_time.php(10): spin()
+#1 {main}
+shut 1 8 Maximum execution time of 1 second exceeded type,message,file,line,trace 1
+spin

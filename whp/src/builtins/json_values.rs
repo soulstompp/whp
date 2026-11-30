@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! PHP's values as the trees `crate::json` writes and reads: a value made a tree for
 //! `json_encode`, objects among it, and a tree `json_decode` read made PHP's values, its objects
@@ -74,7 +74,13 @@ fn object_tree(
     line: u32,
 ) -> Result<Option<Tree>, Refusal> {
     let class = b.class_of(o);
-    if class.kin.kind == ClassKind::Enum {
+    let serializable = class
+        .kin
+        .interfaces
+        .iter()
+        .any(|(k, _)| **k == *b"jsonserializable");
+    // An enum that is `JsonSerializable` is written as its `jsonSerialize()` gives.
+    if class.kin.kind == ClassKind::Enum && (plain || !serializable) {
         if class.kin.backing.is_none() {
             return Ok(Some(Tree::NonBackedEnum));
         }
@@ -92,13 +98,7 @@ fn object_tree(
     if b.has_state(o) && !crate::plugin::is_base(class) && !class.kin.answers {
         return Err(Refusal::at(PLUGIN_OBJECT, line));
     }
-    if !plain
-        && class
-            .kin
-            .interfaces
-            .iter()
-            .any(|(k, _)| **k == *b"jsonserializable")
-    {
+    if !plain && serializable {
         if inside.serializing.contains(&o) {
             return Ok(Some(Tree::Recursion));
         }

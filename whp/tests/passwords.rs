@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Under `whp serve`, an Argon2 `password_hash` asking for more memory than the server's ceiling
 //! is refused by name, so no page stops the server; within it, and under `whp run`, it hashes.

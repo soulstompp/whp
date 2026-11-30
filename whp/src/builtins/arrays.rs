@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! PHP's array functions that take no callback: keys and their case, chunks, columns, the
 //! differences and intersections, merges and replacements, padding, the product, the unique
@@ -111,7 +111,7 @@ fn place(b: &mut Blocks, new: ArrayRef, k: Key, item: Item, line: u32) -> Result
 
 /// The slot an element takes for slot `s` of another array, as a copy takes it: a reference held
 /// elsewhere as that reference, anything else as its value; with one more holder of either.
-fn taken_slot(b: &mut Blocks, s: Slot) -> Slot {
+pub(super) fn taken_slot(b: &mut Blocks, s: Slot) -> Slot {
     match s {
         Slot::Ref(c) if b.holders(c) > 1 => {
             b.share_cell(c);
@@ -1006,49 +1006,68 @@ pub(super) fn array_merge_recursive(
 }
 
 /// Merges array `a`'s elements into array `into`, as `array_merge_recursive` merges them, `path`
-/// the arrays being merged around it.
+/// the arrays merged into around it, each as it was before it was copied (none for one made of
+/// a value that was no array). Where a string key
+/// meets one an array being merged into holds, PHP throws; an object (but a closure) that meets
+/// another value is taken as `(array)` takes it.
 fn merge_into(
     b: &mut Blocks,
     into: ArrayRef,
     a: ArrayRef,
-    path: &mut Vec<ArrayRef>,
+    path: &mut Vec<Option<ArrayRef>>,
     line: u32,
 ) -> Result<(), Refusal> {
     const NAME: &str = "array_merge_recursive";
-    if path.contains(&a) {
-        return Err(merged_itself(NAME, line));
-    }
     if path.len() >= MERGED_DEPTH {
         return Err(merged_too_deep(NAME, line));
     }
-    path.push(a);
     for (k, s) in b.slots(a) {
         let Key::Str(_) = k else {
             let s = taken_slot(b, s);
             push_taken(b, into, s, line)?;
             continue;
         };
-        let inner = match b.get(into, k) {
+        let (inner, from) = match b.get(into, k) {
             None => {
                 let s = taken_slot(b, s);
                 b.replace(into, k, s, line)?;
                 continue;
             }
             Some(Value::Array(d)) => {
-                if path.contains(&d) {
-                    return Err(merged_itself(NAME, line));
+                if path.contains(&Some(d)) {
+                    return Err(Refusal::throws(b"Error", "Recursion detected", line));
                 }
-                copy_of(b, d)
+                (copy_of(b, d), Some(d))
+            }
+            Some(Value::Object(o)) if b.closure(o).is_none() => {
+                (b.object_to_array(o, b.current_block(), line)?, None)
             }
             Some(v) => {
                 let w = b.new_array(b.current_block());
                 b.share(v);
                 b.push(w, v, line)?;
-                w
+                (w, None)
             }
         };
         let merged = match b.deref(s) {
-            Value::Array(more) => merge_into(b, inner, more, path, line),
+            Value::Array(more) => {
+                path.push(from);
+                let merged = merge_into(b, inner, more, path, line);
+                path.pop();
+                merged
+            }
+            Value::Object(o) if b.closure(o).is_none() => {
+                match b.object_to_array(o, b.current_block(), line) {
+                    Ok(more) => {
+                        path.push(from);
+                        let merged = merge_into(b, inner, more, path, line);
+                        path.pop();
+                        b.release_temp(Value::Array(more));
+                        merged
+                    }
+                    Err(e) => Err(e),
+                }
+            }
             v => {
                 b.share(v);
                 b.push(inner, v, line).map(|_| ())
@@ -1060,7 +1079,6 @@ fn merge_into(
         }
         b.replace(into, k, Slot::Val(Value::Array(inner)), line)?;
     }
-    path.pop();
     Ok(())
 }
 

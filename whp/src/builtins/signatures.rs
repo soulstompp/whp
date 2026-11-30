@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The parameters of the built-ins whp has, as `signatures.txt` holds them (generated off PHP
 //! 8.5's reflection and the built-in census), and what PHP does with a built-in's arguments
@@ -81,7 +81,19 @@ static TABLE: LazyLock<Table> = LazyLock::new(|| {
                     },
                 );
             }
-            ["p", name, _, param, reflected, checked, form, optional, _, _, default] => {
+            [
+                "p",
+                name,
+                _,
+                param,
+                reflected,
+                checked,
+                form,
+                optional,
+                _,
+                _,
+                default,
+            ] => {
                 let typed = |s: &str| (s != "-").then(|| parse(s));
                 let check = match form {
                     "mixed" => Check::Mixed,
@@ -89,7 +101,10 @@ static TABLE: LazyLock<Table> = LazyLock::new(|| {
                     "exact" => Check::Exact(parse(checked)),
                     _ => Check::Own,
                 };
-                let s = t.signatures.get_mut(name.as_bytes()).expect("its function first");
+                let s = t
+                    .signatures
+                    .get_mut(name.as_bytes())
+                    .expect("its function first");
                 s.params.push(Param {
                     name: param,
                     reflected: typed(reflected),
@@ -101,7 +116,8 @@ static TABLE: LazyLock<Table> = LazyLock::new(|| {
                 });
             }
             ["x", name, argc] => {
-                t.frameless.push((name.as_bytes(), argc.parse().expect("a count")));
+                t.frameless
+                    .push((name.as_bytes(), argc.parse().expect("a count")));
             }
             _ => {}
         }
@@ -271,7 +287,14 @@ fn default_of(text: &str) -> Left {
 /// arguments: PHP runs a few calls as an instruction of its own, with no call in the trace.
 pub fn framed(name: &[u8], argc: usize) -> bool {
     !TABLE.frameless.iter().any(|&(n, c)| n == name && c == argc)
+        && !(argc == 1 && CASTS.contains(&name))
 }
+
+/// The built-ins PHP compiles, given one argument, as a cast, which its trace shows no call for
+/// when the cast warns or throws (read off the oracle, each under a throwing error handler).
+/// Their parameters take any value, so the census of what the built-ins throw finds none of
+/// them.
+const CASTS: [&[u8]; 5] = [b"boolval", b"doubleval", b"floatval", b"intval", b"strval"];
 
 /// The built-ins PHP runs as a call made by an instruction of its own, by count of arguments:
 /// the instruction reads each variable passed to it on the call's line, after the other
@@ -345,8 +368,7 @@ fn null_taken(t: &Declared) -> Option<Value> {
 
 /// What `in_array`'s `$strict` of another kind than bool meets under strict types: PHP checks it
 /// only where the array searched is not written in place.
-pub const IN_ARRAY_STRICT: &str =
-    "in_array()'s $strict of another type under strict types, which PHP checks only for an array not written in place";
+pub const IN_ARRAY_STRICT: &str = "in_array()'s $strict of another type under strict types, which PHP checks only for an array not written in place";
 
 /// What a number given to `defined()` meets under strict types: PHP answers false for one written
 /// in place, by a shortcut of its own.
@@ -366,6 +388,14 @@ pub enum Bound {
     },
     /// PHP throws, at the argument of this position (0 for their count).
     Throws(usize, Refusal),
+    /// PHP throws for the argument of position `at`, which the built-in checks once it has taken
+    /// the others: after the deprecations it raised taking them, `said` as in
+    /// [`Bound::Taken`].
+    ThrowsAfter {
+        at: usize,
+        thrown: Refusal,
+        said: Vec<(usize, Vec<u8>)>,
+    },
     /// PHP prints a warning or a deprecation for an argument, or answers by a shortcut of its
     /// own: refused by name.
     Speaks(Refusal),
@@ -387,12 +417,15 @@ pub fn bind(
     let mut said = Vec::new();
     let bound = taking(b, name, args, strict, other, &mut said, line)?;
     Some(match bound {
-        Bound::Taken { converted, body, .. } => Bound::Taken {
+        Bound::Taken {
+            converted, body, ..
+        } => Bound::Taken {
             converted,
             body,
             said,
         },
         Bound::Throws(..) if !said.is_empty() => Bound::Speaks(Refusal::at(NULL_SCALAR, line)),
+        Bound::ThrowsAfter { at, thrown, .. } => Bound::ThrowsAfter { at, thrown, said },
         bound => bound,
     })
 }
@@ -414,7 +447,10 @@ fn taking(
     // `mt_rand` and `rand` take no bounds or both.
     if matches!(name, b"mt_rand" | b"rand") && (given == 1 || given > 2) {
         let m = format!("{shown}() expects exactly 2 arguments, {given} given");
-        return Some(Bound::Throws(0, Refusal::throws(ARGUMENT_COUNT_ERROR, m, line)));
+        return Some(Bound::Throws(
+            0,
+            Refusal::throws(ARGUMENT_COUNT_ERROR, m, line),
+        ));
     }
     if given < s.required || (!s.variadic && given > most) {
         let (how, n) = match (given < s.required, s.required == most && !s.variadic) {
@@ -424,9 +460,40 @@ fn taking(
         };
         let plural = if n == 1 { "" } else { "s" };
         let m = format!("{shown}() expects {how} {n} argument{plural}, {given} given");
-        return Some(Bound::Throws(0, Refusal::throws(ARGUMENT_COUNT_ERROR, m, line)));
+        return Some(Bound::Throws(
+            0,
+            Refusal::throws(ARGUMENT_COUNT_ERROR, m, line),
+        ));
     }
     if matches!(name, b"implode" | b"join") {
+        // A null separator is deprecated, and taken as an empty string, before the array is.
+        if let [Value::Null, arr] = *args
+            && !strict
+        {
+            let m = format!(
+                "{shown}(): Passing null to parameter #1 ($separator) of type array|string is deprecated"
+            );
+            said.push((0, m.into_bytes()));
+            let thrown = |m: String| Bound::ThrowsAfter {
+                at: 1,
+                thrown: Refusal::throws(TYPE_ERROR, m, line),
+                said: Vec::new(),
+            };
+            return Some(match arr {
+                Value::Array(_) => Bound::Taken {
+                    converted: vec![(0, Decided::Takes(Value::Str(crate::value::Str::Page(b""))))],
+                    body: None,
+                    said: Vec::new(),
+                },
+                Value::Null => thrown(format!(
+                    "{shown}(): If argument #1 ($separator) is of type string, argument #2 ($array) must be of type array, null given"
+                )),
+                v => thrown(format!(
+                    "{shown}(): Argument #2 ($array) must be of type ?array, {} given",
+                    String::from_utf8_lossy(&types::given(b, v))
+                )),
+            });
+        }
         return Some(match imploded(b, name, args, line) {
             Some((n, r)) => Bound::Throws(n, r),
             None => Bound::Taken {
@@ -437,6 +504,7 @@ fn taking(
         });
     }
     let mut converted = Vec::new();
+    let mut last = None;
     for (n, &v) in args.iter().enumerate() {
         let p = param(s, n).expect("a parameter for each argument");
         if strict && name == b"defined" && matches!(v, Value::Int(_) | Value::Float(_)) {
@@ -466,6 +534,18 @@ fn taking(
                 said: Vec::new(),
             })
         };
+        // The first argument of these the built-in checks itself, once it has taken the rest.
+        if n == 0
+            && let Some(t) = checked_last(name)
+        {
+            if !matches!(
+                types::decide(b, &parse(t), v, true, other, line),
+                Decided::Kept
+            ) {
+                last = Some(wrong(&parse(t)));
+            }
+            continue;
+        }
         let across = across(name, n, given);
         match across.as_ref().unwrap_or(&p.check) {
             Check::Mixed => {
@@ -486,9 +566,11 @@ fn taking(
             }
             Check::Table(t) => {
                 // A kind its reflected type takes and its check does not, the built-in reads.
-                if across.is_none() && p.reflected.as_ref().is_some_and(|r| {
-                    !matches!(types::decide(b, r, v, true, other, line), Decided::Refused)
-                }) && matches!(types::decide(b, t, v, true, other, line), Decided::Refused)
+                if across.is_none()
+                    && p.reflected.as_ref().is_some_and(|r| {
+                        !matches!(types::decide(b, r, v, true, other, line), Decided::Refused)
+                    })
+                    && matches!(types::decide(b, t, v, true, other, line), Decided::Refused)
                 {
                     return with(converted, body());
                 }
@@ -519,11 +601,29 @@ fn taking(
             }
         }
     }
+    if let Some(Bound::Throws(at, thrown)) = last {
+        return Some(Bound::ThrowsAfter {
+            at,
+            thrown,
+            said: Vec::new(),
+        });
+    }
     Some(Bound::Taken {
         converted,
         body: None,
         said: Vec::new(),
     })
+}
+
+/// The type of the first argument of the built-in of lowercased `name` where the built-in checks
+/// that argument itself once it has taken the others, as PHP's errors name it.
+fn checked_last(name: &[u8]) -> Option<&'static str> {
+    match name {
+        b"count" | b"sizeof" => Some("Countable|array"),
+        b"method_exists" | b"property_exists" | b"class_implements" | b"class_parents"
+        | b"class_uses" => Some("object|string"),
+        _ => None,
+    }
 }
 
 /// How PHP checks the parameter at position `n` of the built-in of lowercased `name`, given
@@ -672,9 +772,8 @@ pub fn misfit(b: &Blocks, name: &[u8], args: &[Value], line: u32) -> Option<(usi
         match v {
             Value::Object(o) => {
                 let c = b.class_of(o);
-                let named = |k: &[u8]| {
-                    *c.key == *k || c.kin.interfaces.iter().any(|(i, _)| **i == *k)
-                };
+                let named =
+                    |k: &[u8]| *c.key == *k || c.kin.interfaces.iter().any(|(i, _)| **i == *k);
                 match t.classes.iter().any(|(_, k)| named(k)) {
                     true => Other::Yes,
                     false => Other::No,
@@ -689,6 +788,8 @@ pub fn misfit(b: &Blocks, name: &[u8], args: &[Value], line: u32) -> Option<(usi
     b.unnote(noted);
     match bound? {
         Bound::Throws(n, r) => Some((n, r)),
+        // Thrown once every argument is taken.
+        Bound::ThrowsAfter { thrown, .. } => Some((args.len(), thrown)),
         _ => None,
     }
 }

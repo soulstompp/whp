@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The random extension's classes that hold state: its four engines and `Random\Randomizer`, each
 //! over `crate::random`. A randomizer draws from the engine its `engine` property holds, the same
@@ -33,7 +33,11 @@ fn value_error(message: String) -> Stop {
 
 /// What PHP throws where `__unserialize` is given what `__serialize` does not write.
 fn invalid(class: &str) -> Stop {
-    Throw::new("Exception", format!("Invalid serialization data for {class} object")).into()
+    Throw::new(
+        "Exception",
+        format!("Invalid serialization data for {class} object"),
+    )
+    .into()
 }
 
 /// What whp refuses an engine's draw as where it gives none.
@@ -47,7 +51,10 @@ fn failed(f: Failure) -> Stop {
 
 /// The state's words `__serialize` writes as an array: each a string, but an int where it is one.
 fn words(words: Vec<String>) -> Vec<Data> {
-    words.into_iter().map(|w| Data::bytes(w.into_bytes())).collect()
+    words
+        .into_iter()
+        .map(|w| Data::bytes(w.into_bytes()))
+        .collect()
 }
 
 /// `__serialize()`'s array: no properties, then the state's words.
@@ -99,7 +106,11 @@ fn generated(e: &mut dyn r::Engine) -> Ran {
 
 /// The `$seed` of an engine seeded with an int or a string of `len` bytes, read as `class`'s
 /// constructor reads it: `Ok(None)` where it is none.
-fn seed_of<'a>(args: &'a Args, class: &str, len: usize) -> Result<Option<Result<i64, &'a [u8]>>, Stop> {
+fn seed_of<'a>(
+    args: &'a Args,
+    class: &str,
+    len: usize,
+) -> Result<Option<Result<i64, &'a [u8]>>, Stop> {
     match args.get(0) {
         Data::Null => Ok(None),
         Data::Int(i) => Ok(Some(Ok(*i))),
@@ -231,8 +242,9 @@ impl Class for Pcg {
     const INTERFACES: &'static [&'static str] = &[ENGINE];
     const FINAL: bool = true;
     const CLONES: bool = true;
-    const CONSTRUCTOR: &'static [Param] =
-        &[Param::union("seed", &[Type::String, Type::Int]).nullable().or(Scalar::Null)];
+    const CONSTRUCTOR: &'static [Param] = &[Param::union("seed", &[Type::String, Type::Int])
+        .nullable()
+        .or(Scalar::Null)];
     const METHODS: &'static [Method<Self>] = &[
         Method::new("generate", &[], Pcg::generate).returns(ReturnType::real("string")),
         Method::new("jump", &[Param::int("advance")], Pcg::jump).returns(ReturnType::real("void")),
@@ -294,15 +306,20 @@ impl Class for Xoshiro {
     const INTERFACES: &'static [&'static str] = &[ENGINE];
     const FINAL: bool = true;
     const CLONES: bool = true;
-    const CONSTRUCTOR: &'static [Param] =
-        &[Param::union("seed", &[Type::String, Type::Int]).nullable().or(Scalar::Null)];
+    const CONSTRUCTOR: &'static [Param] = &[Param::union("seed", &[Type::String, Type::Int])
+        .nullable()
+        .or(Scalar::Null)];
     const METHODS: &'static [Method<Self>] = &[
         Method::new("generate", &[], Xoshiro::generate).returns(ReturnType::real("string")),
         Method::new("jump", &[], Xoshiro::jump).returns(ReturnType::real("void")),
         Method::new("jumpLong", &[], Xoshiro::jump_long).returns(ReturnType::real("void")),
         Method::new("__serialize", &[], Xoshiro::serialize).returns(ReturnType::real("array")),
-        Method::new("__unserialize", &[Param::array("data")], Xoshiro::unserialize)
-            .returns(ReturnType::real("void")),
+        Method::new(
+            "__unserialize",
+            &[Param::array("data")],
+            Xoshiro::unserialize,
+        )
+        .returns(ReturnType::real("void")),
         Method::new("__debugInfo", &[], Xoshiro::debug_info).returns(ReturnType::real("array")),
     ];
 
@@ -535,7 +552,9 @@ impl Randomizer {
         let (array, num) = (args.array(0), args.int(1));
         let m = method("pickArrayKeys");
         if array.is_empty() {
-            return Err(value_error(format!("{m}(): Argument #1 ($array) must not be empty")));
+            return Err(value_error(format!(
+                "{m}(): Argument #1 ($array) must not be empty"
+            )));
         }
         if num < 1 || num as u64 > array.len() as u64 {
             return Err(value_error(format!(
@@ -617,8 +636,12 @@ impl Class for Randomizer {
             Randomizer::get_float,
         )
         .returns(ReturnType::real("float")),
-        Method::new("getInt", &[Param::int("min"), Param::int("max")], Randomizer::get_int)
-            .returns(ReturnType::real("int")),
+        Method::new(
+            "getInt",
+            &[Param::int("min"), Param::int("max")],
+            Randomizer::get_int,
+        )
+        .returns(ReturnType::real("int")),
         Method::new("getBytes", &[Param::int("length")], Randomizer::get_bytes)
             .returns(ReturnType::real("string")),
         Method::new(
@@ -627,10 +650,18 @@ impl Class for Randomizer {
             Randomizer::get_bytes_from_string,
         )
         .returns(ReturnType::real("string")),
-        Method::new("shuffleArray", &[Param::array("array")], Randomizer::shuffle_array)
-            .returns(ReturnType::real("array")),
-        Method::new("shuffleBytes", &[Param::string("bytes")], Randomizer::shuffle_bytes)
-            .returns(ReturnType::real("string")),
+        Method::new(
+            "shuffleArray",
+            &[Param::array("array")],
+            Randomizer::shuffle_array,
+        )
+        .returns(ReturnType::real("array")),
+        Method::new(
+            "shuffleBytes",
+            &[Param::string("bytes")],
+            Randomizer::shuffle_bytes,
+        )
+        .returns(ReturnType::real("string")),
         Method::new(
             "pickArrayKeys",
             &[Param::array("array"), Param::int("num")],
@@ -638,8 +669,12 @@ impl Class for Randomizer {
         )
         .returns(ReturnType::real("array")),
         Method::new("__serialize", &[], Randomizer::serialize).returns(ReturnType::real("array")),
-        Method::new("__unserialize", &[Param::array("data")], Randomizer::unserialize)
-            .returns(ReturnType::real("void")),
+        Method::new(
+            "__unserialize",
+            &[Param::array("data")],
+            Randomizer::unserialize,
+        )
+        .returns(ReturnType::real("void")),
     ];
 
     /// `new Random\Randomizer($engine)`: the randomizer over `$engine`, or over a new

@@ -1,0 +1,6 @@
+try
+one
+finally
+Error: Cannot use "yield from" in a force-closed generator at line 6
+finally
+Error: Cannot use "yield from" in a force-closed generator at line 10

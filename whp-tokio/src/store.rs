@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Pages read from the filesystem, compiled once, and kept for the life of the process, each with
 //! the time its file was last modified when it was read.
@@ -99,7 +99,12 @@ impl FileStore {
     }
 
     fn named(path: &[u8], from: &[u8], cwd: &[u8], include_path: &[u8], included: bool) -> Named {
-        let (p, f, c, i) = (path.to_vec(), from.to_vec(), cwd.to_vec(), include_path.to_vec());
+        let (p, f, c, i) = (
+            path.to_vec(),
+            from.to_vec(),
+            cwd.to_vec(),
+            include_path.to_vec(),
+        );
         (p, f, c, i, included)
     }
 
@@ -110,7 +115,11 @@ impl FileStore {
         open_basedir
             .split(|&b| b == b':')
             .filter(|d| !d.is_empty())
-            .filter_map(|d| cwd.join(Path::new(OsStr::from_bytes(d))).canonicalize().ok())
+            .filter_map(|d| {
+                cwd.join(Path::new(OsStr::from_bytes(d)))
+                    .canonicalize()
+                    .ok()
+            })
             .any(|base| real.starts_with(base))
     }
 

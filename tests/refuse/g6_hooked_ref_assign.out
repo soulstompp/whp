@@ -1,0 +1,8 @@
+got
+
+Notice: Indirect modification of overloaded property Wpq::$interesting has no effect in @@WHP_CORPUS@@/g6_hooked_ref_assign.php on line 15
+
+Fatal error: Uncaught Error: Cannot assign by reference to overloaded object in @@WHP_CORPUS@@/g6_hooked_ref_assign.php:15
+Stack trace:
+#0 {main}
+  thrown in @@WHP_CORPUS@@/g6_hooked_ref_assign.php on line 15

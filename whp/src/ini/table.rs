@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The base's settings, as the oracle answers for each: its default, who may change it, how it
 //! reads a value, the extension it belongs to, and what PHP keeps of the values it was given.
@@ -379,7 +379,10 @@ mod tests {
         assert_eq!(p.default(), Some(&b"14"[..]));
         assert_eq!(p.access(), Access::ALL);
         assert_eq!(p.reading(), Reading::Integer);
-        assert_eq!(setting(b"memory_limit").unwrap().reading(), Reading::Quantity);
+        assert_eq!(
+            setting(b"memory_limit").unwrap().reading(),
+            Reading::Quantity
+        );
         assert!(setting(b"session.save_path").is_none());
     }
 

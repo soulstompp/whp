@@ -1,0 +1,13 @@
+before
+
+Fatal error: Allowed memory size of 4194304 bytes exhausted (tried to allocate 8003584 bytes) in @@WHP_CORPUS@@/sh_fatal_memory.php on line 11
+Stack trace:
+#0 @@WHP_CORPUS@@/sh_fatal_memory.php(11): str_repeat('x', 8000000)
+#1 {main}
+shut 1
+1 11 Allowed memory size of 4194304 bytes exhausted (tried to allocate 8003584 bytes) type,message,file,line
+
+Fatal error: Allowed memory size of 4194304 bytes exhausted (tried to allocate 8003584 bytes) in @@WHP_CORPUS@@/sh_fatal_memory.php on line 7
+Stack trace:
+#0 @@WHP_CORPUS@@/sh_fatal_memory.php(7): str_repeat('y', 8000000)
+#1 {main}

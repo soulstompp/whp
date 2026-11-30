@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! What a page learns of the extensions loaded where PHP's command line and its server answer
 //! apart, as PHP 8.5.13 answers under `php -S`: the server lists its own extension after the
@@ -50,7 +50,8 @@ echo implode(",", get_loaded_extensions()), "\n";
 var_dump(extension_loaded('cli_server'), phpversion('cli_server'), get_extension_funcs('cli_server'), function_exists('dl'), function_exists('getallheaders'), count(get_extension_funcs('standard')), in_array('dl', get_extension_funcs('standard')));
 "#;
 
-const BASE: &str = "Core,date,lexbor,pcre,uri,json,hash,SPL,Zend OPcache,standard,random,Reflection";
+const BASE: &str =
+    "Core,date,lexbor,pcre,uri,json,hash,SPL,Zend OPcache,standard,random,Reflection";
 
 /// Under PHP's server: `cli_server` after the others, no `dl()`, and `getallheaders()`.
 #[test]
@@ -79,14 +80,20 @@ fn dl_is_undefined_served_and_refused_on_the_command_line() {
     let src = "<?php\ntry { dl('x'); } catch (Error $e) { echo get_class($e), ': ', $e->getMessage(), \"\\n\"; }\n";
     assert_eq!(
         request(src, true),
-        ("Error: Call to undefined function dl()\n".to_string(), Ok(0))
+        (
+            "Error: Call to undefined function dl()\n".to_string(),
+            Ok(0)
+        )
     );
     let (out, end) = request(src, false);
     let r = end.expect_err("refused on the command line");
     assert_eq!(out, "");
     assert_eq!(
         (r.what.as_str(), r.line),
-        ("dl(): whp loads nothing at run time; its plugins are compiled in", 2)
+        (
+            "dl(): whp loads nothing at run time; its plugins are compiled in",
+            2
+        )
     );
 }
 
@@ -94,7 +101,8 @@ fn dl_is_undefined_served_and_refused_on_the_command_line() {
 /// undefined on the command line, as there.
 #[test]
 fn the_server_s_own_functions_are_refused_there() {
-    let src = "<?php\ntry { getallheaders(); } catch (Error $e) { echo $e->getMessage(), \"\\n\"; }\n";
+    let src =
+        "<?php\ntry { getallheaders(); } catch (Error $e) { echo $e->getMessage(), \"\\n\"; }\n";
     let (_, end) = request(src, true);
     let r = end.expect_err("refused under the server");
     assert_eq!(
@@ -103,7 +111,10 @@ fn the_server_s_own_functions_are_refused_there() {
     );
     assert_eq!(
         request(src, false),
-        ("Call to undefined function getallheaders()\n".to_string(), Ok(0))
+        (
+            "Call to undefined function getallheaders()\n".to_string(),
+            Ok(0)
+        )
     );
 }
 
@@ -126,6 +137,10 @@ var_dump(in_array('PDO', $declared), in_array('SimpleXMLElement', $declared), in
                 bool(false)\nbool(true)\nbool(false)\nbool(false)\nbool(false)\nbool(false)\n\
                 bool(true)\nbool(true)\nbool(false)\nbool(false)\nbool(true)\n";
     for served in [false, true] {
-        assert_eq!(request(src, served), (want.to_string(), Ok(0)), "served: {served}");
+        assert_eq!(
+            request(src, served),
+            (want.to_string(), Ok(0)),
+            "served: {served}"
+        );
     }
 }

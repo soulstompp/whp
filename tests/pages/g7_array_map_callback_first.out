@@ -1,0 +1,7 @@
+array_map(): Argument #1 ($callback) must be a valid callback or null, function "nope" not found or invalid function name
+array_map(): Argument #1 ($callback) must be a valid callback or null, function "nope" not found or invalid function name
+array_map(): Argument #2 ($array) must be of type array, int given
+array_map(): Argument #2 ($array) must be of type array, int given
+array_map(): Argument #1 ($callback) must be a valid callback or null, function "nope" not found or invalid function name
+array_map(): Argument #3 must be of type array, int given
+array_map(): Argument #1 ($callback) must be a valid callback or null, no array or string given

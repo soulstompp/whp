@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! HAVAL (Zheng, Pieprzyk and Seberry): three, four or five passes over 1024-bit blocks, its
 //! 256-bit result folded to 128, 160, 192 or 224 bits.

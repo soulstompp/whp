@@ -1,0 +1,6 @@
+int(2)
+
+Deprecated: Creation of dynamic property B::$x is deprecated in @@WHP_CORPUS@@/g6_null_scope_bind.php on line 8
+
+Warning: Undefined property: B::$x in @@WHP_CORPUS@@/g6_null_scope_bind.php on line 8
+int(1)

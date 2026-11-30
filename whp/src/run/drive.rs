@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The calls the machine makes of the methods of PHP's interfaces for an instruction, at PHP's
 //! moments and in its order: `offsetGet`, `offsetSet`, `offsetExists` and `offsetUnset` for `[]`
@@ -138,7 +138,10 @@ struct Walking {
 
 impl Walking {
     fn wants_key(self) -> bool {
-        matches!(self.into, Puts::Vars { key: Some(_), .. } | Puts::Push { key: true })
+        matches!(
+            self.into,
+            Puts::Vars { key: Some(_), .. } | Puts::Push { key: true }
+        )
     }
 }
 
@@ -161,29 +164,53 @@ enum Then {
     /// `empty` and a step of `isset` ask, `offsetGet` is called where it is true, and null pushed
     /// otherwise; else, as the last element `isset` asks after, true or null. Where `hook`, the
     /// answer is `__isset`'s for a property, and `__get` is called.
-    Exists { get: bool, hook: bool },
+    Exists {
+        get: bool,
+        hook: bool,
+    },
     /// `offsetExists`'s answer for `??=`, the object and the key under it, the place's `keys`
     /// under those: `offsetGet` called where it is true; or, where `hook`, `__isset`'s and
     /// `__get`.
-    CoalesceExists { end: u32, keys: u32, hook: bool },
+    CoalesceExists {
+        end: u32,
+        keys: u32,
+        hook: bool,
+    },
     /// `offsetGet`'s answer for `??=`, the place's `keys` under it: where it is not null, the
     /// assignment is jumped past with it.
-    CoalesceGot { end: u32, keys: u32 },
+    CoalesceGot {
+        end: u32,
+        keys: u32,
+    },
     /// `offsetGet`'s answer for a compound assignment, the value assigned under it, the object
     /// and the key under that: the result set back by `offsetSet`, and kept where `keep`; or,
     /// where `hook`, `__get`'s and `__set`.
-    Compound { op: BinOp, keep: bool, hook: bool },
+    Compound {
+        op: BinOp,
+        keep: bool,
+        hook: bool,
+    },
     /// `__get`'s answer for a `++` or `--`, the object and the property's name under it.
-    Step { pre: bool, inc: bool },
+    Step {
+        pre: bool,
+        inc: bool,
+    },
     /// `__get`'s answer for the typed property at place `at` of `class`, which `unset` reached:
     /// the property's type takes it, or PHP throws.
-    Got { class: &'static Class, at: u32 },
+    Got {
+        class: &'static Class,
+        at: u32,
+    },
     /// A `__clone` has returned, the copy on the stack, under the properties `clone()` sets where
     /// `with`.
-    Cloned { with: bool },
+    Cloned {
+        with: bool,
+    },
     /// A `__set` that `clone()` called has returned: the properties it sets from place `pos` of
     /// the array on top of the stack, the copy under it.
-    CloneWith { pos: usize },
+    CloneWith {
+        pos: usize,
+    },
     /// `__debugInfo`'s answer, for the next argument of a `var_dump` or `print_r`: the
     /// instruction then runs again.
     Debug,
@@ -202,10 +229,15 @@ enum Then {
     Collect(Collecting, Stage),
     /// `__toString`'s answer, which takes the place of its object at `at` on the stack: the
     /// instruction then runs again.
-    Text { at: usize },
+    Text {
+        at: usize,
+    },
     /// `__toString`'s answer, which takes the place of its object under `key` in the array at
     /// `at` on the stack: the instruction then runs again.
-    TextElem { at: usize, key: Key },
+    TextElem {
+        at: usize,
+        key: Key,
+    },
     /// The `__toString` answer of the throwable under it, which no frame caught: PHP prints it.
     Uncaught,
     /// The constructor of an object a plugin's answer made has returned: its late properties
@@ -216,7 +248,10 @@ enum Then {
     Json,
     /// A call of a callable a plugin's answer holds has returned: its value takes its place in
     /// the answer's array at the key, and the next call is made.
-    Applied { array: ArrayRef, key: Key },
+    Applied {
+        array: ArrayRef,
+        key: Key,
+    },
     /// The `generate()` of a page's engine a base's draw made has returned: the base's call runs
     /// again with what it gave.
     Generated,
@@ -422,7 +457,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             return done;
         }
         let class = self.blocks.class_of(o);
-        let m = class.method(key).expect("a method of an interface its class implements");
+        let m = class
+            .method(key)
+            .expect("a method of an interface its class implements");
         let (page, func) = self.func_at(class, m.at);
         // A walk's call of an `InternalIterator` a plugin's class made for it, or of the class's
         // `getIterator()`, PHP makes as no call a trace shows.
@@ -432,7 +469,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             (false, Some(&(_, collect))) => Some(collect),
             _ => None,
         };
-        self.enter(page, func, at, Vec::new(), false, (Some(o), Some(class)), None, line)?;
+        self.enter(
+            page,
+            func,
+            at,
+            Vec::new(),
+            false,
+            (Some(o), Some(class)),
+            None,
+            line,
+        )?;
         let frame = self.frame();
         frame.unseen = unseen;
         frame.inner = if keep { Inner::Keep } else { Inner::Drop };
@@ -500,12 +546,36 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// The `ArrayAccess` object the place `root[rest…]` writes an element of, and the key it
     /// writes, null for `[]`: where the place's last step is an element of such an object. One
     /// met before that, PHP reaches through `offsetGet`, which whp does not.
+    /// The way there is first looked over without a word; only where it ends at such an object
+    /// is it taken again with what PHP raises on it, each step's held key first.
     pub(super) fn own_container(
         &mut self,
         root: At,
         rest: &[Value],
         props: u32,
         append: bool,
+        line: u32,
+    ) -> Result<Option<(ObjRef, Value)>, Refusal> {
+        let noted = self.blocks.noted_len();
+        match self.own_container_walk(root, rest, props, append, false, line)? {
+            None => {
+                self.blocks.unnote(noted);
+                Ok(None)
+            }
+            Some(_) => {
+                self.blocks.unnote(noted);
+                self.own_container_walk(root, rest, props, append, true, line)
+            }
+        }
+    }
+
+    fn own_container_walk(
+        &mut self,
+        root: At,
+        rest: &[Value],
+        props: u32,
+        append: bool,
+        aloud: bool,
         line: u32,
     ) -> Result<Option<(ObjRef, Value)>, Refusal> {
         if !self.array_access || (rest.is_empty() && !append) {
@@ -522,13 +592,20 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             if prop_bit(props, n) == 0 && self.own_object(v, b"arrayaccess").is_some() {
                 return Err(Refusal::at(THROUGH, line));
             }
+            if aloud {
+                self.held_step_warned(n)?;
+            }
             v = match (prop_bit(props, n), v) {
                 (1, Value::Object(_)) => self.property(v, k, Read::Quiet, line)?,
                 (0, Value::Array(_)) => self.element(v, k, Read::Quiet, line)?,
                 _ => return Ok(None),
             };
         }
-        let key = if append { Value::Null } else { rest[rest.len() - 1] };
+        let key = if append {
+            Value::Null
+        } else {
+            rest[rest.len() - 1]
+        };
         Ok(self.own_object(v, b"arrayaccess").map(|o| (o, key)))
     }
 
@@ -745,13 +822,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// `iterator_to_array()` or `iterator_count()`, its arguments on the stack from `at`: over
     /// an array, at once; over a `Traversable` object, through its methods.
-    pub(super) fn collect(
-        &mut self,
-        what: bool,
-        at: usize,
-        line: u32,
-    ) -> Result<(), Refusal> {
-        let name = if what { "iterator_to_array" } else { "iterator_count" };
+    pub(super) fn collect(&mut self, what: bool, at: usize, line: u32) -> Result<(), Refusal> {
+        let name = if what {
+            "iterator_to_array"
+        } else {
+            "iterator_count"
+        };
         let args: Vec<Value> = self.stack.split_off(at);
         let most = if what { 2 } else { 1 };
         if args.is_empty() || args.len() > most {
@@ -1097,7 +1173,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 let Value::Array(a) = self.stack[at] else {
                     unreachable!("an array whose elements are written as text")
                 };
-                self.blocks.set(a, key, s, line)?;
+                // The copy's element, not the variable a reference in it reaches.
+                self.blocks.set_apart(a, key, s, line)?;
             }
             Then::Uncaught => {
                 let s = self.text_returned(line)?;
@@ -1123,10 +1200,14 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 let f = *self.frames.last().expect("a frame");
                 let name = |i: u32| -> &'static [u8] { &f.page.names[i as usize] };
                 // By reference over a generator: the variable is bound to the cell it yielded.
-                let by_ref = self.walks.last().filter(|w| w.cell.is_some()).and_then(|w| match w.on {
-                    On::Iter(o) => self.blocks.generator_slot(o, crate::block::VALUE),
-                    _ => None,
-                });
+                let by_ref = self
+                    .walks
+                    .last()
+                    .filter(|w| w.cell.is_some())
+                    .and_then(|w| match w.on {
+                        On::Iter(o) => self.blocks.generator_slot(o, crate::block::VALUE),
+                        _ => None,
+                    });
                 match by_ref {
                     Some(Slot::Ref(c)) => {
                         self.blocks.release_temp(v);
@@ -1340,7 +1421,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             self.pending.last(),
             Some(Pending {
                 callee: Callee::Builtin(_)
-                    | Callee::ByRef(builtins::ByRef::Out { .. } | builtins::ByRef::Refs { .. }, _),
+                    | Callee::ByRef(
+                        builtins::ByRef::Out { .. } | builtins::ByRef::Refs { .. },
+                        _
+                    ),
                 ..
             })
         ) {

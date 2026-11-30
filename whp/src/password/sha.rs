@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `crypt()`'s SHA-256 and SHA-512 schemes, `$5$` and `$6$`: whp's own, over RustCrypto's SHA-2.
 
@@ -55,7 +55,10 @@ const ORDER_512: [(usize, usize, usize); 21] = [
 /// a value past an unsigned long gives the largest, and a minus sign negates it. Returns the
 /// value and where the reading stopped.
 fn strtoul(s: &[u8]) -> (u64, usize) {
-    let mut i = s.iter().take_while(|c| matches!(c, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')).count();
+    let mut i = s
+        .iter()
+        .take_while(|c| matches!(c, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r'))
+        .count();
     let negative = match s.get(i) {
         Some(b'-') => {
             i += 1;
@@ -71,7 +74,10 @@ fn strtoul(s: &[u8]) -> (u64, usize) {
     let mut value: u64 = 0;
     let mut over = false;
     while let Some(d) = s.get(i).filter(|c| c.is_ascii_digit()) {
-        match value.checked_mul(10).and_then(|v| v.checked_add(u64::from(d - b'0'))) {
+        match value
+            .checked_mul(10)
+            .and_then(|v| v.checked_add(u64::from(d - b'0')))
+        {
             Some(v) => value = v,
             None => over = true,
         }
@@ -80,7 +86,13 @@ fn strtoul(s: &[u8]) -> (u64, usize) {
     if i == start {
         return (0, 0);
     }
-    let value = if over { u64::MAX } else if negative { value.wrapping_neg() } else { value };
+    let value = if over {
+        u64::MAX
+    } else if negative {
+        value.wrapping_neg()
+    } else {
+        value
+    };
     (value, i)
 }
 
@@ -100,9 +112,17 @@ pub(super) fn crypt(password: &[u8], salt: &[u8], wide: bool) -> Vec<u8> {
             rest = &after[end + 1..];
         }
     }
-    let end = rest.iter().take(16).position(|&c| c == b'$').unwrap_or(rest.len().min(16));
+    let end = rest
+        .iter()
+        .take(16)
+        .position(|&c| c == b'$')
+        .unwrap_or(rest.len().min(16));
     let salt_bytes = &rest[..end];
-    let mut out = if wide { b"$6$".to_vec() } else { b"$5$".to_vec() };
+    let mut out = if wide {
+        b"$6$".to_vec()
+    } else {
+        b"$5$".to_vec()
+    };
     if named {
         out.extend_from_slice(format!("rounds={rounds}$").as_bytes());
     }
@@ -111,13 +131,21 @@ pub(super) fn crypt(password: &[u8], salt: &[u8], wide: bool) -> Vec<u8> {
     if wide {
         let f = rounds_of::<Sha512>(password, salt_bytes, rounds);
         for (a, b, c) in ORDER_512 {
-            to64(&mut out, (u32::from(f[a]) << 16) | (u32::from(f[b]) << 8) | u32::from(f[c]), 4);
+            to64(
+                &mut out,
+                (u32::from(f[a]) << 16) | (u32::from(f[b]) << 8) | u32::from(f[c]),
+                4,
+            );
         }
         to64(&mut out, u32::from(f[63]), 2);
     } else {
         let f = rounds_of::<Sha256>(password, salt_bytes, rounds);
         for (a, b, c) in ORDER_256 {
-            to64(&mut out, (u32::from(f[a]) << 16) | (u32::from(f[b]) << 8) | u32::from(f[c]), 4);
+            to64(
+                &mut out,
+                (u32::from(f[a]) << 16) | (u32::from(f[b]) << 8) | u32::from(f[c]),
+                4,
+            );
         }
         to64(&mut out, (u32::from(f[31]) << 8) | u32::from(f[30]), 3);
     }

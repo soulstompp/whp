@@ -1,0 +1,96 @@
+-- 0
+
+Warning: Undefined variable $u0 in @@WHP_CORPUS@@/f6_null_before_type.php on line 5
+
+Warning: Undefined variable $u1 in @@WHP_CORPUS@@/f6_null_before_type.php on line 5
+
+Deprecated: count(): Passing null to parameter #2 ($mode) of type int is deprecated in @@WHP_CORPUS@@/f6_null_before_type.php on line 5
+TypeError: count(): Argument #1 ($value) must be of type Countable|array, null given
+-- 1
+
+Deprecated: count(): Passing null to parameter #2 ($mode) of type int is deprecated in @@WHP_CORPUS@@/f6_null_before_type.php on line 6
+TypeError: count(): Argument #1 ($value) must be of type Countable|array, int given
+-- 2
+TypeError: count(): Argument #2 ($mode) must be of type int, string given
+-- 3
+TypeError: count(): Argument #2 ($mode) must be of type int, array given
+-- 4
+TypeError: count(): Argument #2 ($mode) must be of type int, string given
+-- 5
+
+Deprecated: Implicit conversion from float 1.5 to int loses precision in @@WHP_CORPUS@@/f6_null_before_type.php on line 10
+TypeError: count(): Argument #1 ($value) must be of type Countable|array, int given
+-- 6
+TypeError: count(): Argument #1 ($value) must be of type Countable|array, null given
+-- 7
+
+Deprecated: sizeof(): Passing null to parameter #2 ($mode) of type int is deprecated in @@WHP_CORPUS@@/f6_null_before_type.php on line 12
+TypeError: sizeof(): Argument #1 ($value) must be of type Countable|array, string given
+-- 8
+
+Deprecated: method_exists(): Passing null to parameter #2 ($method) of type string is deprecated in @@WHP_CORPUS@@/f6_null_before_type.php on line 13
+TypeError: method_exists(): Argument #1 ($object_or_class) must be of type object|string, null given
+-- 9
+
+Deprecated: method_exists(): Passing null to parameter #2 ($method) of type string is deprecated in @@WHP_CORPUS@@/f6_null_before_type.php on line 14
+TypeError: method_exists(): Argument #1 ($object_or_class) must be of type object|string, int given
+-- 10
+TypeError: method_exists(): Argument #2 ($method) must be of type string, array given
+-- 11
+TypeError: method_exists(): Argument #1 ($object_or_class) must be of type object|string, int given
+-- 12
+TypeError: method_exists(): Argument #1 ($object_or_class) must be of type object|string, null given
+-- 13
+
+Deprecated: property_exists(): Passing null to parameter #2 ($property) of type string is deprecated in @@WHP_CORPUS@@/f6_null_before_type.php on line 18
+TypeError: property_exists(): Argument #1 ($object_or_class) must be of type object|string, int given
+-- 14
+TypeError: property_exists(): Argument #2 ($property) must be of type string, stdClass given
+-- 15
+
+Deprecated: class_implements(): Passing null to parameter #2 ($autoload) of type bool is deprecated in @@WHP_CORPUS@@/f6_null_before_type.php on line 20
+TypeError: class_implements(): Argument #1 ($object_or_class) must be of type object|string, array given
+-- 16
+TypeError: class_implements(): Argument #2 ($autoload) must be of type bool, array given
+-- 17
+
+Deprecated: class_parents(): Passing null to parameter #2 ($autoload) of type bool is deprecated in @@WHP_CORPUS@@/f6_null_before_type.php on line 22
+TypeError: class_parents(): Argument #1 ($object_or_class) must be of type object|string, int given
+-- 18
+
+Deprecated: class_uses(): Passing null to parameter #2 ($autoload) of type bool is deprecated in @@WHP_CORPUS@@/f6_null_before_type.php on line 23
+TypeError: class_uses(): Argument #1 ($object_or_class) must be of type object|string, int given
+-- 19
+
+Deprecated: count(): Passing null to parameter #2 ($mode) of type int is deprecated in @@WHP_CORPUS@@/f6_null_before_type.php on line 24
+int(2)
+-- 20
+
+Deprecated: method_exists(): Passing null to parameter #2 ($method) of type string is deprecated in @@WHP_CORPUS@@/f6_null_before_type.php on line 25
+bool(false)
+-- 21
+
+Deprecated: join(): Passing null to parameter #1 ($separator) of type array|string is deprecated in @@WHP_CORPUS@@/f6_null_before_type.php on line 26
+string(0) ""
+-- 22
+
+Deprecated: join(): Passing null to parameter #1 ($separator) of type array|string is deprecated in @@WHP_CORPUS@@/f6_null_before_type.php on line 27
+string(2) "ab"
+-- 23
+
+Deprecated: implode(): Passing null to parameter #1 ($separator) of type array|string is deprecated in @@WHP_CORPUS@@/f6_null_before_type.php on line 28
+TypeError: implode(): If argument #1 ($separator) is of type string, argument #2 ($array) must be of type array, null given
+-- 24
+
+Deprecated: implode(): Passing null to parameter #1 ($separator) of type array|string is deprecated in @@WHP_CORPUS@@/f6_null_before_type.php on line 29
+TypeError: implode(): Argument #2 ($array) must be of type ?array, string given
+-- 25
+
+Deprecated: implode(): Passing null to parameter #1 ($separator) of type array|string is deprecated in @@WHP_CORPUS@@/f6_null_before_type.php on line 30
+TypeError: implode(): Argument #2 ($array) must be of type ?array, int given
+-- 26
+
+Deprecated: implode(): Passing null to parameter #1 ($separator) of type array|string is deprecated in @@WHP_CORPUS@@/f6_null_before_type.php on line 31
+TypeError: implode(): Argument #2 ($array) must be of type ?array, stdClass given
+-- 27
+TypeError: implode(): If argument #1 ($separator) is of type string, argument #2 ($array) must be of type array, null given

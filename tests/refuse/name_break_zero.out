@@ -1,0 +1,4 @@
+
+Fatal error: 'break' operator accepts only positive integers in @@WHP_CORPUS@@/name_break_zero.php on line 4
+Stack trace:
+#0 {main}

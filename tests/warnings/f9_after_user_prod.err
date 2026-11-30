@@ -1,0 +1,9 @@
+PHP Fatal error:  Duplicate declaration of static variable $a in @@WHP_CORPUS@@/inc/f9_dup.php on line 4
+Stack trace:
+#0 @@WHP_CORPUS@@/f9_after_user_prod.php(11): load()
+#1 {main}
+PHP Fatal error:  Duplicate declaration of static variable $a in @@WHP_CORPUS@@/inc/f9_dup.php on line 4
+Stack trace:
+#0 @@WHP_CORPUS@@/f9_after_user_prod.php(6): trigger_error()
+#1 [internal function]: {closure:@@WHP_CORPUS@@/f9_after_user_prod.php:2}()
+#2 {main}

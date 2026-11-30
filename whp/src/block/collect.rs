@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! PHP's cycle collector, as whp runs it. A release that leaves an array or an object still held
 //! puts it in PHP's buffer of possible cycles, once while it stays there; one freed leaves it, its
@@ -30,7 +30,8 @@ pub const CYCLE_COLLECTION: &str = "a cycle collection PHP runs on its own";
 pub const ROOTS_UNKNOWN: &str = "a cycle collection after a release whp does not count as PHP does";
 
 /// What `gc_status()` meets once PHP's buffer would have grown past the sizes read.
-pub const BUFFER_UNREAD: &str = "gc_status() once PHP's buffer of possible cycles has grown past what whp read";
+pub const BUFFER_UNREAD: &str =
+    "gc_status() once PHP's buffer of possible cycles has grown past what whp read";
 
 /// The mark at first, and how far one collection PHP runs on its own moves it.
 const FIRST_MARK: u64 = 10_001;
@@ -77,6 +78,12 @@ pub enum Held {
 /// An array the page's code writes out whole: the code, the run of it, and its place in it.
 pub type LitId = (usize, u32, u32);
 
+/// How the buffer's index hashes its members: the same way on every request, so the index grows
+/// at the same moments each time a page runs, and a page's requests leave the process's memory at
+/// the size its first ones reached. Its members are the request's own places, never the page's
+/// input.
+type SameEachRequest = std::hash::BuildHasherDefault<std::hash::DefaultHasher>;
+
 /// A member of PHP's buffer.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum Root {
@@ -112,15 +119,43 @@ enum Phase {
     Freeing,
 }
 
-/// A collection whose destructors are running: its garbage in PHP's order, the objects whose
-/// destructors it runs, each kept by one holder of the collection's own, whether
-/// `gc_collect_cycles()` called it, and when it began.
+/// A collection whose destructors are running: the garbage it frees once they have run, in PHP's
+/// order; the objects whose destructors it runs, and the one running, which the collection keeps
+/// by one holder of its own while its destructor runs; whether `gc_collect_cycles()` called it;
+/// and when it began.
 struct Running {
-    order: Vec<Node>,
-    held: Vec<ObjRef>,
+    free: Vec<Node>,
+    dtors: Vec<ObjRef>,
+    current: Option<ObjRef>,
     manual: bool,
     began: Instant,
 }
+
+/// One pass of a collection: the objects among its garbage whose destructors run, a generator's
+/// close among them, in PHP's order; and the rest of its garbage in that order, of which what is
+/// garbage still once they have run is freed.
+struct Pass {
+    dtors: Vec<ObjRef>,
+    free: Vec<Node>,
+}
+
+/// What a turn of a collection's destructors does with its object: nothing, where it has gone or
+/// its destructor has run since; call its destructor; or close it, a generator.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Turn {
+    Gone,
+    Destruct,
+    Close,
+}
+
+/// What a page meets where a collection's second pass finds destructors still to run.
+pub const SECOND_PASS_DESTRUCTORS: &str =
+    "a cycle collection whose second pass finds destructors still to run";
+
+/// What a page meets where a collection closes a generator stopped inside a try statement whose
+/// `finally` its close runs.
+pub const COLLECTED_FINALLY: &str =
+    "a cycle collection that closes a generator stopped inside a try statement with a finally";
 
 /// PHP's buffer of possible cycles and its collector's counts.
 pub(super) struct Collector {
@@ -129,12 +164,14 @@ pub(super) struct Collector {
     /// The slots left free, the last left taken first.
     free: Vec<u32>,
     /// Each member's slot.
-    at: HashMap<Root, u32>,
+    at: HashMap<Root, u32, SameEachRequest>,
     roots: u64,
     threshold: u64,
     runs: u64,
     collected: u64,
     enabled: bool,
+    /// `gc_enable()` or `gc_disable()` has run, and `zend.enable_gc` reads as it left it.
+    toggled: bool,
     /// The size `gc_status()` gives the buffer; none once it would grow past the sizes read.
     size: Option<u64>,
     /// The releases since the request began whose effect on the buffer whp does not know.
@@ -149,6 +186,11 @@ pub(super) struct Collector {
     ended: bool,
     refused: Option<&'static str>,
     phase: Phase,
+    /// A collection is closing a generator, in its destructors' turn.
+    closing: bool,
+    /// The objects whose destructors the running collection ran that nothing else holds, which
+    /// it keeps by one holder of its own for its second pass.
+    kept: Vec<ObjRef>,
     running: Option<Running>,
     started: Instant,
     /// Under `whp serve`, the arrays the page writes out whole that OPcache keeps out of PHP's
@@ -165,12 +207,13 @@ impl Collector {
         Collector {
             slots: Vec::new(),
             free: Vec::new(),
-            at: HashMap::new(),
+            at: HashMap::default(),
             roots: 0,
             threshold: FIRST_MARK,
             runs: 0,
             collected: 0,
             enabled: true,
+            toggled: false,
             size: Some(FIRST_SIZE),
             doubt: 0,
             due: false,
@@ -179,6 +222,8 @@ impl Collector {
             ended: false,
             refused: None,
             phase: Phase::Idle,
+            closing: false,
+            kept: Vec::new(),
             running: None,
             started: Instant::now(),
             collector_time: Duration::ZERO,
@@ -322,6 +367,11 @@ impl Blocks {
             self.gc.opcache_differs = true;
         }
         match self.gc.phase {
+            // What a generator's close lets go of stays for the collection's second pass.
+            Phase::Destructors if self.gc.closing => {
+                self.enter_root(root);
+                return;
+            }
             Phase::Destructors => {
                 self.gc.refuse(CYCLE_COLLECTION);
                 return;
@@ -443,15 +493,13 @@ impl Blocks {
         for w in parked.into_iter().rev() {
             self.owed.0.push_front(w);
         }
-        if let Some(run) = self.gc.running.take() {
-            for o in run.held {
-                if let Some(obj) = self.objects.get_mut(o.index as usize)
-                    && obj.generation == o.generation
-                {
-                    obj.holders = obj.holders.saturating_sub(1);
-                }
-            }
+        if let Some(o) = self.gc.running.take().and_then(|run| run.current)
+            && let Some(obj) = self.objects.get_mut(o.index as usize)
+            && obj.generation == o.generation
+        {
+            obj.holders = obj.holders.saturating_sub(1);
         }
+        self.kept_go();
     }
 
     /// Whether a collection PHP runs on its own is due.
@@ -466,13 +514,17 @@ impl Blocks {
             .or(self.cycle_object.then_some(CYCLE_COLLECTION))
     }
 
-    /// The objects a collection running keeps, each with one holder, for the audit.
+    /// The object a collection running keeps, with one holder, while its destructor runs, for
+    /// the audit.
     #[cfg(feature = "count")]
     pub fn collection_holds(&self) -> Vec<ObjRef> {
         self.gc
             .running
             .as_ref()
-            .map_or(Vec::new(), |r| r.held.clone())
+            .and_then(|r| r.current)
+            .into_iter()
+            .chain(self.gc.kept.iter().copied())
+            .collect()
     }
 
     /// The slots the releases put off behind a collection still hold, for the audit.
@@ -487,10 +539,38 @@ impl Blocks {
     // -----------------------------------------------------------------------------------------
     // A collection
 
+    /// Whether node `n` is an object whose destructor a collection runs: one of a class with a
+    /// destructor, or a generator, which its close ends, either not yet destroyed.
+    fn dtor_of(&self, n: Node) -> Option<ObjRef> {
+        let Node::Obj(o) = n else { return None };
+        let obj = self.object(o);
+        ((obj.class.dtor.is_some() || self.generators.contains_key(&o.index)) && !obj.destructed)
+            .then_some(o)
+    }
+
+    /// One pass of a collection from the members of the buffer `roots`, by slot: its garbage,
+    /// the objects among it whose destructors run, and the rest, of which what is garbage still
+    /// once they have run is freed.
+    fn pass(&self, roots: &[Option<Node>]) -> Result<Pass, &'static str> {
+        let starts: Vec<Node> = roots.iter().flatten().copied().collect();
+        let (garbage, unsure) = self.garbage(&starts, None);
+        if unsure {
+            return Err(ROOTS_UNKNOWN);
+        }
+        if self.holds_itself_with_destructors(&garbage) {
+            return Err(CYCLE_COLLECTION);
+        }
+        let order = self.order(roots, &garbage);
+        let dtors: Vec<ObjRef> = order.iter().filter_map(|&n| self.dtor_of(n)).collect();
+        let own: HashSet<Node> = dtors.iter().map(|&o| Node::Obj(o)).collect();
+        let free = order.into_iter().filter(|n| !own.contains(n)).collect();
+        Ok(Pass { dtors, free })
+    }
+
     /// Begins a collection: the one PHP runs on its own that is due, or `gc_collect_cycles()`'s
     /// (`manual`). `walking` says whether a `foreach` is running. Finds the garbage and empties the
-    /// buffer; gives back the objects whose destructors run, in PHP's order, each kept by one
-    /// holder of the collection's own until it ends. None where there is nothing to collect.
+    /// buffer; gives back the objects whose destructors run, in PHP's order. None where there is
+    /// nothing to collect.
     pub fn collect_begin(
         &mut self,
         manual: bool,
@@ -519,40 +599,39 @@ impl Blocks {
             .iter()
             .map(|s| s.and_then(|r| self.root_node(r)))
             .collect();
-        let starts: Vec<Node> = roots.iter().flatten().copied().collect();
-        let (garbage, unsure) = self.garbage(&starts, None);
-        if unsure {
-            return Err(ROOTS_UNKNOWN);
-        }
-        if self.holds_itself_with_destructors(&garbage) {
-            return Err(CYCLE_COLLECTION);
-        }
-        let order = self.order(&roots, &garbage);
-        let held: Vec<ObjRef> = order
-            .iter()
-            .filter_map(|&n| match n {
-                Node::Obj(o) => {
-                    let obj = self.object(o);
-                    (obj.class.dtor.is_some() && !obj.destructed).then_some(o)
-                }
-                _ => None,
-            })
-            .collect();
-        for &o in &held {
-            let obj = self.object_mut(o);
-            obj.destructed = true;
-            obj.holders += 1;
-        }
+        let Pass { dtors, free } = self.pass(&roots)?;
         self.empty_buffer();
+        self.gc.runs += 1;
         self.gc.phase = Phase::Destructors;
         self.gc.running = Some(Running {
-            order,
-            held: held.clone(),
+            free,
+            dtors: dtors.clone(),
+            current: None,
             manual,
             began,
         });
         self.gc.collector_time += began.elapsed();
-        Ok(Some(held))
+        Ok(Some(dtors))
+    }
+
+    /// The turn of object `o` among the running collection's destructors: where it is still
+    /// there and its destructor has not run since, the collection keeps it by one holder of its
+    /// own while its destructor runs, or while it is closed, a generator.
+    pub fn collection_turn(&mut self, o: ObjRef) -> Turn {
+        if self.live_object(o).is_none() || self.object(o).destructed {
+            return Turn::Gone;
+        }
+        let turn = match self.generators.contains_key(&o.index) {
+            true => Turn::Close,
+            false => Turn::Destruct,
+        };
+        let obj = self.object_mut(o);
+        obj.destructed = true;
+        obj.holders += 1;
+        if let Some(run) = self.gc.running.as_mut() {
+            run.current = Some(o);
+        }
+        turn
     }
 
     /// One of a collection's destructors is called, as a release at a statement calls one.
@@ -560,38 +639,94 @@ impl Blocks {
         self.destructor_bases.push(Reach::ROOT.entered(false));
     }
 
+    /// The collection running closes generator `o`, in its destructors' turn: what it holds is
+    /// let go in a free's order, what that and the destructors it makes due leave held entering
+    /// the buffer until the turn ends.
+    pub fn collection_closes(&mut self, o: ObjRef) {
+        self.collection_destructor_begins();
+        self.gc.closing = true;
+        self.generator_dispose(o);
+        self.collection_destructor_ends();
+    }
+
     /// One of a collection's destructors has returned.
     pub fn collection_destructor_ends(&mut self) {
         self.destructor_bases.pop();
     }
 
-    /// Ends the collection running once its destructors have run: what is garbage still is
-    /// freed, the counts move, and, for a collection PHP ran on its own, the mark moves, the
-    /// member that was about to enter enters and the releases put off are done. Gives back how
-    /// many arrays and objects it freed.
-    pub fn collect_finish(&mut self) -> Result<i64, &'static str> {
-        let freeing = Instant::now();
-        let run = self.gc.running.take().expect("a collection running");
-        self.gc.destructor_time += freeing.duration_since(run.began);
-        self.gc.phase = Phase::Freeing;
-        for &o in &run.held {
+    /// The turn of the object whose destructor the running collection ran last is over, the
+    /// destructors and releases it made due done: the collection's holder of it goes, unless
+    /// nothing else holds it, when the collection keeps it for its second pass.
+    pub fn collection_turn_ends(&mut self) {
+        self.gc.closing = false;
+        if let Some(o) = self.gc.running.as_mut().and_then(|r| r.current.take())
+            && let Some(obj) = self.objects.get_mut(o.index as usize)
+            && obj.generation == o.generation
+        {
+            match obj.holders {
+                0 | 1 => self.gc.kept.push(o),
+                _ => obj.holders -= 1,
+            }
+        }
+    }
+
+    /// The running collection lets go of what it kept for its second pass and did not free.
+    fn kept_go(&mut self) {
+        for o in std::mem::take(&mut self.gc.kept) {
             if let Some(obj) = self.objects.get_mut(o.index as usize)
                 && obj.generation == o.generation
             {
                 obj.holders = obj.holders.saturating_sub(1);
             }
         }
-        let still: Vec<Node> = run
-            .order
-            .iter()
-            .copied()
-            .filter(|&n| self.exists(n))
-            .collect();
+    }
+
+    /// Frees what of `free`, garbage in PHP's order, is still there and still garbage, giving
+    /// back how many arrays and objects went.
+    fn free_still(&mut self, free: &[Node]) -> u64 {
+        let still: Vec<Node> = free.iter().copied().filter(|&n| self.exists(n)).collect();
         let (left, _) = self.garbage(&still, Some(&still));
-        let freed = self.free_garbage(&run.order, &left);
+        self.free_garbage(&still, &left)
+    }
+
+    /// Ends the collection running once its destructors have run: what none of them reached
+    /// that is garbage still is freed; where any ran, a second pass from what they ran on and
+    /// what entered the buffer since frees what is garbage then; the counts move, and, for a
+    /// collection PHP ran on its own, the mark moves, the member that was about to enter enters
+    /// and the releases put off are done. Gives back how many arrays and objects it freed.
+    pub fn collect_finish(&mut self) -> Result<i64, &'static str> {
+        let freeing = Instant::now();
+        let mut run = self.gc.running.take().expect("a collection running");
+        self.gc.destructor_time += freeing.duration_since(run.began);
+        self.gc.phase = Phase::Freeing;
+        let free = std::mem::take(&mut run.free);
+        let mut freed = self.free_still(&free);
+        if !run.dtors.is_empty() {
+            let mut roots: Vec<Option<Node>> = run
+                .dtors
+                .iter()
+                .filter(|&&o| self.live_object(o).is_some())
+                .map(|&o| Some(Node::Obj(o)))
+                .collect();
+            roots.extend(
+                self.gc
+                    .slots
+                    .iter()
+                    .map(|s| s.and_then(|r| self.root_node(r))),
+            );
+            if roots.iter().any(Option::is_some) {
+                let second = self.pass(&roots)?;
+                if !second.dtors.is_empty() {
+                    return Err(SECOND_PASS_DESTRUCTORS);
+                }
+                self.empty_buffer();
+                self.gc.runs += 1;
+                freed += self.free_still(&second.free);
+            }
+        }
+        self.kept_go();
         self.gc.phase = Phase::Idle;
         let gc = &mut self.gc;
-        gc.runs += if run.held.is_empty() { 1 } else { 2 };
         gc.collected += freed;
         gc.free_time += freeing.elapsed();
         gc.collector_time += freeing.elapsed();
@@ -698,7 +833,18 @@ impl Blocks {
         match n {
             Node::Obj(o) => {
                 let obj = self.object(o);
-                out.extend(obj.props.iter().flatten().filter_map(|&s| self.slot_node(s)));
+                out.extend(
+                    obj.props
+                        .iter()
+                        .flatten()
+                        .filter_map(|&s| self.slot_node(s)),
+                );
+                // A generator not finished holds its variables too, in its own block.
+                out.extend(
+                    self.generator_vars(o)
+                        .into_iter()
+                        .filter_map(|s| self.slot_node(s)),
+                );
                 if let Some(d) = obj.dynamic {
                     let a = self.array(d);
                     if a.refs > 1 {
@@ -728,7 +874,7 @@ impl Blocks {
     /// How many holders whp counts for a node.
     fn holders_of(&self, n: Node) -> u32 {
         match n {
-            Node::Obj(o) => self.object(o).holders,
+            Node::Obj(o) => self.object(o).holders - self.gc.kept.contains(&o) as u32,
             Node::Arr(r) => self.array(r).refs,
             Node::Cell(c) => self.cell(c).holders,
         }
@@ -1030,10 +1176,18 @@ impl Blocks {
     /// `gc_enable()` and `gc_disable()`: whether PHP collects on its own.
     pub fn gc_set_enabled(&mut self, on: bool) {
         self.gc.enabled = on;
+        self.gc.toggled = true;
     }
 
     /// `gc_enabled()`.
     pub fn gc_enabled(&self) -> bool {
         self.gc.enabled
+    }
+
+    /// What `zend.enable_gc` reads as once `gc_enable()` or `gc_disable()` has set it.
+    pub fn gc_setting(&self) -> Option<&'static [u8]> {
+        self.gc
+            .toggled
+            .then_some(if self.gc.enabled { b"1" } else { b"0" })
     }
 }

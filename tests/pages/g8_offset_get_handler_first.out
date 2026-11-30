@@ -1,0 +1,26 @@
+h 2 Undefined variable $c 20
+get 1 NULL
+h 8 Only variable references should be returned by reference 8
+dtor 1
+--
+h 2 Undefined variable $d 23
+get 2 NULL
+h 8 Only variable references should be returned by reference 8
+dtor 2
+NULL
+--
+h 2 Undefined variable $e 27
+get 3 NULL
+h 8 Only variable references should be returned by reference 8
+dtor 3
+|
+--
+h 2 Undefined variable $g 30
+get 4 NULL
+h 8 Only variable references should be returned by reference 8
+dtor 4
+--
+get 5 1
+h 8 Only variable references should be returned by reference 8
+dtor 5
+end

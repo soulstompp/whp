@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! What PHP's server makes of a page otherwise than its command line, where it runs the page
 //! through OPcache: the code of each kind, found as the page compiles, so that a request
@@ -16,8 +16,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::compile::{Konst, Lit, constant, konst};
 use crate::parse::{
-    AsValue, BinOp, ClassKind, ClassRef, Expr, Member, MemberName, Pattern, Stmt, StmtKind,
-    Target, UnOp,
+    AsValue, BinOp, ClassKind, ClassRef, Expr, Member, MemberName, Pattern, Stmt, StmtKind, Target,
+    UnOp,
 };
 use crate::tree::expr_parts;
 
@@ -36,8 +36,7 @@ pub const FOLDED: &str = "a max() or min() PHP's server works out by OPcache's r
 
 /// What a page is refused as under `whp serve` where it writes a constant array as text beside
 /// other constant text, which PHP's server warns of as OPcache compiles the page.
-pub const ECHO_ARRAY: &str =
-    "an array written as text beside other text, which PHP's server warns of as OPcache compiles the page";
+pub const ECHO_ARRAY: &str = "an array written as text beside other text, which PHP's server warns of as OPcache compiles the page";
 
 /// What a page is refused as under `whp serve` where OPcache cannot compile it as deep as PHP's
 /// command line compiles it.
@@ -117,8 +116,7 @@ pub fn plain_classes(stmts: &[Stmt<'_>]) -> HashMap<Box<[u8]>, Plain> {
             continue;
         }
         let mut plain = Some(Plain::Yes);
-        if c
-            .attributes
+        if c.attributes
             .iter()
             .any(|a| !a.name.eq_ignore_ascii_case(b"AllowDynamicProperties"))
         {
@@ -286,7 +284,12 @@ fn live_exprs<'a, 's>(s: &'a Stmt<'s>, out: &mut Vec<&'a Expr<'s>>) {
         StmtKind::For {
             init, cond, step, ..
         } => out.extend(init.iter().chain(cond).chain(step)),
-        StmtKind::Foreach { subject, key, value, .. } => {
+        StmtKind::Foreach {
+            subject,
+            key,
+            value,
+            ..
+        } => {
             out.push(subject);
             for t in key.iter().chain([value]) {
                 match t {
@@ -473,7 +476,10 @@ fn facts<'s>(list: &[Stmt<'s>], f: &mut Facts<'s>) {
             } => {
                 f.pinned.insert(n);
             }
-            StmtKind::Foreach { value: AsValue::Named(_), .. } => f.by_name = true,
+            StmtKind::Foreach {
+                value: AsValue::Named(_),
+                ..
+            } => f.by_name = true,
             _ => {}
         }
         for x in exprs {
@@ -482,9 +488,15 @@ fn facts<'s>(list: &[Stmt<'s>], f: &mut Facts<'s>) {
                 match x {
                     Expr::VarVar(..) | Expr::Include(..) => f.by_name = true,
                     Expr::Call { name, .. }
-                        if [&b"compact"[..], b"extract", b"get_defined_vars", b"eval", b"parse_str"]
-                            .iter()
-                            .any(|n| name.eq_ignore_ascii_case(n)) =>
+                        if [
+                            &b"compact"[..],
+                            b"extract",
+                            b"get_defined_vars",
+                            b"eval",
+                            b"parse_str",
+                        ]
+                        .iter()
+                        .any(|n| name.eq_ignore_ascii_case(n)) =>
                     {
                         f.by_name = true
                     }
@@ -529,7 +541,12 @@ fn stmt_exprs<'a, 's>(s: &'a Stmt<'s>, out: &mut Vec<&'a Expr<'s>>) {
         StmtKind::For {
             init, cond, step, ..
         } => out.extend(init.iter().chain(cond).chain(step)),
-        StmtKind::Foreach { subject, key, value, .. } => {
+        StmtKind::Foreach {
+            subject,
+            key,
+            value,
+            ..
+        } => {
             out.push(subject);
             for t in key.iter().chain([value]) {
                 match t {
@@ -797,7 +814,8 @@ impl<'a, 's> Reader<'_, 'a, 's> {
                 // Its constructor takes it: OPcache makes it.
                 Expr::New { .. } => {}
                 // A call takes what it is given: OPcache makes it.
-                Expr::Call { .. } | Expr::MethodCall { .. } | Expr::StaticCall { .. } if !in_array => {}
+                Expr::Call { .. } | Expr::MethodCall { .. } | Expr::StaticCall { .. }
+                    if !in_array => {}
                 Expr::Array(items, _, _) => {
                     for i in items {
                         if let Some(k) = &i.key
@@ -896,7 +914,10 @@ fn calls_in(x: &Expr<'_>) -> bool {
     live_tree(x).into_iter().any(|y| {
         matches!(
             y,
-            Expr::Call { .. } | Expr::MethodCall { .. } | Expr::StaticCall { .. } | Expr::New { .. }
+            Expr::Call { .. }
+                | Expr::MethodCall { .. }
+                | Expr::StaticCall { .. }
+                | Expr::New { .. }
         )
     })
 }
@@ -935,7 +956,8 @@ pub fn body_marks<'s>(
                     for y in live_tree(x) {
                         if let Expr::Call { name, args, .. } = y
                             && args.len() >= 2
-                            && (name.eq_ignore_ascii_case(b"max") || name.eq_ignore_ascii_case(b"min"))
+                            && (name.eq_ignore_ascii_case(b"max")
+                                || name.eq_ignore_ascii_case(b"min"))
                             && args.iter().all(|a| known(a, function, &r.facts.pinned))
                         {
                             r.marks.folds.insert(args.as_ptr() as usize);
@@ -1114,7 +1136,9 @@ fn straight<'a, 's>(list: &'a [Stmt<'s>], out: &mut Vec<&'a Stmt<'s>>) -> bool {
                 }
                 continue;
             }
-            StmtKind::If { arms, otherwise } if arms.iter().all(|(c, _)| cond(c) != Cond::Runtime) => {
+            StmtKind::If { arms, otherwise }
+                if arms.iter().all(|(c, _)| cond(c) != Cond::Runtime) =>
+            {
                 let mut kept = None;
                 for (c, b) in arms {
                     match cond(c) {

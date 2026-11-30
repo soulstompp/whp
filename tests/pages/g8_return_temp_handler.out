@@ -1,0 +1,15 @@
+h 8 Only variable references should be returned by reference 8
+dtor 1
+NULL
+h 8 Only variable references should be returned by reference 8
+dtor 1
+h 8 Only variable references should be returned by reference 8
+dtor 1
+h 8 Only variable references should be returned by reference 9
+int(2)
+h 8 Only variable references should be returned by reference 11
+dtor M
+h 8 Only variable references should be returned by reference 11
+dtor M
+int(7)
+end

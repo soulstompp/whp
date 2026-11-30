@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The functions PHP gives every page, as far as whp runs them. A call outside what a function
 //! takes here is refused, never answered differently.
@@ -13,13 +13,13 @@ use crate::Refusal;
 use crate::block::{At, Blocks, Made, Move};
 use crate::compile::Class;
 use crate::json::{self, Tree};
+use crate::number::Mode;
 use crate::parse::ClassKind;
 use crate::text;
-use crate::number::Mode;
 use crate::value::{
     ArrayRef, CellRef, Key, Num, Numeric, ObjRef, Piece, Slot, Str, Text, Value, compare,
-    holds_itself, identical, loose_equal, numeric, past_int, text_piece, stringable, to_float,
-    to_int, to_key, truthy, type_name,
+    holds_itself, identical, loose_equal, nan_made, numeric, past_int, stringable, text_piece,
+    to_float, to_int, to_key, truthy, type_name,
 };
 
 mod arrays;
@@ -87,25 +87,40 @@ pub fn php_has_class(name: &[u8]) -> bool {
 /// What whp refuses the function of lowercased name `key` as, which PHP has and whp does not
 /// run: one of an extension outside the base by that extension's name.
 pub fn lacks_function(key: &[u8]) -> String {
-    crate::extensions::lacking_function(key).map(str::to_string).unwrap_or_else(|| {
-        format!("a call to {}(), which whp does not have", String::from_utf8_lossy(key))
-    })
+    crate::extensions::lacking_function(key)
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            format!(
+                "a call to {}(), which whp does not have",
+                String::from_utf8_lossy(key)
+            )
+        })
 }
 
 /// What whp refuses the class of lowercased name `key` as, which PHP has and whp does not: one
 /// of an extension outside the base by that extension's name.
 pub fn lacks_class(key: &[u8]) -> String {
-    crate::extensions::lacking_class(key).map(str::to_string).unwrap_or_else(|| {
-        format!("the class {}, which whp does not have", String::from_utf8_lossy(key))
-    })
+    crate::extensions::lacking_class(key)
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            format!(
+                "the class {}, which whp does not have",
+                String::from_utf8_lossy(key)
+            )
+        })
 }
 
 /// What whp refuses a page declaring the function of lowercased name `key`, spelled `name`, as,
 /// where PHP has one by that name.
 pub fn declares_php_s(key: &[u8], name: &[u8]) -> String {
-    crate::extensions::lacking_function(key).map(str::to_string).unwrap_or_else(|| {
-        format!("declaring {}(), which PHP already has", String::from_utf8_lossy(name))
-    })
+    crate::extensions::lacking_function(key)
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            format!(
+                "declaring {}(), which PHP already has",
+                String::from_utf8_lossy(name)
+            )
+        })
 }
 
 /// A built-in: its blocks, its arguments, the bytes it writes to the page, and its line.
@@ -324,23 +339,29 @@ pub enum Texts {
 pub fn text_params(name: &[u8]) -> Texts {
     Texts::Args(match name {
         b"strlen" | b"strval" | b"str_repeat" | b"strtoupper" | b"strtolower" | b"ucfirst"
-        | b"lcfirst" | b"substr" | b"ord" | b"bindec" | b"hexdec" | b"octdec"
-        | b"base_convert" | b"str_shuffle" | b"uniqid" => &[0],
-        b"trim" | b"ltrim" | b"rtrim" | b"str_contains" | b"str_starts_with"
-        | b"str_ends_with" | b"strpos" | b"explode" | b"strcmp" | b"preg_split"
-        | b"preg_quote" | b"preg_match" | b"preg_match_all" => &[0, 1],
+        | b"lcfirst" | b"substr" | b"ord" | b"bindec" | b"hexdec" | b"octdec" | b"base_convert"
+        | b"str_shuffle" | b"uniqid" => &[0],
+        b"trim" | b"ltrim" | b"rtrim" | b"str_contains" | b"str_starts_with" | b"str_ends_with"
+        | b"strpos" | b"explode" | b"strcmp" | b"preg_split" | b"preg_quote" | b"preg_match"
+        | b"preg_match_all" => &[0, 1],
         b"preg_grep" => &[0],
         b"preg_replace" | b"preg_filter" => &[0, 1, 2],
         b"str_pad" | b"htmlspecialchars" => &[0, 2],
         b"str_rot13" | b"str_split" | b"strrev" => &[0],
-        b"chop" | b"strcasecmp" | b"strncasecmp" | b"strncmp" | b"strnatcmp"
-        | b"strnatcasecmp" | b"strstr" | b"strchr" | b"stristr" | b"strrchr" | b"strpbrk"
-        | b"strspn" | b"strcspn" | b"stripos" | b"strrpos" | b"strripos" | b"strtok"
-        | b"substr_compare" | b"substr_count" | b"substr_replace" => &[0, 1],
+        b"chop" | b"strcasecmp" | b"strncasecmp" | b"strncmp" | b"strnatcmp" | b"strnatcasecmp"
+        | b"strstr" | b"strchr" | b"stristr" | b"strrchr" | b"strpbrk" | b"strspn" | b"strcspn"
+        | b"stripos" | b"strrpos" | b"strripos" | b"strtok" | b"substr_compare"
+        | b"substr_count" | b"substr_replace" => &[0, 1],
         b"strtr" => &[0, 2],
         b"str_replace" | b"str_ireplace" => &[0, 1, 2],
-        b"crc32" | b"md5" | b"sha1" | b"json_decode" | b"json_validate" | b"password_get_info"
-        | b"password_needs_rehash" | b"password_hash" => &[0],
+        b"crc32"
+        | b"md5"
+        | b"sha1"
+        | b"json_decode"
+        | b"json_validate"
+        | b"password_get_info"
+        | b"password_needs_rehash"
+        | b"password_hash" => &[0],
         b"hash" | b"crypt" | b"password_verify" => &[0, 1],
         b"hash_update" => &[1],
         b"hash_init" => &[0, 2],
@@ -416,7 +437,10 @@ pub enum ByRef {
     /// It takes its variables by reference at the positions `at`, not its first, and is handed
     /// the cell of each the call passed, by position, a null standing in for it among its
     /// arguments; it writes through them.
-    Refs { run: RefsBuiltin, at: &'static [u32] },
+    Refs {
+        run: RefsBuiltin,
+        at: &'static [u32],
+    },
 }
 
 /// A built-in that gives back its result and what it writes to the variable it takes by
@@ -425,8 +449,7 @@ pub type Writes = fn(&mut Blocks, &[Value], u32) -> Result<(Value, Value), Refus
 
 /// A built-in of [`ByRef::Refs`]: its blocks, its arguments, the cells of the variables the call
 /// passed by reference with their positions, and its line.
-pub type RefsBuiltin =
-    fn(&mut Blocks, &[Value], &[(u32, CellRef)], u32) -> Result<Value, Refusal>;
+pub type RefsBuiltin = fn(&mut Blocks, &[Value], &[(u32, CellRef)], u32) -> Result<Value, Refusal>;
 
 impl ByRef {
     /// Whether it takes the argument at position `n` by reference.
@@ -1216,8 +1239,7 @@ fn nested_past(b: &Blocks, v: Value, limit: usize) -> bool {
 
 /// What a printer meets inside the value it prints: an object whose `__debugInfo` PHP calls as
 /// it prints, which whp calls only for the value it is given.
-const DEBUG_INSIDE: &str =
-    "an object with __debugInfo inside what var_dump or print_r prints";
+const DEBUG_INSIDE: &str = "an object with __debugInfo inside what var_dump or print_r prints";
 
 /// The properties a printer shows of object `o`: those `__debugInfo` gave, `debug`, where it
 /// has one.
@@ -1237,7 +1259,10 @@ fn shown_props(
         // A closure shows what it is, made for the printer before it ran.
         None if b.closure(o).is_some() || b.generator(o).is_some() => match b.closure_shown(o) {
             Some(d) => Ok(Some(d)),
-            None => Err(Refusal::at("a closure printed where whp does not show it", line)),
+            None => Err(Refusal::at(
+                "a closure printed where whp does not show it",
+                line,
+            )),
         },
         // So does an object whose class answers for its members, as its class shows it.
         None if b.class_of(o).kin.answers => match b.closure_shown(o) {
@@ -1303,7 +1328,16 @@ pub(crate) fn dump(
                 {
                     out.push(b'&');
                 }
-                dump_one(b, b.deref(s), None, pad + 2, out, &mut inside, &mut walk, line)?;
+                dump_one(
+                    b,
+                    b.deref(s),
+                    None,
+                    pad + 2,
+                    out,
+                    &mut inside,
+                    &mut walk,
+                    line,
+                )?;
             }
             None => {
                 let done = walk.pop().expect("a walk");
@@ -2012,7 +2046,7 @@ fn round(b: &mut Blocks, args: &[Value], _: &mut Vec<u8>, line: u32) -> Result<V
 }
 
 /// `max` and `min`: of their arguments, or of one array's values, by `<=>`, the first of equal
-/// values kept.
+/// values kept, but for a `min()` of two arguments written.
 fn extreme(
     b: &mut Blocks,
     args: &[Value],
@@ -2051,21 +2085,26 @@ fn extreme(
     }
     let unordered = || {
         Refusal::at(
-            format!("{name}() of values that have no order, which PHP answers by its own algorithm"),
+            format!(
+                "{name}() of values that have no order, which PHP answers by its own algorithm"
+            ),
             line,
         )
     };
-    // As PHP runs it: `max()` takes a later value unless it is at most the one kept, `min()`
-    // unless the one kept is less. As OPcache works it out while it compiles, where it may:
-    // either takes a later value only where it is greater, or less.
+    // As PHP runs it: `max()` takes a later value only where it is greater; `min()` called by
+    // its name with two arguments written takes the second unless the first is less, and any
+    // other `min()` takes a later value only where it is less. As OPcache works it out while it
+    // compiles, where it may: either takes a later value only where it is greater, or less.
     let fold = b.take_fold();
+    let pair = b.take_pair();
     let mut best = first;
     let mut folded = first;
     for &v in &values[1..] {
         // Where two values have no order, PHP's answer depends on the order it compares them in.
         let takes = match keep {
             1 => compare(b, v, best, line)?.ok_or_else(unordered)? as i64 == 1,
-            _ => compare(b, best, v, line)?.ok_or_else(unordered)? as i64 != -1,
+            _ if pair => compare(b, best, v, line)?.ok_or_else(unordered)? as i64 != -1,
+            _ => compare(b, v, best, line)?.ok_or_else(unordered)? as i64 == -1,
         };
         if takes {
             best = v;
@@ -2139,8 +2178,12 @@ fn formatted(b: &Blocks, args: &[Value], name: &str, line: u32) -> Result<Vec<u8
             Value::Int(n) => text::Arg::Int(n),
             Value::Float(x) => text::Arg::Float(x, b.precision),
             Value::Str(s) => text::Arg::Str(b.bytes(s)),
-            Value::Array(a) => text::Arg::Array { empty: b.len(a) == 0 },
-            Value::Object(o) => text::Arg::Object { stringable: stringable(b, o) },
+            Value::Array(a) => text::Arg::Array {
+                empty: b.len(a) == 0,
+            },
+            Value::Object(o) => text::Arg::Object {
+                stringable: stringable(b, o),
+            },
         })
         .collect();
     let room = b.string_room();
@@ -2162,8 +2205,16 @@ fn text_failed(f: text::Failed, name: &str, line: u32) -> Refusal {
             message,
             named,
         } => {
-            let what = if level == text::E_NOTICE { "a notice" } else { "a warning" };
-            let named = if named { format!("{name}(): ") } else { String::new() };
+            let what = if level == text::E_NOTICE {
+                "a notice"
+            } else {
+                "a warning"
+            };
+            let named = if named {
+                format!("{name}(): ")
+            } else {
+                String::new()
+            };
             Refusal::at(
                 format!(
                     "{name}() where PHP gives {what}, \"{named}{}\"",
@@ -2198,7 +2249,10 @@ fn settype(b: &mut Blocks, c: CellRef, args: &[Value], line: u32) -> Result<Valu
         b"bool" | b"boolean" => Value::Bool(truthy(b, v, line)?),
         b"int" | b"integer" => Value::Int(to_int(b, v, line)?),
         b"float" | b"double" => Value::Float(to_float(b, v, line)?),
-        b"null" => Value::Null,
+        b"null" => {
+            nan_made(b, v, "null", line);
+            Value::Null
+        }
         b"string" => match v {
             Value::Str(_) => return Ok(Value::Bool(true)),
             v => Value::Str(b.concat(home, &[text_piece(b, v, line)?], false, line)?),
@@ -2207,6 +2261,7 @@ fn settype(b: &mut Blocks, c: CellRef, args: &[Value], line: u32) -> Result<Valu
             Value::Array(_) => return Ok(Value::Bool(true)),
             Value::Null => Value::Array(b.new_array(home)),
             v => {
+                nan_made(b, v, "array", line);
                 let a = b.new_array(home);
                 b.push(a, v, line)?;
                 Value::Array(a)
@@ -2219,6 +2274,7 @@ fn settype(b: &mut Blocks, c: CellRef, args: &[Value], line: u32) -> Result<Valu
                 Value::Object(b.new_object(&crate::compile::STD_CLASS, Vec::new(), home))
             }
             v => {
+                nan_made(b, v, "object", line);
                 let o = b.new_object(&crate::compile::STD_CLASS, Vec::new(), home);
                 b.write(At::Prop(o, Str::Page(b"scalar")), v, line)?;
                 Value::Object(o)
@@ -2238,6 +2294,18 @@ fn settype(b: &mut Blocks, c: CellRef, args: &[Value], line: u32) -> Result<Valu
                 line,
             ));
         }
+    };
+    // A typed property that holds the variable takes the value as an assignment to it does.
+    let new = if b.typed_cell(c) {
+        match b.fit_cell(c, new, line) {
+            Ok(fitted) => fitted,
+            Err(r) => {
+                b.release_temp(new);
+                return Err(r);
+            }
+        }
+    } else {
+        new
     };
     let old = b.hold_cell(c, new);
     b.release(old);
@@ -3393,7 +3461,12 @@ fn class_arg(
 fn array_or(b: &Blocks, v: Value, key: &[u8]) -> bool {
     match v {
         Value::Array(_) => true,
-        Value::Object(o) => b.class_of(o).kin.interfaces.iter().any(|(k, _)| **k == *key),
+        Value::Object(o) => b
+            .class_of(o)
+            .kin
+            .interfaces
+            .iter()
+            .any(|(k, _)| **k == *key),
         _ => false,
     }
 }
@@ -3521,12 +3594,17 @@ fn get_object_vars(
         crate::family::find_prop(at.find, at.scope, class, &class.props[i])
             == crate::family::Prop::Declared(i)
     };
-    Ok(Value::Array(b.reached_to_array(o, &reached, b.current_block(), line)?))
+    Ok(Value::Array(b.reached_to_array(
+        o,
+        &reached,
+        b.current_block(),
+        line,
+    )?))
 }
 
 /// `property_exists($object_or_class, $name)`: whether the class declares the property or inherits
 /// one not private, static or not, set on the object or not, or the object has one made by that
-/// name; false for a name no class has.
+/// name or one private to the running code's class; false for a name no class has.
 fn property_exists(
     b: &mut Blocks,
     at: &ClassesAt<'_>,
@@ -3548,7 +3626,14 @@ fn property_exists(
                 line,
             ));
         }
-        Value::Object(o) => b.has_made_prop(o, &name),
+        // On an object, a private one of the running code's class is found too.
+        Value::Object(o) => {
+            b.has_made_prop(o, &name)
+                || matches!(
+                    crate::family::find_prop(at.find, at.scope, class, &name),
+                    crate::family::Prop::Declared(_)
+                )
+        }
         _ => false,
     };
     let declared = class.declared(&name).is_some()
@@ -3559,7 +3644,8 @@ fn property_exists(
 }
 
 /// `method_exists($object_or_class, $name)`: whether the class has the method, its own or
-/// inherited, its name read without regard to case; false for a name no class has.
+/// inherited, its name read without regard to case; false for a name no class has. Named by
+/// its class, a class has no private method another class declared; an object has every one.
 fn method_exists(
     b: &mut Blocks,
     at: &ClassesAt<'_>,
@@ -3567,8 +3653,14 @@ fn method_exists(
     line: u32,
 ) -> Result<Value, Refusal> {
     arity(args, 2, 2, "method_exists", line)?;
+    let by_object = matches!(args[0], Value::Object(_));
     let class = class_arg(b, at.find, args[0], "method_exists", line)?;
     let name = string_arg(b, args[1], line)?.to_ascii_lowercase();
+    let reached = |c: &crate::compile::Class, m: &crate::compile::MethodEntry| {
+        by_object
+            || m.vis != crate::parse::Visibility::Private
+            || m.owner.eq_ignore_ascii_case(&c.key)
+    };
     // `Closure` and `Generator` keep their methods apart from a class's table.
     let own = |list: &[&[u8]]| list.iter().any(|m| m.eq_ignore_ascii_case(&name));
     Ok(Value::Bool(class.is_some_and(|c| {
@@ -3577,13 +3669,14 @@ fn method_exists(
         } else if std::ptr::eq(c, &*crate::compile::GENERATOR_CLASS) {
             own(&crate::run::GENERATOR_METHODS)
         } else {
-            c.method(&name).is_some()
+            c.method(&name).is_some_and(|m| reached(c, m))
         }
     })))
 }
 
 /// The methods of `Closure` as `get_class_methods` lists them.
-pub(crate) const CLOSURE_METHODS: [&[u8]; 5] = [b"bind", b"bindTo", b"call", b"fromCallable", b"getCurrent"];
+pub(crate) const CLOSURE_METHODS: [&[u8]; 5] =
+    [b"bind", b"bindTo", b"call", b"fromCallable", b"getCurrent"];
 
 /// `get_class_methods($object_or_class)`: the names of the class's methods the calling code may
 /// call, as declared, its own in the order declared, then those it inherits. A name no class has
@@ -3646,7 +3739,9 @@ fn family_arg(
 fn no_class(name: &str, line: u32) -> Refusal {
     Refusal::throws(
         TYPE_ERROR,
-        format!("{name}(): Argument #1 ($object_or_class) must be an object or a valid class name, string given"),
+        format!(
+            "{name}(): Argument #1 ($object_or_class) must be an object or a valid class name, string given"
+        ),
         line,
     )
 }
@@ -3805,8 +3900,8 @@ fn class_exists(
     let Some(key) = asked_name(b, at, args, "class_exists", line)? else {
         return Ok(Value::Bool(false));
     };
-    let declared = (at.find)(&key)
-        .is_some_and(|c| matches!(c.kin.kind, ClassKind::Class | ClassKind::Enum));
+    let declared =
+        (at.find)(&key).is_some_and(|c| matches!(c.kin.kind, ClassKind::Class | ClassKind::Enum));
     Ok(Value::Bool(declared || php_class(&key)))
 }
 
@@ -3881,7 +3976,9 @@ fn listed_class(
     arity(args, 1, 2, name, line)?;
     if !matches!(args[0], Value::Object(_) | Value::Str(_)) {
         return Err(Refusal::at(
-            format!("{name}() given something other than an object or a string, an error PHP throws"),
+            format!(
+                "{name}() given something other than an object or a string, an error PHP throws"
+            ),
             line,
         ));
     }
@@ -3944,7 +4041,11 @@ fn get_declared_classes(
             b.push(a, Value::Str(Str::Page(c)), line)?;
         }
     }
-    for c in at.declared.iter().filter(|c| c.kin.kind == ClassKind::Class) {
+    for c in at
+        .declared
+        .iter()
+        .filter(|c| c.kin.kind == ClassKind::Class)
+    {
         b.push(a, Value::Str(Str::Page(&c.name)), line)?;
     }
     Ok(Value::Array(a))

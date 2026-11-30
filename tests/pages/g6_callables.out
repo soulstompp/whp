@@ -1,0 +1,79 @@
+TypeError: Failed to create closure from callable: function "nofunc" not found or invalid function name
+TypeError: Failed to create closure from callable: non-static method A::method() cannot be called statically
+TypeError: Failed to create closure from callable: class A does not have a method "nom"
+TypeError: Failed to create closure from callable: non-static method A::method() cannot be called statically
+TypeError: Failed to create closure from callable: cannot access private method A::p()
+TypeError: Failed to create closure from callable: no array or string given
+TypeError: Failed to create closure from callable: class "Nope" not found
+object(Closure)#2 (2) {
+  ["function"]=>
+  string(4) "func"
+  ["static"]=>
+  array(1) {
+    ["i"]=>
+    NULL
+  }
+}
+object(Closure)#2 (2) {
+  ["function"]=>
+  string(1) "g"
+  ["static"]=>
+  array(2) {
+    ["n"]=>
+    int(0)
+    ["s"]=>
+    string(1) "x"
+  }
+}
+object(Closure)#2 (2) {
+  ["function"]=>
+  string(1) "g"
+  ["static"]=>
+  array(2) {
+    ["n"]=>
+    int(1)
+    ["s"]=>
+    string(1) "x"
+  }
+}
+Closure Object
+(
+    [function] => g
+    [static] => Array
+        (
+            [n] => 1
+            [s] => x
+        )
+
+)
+
+object(Closure)#4 (3) {
+  ["function"]=>
+  string(4) "C::m"
+  ["static"]=>
+  array(1) {
+    ["k"]=>
+    int(3)
+  }
+  ["this"]=>
+  object(C)#3 (0) {
+  }
+}
+object(Closure)#5 (2) {
+  ["function"]=>
+  string(4) "C::s"
+  ["static"]=>
+  array(1) {
+    ["q"]=>
+    NULL
+  }
+}
+Inv1
+Inv2
+Inv3
+Inv4
+string(3) "Bar"
+Foo
+Bar
+Foo
+Bw Bw Fw Fw

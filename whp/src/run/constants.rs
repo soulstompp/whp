@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The constants that are not a class's: those a page declares, by `const` or `define()`, each
 //! kept for the request by its key (its namespace part lowercased, its last part as written),
@@ -68,16 +68,18 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if let Some(v) = literal(name) {
             return Some(Ok(v));
         }
-        Some(match builtins::php_constant(name, self.served_constants())? {
-            // A constant PHP deprecates raises its deprecation each time it is read.
-            Ok(v) => match builtins::php_deprecation(name) {
-                Some(said) => self
-                    .raise_error(super::errors::E_DEPRECATED, said.as_bytes(), line)
-                    .map(|()| php_value(v)),
-                None => Ok(php_value(v)),
+        Some(
+            match builtins::php_constant(name, self.served_constants())? {
+                // A constant PHP deprecates raises its deprecation each time it is read.
+                Ok(v) => match builtins::php_deprecation(name) {
+                    Some(said) => self
+                        .raise_error(super::errors::E_DEPRECATED, said.as_bytes(), line)
+                        .map(|()| php_value(v)),
+                    None => Ok(php_value(v)),
+                },
+                Err(why) => Err(Refusal::at(why, line)),
             },
-            Err(why) => Err(Refusal::at(why, line)),
-        })
+        )
     }
 
     /// The constant `key` names, read in `page` (none where a class's constant expression reads
@@ -190,7 +192,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     line,
                 ));
             }
-            _ => return Err(Refusal::at("define() given a name other than a string", line)),
+            _ => {
+                return Err(Refusal::at(
+                    "define() given a name other than a string",
+                    line,
+                ));
+            }
         };
         let name = self.blocks.bytes(s).to_vec();
         if name.windows(2).any(|w| w == b"::") {

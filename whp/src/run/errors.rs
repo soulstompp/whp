@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! What a page raises that is not thrown: a warning, a notice or a deprecation, raised through one
 //! place. The error handler `set_error_handler` set takes it first, where its levels hold it;
@@ -35,6 +35,10 @@ const UNHANDLED: i64 = 1 | 4 | 16 | 32 | 64 | 128;
 /// The permissions PHP gives a log file it makes, its `error_log_mode`.
 const LOG_MODE: u32 = 0o644;
 
+/// What a page meets where a call an instruction made raises a message for the error handler
+/// while the handler is yet to be called with one the instruction raised before the call.
+const HANDLER_BUSY: &str = "a message for the error handler raised in a call an instruction made after it raised one the handler had yet to take";
+
 /// What a page meets whose compiling calls the error handler before the error that stops it.
 const COMPILED_HANDLED: &str =
     "a page whose compiling calls the error handler before PHP's compile error stops it";
@@ -49,17 +53,75 @@ pub(super) struct Last {
     line: u32,
 }
 
+impl Last {
+    /// The message `text` at `level`, naming `line` of `file`.
+    pub(super) fn new(level: i64, text: Vec<u8>, file: Vec<u8>, line: u32) -> Self {
+        Last {
+            level,
+            text,
+            file,
+            line,
+        }
+    }
+}
+
+/// The call of one of PHP's built-ins a message was raised inside, which PHP's trace shows
+/// beside the error handler called for it: its name, and its arguments as the built-in took them;
+/// and, where PHP's own code made the call, the built-in calling it back where one did, with its
+/// arguments; and whether `call_user_func()` given a spread or a named argument made it.
+#[derive(Clone)]
+pub(super) struct RaisedIn {
+    name: &'static [u8],
+    passed: Vec<Passed>,
+    by: Option<Option<(&'static [u8], Vec<Passed>)>>,
+    user_call: bool,
+}
+
+/// The built-in's call an error handler's frame runs for, as [`Machine::raised_in_at`] gives it:
+/// its name, its arguments, its line, who made it where PHP's own code did, and whether
+/// `call_user_func()` given a spread or a named argument made it.
+pub(super) type RaisedCall = (
+    &'static [u8],
+    Vec<Value>,
+    u32,
+    Option<Option<(&'static [u8], Vec<Value>)>>,
+    bool,
+);
+
+/// The place of an error handler's frame, and the built-in's call it runs for a message raised
+/// inside.
+type RaisedAt = (usize, RaisedIn);
+
+/// An argument a [`RaisedIn`] keeps: a string's bytes, a number, or an array or an object, one
+/// holder of which each message waiting on the handler, or the handler running for it, holds.
+#[derive(Clone)]
+enum Passed {
+    Text(Vec<u8>),
+    Plain(Value),
+    Held(Value),
+}
+
+impl RaisedIn {
+    /// The arrays and objects the call's arguments hold.
+    fn held(&self) -> impl Iterator<Item = Value> + '_ {
+        let by = self.by.iter().flatten().flat_map(|(_, p)| p);
+        self.passed.iter().chain(by).filter_map(|p| match p {
+            Passed::Held(v) => Some(*v),
+            _ => None,
+        })
+    }
+}
+
 /// A message as PHP shows it: on stderr, or in the page.
 pub(super) enum Shown {
     Stderr(Vec<u8>),
     Page(Vec<u8>),
 }
 
-/// An `@` whose operand runs: the level it began at, and the level it set.
+/// An `@` whose operand runs: the level it began at.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Silence {
     began: i64,
-    set: i64,
 }
 
 /// An error handler: the callable as the page gave it, which `set_error_handler` and
@@ -121,12 +183,21 @@ pub(super) struct Errors {
     mask: i64,
     stack: Vec<(Option<Handler>, i64)>,
     /// The messages raised for the handler, which it is called with in turn before the next
-    /// instruction, each with the number of frames there were when it was raised, and the
-    /// instruction of that frame it waits to run first where there is one.
-    due: VecDeque<(Last, usize, Option<usize>)>,
-    /// The handlers running, the innermost last: the message each was called for, and the
-    /// handler it is, set again once it returns unless it set another.
-    running: Vec<(Last, Option<Handler>)>,
+    /// instruction, each with the number of frames there were when it was raised, the
+    /// instruction of that frame it waits to run first where there is one, and the built-in's
+    /// call it was raised inside where it was.
+    due: VecDeque<(Last, usize, Option<usize>, Option<RaisedIn>)>,
+    /// The handlers running, the innermost last: the message each was called for, the handler
+    /// it is, set again once it returns unless it set another, and, where the message was raised
+    /// inside a built-in's call, the place of the handler's frame and that call.
+    running: Vec<(Last, Option<Handler>, Option<RaisedAt>)>,
+    /// The built-in whose call is raising messages, where one is.
+    raising_in: Option<RaisedIn>,
+    /// What an instruction writes once the error handler has been called for what it raised as
+    /// it made the text, by the number of frames there were: PHP makes the text, then writes it.
+    after_handler: Vec<(usize, Vec<u8>)>,
+    /// How many messages the request has raised.
+    raised: u64,
     outs: VecDeque<Out>,
     appending: Option<Appending>,
     /// How the host's append went: done, or the system's error number.
@@ -134,8 +205,10 @@ pub(super) struct Errors {
     /// Whether the request ended while its log waited on the host.
     done: bool,
     /// Whether the message raised last is an `E_USER_ERROR` raised under
-    /// `fatal_error_backtraces`, whose trace PHP keeps for `error_get_last()`.
+    /// `fatal_error_backtraces`, whose trace PHP keeps for `error_get_last()`; and, once a fatal
+    /// error so traced is printed, that trace, as an array the request holds.
     traced: bool,
+    last_trace: Option<Value>,
 }
 
 /// What a page asks of what it raised, or raises.
@@ -274,7 +347,15 @@ fn civil(secs: u64) -> (i64, usize, u64, u64, u64, u64, usize) {
     let month = if mp < 10 { mp + 3 } else { mp - 9 } as usize;
     let year = yoe + era * 400 + i64::from(month <= 2);
     let weekday = (days + 4).rem_euclid(7) as usize;
-    (year, month, day, rest / 3_600, rest / 60 % 60, rest % 60, weekday)
+    (
+        year,
+        month,
+        day,
+        rest / 3_600,
+        rest / 60 % 60,
+        rest % 60,
+        weekday,
+    )
 }
 
 const MONTHS: [&str; 12] = [
@@ -329,15 +410,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.blocks.memory_settings_changed();
         let began = self.level();
         let set = began & FATAL_LEVELS;
-        self.silences.push(Silence { began, set });
+        self.silences.push(Silence { began });
         self.level_set = Some(set);
     }
 
-    /// An `@` ends, the innermost: the level it began at comes back, unless its operand set
-    /// another.
+    /// An `@` ends, the innermost: the level it began at comes back where the level now reports
+    /// only fatal errors and the one it began at reported more; a level its operand set that
+    /// reports more is kept.
     pub(super) fn silence_ends(&mut self) {
         let s = self.silences.pop().expect("an @ under way");
-        if self.level() == s.set {
+        if self.level() & !FATAL_LEVELS == 0 && s.began & !FATAL_LEVELS != 0 {
             let set = self.setting_level();
             self.level_set = (s.began != set).then_some(s.began);
         }
@@ -350,6 +432,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
     }
 
+    /// Every `@` under way is given up with the level it set left as it is: a fatal error left
+    /// them.
+    pub(super) fn silences_dropped(&mut self) {
+        self.silences.clear();
+    }
+
     /// Whether the error handler takes a message of `level` now.
     pub(super) fn handles(&self, level: i64) -> bool {
         self.errors.current.is_some() && self.errors.mask & level != 0 && level & UNHANDLED == 0
@@ -358,9 +446,122 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// The request raises a message of `level` and `text` on `line` of the code running: the
     /// error handler is called with it before the next instruction where it takes its level;
     /// otherwise it is reported.
-    pub(super) fn raise_error(&mut self, level: i64, text: &[u8], line: u32) -> Result<(), Refusal> {
+    pub(super) fn raise_error(
+        &mut self,
+        level: i64,
+        text: &[u8],
+        line: u32,
+    ) -> Result<(), Refusal> {
         self.raise_noted()?;
         self.raise_one(level, text, line)
+    }
+
+    /// Raises `text` at `level` on `line`, as [`Self::raise_error`] does, inside the call of the
+    /// built-in `f` given `passed`, which PHP's trace shows beside the error handler called for it.
+    fn raised_inside(
+        &mut self,
+        (f, passed): (&'static [u8], &[Passed]),
+        level: i64,
+        text: &[u8],
+        line: u32,
+    ) -> Result<(), Refusal> {
+        let passed = passed.to_vec();
+        let by = self.raised_by();
+        let user_call = self.entering.user_call;
+        self.errors.raising_in = Some(RaisedIn {
+            name: f,
+            passed,
+            by,
+            user_call,
+        });
+        let r = self.raise_error(level, text, line);
+        self.errors.raising_in = None;
+        r
+    }
+
+    /// Who made the built-in's call about to raise a message, where PHP's own code made it: the
+    /// built-in calling it back, with its arguments, where one did.
+    fn raised_by(&self) -> Option<Option<(&'static [u8], Vec<Passed>)>> {
+        if !self.entering.by_builtin {
+            return None;
+        }
+        Some(match self.called_by(self.frames.len())? {
+            callbacks::ShownBy::Builtin(name, args) => Some((name, self.kept_args(&args))),
+            callbacks::ShownBy::Internal => None,
+        })
+    }
+
+    /// Arguments `args` as a [`RaisedIn`] keeps them.
+    fn kept_args(&self, args: &[Value]) -> Vec<Passed> {
+        args.iter()
+            .map(|&v| match v {
+                Value::Str(s) => Passed::Text(self.blocks.bytes(s).to_vec()),
+                Value::Array(_) | Value::Object(_) => Passed::Held(v),
+                v => Passed::Plain(v),
+            })
+            .collect()
+    }
+
+    /// Arguments a [`RaisedIn`] kept, as values made in the running call's block.
+    fn kept_values(&mut self, passed: Vec<Passed>) -> Vec<Value> {
+        let d = self.blocks.current_block();
+        passed
+            .into_iter()
+            .map(|p| match p {
+                Passed::Text(b) => Value::Str(self.blocks.adopt(d, b)),
+                Passed::Plain(v) | Passed::Held(v) => v,
+            })
+            .collect()
+    }
+
+    /// The built-in's call the error handler's frame at place `i` is running for, a message
+    /// raised inside it: its name, its arguments, made in the running call's block, the line it
+    /// was called on, who made it where PHP's own code did, and whether `call_user_func()` given a
+    /// spread or a named argument made it.
+    pub(super) fn raised_in_at(&mut self, i: usize) -> Option<RaisedCall> {
+        let (r, at) = self.errors.running.iter().rev().find_map(|(msg, _, r)| {
+            r.as_ref()
+                .filter(|(at, _)| *at == i)
+                .map(|(_, r)| (r.clone(), msg.line))
+        })?;
+        let given = self.kept_values(r.passed);
+        let by =
+            r.by.map(|b| b.map(|(name, passed)| (name, self.kept_values(passed))));
+        Some((r.name, given, at, by, r.user_call))
+    }
+
+    /// Raises what the conversions met, as [`Self::raise_noted`] does: those past the first
+    /// `from` met inside the call of the built-in `f` given `args`, which PHP's trace shows beside
+    /// the error handler called for them.
+    pub(super) fn raise_noted_inside(
+        &mut self,
+        from: usize,
+        (f, args): (&'static [u8], &[Value]),
+    ) -> Result<(), Refusal> {
+        let passed = self.kept_args(args);
+        let by = self.raised_by();
+        let user_call = self.entering.user_call;
+        for (i, n) in self.blocks.take_noted().into_iter().enumerate() {
+            if i >= from {
+                self.errors.raising_in = Some(RaisedIn {
+                    name: f,
+                    passed: passed.clone(),
+                    by: by.clone(),
+                    user_call,
+                });
+            }
+            let r = self.raise_one(n.level, &n.text, n.line);
+            self.errors.raising_in = None;
+            r?;
+        }
+        Ok(())
+    }
+
+    /// Lets go of what the built-in's call a message was raised inside held for it.
+    fn inside_gone(&mut self, inside: Option<RaisedIn>) {
+        for v in inside.iter().flat_map(RaisedIn::held) {
+            self.blocks.release_temp(v);
+        }
     }
 
     /// Raises what the conversions met, in the order they met it, as [`Self::raise_error`] does.
@@ -392,21 +593,44 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// every run, OPcache keeping nothing of it: every run says what it said before the error,
     /// then fails with the error, its trace the calls in progress where PHP prints one. `line` is
     /// the line of the code running that began the run.
+    ///
+    /// A page whose class PHP's server links as OPcache compiles the page, and fails, is kept
+    /// compiled: only the request that compiled it says what PHP said, and every run there fails
+    /// with the class's error.
     pub(super) fn compiled_says(&mut self, page: &'static Page, line: u32) -> Result<(), Refusal> {
-        let once = || page.said_once.swap(true, std::sync::atomic::Ordering::Relaxed);
-        if page.fails.is_none() && (page.said.is_empty() || (self.cached(page) && once())) {
+        let once = || {
+            page.said_once
+                .swap(true, std::sync::atomic::Ordering::Relaxed)
+        };
+        let linked = match self.cached(page) {
+            true => page.linked_fails.as_ref(),
+            false => None,
+        };
+        let unsaid =
+            page.fails.is_none() && (page.said.is_empty() || (self.cached(page) && once()));
+        if unsaid && linked.is_none() {
             return Ok(());
         }
         let before = self.errors.due.len();
-        for s in &page.said {
-            self.raise_in(s.level, &s.text, &page.path, s.line)?;
+        if !unsaid {
+            for s in &page.said {
+                self.raise_in(s.level, &s.text, &page.path, s.line)?;
+            }
         }
-        let Some((how, message, at)) = &page.fails else {
+        let fails = match (&page.fails, linked) {
+            (Some((how, message, at)), _) => Some((*how, &message[..], *at)),
+            (None, Some((Some((how, message)), _, at))) => Some((*how, &message[..], *at)),
+            (None, Some((None, what, at))) => {
+                return Err(Refusal::at(*what, *at).in_file(&page.path));
+            }
+            (None, None) => None,
+        };
+        let Some((how, message, at)) = fails else {
             return Ok(());
         };
-        let mut r = Refusal::compiled(*how, message.to_vec(), *at).in_file(&page.path);
+        let mut r = Refusal::compiled(how, message.to_vec(), at).in_file(&page.path);
         if self.errors.due.len() > before {
-            return Err(Refusal::at(COMPILED_HANDLED, *at).in_file(&page.path));
+            return Err(Refusal::at(COMPILED_HANDLED, at).in_file(&page.path));
         }
         let trace = match how {
             crate::Compiled::Traced | crate::Compiled::Linked if !self.frames.is_empty() => {
@@ -419,9 +643,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             crate::Compiled::Traced | crate::Compiled::Linked => b"#0 {main}".to_vec(),
             _ => Vec::new(),
         };
-        let file: &[u8] = if *at == 0 { b"Unknown" } else { &page.path };
+        let file: &[u8] = if at == 0 { b"Unknown" } else { &page.path };
         if let Some(f) = r.fatal.as_mut() {
-            f.at = Some((file.to_vec(), *at, trace));
+            f.at = Some((file.to_vec(), at, trace));
+            // One PHP raises past the page's grammar holds every message after it, but where PHP's
+            // server compiles the page through OPcache.
+            f.compiling = matches!(how, crate::Compiled::Traced | crate::Compiled::Linked)
+                && !self.cached(page);
         }
         Err(r)
     }
@@ -454,6 +682,20 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// The request raises a message as [`Machine::raise_error`] does, naming `file`.
     fn raise_in(&mut self, level: i64, text: &[u8], file: &[u8], line: u32) -> Result<(), Refusal> {
+        self.errors.raised += 1;
+        // After an error PHP raised as it compiled a page, a message goes to no handler, is
+        // neither shown nor logged, and leaves `error_get_last()` as it was; `E_USER_ERROR` still
+        // ends the request, printed as that error.
+        if self.compile_fatal.is_some() {
+            if level != E_USER_ERROR {
+                return Ok(());
+            }
+            let mut r = Refusal::fatal(text.to_vec(), line);
+            if let Some(f) = r.fatal.as_mut() {
+                f.user = true;
+            }
+            return Err(r);
+        }
         let msg = Last {
             level,
             text: text.to_vec(),
@@ -466,22 +708,37 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if self.handles(level) {
             // A variable read whose value is assigned next PHP reads and assigns in one step, so
             // the handler is called once the assignment is made, and a throw out of it follows
-            // the assignment.
+            // the assignment. So with a variable read as the key an element is read or written
+            // at, put in its place first where it is read late: the element is reached on what
+            // the handler had not yet changed.
             let assigned = self.frames.last().and_then(|f| {
-                let read = matches!(f.pc.checked_sub(1).map(|p| f.code.ops[p]), Some(Op::Load(_)));
+                let read = matches!(
+                    f.pc.checked_sub(1).map(|p| f.code.ops[p]),
+                    Some(Op::Load(_))
+                );
+                let at = match f.code.ops.get(f.pc) {
+                    Some(Op::Put(_)) => f.pc + 1,
+                    _ => f.pc,
+                };
                 let assigns = matches!(
-                    f.code.ops.get(f.pc),
+                    f.code.ops.get(at),
                     Some(
                         Op::Store(_)
                             | Op::StoreDim(_)
                             | Op::Compound { .. }
                             | Op::CompoundDim { .. }
+                            | Op::Dim
+                            | Op::Arg { .. }
                     )
                 );
-                (read && assigns).then_some(f.pc)
+                (read && assigns).then_some(at)
             });
             let depth = self.frames.len();
-            self.errors.due.push_back((msg, depth, assigned));
+            let inside = self.errors.raising_in.clone();
+            for v in inside.iter().flat_map(RaisedIn::held) {
+                self.blocks.share(v);
+            }
+            self.errors.due.push_back((msg, depth, assigned, inside));
             return Ok(());
         }
         self.report(msg)
@@ -496,8 +753,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             let shown = self.setting_on(b"display_startup_errors");
             let hidden = !shown || (unlogged && self.display_errors() == Display::Off);
             if hidden && self.level() & E_WARNING != 0 {
-                let logged =
-                    [&b"PHP Warning:  "[..], text, b" in Unknown on line 0"].concat();
+                let logged = [&b"PHP Warning:  "[..], text, b" in Unknown on line 0"].concat();
                 self.log(logged, 0)?;
             }
             if !shown {
@@ -564,13 +820,33 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         Some(Shown::Page(if self.html_errors {
             traced(
                 [
-                    b"<br />\n<b>", kind, b"</b>:  ", text, b" in <b>", file, b"</b> on line <b>",
-                    n, b"</b><br />\n",
+                    b"<br />\n<b>",
+                    kind,
+                    b"</b>:  ",
+                    text,
+                    b" in <b>",
+                    file,
+                    b"</b> on line <b>",
+                    n,
+                    b"</b><br />\n",
                 ]
                 .concat(),
             )
         } else {
-            traced([b"\n", kind, b": ", text, b" in ", file, b" on line ", n, b"\n"].concat())
+            traced(
+                [
+                    b"\n",
+                    kind,
+                    b": ",
+                    text,
+                    b" in ",
+                    file,
+                    b" on line ",
+                    n,
+                    b"\n",
+                ]
+                .concat(),
+            )
         }))
     }
 
@@ -619,6 +895,18 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.raise_error(E_WARNING, &m, line)
     }
 
+    /// An uncaught throwable's fatal error, recorded for `error_get_last()` as PHP records it:
+    /// `Uncaught `, its text, and `thrown`, in the file and on the line the throwable names, with
+    /// no trace.
+    pub(super) fn uncaught_recorded(&mut self, text: &[u8], file: Vec<u8>, line: u32) {
+        let mut t = b"Uncaught ".to_vec();
+        t.extend_from_slice(text);
+        t.extend_from_slice(b"\n  thrown");
+        self.blocks.memory_last_error(Some(t.len()));
+        self.last_error = Some(Last::new(crate::ini::E_ERROR, t, file, line));
+        self.errors_traced(false, None);
+    }
+
     /// A message no handler took: recorded for `error_get_last()`, and, where `error_reporting`
     /// reports its level and `ignore_repeated_errors` does not find it the last one again,
     /// logged as `log_errors` says and shown as `display_errors` and `html_errors` say.
@@ -635,7 +923,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                         || (l.file == msg.file && l.line == msg.line))
             });
         let Last {
-            level, line, ref text, ref file,
+            level,
+            line,
+            ref text,
+            ref file,
         } = msg;
         let (text, file) = (text.clone(), file.clone());
         self.blocks.memory_last_error(Some(text.len()));
@@ -655,7 +946,17 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let n = line.to_string();
         let n = n.as_bytes();
         if self.setting_on(b"log_errors") {
-            let logged = [b"PHP ", kind, b":  ", &text, b" in ", &file, b" on line ", n].concat();
+            let logged = [
+                b"PHP ",
+                kind,
+                b":  ",
+                &text,
+                b" in ",
+                &file,
+                b" on line ",
+                n,
+            ]
+            .concat();
             self.log(logged, line)?;
         }
         if shown {
@@ -718,7 +1019,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             return Ok(());
         }
         if to == b"syslog" {
-            return Err(Refusal::at("a message logged to syslog, as error_log says", line));
+            return Err(Refusal::at(
+                "a message logged to syslog, as error_log says",
+                line,
+            ));
         }
         let zone = self.setting(b"date.timezone").unwrap_or_default();
         if !zone.is_empty() && zone != b"UTC" {
@@ -727,7 +1031,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 line,
             ));
         }
-        if self.setting(b"error_log_mode").is_some_and(|m| m != b"0644") {
+        if self
+            .setting(b"error_log_mode")
+            .is_some_and(|m| m != b"0644")
+        {
             return Err(Refusal::at(
                 "a log file made under an error_log_mode other than 0644",
                 line,
@@ -854,7 +1161,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         &mut self,
         sink: &mut dyn Write,
     ) -> Result<Option<Option<Wait>>, Refusal> {
-        let line = self.frames.last().map_or(0, |f| f.code.lines[f.pc.saturating_sub(1)]);
+        let line = self
+            .frames
+            .last()
+            .map_or(0, |f| f.code.lines[f.pc.saturating_sub(1)]);
         if let Some(waited) = self.errors.appending.take() {
             let answer = self.errors.appended.take().unwrap_or(Ok(()));
             match waited {
@@ -904,8 +1214,22 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.errors
             .due
             .front()
-            .is_some_and(|&(_, depth, at)| depth > n || (depth == n && after(at)))
+            .is_some_and(|&(_, depth, at, _)| depth > n || (depth == n && after(at)))
             && !self.drives.last().is_some_and(|d| d.base == n)
+    }
+
+    /// The messages the instruction running raised before it calls a method of the page's, which
+    /// PHP calls once the handler has taken them: due now, none held for after the instruction.
+    /// Gives back whether the handler is called next, the instruction to run again once it has
+    /// returned.
+    pub(super) fn handler_first(&mut self) -> bool {
+        let n = self.frames.len();
+        for due in self.errors.due.iter_mut() {
+            if due.1 == n {
+                due.2 = None;
+            }
+        }
+        self.handler_due() && self.errors.due.front().is_some_and(|d| d.1 == n)
     }
 
     /// Whether the error handler is running.
@@ -916,15 +1240,28 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// The messages that wait on the error handler, given up: an `exit` left the instruction
     /// that raised them.
     pub(super) fn handler_dropped(&mut self) {
-        self.errors.due.clear();
+        for (_, _, _, inside) in std::mem::take(&mut self.errors.due) {
+            self.inside_gone(inside);
+        }
+        self.written_after(self.frames.len());
     }
 
     /// Calls the error handler with the next message that waits on it: with its level, its
     /// text, its file and its line, as a call from the code that raised it. While it runs, no
     /// handler takes a message.
-    pub(super) fn handler_begins(&mut self, line: u32, sink: &mut dyn Write) -> Result<Flow, Refusal> {
-        let (msg, ..) = self.errors.due.pop_front().expect("a message for the handler");
-        let h = self.errors.current.take().expect("an error handler");
+    pub(super) fn handler_begins(
+        &mut self,
+        line: u32,
+        sink: &mut dyn Write,
+    ) -> Result<Flow, Refusal> {
+        let Some(h) = self.errors.current.take() else {
+            return Err(Refusal::at(HANDLER_BUSY, line));
+        };
+        let (msg, _, _, inside) = self
+            .errors
+            .due
+            .pop_front()
+            .expect("a message for the handler");
         let (callee, name, base) = (h.callee, h.name, h.base);
         let d = self.blocks.current_block();
         let text = self.blocks.adopt(d, msg.text.clone());
@@ -936,7 +1273,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Value::Str(file),
             Value::Int(i64::from(msg.line)),
         ];
-        self.errors.running.push((msg, Some(h)));
+        // The handler's frame, where it has one, is the next.
+        let inside = inside.map(|r| (self.frames.len(), r));
+        self.errors.running.push((msg, Some(h), inside));
         self.push_kept(callee, name, base);
         self.stack.extend(args);
         let frames = self.frames.len();
@@ -962,8 +1301,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// The handler running gave back `r`: it is the error handler again unless it set another,
     /// and where `r` is `false`, its message is reported as if no handler had taken it.
     pub(super) fn handled(&mut self, r: Value) -> Result<(), Refusal> {
-        let (msg, h) = self.errors.running.pop().expect("a handler running");
+        let (msg, h, inside) = self.errors.running.pop().expect("a handler running");
         self.handler_back(h);
+        self.inside_gone(inside.map(|(_, r)| r));
         let declined = matches!(r, Value::Bool(false));
         self.blocks.release_temp(r);
         if declined && msg.level == E_USER_ERROR {
@@ -976,14 +1316,55 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if declined {
             self.report(msg)?;
         }
+        // Once the handler has been called for the last message the instruction raised making
+        // its text, the text is written.
+        let n = self.frames.len();
+        if !self.errors.due.iter().any(|d| d.1 == n) {
+            self.written_after(n);
+        }
         Ok(())
     }
 
     /// The handler running threw, or `exit` left it: it is the error handler again unless it set
-    /// another.
+    /// another. The text the instruction that raised its message made is written, as PHP writes
+    /// it before it takes up the throw.
     pub(super) fn handler_threw(&mut self) {
-        if let Some((_, h)) = self.errors.running.pop() {
+        if let Some((_, h, inside)) = self.errors.running.pop() {
             self.handler_back(h);
+            self.inside_gone(inside.map(|(_, r)| r));
+        }
+        self.written_after(self.frames.len());
+    }
+
+    /// The text `bytes` the instruction running made is written once the error handler has been
+    /// called for what it raised making it.
+    pub(super) fn write_after_handler(&mut self, bytes: Vec<u8>) {
+        self.errors.after_handler.push((self.frames.len(), bytes));
+    }
+
+    /// How many messages the request has raised, those the conversions met and not yet raised
+    /// among them.
+    pub(super) fn messages_raised(&self) -> u64 {
+        self.errors.raised + self.blocks.noted_len() as u64
+    }
+
+    /// Whether the error handler is to be called for a message the instruction running raised.
+    pub(super) fn handler_waits_here(&self) -> bool {
+        let n = self.frames.len();
+        self.errors.due.iter().any(|d| d.1 == n)
+    }
+
+    /// The text instructions of the frames from the `n`th up made, waiting on the error handler,
+    /// goes out after what the messages raised so far wrote.
+    fn written_after(&mut self, n: usize) {
+        while self
+            .errors
+            .after_handler
+            .last()
+            .is_some_and(|&(at, _)| at >= n)
+        {
+            let (_, bytes) = self.errors.after_handler.pop().expect("text to write");
+            self.errors.outs.push_back(Out::Page(bytes));
         }
     }
 
@@ -1003,26 +1384,67 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
     }
 
-    /// Every handler the request keeps let go of, as it ends.
-    pub(super) fn handlers_released(&mut self) {
-        let mut all: Vec<Option<Handler>> = vec![self.errors.current.take()];
-        all.extend(std::mem::take(&mut self.errors.stack).into_iter().map(|(h, _)| h));
-        all.extend(std::mem::take(&mut self.errors.running).into_iter().map(|(_, h)| h));
-        for h in all {
-            self.handler_gone(h);
+    /// A fatal error printed: whether `error_get_last()` gives it with the trace of the calls in
+    /// progress, and that trace, where whp kept it.
+    pub(super) fn errors_traced(&mut self, traced: bool, trace: Option<Value>) {
+        self.errors.traced = traced;
+        let kept = if traced { trace } else { None };
+        if !traced && let Some(t) = trace {
+            self.blocks.release_temp(t);
+        }
+        if let Some(old) = std::mem::replace(&mut self.errors.last_trace, kept) {
+            self.blocks.release_temp(old);
         }
     }
 
-    /// The objects the request's handlers hold.
+    /// The trace `error_get_last()` gives with a fatal error, where whp keeps one.
+    #[cfg(feature = "count")]
+    pub(super) fn errors_trace(&self) -> Option<Value> {
+        self.errors.last_trace
+    }
+
+    /// Every handler the request keeps let go of, as it ends.
+    pub(super) fn handlers_released(&mut self) {
+        let mut all: Vec<Option<Handler>> = vec![self.errors.current.take()];
+        all.extend(
+            std::mem::take(&mut self.errors.stack)
+                .into_iter()
+                .map(|(h, _)| h),
+        );
+        for (_, h, inside) in std::mem::take(&mut self.errors.running) {
+            all.push(h);
+            self.inside_gone(inside.map(|(_, r)| r));
+        }
+        for (_, _, _, inside) in std::mem::take(&mut self.errors.due) {
+            self.inside_gone(inside);
+        }
+        for h in all {
+            self.handler_gone(h);
+        }
+        if let Some(t) = self.errors.last_trace.take() {
+            self.blocks.release_temp(t);
+        }
+    }
+
+    /// The objects the request's handlers hold, and the arguments of the built-ins' calls the
+    /// messages they wait on or run for were raised inside.
     #[cfg(feature = "count")]
     pub(super) fn handler_roots(&self) -> Vec<Value> {
-        let running = self.errors.running.iter().map(|(_, h)| h);
-        std::iter::once(&self.errors.current)
+        let running = self.errors.running.iter().map(|(_, h, _)| h);
+        let mut roots: Vec<Value> = std::iter::once(&self.errors.current)
             .chain(self.errors.stack.iter().map(|(h, _)| h))
             .chain(running)
             .filter_map(|h| h.as_ref().and_then(|h| h.given.object()))
             .map(Value::Object)
-            .collect()
+            .collect();
+        let inside = (self.errors.due.iter().filter_map(|d| d.3.as_ref())).chain(
+            self.errors
+                .running
+                .iter()
+                .filter_map(|r| r.2.as_ref().map(|(_, r)| r)),
+        );
+        roots.extend(inside.flat_map(RaisedIn::held));
+        roots
     }
 
     /// The handler callable `v` gives, found as `set_error_handler` finds it, holding the object
@@ -1106,7 +1528,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// The whole number argument `v` of `f` gives for its parameter `param` (#`n`), as PHP reads
     /// it in coercive mode: a numeric string's, or a bool's.
-    fn int_arg(&self, f: &[u8], v: Value, (n, param): (u32, &str), line: u32) -> Result<i64, Refusal> {
+    fn int_arg(
+        &self,
+        f: &[u8],
+        v: Value,
+        (n, param): (u32, &str),
+        line: u32,
+    ) -> Result<i64, Refusal> {
         let strict = self.frames.last().is_some_and(|fr| fr.page.strict);
         let name = String::from_utf8_lossy(f);
         match v {
@@ -1206,7 +1634,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if truthy(&self.blocks, args[0], line)? {
             return Ok(Some(Value::Bool(true)));
         }
-        if !self.setting(b"assert.callback").unwrap_or_default().is_empty() {
+        if !self
+            .setting(b"assert.callback")
+            .unwrap_or_default()
+            .is_empty()
+        {
             return Err(Refusal::at(
                 "a failed assertion with assert.callback set, a callback PHP calls",
                 line,
@@ -1246,7 +1678,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         args: &[Value],
         line: u32,
     ) -> Result<Value, Refusal> {
-        self.raise_error(E_DEPRECATED, b"Function assert_options() is deprecated since 8.3", line)?;
+        self.raise_error(
+            E_DEPRECATED,
+            b"Function assert_options() is deprecated since 8.3",
+            line,
+        )?;
         arity(f, args.len(), (1, 2), line)?;
         let strict = self.frames.last().is_some_and(|fr| fr.page.strict);
         let given = |b: &Blocks, v: Value| {
@@ -1276,7 +1712,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             },
             v @ (Value::Array(_) | Value::Object(_)) => return Err(given(&self.blocks, v)),
             _ => {
-                return Err(Refusal::at("assert_options() given an option other than an int", line));
+                return Err(Refusal::at(
+                    "assert_options() given an option other than an int",
+                    line,
+                ));
             }
         };
         let Some(name) = assert_option(option) else {
@@ -1332,8 +1771,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 continue;
             }
             let text = format!("PHP Startup: {name} INI setting is deprecated");
-            let shown = self.display_errors() != Display::Off
-                && self.setting_on(b"display_startup_errors");
+            let shown =
+                self.display_errors() != Display::Off && self.setting_on(b"display_startup_errors");
             if !shown || self.setting_on(b"log_errors") {
                 if !self.setting(b"error_log").unwrap_or_default().is_empty() {
                     return Err(Refusal::at(
@@ -1341,7 +1780,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                         0,
                     ));
                 }
-                let logged = [&b"PHP Deprecated:  "[..], text.as_bytes(), b" in Unknown on line 0"];
+                let logged = [
+                    &b"PHP Deprecated:  "[..],
+                    text.as_bytes(),
+                    b" in Unknown on line 0",
+                ];
                 self.log(logged.concat(), 0)?;
             }
             if shown && self.html_errors {
@@ -1378,9 +1821,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 let Some(last) = self.last_error.clone() else {
                     return Ok(Answered::Value(Value::Null));
                 };
-                // PHP's trace holds the calls' arguments past their calls, which whp's blocks
-                // hold only inside an object, and an object made for it moves the next one's id.
-                if self.errors.traced {
+                // PHP's trace holds the calls' arguments past their calls: whp keeps it only for a
+                // fatal error it has printed.
+                let trace = self.errors.last_trace.filter(|_| self.errors.traced);
+                if self.errors.traced && trace.is_none() {
                     return Err(Refusal::at(
                         "error_get_last() after an E_USER_ERROR raised under \
                          fatal_error_backtraces, whose trace PHP keeps with it",
@@ -1400,6 +1844,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 for (k, v) in entries {
                     self.blocks.set(a, Key::Str(Str::Page(k)), v, line)?;
                 }
+                if let Some(t) = trace {
+                    self.blocks.share(t);
+                    self.blocks.set(a, Key::Str(Str::Page(b"trace")), t, line)?;
+                }
                 Value::Array(a)
             }
             Ask::ClearLast => {
@@ -1415,13 +1863,23 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     None => E_USER_NOTICE,
                     Some(&v) => self.int_arg(f, v, (2, "error_level"), line)?,
                 };
+                // The arguments as the call took them, which its trace shows: the message as a
+                // string, the level as given.
+                let mut passed = vec![Passed::Text(text.clone())];
+                match args.get(1) {
+                    Some(&Value::Str(s)) => {
+                        passed.push(Passed::Text(self.blocks.bytes(s).to_vec()))
+                    }
+                    Some(&v) => passed.push(Passed::Plain(v)),
+                    None => {}
+                }
                 match level {
                     E_USER_WARNING | E_USER_NOTICE | E_USER_DEPRECATED => {}
                     E_USER_ERROR => {
                         let text = "Passing E_USER_ERROR to trigger_error() is deprecated since \
                                     8.4, throw an exception or call exit with a string message \
                                     instead";
-                        self.raise_error(E_DEPRECATED, text.as_bytes(), line)?;
+                        self.raised_inside((f, &passed), E_DEPRECATED, text.as_bytes(), line)?;
                         // PHP calls the handler with what it took before the fatal error ends
                         // the request; whp calls it after the call.
                         if !self.handles(E_USER_ERROR) && !self.errors.due.is_empty() {
@@ -1447,7 +1905,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                         ));
                     }
                 }
-                self.raise_error(level, &text, line)?;
+                self.raised_inside((f, &passed), level, &text, line)?;
                 Value::Bool(true)
             }
             Ask::SetHandler => {
@@ -1456,7 +1914,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     Value::Null => None,
                     v => Some(self.handler_of(v, line)?),
                 };
-                let mask = match args.get(1).map(|&v| self.int_arg(f, v, (2, "error_levels"), line)) {
+                let mask = match args
+                    .get(1)
+                    .map(|&v| self.int_arg(f, v, (2, "error_levels"), line))
+                {
                     None => crate::ini::E_ALL,
                     Some(Ok(mask)) => mask,
                     Some(Err(r)) => {
@@ -1555,7 +2016,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             3 => {
                 let path = to.unwrap_or_default();
                 if path.is_empty() {
-                    return Err(Refusal::throws(b"ValueError", "Path must not be empty", line));
+                    return Err(Refusal::throws(
+                        b"ValueError",
+                        "Path must not be empty",
+                        line,
+                    ));
                 }
                 match stream_scheme(&path) {
                     None => {}

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! whp's own test plugin, the extension `whp_test`: every part of the plugin interface once, so
 //! each page that calls it can be held to the same page with the plugin written in plain PHP,
@@ -48,7 +48,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use whp::plugin::{
-    Addition, Answer, Args, Call, Class, Constant, Data, Deprecated, Function, Instance, Key, Kept,
+    Addition, Answer, Args, Call, Class, Constant, Data, Deprecated, Function, Instance, Kept, Key,
     Later, Method, Object, Param, Property, ReturnType, Scalar, Setting, Stop, Throw, Type,
 };
 
@@ -197,7 +197,9 @@ impl Class for Bag {
     ];
     const PROPERTIES: &'static [Property] = &[
         Property::new("name", Type::String).readonly(),
-        Property::new("note", Type::String).nullable().or(Scalar::Null),
+        Property::new("note", Type::String)
+            .nullable()
+            .or(Scalar::Null),
     ];
     const METHODS: &'static [Method<Self>] = &[
         Method::new("add", &[Param::string("item")], Bag::add),
@@ -207,7 +209,10 @@ impl Class for Bag {
     ];
     const STATIC_METHODS: &'static [Function] = &[Function::new(
         "of",
-        &[Param::string("name"), Param::array("items").nullable().or(Scalar::Null)],
+        &[
+            Param::string("name"),
+            Param::array("items").nullable().or(Scalar::Null),
+        ],
         Bag::of,
     )];
 
@@ -275,8 +280,9 @@ impl Class for Oops {
     const NAME: &'static str = "WhpTest\\Oops";
     const PARENT: Option<&'static str> = Some("RuntimeException");
     const CONSTRUCTS: bool = false;
-    const PROPERTIES: &'static [Property] =
-        &[Property::new("detail", Type::Array).nullable().or(Scalar::Null)];
+    const PROPERTIES: &'static [Property] = &[Property::new("detail", Type::Array)
+        .nullable()
+        .or(Scalar::Null)];
 }
 
 /// `WhpTest\Shelf`: a list of strings, kept in Rust.
@@ -342,7 +348,9 @@ impl Class for Shelf {
     ];
     const STATIC_PROPERTIES: &'static [Property] = &[
         Property::new("made", Type::Int).or(Scalar::Int(0)),
-        Property::new("label", Type::String).nullable().or(Scalar::Null),
+        Property::new("label", Type::String)
+            .nullable()
+            .or(Scalar::Null),
         Property::untyped("note"),
     ];
     const METHODS: &'static [Method<Self>] = &[
@@ -377,9 +385,8 @@ impl TallShelf {
 impl Class for TallShelf {
     const NAME: &'static str = "WhpTest\\TallShelf";
     const PARENT: Option<&'static str> = Some("WhpTest\\Shelf");
-    const METHODS: &'static [Method<Self>] = &[
-        Method::new("height", &[], TallShelf::height).returns(ReturnType::tentative("int")),
-    ];
+    const METHODS: &'static [Method<Self>] =
+        &[Method::new("height", &[], TallShelf::height).returns(ReturnType::tentative("int"))];
 
     fn construct(_: &Args, _: &mut Call<'_>) -> Result<Self, Stop> {
         Ok(TallShelf {
@@ -509,7 +516,11 @@ impl Holder {
         for (k, v) in args.array(2) {
             o = o.with(k.clone(), v.copied().unwrap_or(Data::Null));
         }
-        let ctor: Vec<Data> = args.array(1).iter().filter_map(|(_, v)| v.copied()).collect();
+        let ctor: Vec<Data> = args
+            .array(1)
+            .iter()
+            .filter_map(|(_, v)| v.copied())
+            .collect();
         o = o.constructed(ctor);
         if args.bool(3) {
             o = o.late();
@@ -542,14 +553,22 @@ impl Class for Holder {
             ],
             Holder::label,
         ),
-        Method::new("take", &[Param::object("c", "WhpTest\\Counter")], Holder::take),
+        Method::new(
+            "take",
+            &[Param::object("c", "WhpTest\\Counter")],
+            Holder::take,
+        ),
         Method::new("watch", &[Param::mixed("var").by_ref()], Holder::watch),
         Method::new("read", &[], Holder::read),
         Method::new("write", &[Param::mixed("value")], Holder::write),
         Method::new("forget", &[], Holder::forget),
     ];
     const STATIC_METHODS: &'static [Function] = &[
-        Function::new("tally", &[Param::int("by").or(Scalar::Int(1))], Holder::tally),
+        Function::new(
+            "tally",
+            &[Param::int("by").or(Scalar::Int(1))],
+            Holder::tally,
+        ),
         Function::new(
             "make",
             &[
@@ -798,17 +817,17 @@ whp::extension! {
 /// What `whp_test_more` adds to `Shelf`'s methods.
 const SHELF_METHODS: &[Method<Shelf>] = &[
     Method::new("countItems", &[], Shelf::count_items).returns(ReturnType::tentative("int")),
-    Method::new("oldPut", &[Param::string("item")], Shelf::put).deprecated(Deprecated::new(
-        "0.1",
-        "use WhpTest\\Shelf::put() instead",
-    )),
+    Method::new("oldPut", &[Param::string("item")], Shelf::put)
+        .deprecated(Deprecated::new("0.1", "use WhpTest\\Shelf::put() instead")),
 ];
 
 /// What `whp_test_more` adds to `Shelf`'s constants.
 const SHELF_CONSTANTS: &[Constant] = &[
     Constant::new("TALL_LIMIT", Scalar::Int(9)),
-    Constant::new("OLD_LIMIT", Scalar::Int(4))
-        .deprecated(Deprecated::new("0.1", "use WhpTest\\Shelf::TALL_LIMIT instead")),
+    Constant::new("OLD_LIMIT", Scalar::Int(4)).deprecated(Deprecated::new(
+        "0.1",
+        "use WhpTest\\Shelf::TALL_LIMIT instead",
+    )),
 ];
 
 whp::extension! {

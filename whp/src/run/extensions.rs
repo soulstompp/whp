@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! What a page learns of the extensions loaded: whp's own truth, the base's twelve in PHP's
 //! order, then the plugins its host compiled in, in the host's order, then PHP's server's own
@@ -53,14 +53,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         };
         let mut all: Vec<Loaded> = ext::base().map(of).collect();
         if let Some(h) = self.plugins {
-            all.extend(h.installed().map(|e| Loaded {
-                name: e.name(),
-                version: e.version(),
-                functions: e
-                    .functions()
-                    .iter()
-                    .map(|f| f.name.trim_start_matches('\\'))
-                    .collect(),
+            all.extend(h.installed().map(|e| {
+                Loaded {
+                    name: e.name(),
+                    version: e.version(),
+                    functions: e
+                        .functions()
+                        .iter()
+                        .map(|f| f.name.trim_start_matches('\\'))
+                        .collect(),
+                }
             }));
         }
         if served {
@@ -145,11 +147,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             },
         };
         let loaded = self.extensions_loaded();
-        let find = |n: &[u8]| loaded.iter().find(|e| e.name.as_bytes().eq_ignore_ascii_case(n));
+        let find = |n: &[u8]| {
+            loaded
+                .iter()
+                .find(|e| e.name.as_bytes().eq_ignore_ascii_case(n))
+        };
         Ok(match ask {
-            Ask::Loaded => {
-                Value::Bool(find(name.as_deref().expect("a name")).is_some())
-            }
+            Ask::Loaded => Value::Bool(find(name.as_deref().expect("a name")).is_some()),
             Ask::List => {
                 let zend = match args {
                     [] => false,
@@ -168,9 +172,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.names_array(&names, line)?
             }
             Ask::Functions => match find(name.as_deref().expect("a name")) {
-                Some(e) if !e.functions.is_empty() => {
-                    self.names_array(&e.functions, line)?
-                }
+                Some(e) if !e.functions.is_empty() => self.names_array(&e.functions, line)?,
                 _ => Value::Bool(false),
             },
             Ask::Version => match name {
@@ -190,7 +192,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     fn names_array(&mut self, names: &[&'static str], line: u32) -> Result<Value, Refusal> {
         let a = self.blocks.new_array(self.blocks.current_block());
         for n in names {
-            self.blocks.push(a, Value::Str(Str::Page(n.as_bytes())), line)?;
+            self.blocks
+                .push(a, Value::Str(Str::Page(n.as_bytes())), line)?;
         }
         Ok(Value::Array(a))
     }

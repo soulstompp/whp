@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The census of the functions that format and parse text: every case of
 //! `tests/text/census.out`, PHP's own answers, against the module. Each case's answer is written
@@ -144,28 +144,34 @@ fn answer(case: &str) -> String {
                         let v: Vec<String> = s
                             .values
                             .iter()
-                            .map(|v| if s.ended { "u".to_string() } else { scanned(v, "u") })
+                            .map(|v| {
+                                if s.ended {
+                                    "u".to_string()
+                                } else {
+                                    scanned(v, "u")
+                                }
+                            })
                             .collect();
-                        format!("count i{made} {}", v.join(" ")).trim_end().to_string()
+                        format!("count i{made} {}", v.join(" "))
+                            .trim_end()
+                            .to_string()
                     }
                 },
             }
         }
-        "csv" => {
-            match csv::dialect("str_getcsv", 2, &bytes(f[2]), &bytes(f[3]), &bytes(f[4])) {
-                Err(e) => failed(e, "str_getcsv"),
-                Ok(d) => {
-                    let v: Vec<String> = csv::parse(&bytes(f[1]), d)
-                        .iter()
-                        .map(|v| match v {
-                            None => "n".to_string(),
-                            Some(s) => format!("s{}", hex(s)),
-                        })
-                        .collect();
-                    format!("fields {}", v.join(" "))
-                }
+        "csv" => match csv::dialect("str_getcsv", 2, &bytes(f[2]), &bytes(f[3]), &bytes(f[4])) {
+            Err(e) => failed(e, "str_getcsv"),
+            Ok(d) => {
+                let v: Vec<String> = csv::parse(&bytes(f[1]), d)
+                    .iter()
+                    .map(|v| match v {
+                        None => "n".to_string(),
+                        Some(s) => format!("s{}", hex(s)),
+                    })
+                    .collect();
+                format!("fields {}", v.join(" "))
             }
-        }
+        },
         "put" => match csv::dialect("fputcsv", 3, &bytes(f[1]), &bytes(f[2]), &bytes(f[3])) {
             Err(e) => failed(e, "fputcsv"),
             Ok(d) => {
@@ -238,7 +244,10 @@ fn census() {
         if case == "end" {
             break;
         }
-        let want = lines.next().and_then(|l| l.strip_prefix("= ")).expect("an answer");
+        let want = lines
+            .next()
+            .and_then(|l| l.strip_prefix("= "))
+            .expect("an answer");
         cases += 1;
         let got = answer(case);
         let kind = case.split(' ').next().unwrap();
@@ -250,7 +259,12 @@ fn census() {
             *refused.entry(what.to_string()).or_default() += 1;
         } else {
             group[2] += 1;
-            apart.push(format!("{}\n  PHP {}\n  whp {}", shown(case), shown(want), shown(&got)));
+            apart.push(format!(
+                "{}\n  PHP {}\n  whp {}",
+                shown(case),
+                shown(want),
+                shown(&got)
+            ));
         }
     }
     assert_eq!(said, Some(cases), "the census's own count");
@@ -274,6 +288,10 @@ fn census() {
         apart.is_empty(),
         "{} of {cases} cases apart:\n{}",
         apart.len(),
-        shown.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n")
+        shown
+            .iter()
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
     );
 }

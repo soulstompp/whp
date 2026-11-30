@@ -1,0 +1,10 @@
+array(1) {
+  [0]=>
+  int(2)
+}
+
+Deprecated: Use of "self" in callables is deprecated in @@WHP_CORPUS@@/g6_scoped_callable.php on line 11
+array(1) {
+  [0]=>
+  int(2)
+}

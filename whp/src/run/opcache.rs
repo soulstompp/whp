@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! A request `whp serve` serves refuses what PHP's server answers otherwise than its command
 //! line. PHP's server runs a file through OPcache (`opcache.enable` on) once the file is two
@@ -109,7 +109,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// A run of `page` begins, the request's entry page where `entry`: whether OPcache runs it is
     /// settled the first time, and what OPcache meets in the whole page is refused.
-    pub(super) fn opcache_begins(&mut self, page: &'static Page, entry: bool) -> Result<(), Refusal> {
+    pub(super) fn opcache_begins(
+        &mut self,
+        page: &'static Page,
+        entry: bool,
+    ) -> Result<(), Refusal> {
         if !self.opcache.on {
             return Ok(());
         }
@@ -131,7 +135,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             self.opcache.early = true;
         }
         if entry {
-            let names = page.main.unnamed.iter().map(|&n| page.names[n as usize].clone());
+            let names = page
+                .main
+                .unnamed
+                .iter()
+                .map(|&n| page.names[n as usize].clone());
             self.opcache.unnamed.extend(names);
         }
         Ok(())
@@ -145,7 +153,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             return;
         }
         for n in listed {
-            let unnamed = page.main.unnamed.iter().any(|&u| page.names[u as usize] == *n);
+            let unnamed = page
+                .main
+                .unnamed
+                .iter()
+                .any(|&u| page.names[u as usize] == *n);
             if unnamed && self.blocks.var_set(Home::REQUEST, n) {
                 self.opcache.unnamed.push(n.clone());
             }
@@ -169,7 +181,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// The request's variables are about to be let go at its end, as [`Self::opcache_lets_go`]
     /// lets a call's go.
     pub(super) fn opcache_request_ends(&self, line: u32) -> Result<(), Refusal> {
-        match self.opcache.unnamed.iter().any(|n| self.blocks.var_set(Home::REQUEST, n)) {
+        match self
+            .opcache
+            .unnamed
+            .iter()
+            .any(|n| self.blocks.var_set(Home::REQUEST, n))
+        {
             true => Err(Refusal::at(RELEASE_ORDER, line)),
             false => Ok(()),
         }
@@ -184,10 +201,18 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
     }
 
-    /// The statement of class `c` runs, where OPcache declared it with its page: its
-    /// declaration failing is PHP's command line's alone.
-    pub(super) fn opcache_declaring(&self, c: &Class, failed: bool, line: u32) -> Result<(), Refusal> {
-        match failed && self.opcache.pending.contains(&*c.key) {
+    /// The statement of class `c` runs: a parent, interface or trait not found is PHP's command
+    /// line's alone where OPcache declared the class, or its parent, with its page. One that
+    /// fails as it is linked here OPcache did not link as it compiled the page, and PHP's server
+    /// links it at its statement too.
+    pub(super) fn opcache_declaring(
+        &self,
+        c: &Class,
+        missing: bool,
+        line: u32,
+    ) -> Result<(), Refusal> {
+        let pending = |k: &[u8]| self.opcache.pending.contains(k);
+        match missing && (pending(&c.key) || c.parent.as_ref().is_some_and(|p| pending(&p.key))) {
             true => Err(Refusal::at(EARLY_CLASS, line)),
             false => Ok(()),
         }
@@ -203,7 +228,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// A built-in that asks about classes, `name`, runs with `args`: where it lists the classes
     /// declared after OPcache declared one with its page, or asks by name about one OPcache
     /// declared and the request has not, PHP's server answers otherwise.
-    pub(super) fn opcache_asks(&self, name: &[u8], args: &[Value], line: u32) -> Result<(), Refusal> {
+    pub(super) fn opcache_asks(
+        &self,
+        name: &[u8],
+        args: &[Value],
+        line: u32,
+    ) -> Result<(), Refusal> {
         if name == b"get_declared_classes" && self.opcache.early {
             return Err(Refusal::at(EARLY_CLASS, line));
         }
@@ -213,7 +243,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         for a in args {
             if let Value::Str(s) = *a {
                 let asked = self.blocks.bytes(s);
-                let asked = asked.strip_prefix(b"\\").unwrap_or(asked).to_ascii_lowercase();
+                let asked = asked
+                    .strip_prefix(b"\\")
+                    .unwrap_or(asked)
+                    .to_ascii_lowercase();
                 if self.opcache.pending.contains(&*asked) {
                     return Err(Refusal::at(EARLY_CLASS, line));
                 }
@@ -225,7 +258,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// What a static call on the trait `class` from frame `f`, naming it as `spec`, is refused
     /// as: PHP's server calls one on a trait its own page declares at its top level without the
     /// deprecation.
-    pub(super) fn trait_call_refused(&self, f: &Frame, spec: ClassSpec, class: &'static Class) -> &'static str {
+    pub(super) fn trait_call_refused(
+        &self,
+        f: &Frame,
+        spec: ClassSpec,
+        class: &'static Class,
+    ) -> &'static str {
         if self.cached(f.page)
             && matches!(spec, ClassSpec::Named(..))
             && class.hoisted

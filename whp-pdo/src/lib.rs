@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! PHP's PDO for whp, on sqlx: a plugin a host compiles in, so a page written for PHP's PDO runs
 //! on whp unchanged.
@@ -22,7 +22,7 @@
 //! result is read in the wait that runs it, and every fetch after it reads the request's copy.
 //! A `PDO` holds one connection for its life; a SQLite database in memory is the `PDO`'s own.
 //!
-//! Under the feature `sqlc`, [`sqlc::compiled_in`] adds `Whp\Sqlc\prepare()`: a statement from
+//! Under the feature `sqlc`, `sqlc::compiled_in` adds `Whp\Sqlc\prepare()`: a statement from
 //! sql-composer's templates, composed as the host starts, prepared on a `PDO`'s connection.
 
 #![forbid(unsafe_code)]
@@ -102,7 +102,11 @@ pub struct SqliteHandle(pub(crate) Handle);
 macro_rules! own {
     ($name:literal) => {{
         fn r(_: &mut SqliteHandle, _: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
-            Err(Refusal::at(concat!("Pdo\\Sqlite::", $name, "(), a driver's own method"), 0).into())
+            Err(Refusal::at(
+                concat!("Pdo\\Sqlite::", $name, "(), a driver's own method"),
+                0,
+            )
+            .into())
         }
         r
     }};
@@ -130,7 +134,10 @@ const SQLITE_CONSTANTS: &[Constant] = &[
     Constant::new("ATTR_EXTENDED_RESULT_CODES", Scalar::Int(1002)),
     Constant::new("ATTR_BUSY_STATEMENT", Scalar::Int(1003)),
     Constant::new("ATTR_EXPLAIN_STATEMENT", Scalar::Int(1004)),
-    Constant::new("ATTR_TRANSACTION_MODE", Scalar::Int(pdo::ATTR_TRANSACTION_MODE)),
+    Constant::new(
+        "ATTR_TRANSACTION_MODE",
+        Scalar::Int(pdo::ATTR_TRANSACTION_MODE),
+    ),
     Constant::new("TRANSACTION_MODE_DEFERRED", Scalar::Int(0)),
     Constant::new("TRANSACTION_MODE_IMMEDIATE", Scalar::Int(1)),
     Constant::new("TRANSACTION_MODE_EXCLUSIVE", Scalar::Int(2)),
@@ -172,8 +179,12 @@ const SQLITE_METHODS: &[Method<SqliteHandle>] = &[
         own!("createFunction"),
     )
     .returns(ReturnType::real("bool")),
-    Method::new("loadExtension", &[Param::string("name")], own!("loadExtension"))
-        .returns(ReturnType::real("void")),
+    Method::new(
+        "loadExtension",
+        &[Param::string("name")],
+        own!("loadExtension"),
+    )
+    .returns(ReturnType::real("void")),
     Method::new(
         "openBlob",
         &[
@@ -185,8 +196,12 @@ const SQLITE_METHODS: &[Method<SqliteHandle>] = &[
         ],
         own!("openBlob"),
     ),
-    Method::new("setAuthorizer", &[Param::mixed("callback")], own!("setAuthorizer"))
-        .returns(ReturnType::real("void")),
+    Method::new(
+        "setAuthorizer",
+        &[Param::mixed("callback")],
+        own!("setAuthorizer"),
+    )
+    .returns(ReturnType::real("void")),
 ];
 
 impl Class for SqliteHandle {
@@ -198,7 +213,13 @@ impl Class for SqliteHandle {
     const METHODS: &'static [Method<Self>] = SQLITE_METHODS;
 
     fn construct_waiting(args: &Args, call: &mut Call<'_>) -> Result<Later, Stop> {
-        pdo::opening_for(args, "Pdo\\Sqlite::__construct", "sqlite", |h| Object::new(SqliteHandle(h)), call)
+        pdo::opening_for(
+            args,
+            "Pdo\\Sqlite::__construct",
+            "sqlite",
+            |h| Object::new(SqliteHandle(h)),
+            call,
+        )
     }
 
     fn holds(&mut self, k: whp::plugin::Kept) {

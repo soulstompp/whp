@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The string functions that search, compare and replace: each over the bytes it is given, its
 //! arguments already taken into their parameters' types by the signature table. Case is folded
@@ -794,7 +794,9 @@ fn replace_all(
 fn fits_room(len: usize, room: usize, line: u32) -> Result<(), Refusal> {
     if len > room {
         return Err(Refusal::at(
-            format!("a string of {len} bytes, past the {room} bytes the request's memory_limit leaves one"),
+            format!(
+                "a string of {len} bytes, past the {room} bytes the request's memory_limit leaves one"
+            ),
             line,
         ));
     }

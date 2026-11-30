@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! xxHash: XXH32, XXH64, and XXH3 at 64 and 128 bits, as the xxHash specification (v0.2.0)
 //! describes them, each digest written most significant byte first.
@@ -117,7 +117,14 @@ impl Xxh32 {
     }
 
     pub(super) fn kept(&self) -> Xxh32Kept {
-        (self.total, self.large, self.acc, self.buf, self.held, self.reserved)
+        (
+            self.total,
+            self.large,
+            self.acc,
+            self.buf,
+            self.held,
+            self.reserved,
+        )
     }
 
     /// The state read back from what [`Xxh32::kept`] gives, the bytes held under 16.

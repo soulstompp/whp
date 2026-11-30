@@ -1,0 +1,12 @@
+
+Fatal error: Duplicate declaration of static variable $a in @@WHP_CORPUS@@/inc/f9_dup.php on line 4
+Stack trace:
+#0 @@WHP_CORPUS@@/f9_after_gate_e_user_error.php(10): load()
+#1 {main}
+shutdown 1
+
+Fatal error: Duplicate declaration of static variable $a in @@WHP_CORPUS@@/inc/f9_dup.php on line 4
+Stack trace:
+#0 @@WHP_CORPUS@@/f9_after_gate_e_user_error.php(5): trigger_error('not said', 256)
+#1 [internal function]: {closure:@@WHP_CORPUS@@/f9_after_gate_e_user_error.php:2}()
+#2 {main}

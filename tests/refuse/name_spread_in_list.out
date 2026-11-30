@@ -1,0 +1,4 @@
+
+Fatal error: Spread operator is not supported in assignments in @@WHP_CORPUS@@/name_spread_in_list.php on line 3
+Stack trace:
+#0 {main}

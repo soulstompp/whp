@@ -1,0 +1,14 @@
+A::__callStatic foo B
+A::__callStatic bar B
+A::__callStatic baz B
+A::__callStatic named A
+A::__callStatic named B
+A::__callStatic foo C
+A::__callStatic bar C
+A::__callStatic baz C
+A::__callStatic named A
+A::__callStatic named B
+A::__call foo C
+A::__call bar C
+A::__call named C
+A::__callStatic direct B

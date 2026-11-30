@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `version_compare`: two version strings compared part by part, the special forms in their
 //! order.
@@ -89,9 +89,9 @@ fn rank(form: &[u8]) -> u8 {
 
 fn number(digits: &[u8]) -> i64 {
     let run = digits.iter().take_while(|c| c.is_ascii_digit()).count();
-    digits[..run]
-        .iter()
-        .fold(0i64, |n, &d| n.saturating_mul(10).saturating_add((d - b'0') as i64))
+    digits[..run].iter().fold(0i64, |n, &d| {
+        n.saturating_mul(10).saturating_add((d - b'0') as i64)
+    })
 }
 
 fn compare_parts(a: &[u8], b: &[u8]) -> Ordering {

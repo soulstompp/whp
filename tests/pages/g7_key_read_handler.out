@@ -1,0 +1,8 @@
+Err: Undefined variable $b
+Err: String offset cast occurred
+string(1) "x"
+int(8)
+Err: Undefined variable $c
+Err: String offset cast occurred
+string(1) "a"
+int(8)

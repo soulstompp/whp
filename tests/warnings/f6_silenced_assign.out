@@ -1,0 +1,41 @@
+NULL
+array(1) {
+  ["k"]=>
+  NULL
+}
+NULL
+NULL
+string(0) ""
+int(5)
+NULL
+string(37) "Trying to access array offset on null"
+NULL
+yes 5
+int(-3)
+int(3)
+string(1) "4"
+int(4)
+int(-2)
+int(1)
+
+Warning: Undefined variable $q in @@WHP_CORPUS@@/f6_silenced_assign.php on line 21
+bool(false)
+string(1) "x"
+bool(true)
+int(0)
+int(2)
+array(1) {
+  [1]=>
+  int(2)
+}
+bool(false)
+int(5)
+int(3)
+int(2)
+bool(false)
+bool(true)
+bool(false)
+NULL
+int(1)
+NULL
+Attempt to assign property "t" on null

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Generators. A call of a generator's function takes its arguments, then gives a Generator that
 //! holds the call's frame and runs nothing. Each time it is asked for more, its frame is pushed
@@ -75,8 +75,9 @@ pub(crate) const METHODS: [&[u8]; 9] = [
 
 /// What the frame under a generator's wants once the generator stops: the value it yielded,
 /// its key, whether it goes on, null, or nothing; to resume it again with what it was given once
-/// it has begun; or, under the frame of a generator delegating to it, that generator's turn; or,
-/// for a close its last holder's going ran, the queue of destructors' turn.
+/// it has begun; the value it returned, once `getReturn()` has begun it; or, under the frame of
+/// a generator delegating to it, that generator's turn; or, for a close its last holder's going
+/// ran, the queue of destructors' turn.
 #[derive(Clone, Copy)]
 pub(super) enum Want {
     Current,
@@ -85,8 +86,10 @@ pub(super) enum Want {
     Null,
     Nothing,
     NextLater,
+    NextQuietLater,
     SendLater(Value),
     ThrowLater(ObjRef),
+    ReturnLater,
     Delegated,
     Close,
 }
@@ -104,14 +107,15 @@ pub(super) struct GenRun {
 }
 
 /// What a generator resumed is given: nothing, to begin; null, for the `yield` it stopped at; a
-/// value sent; a throwable thrown in; the return value of the generator it delegated to; or its
-/// close.
+/// value sent; a throwable thrown in; the return value of the generator it delegated to; PHP's
+/// throw for one it delegated to that ended without returning; or its close.
 pub(super) enum Input {
     Start,
     Next,
     Send(Value),
     Throw(ObjRef),
     Complete(Value),
+    Closed,
     Close,
 }
 
@@ -127,8 +131,7 @@ struct Saved {
 }
 
 /// What a page meets where a generator stops inside something whp does not keep for it.
-const STOPS_INSIDE: &str =
-    "a yield inside a list, a clone, a printer's call or a call the machine makes for an instruction";
+const STOPS_INSIDE: &str = "a yield inside a list, a clone, a printer's call or a call the machine makes for an instruction";
 
 impl<S: Store + ?Sized> Machine<'_, S> {
     /// `Op::Generate`: the innermost call, of a generator's function, gives its generator.
@@ -146,6 +149,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if let Some(c) = f.closure {
             self.blocks
                 .set_generator_slot(o, GEN_CLOSURE, Some(Slot::Val(Value::Object(c))));
+        }
+        // What it was given past its parameters it holds as it holds what its frame holds when
+        // it stops, let go after its variables.
+        if let Some(e) = &extra {
+            self.blocks
+                .keep_held(o, e.iter().map(|&v| Slot::Val(v)).collect(), 0);
         }
         let saved = Saved {
             frame: f,
@@ -165,25 +174,78 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// The value a generator gives as what it yielded last, through the generators it delegates
-    /// to: its slot `n`, the value or the key.
+    /// to: its slot `n`, the value or the key. Where the last of them has ended since, the
+    /// value is the one it gave last, the key the one delegating to it gave.
     pub(super) fn yielded(&self, o: ObjRef, n: u32) -> Value {
         let mut at = o;
         loop {
             match self.blocks.generator_slot(at, DELEGATE) {
                 Some(Slot::Val(Value::Object(i)))
-                    if self.blocks.generator(i).is_some_and(|g| g.state != State::Finished) =>
+                    if self
+                        .blocks
+                        .generator(i)
+                        .is_some_and(|g| g.state != State::Finished) =>
                 {
                     at = i;
+                }
+                Some(Slot::Val(Value::Object(i)))
+                    if n == VALUE
+                        && !self.blocks.is_native(at)
+                        && self.blocks.generator(i).is_some() =>
+                {
+                    at = i;
+                    break;
                 }
                 _ => break,
             }
         }
-        if self.blocks.generator(at).is_some_and(|g| g.state == State::Finished) && at == o {
+        if self
+            .blocks
+            .generator(at)
+            .is_some_and(|g| g.state == State::Finished)
+            && at == o
+        {
             return Value::Null;
         }
         self.blocks
             .generator_slot(at, n)
             .map_or(Value::Null, |s| self.blocks.deref(s))
+    }
+
+    /// Whether generator `o`, stopped, delegates through the generators it delegates to to one
+    /// that ended without returning, so that whatever reads it next resumes it to be thrown at.
+    fn aborted_below(&self, o: ObjRef) -> bool {
+        let mut at = o;
+        while !self.blocks.is_native(at)
+            && let Some(Slot::Val(Value::Object(i))) = self.blocks.generator_slot(at, DELEGATE)
+        {
+            match self.blocks.generator(i) {
+                Some(g) if g.state == State::Finished => return !g.returned,
+                Some(g) if g.state == State::Suspended => at = i,
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    /// Generator `outer`'s `yield from` of `d`, which has ended, is over: what `d` gave last is
+    /// what `outer` gives until it yields again, to the generators delegating to it.
+    fn delegate_over(&mut self, outer: ObjRef, d: ObjRef) {
+        self.value_taken(outer, d);
+        self.blocks.set_generator_slot(outer, DELEGATE, None);
+    }
+
+    /// Generator `outer` gives what `d`, which it delegated to and which has ended, gave last.
+    fn value_taken(&mut self, outer: ObjRef, d: ObjRef) {
+        let v = self
+            .blocks
+            .generator_slot(d, VALUE)
+            .map(|s| self.blocks.deref(s));
+        if let Some(v) = v {
+            self.blocks.share(v);
+            self.blocks
+                .set_generator_slot(outer, VALUE, Some(Slot::Val(v)));
+        }
     }
 
     /// Pushes `v`, read from a generator, copied into the innermost block.
@@ -195,7 +257,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     pub(super) fn finished(&self, o: ObjRef) -> bool {
-        self.blocks.generator(o).is_none_or(|g| g.state == State::Finished)
+        self.blocks
+            .generator(o)
+            .is_none_or(|g| g.state == State::Finished)
     }
 
     /// What the frame under generator `o` wants, once it has stopped or ended, given it.
@@ -217,6 +281,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 true => self.stack.push(Value::Null),
                 false => self.resume(o, Input::Next, Want::Null, r.via, line)?,
             },
+            Want::NextQuietLater => {
+                if !self.finished(o) {
+                    self.resume(o, Input::Next, Want::Nothing, r.via, line)?;
+                }
+            }
             Want::SendLater(v) => match self.finished(o) {
                 true => {
                     self.blocks.release_temp(v);
@@ -228,6 +297,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 true => self.raise(t),
                 false => self.resume(o, Input::Throw(t), Want::Current, r.via, line)?,
             },
+            Want::ReturnLater => self.give_return(o, line)?,
             Want::Delegated | Want::Close => unreachable!("answered where the frame goes"),
         }
         Ok(())
@@ -296,27 +366,43 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         loop {
             let last = *path.last().expect("a generator");
-            let Some(Slot::Val(Value::Object(i))) = self.blocks.generator_slot(last, DELEGATE) else {
+            let Some(Slot::Val(Value::Object(i))) = self.blocks.generator_slot(last, DELEGATE)
+            else {
                 break;
             };
-            match self.blocks.generator(i).map(|g| g.state) {
-                Some(State::Finished) => {
-                    // What it delegated to has ended: its `yield from` is given that one's
-                    // return value, and what came is let go.
+            match self.blocks.generator(i).map(|g| (g.state, g.returned)) {
+                // What it delegated to has ended without returning: its `yield from` is thrown
+                // at, and what came is let go.
+                Some((State::Finished, false)) => {
                     match input {
                         Input::Send(v) => self.blocks.release_temp(v),
                         Input::Throw(t) => self.blocks.release(Value::Object(t)),
                         _ => {}
+                    }
+                    self.delegate_over(last, i);
+                    input = Input::Closed;
+                    break;
+                }
+                // What it delegated to has returned: a throw goes on into its `yield from`, which
+                // is otherwise given that one's return value, and what came is let go.
+                Some((State::Finished, true)) => {
+                    if let Input::Throw(_) = input {
+                        self.delegate_over(last, i);
+                        break;
+                    }
+                    if let Input::Send(v) = input {
+                        self.blocks.release_temp(v);
                     }
                     let rv = self
                         .blocks
                         .generator_slot(i, RETURN)
                         .map_or(Value::Null, |s| self.blocks.deref(s));
                     self.blocks.share(rv);
+                    self.value_taken(last, i);
                     input = Input::Complete(rv);
                     break;
                 }
-                Some(State::Running) => {
+                Some((State::Running, _)) => {
                     return Err(Refusal::at(
                         "a generator resumed through one delegating to a generator already running",
                         line,
@@ -336,7 +422,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             self.push_frame(g, w, v, closing)?;
         }
         if started && !closing {
-            self.blocks.generator_mut(inner).expect("a generator").past_first = true;
+            self.blocks
+                .generator_mut(inner)
+                .expect("a generator")
+                .past_first = true;
         }
         match input {
             Input::Start => {}
@@ -351,6 +440,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.stack.push(v);
             }
             Input::Throw(t) => self.raise(t),
+            Input::Closed => {
+                let f = *self.frames.last().expect("a frame");
+                let at = f.code.lines[f.pc.saturating_sub(1)];
+                let r = Refusal::throws(
+                    b"ClosedGeneratorException",
+                    "Generator yielded from aborted, no return value available",
+                    at,
+                );
+                self.throw_named(r, None, at)?;
+            }
             Input::Complete(rv) => {
                 self.blocks.set_generator_slot(inner, DELEGATE, None);
                 let d = self.blocks.current_block();
@@ -376,6 +475,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let collected = self.drives.last().is_some_and(|d| d.collecting());
         let g = self.blocks.generator_mut(o).expect("a generator");
         let saved = g.saved.take().expect("a generator's frame");
+        g.newing.clear();
         let saved: Box<Saved> = saved.downcast().expect("a generator's frame");
         // The slots' holders are the frame's again.
         let _ = self.blocks.take_held(o);
@@ -412,7 +512,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         frame.base = base;
         frame.walks = walks_at;
         frame.marks = marks;
-        frame.generating =Some(GenRun {
+        frame.generating = Some(GenRun {
             obj: o,
             want,
             closing,
@@ -472,6 +572,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             return Err(Refusal::at(STOPS_INSIDE, line));
         }
         let home = self.blocks.generator_home(o);
+        let newing = self.news_above(f.base);
         let stack: Vec<Value> = self
             .stack
             .split_off(f.base)
@@ -541,7 +642,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             held.extend(walk_slots(w));
         }
         let mut lead = held.len() as u32;
-        let args_from = pending.iter().map(|p| p.at).min().unwrap_or(stack.len()).min(stack.len());
+        let args_from = pending
+            .iter()
+            .map(|p| p.at)
+            .min()
+            .unwrap_or(stack.len())
+            .min(stack.len());
         held.extend(stack[args_from..].iter().map(|&v| Slot::Val(v)));
         for p in &pending {
             held.extend(p.cells.iter().map(|&(_, c)| Slot::Ref(c)));
@@ -572,9 +678,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.frames.pop();
         self.live_calls -= 1;
         let mut frame = f;
-        frame.generating =None;
+        frame.generating = None;
         let g = self.blocks.generator_mut(o).expect("a generator");
         g.closes = closes;
+        g.newing = newing;
         g.saved = Some(Box::new(Saved {
             frame,
             stack,
@@ -589,10 +696,19 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// `yield`, its value on top of the stack and its key under it where `has_key`; or, where
     /// `through`, a step of `yield from` over an array or a Traversable, whose key counts for
     /// nothing.
-    pub(super) fn yield_op(&mut self, has_key: bool, through: bool, line: u32) -> Result<(), Refusal> {
+    pub(super) fn yield_op(
+        &mut self,
+        has_key: bool,
+        through: bool,
+        line: u32,
+    ) -> Result<(), Refusal> {
         let v = self.pop();
         let k = has_key.then(|| self.pop());
-        let r = self.frames.last().and_then(|f| f.generating).expect("a generator's frame");
+        let r = self
+            .frames
+            .last()
+            .and_then(|f| f.generating)
+            .expect("a generator's frame");
         if r.closing {
             self.blocks.release_temp(v);
             if let Some(k) = k {
@@ -609,9 +725,18 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// `yield` of `c`, a place's cell, by a generator that yields by reference, its key on top
     /// of the stack where `has_key`.
-    pub(super) fn yield_cell(&mut self, c: CellRef, has_key: bool, line: u32) -> Result<(), Refusal> {
+    pub(super) fn yield_cell(
+        &mut self,
+        c: CellRef,
+        has_key: bool,
+        line: u32,
+    ) -> Result<(), Refusal> {
         let k = has_key.then(|| self.pop());
-        let r = self.frames.last().and_then(|f| f.generating).expect("a generator's frame");
+        let r = self
+            .frames
+            .last()
+            .and_then(|f| f.generating)
+            .expect("a generator's frame");
         if r.closing {
             self.blocks.release_cell_temp(c);
             if let Some(k) = k {
@@ -662,12 +787,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// Traversable is walked by the instructions after.
     pub(super) fn yield_from(&mut self, end: u32, line: u32) -> Result<(), Refusal> {
         let v = self.pop();
-        let r = self.frames.last().and_then(|f| f.generating).expect("a generator's frame");
+        let r = self
+            .frames
+            .last()
+            .and_then(|f| f.generating)
+            .expect("a generator's frame");
         if r.closing {
             self.blocks.release_temp(v);
             return Err(Refusal::throws(
                 ERROR,
-                "Cannot yield from finally in a force-closed generator",
+                "Cannot use \"yield from\" in a force-closed generator",
                 line,
             ));
         }
@@ -698,7 +827,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 ));
             }
             self.frame().pc = end as usize;
-            self.blocks.set_generator_slot(r.obj, DELEGATE, Some(Slot::Val(v)));
+            self.blocks
+                .set_generator_slot(r.obj, DELEGATE, Some(Slot::Val(v)));
             return match state {
                 // One not begun runs to its first `yield`, the generators delegating to it then
                 // stopping with it.
@@ -720,7 +850,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             Value::Object(_) if self.own_object(v, b"traversable").is_some() => {
                 if !self.own_walk(v, line)? {
-                    return Err(Refusal::at("yield from a Traversable whp cannot walk", line));
+                    return Err(Refusal::at(
+                        "yield from a Traversable whp cannot walk",
+                        line,
+                    ));
                 }
                 Ok(())
             }
@@ -772,7 +905,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     .and_then(|x| x.generating)
                     .expect("a generator delegating")
                     .obj;
-                self.blocks.set_generator_slot(outer, DELEGATE, None);
+                self.delegate_over(outer, o);
                 if !thrown {
                     let rv = self
                         .blocks
@@ -810,6 +943,20 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             }
             if let Some((start, _)) = t.finally {
                 if at < t.end {
+                    // A `finally` running around it, PHP's throw pending in it, PHP goes on
+                    // with once the close's `finally` has run.
+                    let inside_finally = f
+                        .code
+                        .tries
+                        .iter()
+                        .take(below)
+                        .any(|u| u.holds(at) && u.finally.is_some_and(|(s, _)| at >= s));
+                    if inside_finally {
+                        return Err(Refusal::at(
+                            "a generator closed while stopped in a try statement inside a finally",
+                            line,
+                        ));
+                    }
                     self.cut_frame(&f, t.stack as usize, t.walks as usize);
                     self.close_fast(fi, ri as u32, t.start);
                     self.frame().pc = start as usize;
@@ -827,8 +974,17 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// Runs the close of generator `o`, whose last holder went, or which the request's end
     /// closes, as a destructor: the queue keeps its holder of `o`, and `owed`, until it has
     /// ended. One stopped where no `finally` runs is let go of at once.
-    pub(super) fn close_generator(&mut self, o: ObjRef, owed: crate::block::Owed, line: u32) -> Result<(), Refusal> {
-        if !self.blocks.generator(o).is_some_and(|g| g.closes && g.state == State::Suspended) {
+    pub(super) fn close_generator(
+        &mut self,
+        o: ObjRef,
+        owed: crate::block::Owed,
+        line: u32,
+    ) -> Result<(), Refusal> {
+        if !self
+            .blocks
+            .generator(o)
+            .is_some_and(|g| g.closes && g.state == State::Suspended)
+        {
             self.blocks.generator_dispose(o);
             self.blocks.after_destructor(o, owed);
             return Ok(());
@@ -838,7 +994,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// A call of `Generator`'s method `m` on the object under its arguments, from `at`.
-    pub(super) fn generator_call(&mut self, m: GenMethod, at: usize, line: u32) -> Result<(), Refusal> {
+    pub(super) fn generator_call(
+        &mut self,
+        m: GenMethod,
+        at: usize,
+        line: u32,
+    ) -> Result<(), Refusal> {
         let args: Vec<Value> = self.stack.split_off(at);
         let base = self.pop();
         let Value::Object(o) = base else {
@@ -863,8 +1024,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let arg = args.first().copied();
         let via = Some((m.shown(), arg));
         let state = self.blocks.generator(o).expect("a generator").state;
-        let inside =
-            |m: GenMethod| -> throwing::Inside<'static> { (Some((b"Generator", b"->")), m.shown(), &[]) };
+        // One delegating to a generator that ended without returning is thrown at first, as one
+        // not begun is begun first.
+        let closed = state == State::Suspended && self.aborted_below(o);
+        let inside = |m: GenMethod| -> throwing::Inside<'static> {
+            (Some((b"Generator", b"->")), m.shown(), &[])
+        };
         let done = match m {
             GenMethod::Current | GenMethod::Key | GenMethod::Valid => {
                 let want = match m {
@@ -874,11 +1039,22 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 };
                 match state {
                     State::Unstarted => self.resume(o, Input::Start, want, via, line),
-                    _ => self.answer(GenRun { obj: o, want, closing: false, via, collected: false }, line),
+                    _ if closed => self.resume(o, Input::Closed, want, via, line),
+                    _ => self.answer(
+                        GenRun {
+                            obj: o,
+                            want,
+                            closing: false,
+                            via,
+                            collected: false,
+                        },
+                        line,
+                    ),
                 }
             }
             GenMethod::Next => match state {
                 State::Unstarted => self.resume(o, Input::Start, Want::NextLater, via, line),
+                _ if closed => self.resume(o, Input::Closed, Want::NextLater, via, line),
                 State::Finished => {
                     self.stack.push(Value::Null);
                     Ok(())
@@ -889,6 +1065,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 let v = arg.expect("a value sent");
                 match state {
                     State::Unstarted => self.resume(o, Input::Start, Want::SendLater(v), via, line),
+                    _ if closed => self.resume(o, Input::Closed, Want::SendLater(v), via, line),
                     _ => self.resume(o, Input::Send(v), Want::Current, via, line),
                 }
             }
@@ -911,7 +1088,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     }
                 };
                 match state {
-                    State::Unstarted => self.resume(o, Input::Start, Want::ThrowLater(t), via, line),
+                    State::Unstarted => {
+                        self.resume(o, Input::Start, Want::ThrowLater(t), via, line)
+                    }
+                    _ if closed => self.resume(o, Input::Closed, Want::ThrowLater(t), via, line),
                     _ => self.resume(o, Input::Throw(t), Want::Current, via, line),
                 }
             }
@@ -933,26 +1113,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     }
                 }
             }
-            GenMethod::GetReturn => {
-                let g = self.blocks.generator(o).expect("a generator");
-                if g.state == State::Finished && g.returned {
-                    let v = self
-                        .blocks
-                        .generator_slot(o, RETURN)
-                        .map_or(Value::Null, |s| self.blocks.deref(s));
-                    self.push_read(v);
-                    Ok(())
-                } else if g.state == State::Running {
-                    Err(Refusal::at("getReturn() of a generator that runs", line))
-                } else {
-                    let r = Refusal::throws(
-                        b"Exception",
-                        "Cannot get return value of a generator that hasn't returned",
-                        line,
-                    );
-                    self.throw_named(r, Some(inside(m)), line)
-                }
-            }
+            GenMethod::GetReturn => match state {
+                // One not begun runs to its first `yield` or its end first.
+                State::Unstarted => self.resume(o, Input::Start, Want::ReturnLater, via, line),
+                State::Running => Err(Refusal::at("getReturn() of a generator that runs", line)),
+                _ => self.give_return(o, line),
+            },
         };
         // What was sent or thrown in is the generator's now; the stack's hold on the object
         // goes.
@@ -965,14 +1131,52 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         done
     }
 
+    /// `getReturn()` of generator `o`, begun: the value it returned, or, where it has not
+    /// returned, PHP's exception.
+    fn give_return(&mut self, o: ObjRef, line: u32) -> Result<(), Refusal> {
+        let g = self.blocks.generator(o).expect("a generator");
+        if g.state == State::Finished && g.returned {
+            let v = self
+                .blocks
+                .generator_slot(o, RETURN)
+                .map_or(Value::Null, |s| self.blocks.deref(s));
+            self.push_read(v);
+            return Ok(());
+        }
+        let r = Refusal::throws(
+            b"Exception",
+            "Cannot get return value of a generator that hasn't returned",
+            line,
+        );
+        let inside: throwing::Inside<'static> = (
+            Some((b"Generator", b"->")),
+            GenMethod::GetReturn.shown(),
+            &[],
+        );
+        self.throw_named(r, Some(inside), line)
+    }
+
     /// A call the machine makes for an instruction of the method `key` of generator `o`, as of
     /// an `Iterator`'s: its value pushed where `keep`. A walk over one that has ended, or has
     /// gone on past its first `yield`, is what PHP throws for.
-    pub(super) fn generator_own(&mut self, o: ObjRef, key: &[u8], keep: bool, line: u32) -> Result<(), Refusal> {
+    pub(super) fn generator_own(
+        &mut self,
+        o: ObjRef,
+        key: &[u8],
+        keep: bool,
+        line: u32,
+    ) -> Result<(), Refusal> {
         let g = self.blocks.generator(o).expect("a generator");
         let (state, past) = (g.state, g.past_first);
+        let closed = state == State::Suspended && self.aborted_below(o);
         let quiet = if keep { Want::Null } else { Want::Nothing };
-        let run = |want| GenRun { obj: o, want, closing: false, via: None, collected: false };
+        let run = |want| GenRun {
+            obj: o,
+            want,
+            closing: false,
+            via: None,
+            collected: false,
+        };
         match key {
             b"rewind" => match state {
                 State::Finished => Err(Refusal::throws(
@@ -997,15 +1201,21 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 };
                 match state {
                     State::Unstarted => self.resume(o, Input::Start, want, None, line),
+                    _ if closed => self.resume(o, Input::Closed, want, None, line),
                     _ => self.answer(run(want), line),
                 }
             }
             b"next" => match state {
                 State::Unstarted => self.resume(o, Input::Start, Want::NextLater, None, line),
+                _ if closed && keep => self.resume(o, Input::Closed, Want::NextLater, None, line),
+                _ if closed => self.resume(o, Input::Closed, Want::NextQuietLater, None, line),
                 State::Finished => self.answer(run(quiet), line),
                 _ => self.resume(o, Input::Next, quiet, None, line),
             },
-            _ => Err(Refusal::at("a generator's method whp does not call for an instruction", line)),
+            _ => Err(Refusal::at(
+                "a generator's method whp does not call for an instruction",
+                line,
+            )),
         }
     }
 
@@ -1059,7 +1269,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     /// Whether a throwable made now would be made inside a generator a spread walks, whose
     /// trace whp does not give.
     pub(super) fn inside_collected(&self) -> bool {
-        self.frames.iter().any(|f| f.generating.is_some_and(|g| g.collected))
+        self.frames
+            .iter()
+            .any(|f| f.generating.is_some_and(|g| g.collected))
             && self
                 .drives
                 .iter()
@@ -1084,4 +1296,3 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         Ok(a)
     }
 }
-

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `crypt()`'s two DES schemes: the standard one (a two-character salt) and the extended one
 //! (`_`, four characters of count and four of salt). DES itself is whp's own, from FIPS 46-3; the
@@ -15,8 +15,8 @@ const IP: [u8; 64] = [
 
 const FP: [u8; 64] = [
     40, 8, 48, 16, 56, 24, 64, 32, 39, 7, 47, 15, 55, 23, 63, 31, 38, 6, 46, 14, 54, 22, 62, 30,
-    37, 5, 45, 13, 53, 21, 61, 29, 36, 4, 44, 12, 52, 20, 60, 28, 35, 3, 43, 11, 51, 19, 59, 27, 34,
-    2, 42, 10, 50, 18, 58, 26, 33, 1, 41, 9, 49, 17, 57, 25,
+    37, 5, 45, 13, 53, 21, 61, 29, 36, 4, 44, 12, 52, 20, 60, 28, 35, 3, 43, 11, 51, 19, 59, 27,
+    34, 2, 42, 10, 50, 18, 58, 26, 33, 1, 41, 9, 49, 17, 57, 25,
 ];
 
 const E: [u8; 48] = [
@@ -25,14 +25,14 @@ const E: [u8; 48] = [
 ];
 
 const P: [u8; 32] = [
-    16, 7, 20, 21, 29, 12, 28, 17, 1, 15, 23, 26, 5, 18, 31, 10, 2, 8, 24, 14, 32, 27, 3, 9, 19, 13,
-    30, 6, 22, 11, 4, 25,
+    16, 7, 20, 21, 29, 12, 28, 17, 1, 15, 23, 26, 5, 18, 31, 10, 2, 8, 24, 14, 32, 27, 3, 9, 19,
+    13, 30, 6, 22, 11, 4, 25,
 ];
 
 const PC1: [u8; 56] = [
     57, 49, 41, 33, 25, 17, 9, 1, 58, 50, 42, 34, 26, 18, 10, 2, 59, 51, 43, 35, 27, 19, 11, 3, 60,
-    52, 44, 36, 63, 55, 47, 39, 31, 23, 15, 7, 62, 54, 46, 38, 30, 22, 14, 6, 61, 53, 45, 37, 29, 21,
-    13, 5, 28, 20, 12, 4,
+    52, 44, 36, 63, 55, 47, 39, 31, 23, 15, 7, 62, 54, 46, 38, 30, 22, 14, 6, 61, 53, 45, 37, 29,
+    21, 13, 5, 28, 20, 12, 4,
 ];
 
 const PC2: [u8; 48] = [
@@ -45,8 +45,8 @@ const SHIFTS: [u8; 16] = [1, 1, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 1];
 const S: [[u8; 64]; 8] = [
     [
         14, 4, 13, 1, 2, 15, 11, 8, 3, 10, 6, 12, 5, 9, 0, 7, 0, 15, 7, 4, 14, 2, 13, 1, 10, 6, 12,
-        11, 9, 5, 3, 8, 4, 1, 14, 8, 13, 6, 2, 11, 15, 12, 9, 7, 3, 10, 5, 0, 15, 12, 8, 2, 4, 9, 1,
-        7, 5, 11, 3, 14, 10, 0, 6, 13,
+        11, 9, 5, 3, 8, 4, 1, 14, 8, 13, 6, 2, 11, 15, 12, 9, 7, 3, 10, 5, 0, 15, 12, 8, 2, 4, 9,
+        1, 7, 5, 11, 3, 14, 10, 0, 6, 13,
     ],
     [
         15, 1, 8, 14, 6, 11, 3, 4, 9, 7, 2, 13, 12, 0, 5, 10, 3, 13, 4, 7, 15, 2, 8, 14, 12, 0, 1,
@@ -54,24 +54,24 @@ const S: [[u8; 64]; 8] = [
         4, 2, 11, 6, 7, 12, 0, 5, 14, 9,
     ],
     [
-        10, 0, 9, 14, 6, 3, 15, 5, 1, 13, 12, 7, 11, 4, 2, 8, 13, 7, 0, 9, 3, 4, 6, 10, 2, 8, 5, 14,
-        12, 11, 15, 1, 13, 6, 4, 9, 8, 15, 3, 0, 11, 1, 2, 12, 5, 10, 14, 7, 1, 10, 13, 0, 6, 9, 8,
-        7, 4, 15, 14, 3, 11, 5, 2, 12,
+        10, 0, 9, 14, 6, 3, 15, 5, 1, 13, 12, 7, 11, 4, 2, 8, 13, 7, 0, 9, 3, 4, 6, 10, 2, 8, 5,
+        14, 12, 11, 15, 1, 13, 6, 4, 9, 8, 15, 3, 0, 11, 1, 2, 12, 5, 10, 14, 7, 1, 10, 13, 0, 6,
+        9, 8, 7, 4, 15, 14, 3, 11, 5, 2, 12,
     ],
     [
-        7, 13, 14, 3, 0, 6, 9, 10, 1, 2, 8, 5, 11, 12, 4, 15, 13, 8, 11, 5, 6, 15, 0, 3, 4, 7, 2, 12,
-        1, 10, 14, 9, 10, 6, 9, 0, 12, 11, 7, 13, 15, 1, 3, 14, 5, 2, 8, 4, 3, 15, 0, 6, 10, 1, 13,
-        8, 9, 4, 5, 11, 12, 7, 2, 14,
+        7, 13, 14, 3, 0, 6, 9, 10, 1, 2, 8, 5, 11, 12, 4, 15, 13, 8, 11, 5, 6, 15, 0, 3, 4, 7, 2,
+        12, 1, 10, 14, 9, 10, 6, 9, 0, 12, 11, 7, 13, 15, 1, 3, 14, 5, 2, 8, 4, 3, 15, 0, 6, 10, 1,
+        13, 8, 9, 4, 5, 11, 12, 7, 2, 14,
     ],
     [
         2, 12, 4, 1, 7, 10, 11, 6, 8, 5, 3, 15, 13, 0, 14, 9, 14, 11, 2, 12, 4, 7, 13, 1, 5, 0, 15,
-        10, 3, 9, 8, 6, 4, 2, 1, 11, 10, 13, 7, 8, 15, 9, 12, 5, 6, 3, 0, 14, 11, 8, 12, 7, 1, 14, 2,
-        13, 6, 15, 0, 9, 10, 4, 5, 3,
+        10, 3, 9, 8, 6, 4, 2, 1, 11, 10, 13, 7, 8, 15, 9, 12, 5, 6, 3, 0, 14, 11, 8, 12, 7, 1, 14,
+        2, 13, 6, 15, 0, 9, 10, 4, 5, 3,
     ],
     [
         12, 1, 10, 15, 9, 2, 6, 8, 0, 13, 3, 4, 14, 7, 5, 11, 10, 15, 4, 2, 7, 12, 9, 5, 6, 1, 13,
-        14, 0, 11, 3, 8, 9, 14, 15, 5, 2, 8, 12, 3, 7, 0, 4, 10, 1, 13, 11, 6, 4, 3, 2, 12, 9, 5, 15,
-        10, 11, 14, 1, 7, 6, 0, 8, 13,
+        14, 0, 11, 3, 8, 9, 14, 15, 5, 2, 8, 12, 3, 7, 0, 4, 10, 1, 13, 11, 6, 4, 3, 2, 12, 9, 5,
+        15, 10, 11, 14, 1, 7, 6, 0, 8, 13,
     ],
     [
         4, 11, 2, 14, 15, 0, 8, 13, 3, 12, 9, 7, 5, 10, 6, 1, 13, 0, 11, 7, 4, 9, 1, 10, 14, 3, 5,
@@ -80,15 +80,17 @@ const S: [[u8; 64]; 8] = [
     ],
     [
         13, 2, 8, 4, 6, 15, 11, 1, 10, 9, 3, 14, 5, 0, 12, 7, 1, 15, 13, 8, 10, 3, 7, 4, 12, 5, 6,
-        11, 0, 14, 9, 2, 7, 11, 4, 1, 9, 12, 14, 2, 0, 6, 10, 13, 15, 3, 5, 8, 2, 1, 14, 7, 4, 10, 8,
-        13, 15, 12, 9, 0, 3, 5, 6, 11,
+        11, 0, 14, 9, 2, 7, 11, 4, 1, 9, 12, 14, 2, 0, 6, 10, 13, 15, 3, 5, 8, 2, 1, 14, 7, 4, 10,
+        8, 13, 15, 12, 9, 0, 3, 5, 6, 11,
     ],
 ];
 
 /// Picks `table`'s bits out of `input`, `width` bits wide, numbered from 1 at the most
 /// significant end, as FIPS 46-3 numbers them.
 fn permute(input: u64, width: u32, table: &[u8]) -> u64 {
-    table.iter().fold(0, |out, &bit| (out << 1) | ((input >> (width - u32::from(bit))) & 1))
+    table.iter().fold(0, |out, &bit| {
+        (out << 1) | ((input >> (width - u32::from(bit))) & 1)
+    })
 }
 
 /// The permutations a block goes through, each laid out by the input byte it reads, and each
@@ -105,7 +107,11 @@ fn tables() -> &'static Tables {
     TABLES.get_or_init(|| {
         let bytes = |table: &[u8], width: u32| -> Vec<[u64; 256]> {
             (0..width / 8)
-                .map(|j| std::array::from_fn(|v| permute((v as u64) << (width - 8 * (j + 1)), width, table)))
+                .map(|j| {
+                    std::array::from_fn(|v| {
+                        permute((v as u64) << (width - 8 * (j + 1)), width, table)
+                    })
+                })
                 .collect()
         };
         let sp = std::array::from_fn(|i| {
@@ -115,13 +121,20 @@ fn tables() -> &'static Tables {
                 permute(u64::from(S[i][row * 16 + col]) << (28 - 4 * i), 32, &P)
             })
         });
-        Tables { ip: bytes(&IP, 64), fp: bytes(&FP, 64), e: bytes(&E, 32), sp }
+        Tables {
+            ip: bytes(&IP, 64),
+            fp: bytes(&FP, 64),
+            e: bytes(&E, 32),
+            sp,
+        }
     })
 }
 
 /// A permutation read through its tables, one input byte at a time.
 fn by_bytes(table: &[[u64; 256]], input: u64, width: u32) -> u64 {
-    table.iter().enumerate().fold(0, |out, (j, t)| out | t[((input >> (width - 8 * (j as u32 + 1))) & 0xff) as usize])
+    table.iter().enumerate().fold(0, |out, (j, t)| {
+        out | t[((input >> (width - 8 * (j as u32 + 1))) & 0xff) as usize]
+    })
 }
 
 /// A DES key's sixteen round keys, each 48 bits.
@@ -145,7 +158,10 @@ impl Schedule {
     /// the expansion's first half with the place 24 after it.
     pub(super) fn encrypt(&self, block: u64, salt: u32, count: u32) -> u64 {
         let t = tables();
-        let swap: u64 = (0..24).filter(|i| salt >> i & 1 == 1).map(|i| 1u64 << (23 - i)).sum();
+        let swap: u64 = (0..24)
+            .filter(|i| salt >> i & 1 == 1)
+            .map(|i| 1u64 << (23 - i))
+            .sum();
         let mut b = block;
         for _ in 0..count {
             let x = by_bytes(&t.ip, b, 64);
@@ -155,7 +171,9 @@ impl Schedule {
                 let mut e = by_bytes(&t.e, r, 32);
                 let s = ((e >> 24) ^ e) & swap;
                 e ^= (s | (s << 24)) ^ k;
-                let f = (0..8).fold(0u64, |acc, i| acc | t.sp[i][((e >> (42 - 6 * i)) & 0x3f) as usize]);
+                let f = (0..8).fold(0u64, |acc, i| {
+                    acc | t.sp[i][((e >> (42 - 6 * i)) & 0x3f) as usize]
+                });
                 (l, r) = (r, l ^ f);
             }
             b = by_bytes(&t.fp, (r << 32) | l, 64);
@@ -166,7 +184,9 @@ impl Schedule {
 
 /// Eight bytes of a password as a key: each byte's low seven bits, moved up past the parity bit.
 fn key_of(bytes: &[u8]) -> u64 {
-    (0..8).fold(0, |k, i| (k << 8) | u64::from(bytes.get(i).map_or(0, |b| b << 1)))
+    (0..8).fold(0, |k, i| {
+        (k << 8) | u64::from(bytes.get(i).map_or(0, |b| b << 1))
+    })
 }
 
 /// The 64-bit result as eleven characters, six bits each from the top, the last padded.
@@ -177,7 +197,10 @@ fn encode(out: &mut Vec<u8>, block: u64) {
 
 /// `crypt()` with a standard DES salt: its first two characters, each from the alphabet.
 pub(super) fn standard(password: &[u8], salt: &[u8]) -> Vec<u8> {
-    let (Some(a), Some(b)) = (salt.first().and_then(|&c| crypt64_value(c)), salt.get(1).and_then(|&c| crypt64_value(c))) else {
+    let (Some(a), Some(b)) = (
+        salt.first().and_then(|&c| crypt64_value(c)),
+        salt.get(1).and_then(|&c| crypt64_value(c)),
+    ) else {
         return failure(salt);
     };
     let block = Schedule::new(key_of(password)).encrypt(0, a | (b << 6), 25);
@@ -189,7 +212,9 @@ pub(super) fn standard(password: &[u8], salt: &[u8]) -> Vec<u8> {
 /// `crypt()` with an extended DES salt: `_`, four characters of count and four of salt, each
 /// read least significant first.
 pub(super) fn extended(password: &[u8], salt: &[u8]) -> Vec<u8> {
-    let Some(setting) = salt.get(1..9) else { return failure(salt) };
+    let Some(setting) = salt.get(1..9) else {
+        return failure(salt);
+    };
     let mut values = [0u32; 8];
     for (v, &c) in values.iter_mut().zip(setting) {
         match crypt64_value(c) {
@@ -231,6 +256,9 @@ mod tests {
     #[test]
     fn the_standard_known_answer() {
         let k = Schedule::new(0x1334_5779_9bbc_dff1);
-        assert_eq!(k.encrypt(0x0123_4567_89ab_cdef, 0, 1), 0x85e8_1354_0f0a_b405);
+        assert_eq!(
+            k.encrypt(0x0123_4567_89ab_cdef, 0, 1),
+            0x85e8_1354_0f0a_b405
+        );
     }
 }

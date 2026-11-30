@@ -1,0 +1,16 @@
+Cannot use string offset as an object
+Cannot use string offset as an object
+
+Warning: Illegal string offset "1x" in @@WHP_CORPUS@@/g7_string_offset_as_object.php on line 4
+Cannot use string offset as an object
+
+Warning: String offset cast occurred in @@WHP_CORPUS@@/g7_string_offset_as_object.php on line 5
+Cannot use string offset as an object
+Cannot access offset of type string on string
+Cannot use string offset as an object
+Cannot use string offset as an object
+Cannot use string offset as an object
+Cannot use string offset as an object
+Cannot use string offset as an object
+Cannot unset string offsets
+Cannot use string offset as an object

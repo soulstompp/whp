@@ -1,0 +1,24 @@
+Error: Array callback has to contain indices 0 and 1
+Error: Array callback must have exactly two elements
+Error: Array callback must have exactly two elements
+Error: Array callback must have exactly two elements
+Error: Array callback has to contain indices 0 and 1
+Error: Array callback has to contain indices 0 and 1
+Call to undefined function bar()
+Call to undefined function Foo\bar()
+Error: Method name must be a string
+Error: Method name must be a string
+Error: Method name must be a string
+Error: Method name must be a string
+Error: Method name must be a string
+Error: Method name must be a string
+Error: Method name must be a string
+Error: Method name must be a string
+Error: Method name must be a string
+Error: Method name must be a string
+t(): Argument #1 could not be passed by reference
+t(): Argument #2 could not be passed by reference
+u(): Argument #2 ($y) could not be passed by reference
+F::{closure:F::m():71}(): never-returning method must not implicitly return
+F::n(): never-returning method must not implicitly return
+g(): never-returning function must not implicitly return

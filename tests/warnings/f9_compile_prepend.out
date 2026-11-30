@@ -1,0 +1,6 @@
+
+Fatal error: Duplicate declaration of static variable $c in @@WHP_CORPUS@@/f9_compile_prepend.php on line 5
+Stack trace:
+#0 {main}
+shutdown
+64 5 type,message,file,line,trace []

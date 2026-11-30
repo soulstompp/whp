@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `pdo_pgsql`'s driver, on sqlx's PostgreSQL driver: the DSN `pgsql:host=…;port=…;dbname=…`,
 //! one pool a process for each DSN and user, a connection a `PDO` holds for its life and gives
@@ -25,12 +25,12 @@ use sqlx::error::BoxDynError;
 use sqlx::pool::PoolConnection;
 use sqlx::postgres::types::Oid;
 use sqlx::postgres::{
-    PgArgumentBuffer, PgConnectOptions, PgConnection, PgDatabaseError, PgPool, PgPoolOptions, PgRow,
-    PgSslMode, PgTypeInfo,
+    PgArgumentBuffer, PgConnectOptions, PgConnection, PgDatabaseError, PgPool, PgPoolOptions,
+    PgRow, PgSslMode, PgTypeInfo,
 };
 use sqlx::{
-    AssertSqlSafe, Column, ConnectOptions, Connection as _, Either, Encode, Executor, Postgres, Row,
-    SqlSafeStr, Type, ValueRef,
+    AssertSqlSafe, Column, ConnectOptions, Connection as _, Either, Encode, Executor, Postgres,
+    Row, SqlSafeStr, Type, ValueRef,
 };
 use whp::Refusal;
 use whp::plugin::{
@@ -39,7 +39,9 @@ use whp::plugin::{
 };
 
 use crate::bind;
-use crate::driver::{Begin, Bind, Boxed, Cell, Connection, Driver, Failure, Fault, Prepared, Ran, TxState};
+use crate::driver::{
+    Begin, Bind, Boxed, Cell, Connection, Driver, Failure, Fault, Prepared, Ran, TxState,
+};
 use crate::pdo::{self, Handle};
 use crate::sql::Read;
 
@@ -67,9 +69,14 @@ fn failure(e: &sqlx::Error, query: &str) -> Fault {
     match e {
         sqlx::Error::Database(d) => match d.try_downcast_ref::<PgDatabaseError>() {
             Some(pg) => server_failure(pg, query, |t| t),
-            None => Fault::Unread(format!("a PostgreSQL server error sqlx did not read: {}", d.message())),
+            None => Fault::Unread(format!(
+                "a PostgreSQL server error sqlx did not read: {}",
+                d.message()
+            )),
         },
-        other => Fault::Unread(format!("a PostgreSQL connection's failure, which sqlx gave as {other}")),
+        other => Fault::Unread(format!(
+            "a PostgreSQL connection's failure, which sqlx gave as {other}"
+        )),
     }
 }
 
@@ -77,7 +84,9 @@ fn failure(e: &sqlx::Error, query: &str) -> Fault {
 fn server_failure(pg: &PgDatabaseError, query: &str, edit: impl FnOnce(String) -> String) -> Fault {
     let state = pg.code().to_string();
     if fail::class_text(&state).is_none() {
-        return Fault::Unread(format!("PDO's text for the SQLSTATE {state}, which has not been read off PHP"));
+        return Fault::Unread(format!(
+            "PDO's text for the SQLSTATE {state}, which has not been read off PHP"
+        ));
     }
     match fail::text(pg, query) {
         Ok(t) => Fault::Engine(Failure {
@@ -120,7 +129,11 @@ fn open_failure(message: String) -> Fault {
 fn failed_open(e: &sqlx::Error, t: &Target) -> Fault {
     match e {
         sqlx::Error::Database(d) => match d.try_downcast_ref::<PgDatabaseError>() {
-            Some(pg) if t.host.parse::<IpAddr>().is_ok() && pg.detail().is_none() && pg.hint().is_none() => {
+            Some(pg)
+                if t.host.parse::<IpAddr>().is_ok()
+                    && pg.detail().is_none()
+                    && pg.hint().is_none() =>
+            {
                 let sev = match pg.severity() {
                     sqlx::postgres::PgSeverity::Fatal => "FATAL",
                     _ => "ERROR",
@@ -155,13 +168,48 @@ struct Target {
 
 /// The keys libpq reads in a connection string.
 const LIBPQ_KEYS: &[&str] = &[
-    "host", "hostaddr", "port", "dbname", "user", "password", "passfile", "require_auth", "channel_binding",
-    "connect_timeout", "client_encoding", "options", "application_name", "fallback_application_name",
-    "keepalives", "keepalives_idle", "keepalives_interval", "keepalives_count", "tcp_user_timeout",
-    "replication", "gssencmode", "sslmode", "requiressl", "sslnegotiation", "sslcompression", "sslcert",
-    "sslkey", "sslpassword", "sslcertmode", "sslrootcert", "sslcrl", "sslcrldir", "sslsni", "requirepeer",
-    "ssl_min_protocol_version", "ssl_max_protocol_version", "krbsrvname", "gsslib", "gssdelegation",
-    "service", "target_session_attrs", "load_balance_hosts",
+    "host",
+    "hostaddr",
+    "port",
+    "dbname",
+    "user",
+    "password",
+    "passfile",
+    "require_auth",
+    "channel_binding",
+    "connect_timeout",
+    "client_encoding",
+    "options",
+    "application_name",
+    "fallback_application_name",
+    "keepalives",
+    "keepalives_idle",
+    "keepalives_interval",
+    "keepalives_count",
+    "tcp_user_timeout",
+    "replication",
+    "gssencmode",
+    "sslmode",
+    "requiressl",
+    "sslnegotiation",
+    "sslcompression",
+    "sslcert",
+    "sslkey",
+    "sslpassword",
+    "sslcertmode",
+    "sslrootcert",
+    "sslcrl",
+    "sslcrldir",
+    "sslsni",
+    "requirepeer",
+    "ssl_min_protocol_version",
+    "ssl_max_protocol_version",
+    "krbsrvname",
+    "gsslib",
+    "gssdelegation",
+    "service",
+    "target_session_attrs",
+    "load_balance_hosts",
 ];
 
 /// The DSN after `pgsql:` as libpq reads a connection string, `;` read as a space: its
@@ -187,7 +235,9 @@ fn conninfo(rest: &str) -> Result<Vec<(String, String)>, Fault> {
             i += 1;
         }
         if s.get(i) != Some(&'=') {
-            return Err(open_failure(format!("missing \"=\" after \"{key}\" in connection info string")));
+            return Err(open_failure(format!(
+                "missing \"=\" after \"{key}\" in connection info string"
+            )));
         }
         i += 1;
         while i < s.len() && space(s[i]) {
@@ -199,7 +249,9 @@ fn conninfo(rest: &str) -> Result<Vec<(String, String)>, Fault> {
             loop {
                 match s.get(i) {
                     None => {
-                        return Err(open_failure("unterminated quoted string in connection info string".into()));
+                        return Err(open_failure(
+                            "unterminated quoted string in connection info string".into(),
+                        ));
                     }
                     Some('\\') if i + 1 < s.len() => {
                         value.push(s[i + 1]);
@@ -237,7 +289,11 @@ fn conninfo(rest: &str) -> Result<Vec<(String, String)>, Fault> {
 
 /// The `-c name=value` settings of a connection string's `options`.
 fn settings(options: &str) -> Result<Vec<(String, String)>, Fault> {
-    let unread = || Fault::Unread(format!("the pgsql DSN's options {options:?}, other than -c name=value settings"));
+    let unread = || {
+        Fault::Unread(format!(
+            "the pgsql DSN's options {options:?}, other than -c name=value settings"
+        ))
+    };
     let mut out = Vec::new();
     let mut words = options.split_ascii_whitespace();
     while let Some(w) = words.next() {
@@ -299,14 +355,28 @@ fn target(rest: &str, user: Option<String>, password: Option<String>) -> Result<
     }
     match host {
         Some(h) if !h.is_empty() && !h.starts_with('/') && !h.contains(',') => t.host = h,
-        Some(h) => return unread(format!("a pgsql DSN's host {h:?}: a socket's directory or several hosts")),
-        None => return unread("a pgsql DSN with no host, which PostgreSQL reads as its local socket".into()),
+        Some(h) => {
+            return unread(format!(
+                "a pgsql DSN's host {h:?}: a socket's directory or several hosts"
+            ));
+        }
+        None => {
+            return unread(
+                "a pgsql DSN with no host, which PostgreSQL reads as its local socket".into(),
+            );
+        }
     }
     t.user = match dsn_user.or(user) {
         Some(u) if !u.is_empty() => u,
-        _ => return unread("a pgsql connection with no user, which PostgreSQL takes as the system's".into()),
+        _ => {
+            return unread(
+                "a pgsql connection with no user, which PostgreSQL takes as the system's".into(),
+            );
+        }
     };
-    t.dbname = dbname.filter(|d| !d.is_empty()).unwrap_or_else(|| t.user.clone());
+    t.dbname = dbname
+        .filter(|d| !d.is_empty())
+        .unwrap_or_else(|| t.user.clone());
     t.password = dsn_password.or(password).unwrap_or_default();
     Ok(t)
 }
@@ -358,7 +428,9 @@ fn pool(dsn: &str, t: &Target) -> Result<PgPool, Fault> {
     let mut pools = pools();
     if let Some(p) = pools.iter().find(|p| p.dsn == dsn && p.user == t.user) {
         if p.password != t.password {
-            return Err(Fault::Unread("a PDO naming a pooled DSN and user with another password".into()));
+            return Err(Fault::Unread(
+                "a PDO naming a pooled DSN and user with another password".into(),
+            ));
         }
         return Ok(p.pool.clone());
     }
@@ -391,7 +463,11 @@ async fn state(conn: &mut PgConnection) -> Result<Tx, sqlx::Error> {
         .fetch_one(&mut *conn)
         .await;
     match row {
-        Ok(row) => Ok(if row.try_get::<bool, _>(0)? { Tx::Open } else { Tx::Idle }),
+        Ok(row) => Ok(if row.try_get::<bool, _>(0)? {
+            Tx::Open
+        } else {
+            Tx::Idle
+        }),
         Err(sqlx::Error::Database(d)) if d.code().as_deref() == Some("25P02") => Ok(Tx::Failed),
         Err(e) => Err(e),
     }
@@ -410,7 +486,11 @@ async fn reset(conn: &mut PgConnection) -> Result<bool, sqlx::Error> {
 }
 
 impl Driver for Pgsql {
-    fn open(&self, rest: String, flags: Option<i64>) -> Boxed<'static, Result<Box<dyn Connection>, Fault>> {
+    fn open(
+        &self,
+        rest: String,
+        flags: Option<i64>,
+    ) -> Boxed<'static, Result<Box<dyn Connection>, Fault>> {
         self.open_as(rest, flags, None, None)
     }
 
@@ -517,8 +597,12 @@ fn plain(t: &[u8], oid: u32) -> Option<Vec<u8>> {
     use oid::*;
     match oid {
         TEXT | VARCHAR | BPCHAR | NAME | UNKNOWN => Some(t.to_vec()),
-        INT2 => plain_int(t).and_then(|i| i16::try_from(i).ok()).map(|i| i.to_be_bytes().to_vec()),
-        INT4 => plain_int(t).and_then(|i| i32::try_from(i).ok()).map(|i| i.to_be_bytes().to_vec()),
+        INT2 => plain_int(t)
+            .and_then(|i| i16::try_from(i).ok())
+            .map(|i| i.to_be_bytes().to_vec()),
+        INT4 => plain_int(t)
+            .and_then(|i| i32::try_from(i).ok())
+            .map(|i| i.to_be_bytes().to_vec()),
         INT8 => plain_int(t).map(|i| i.to_be_bytes().to_vec()),
         FLOAT8 => plain_float(t).map(|x| x.to_be_bytes().to_vec()),
         FLOAT4 => plain_float(t)
@@ -609,18 +693,27 @@ impl Open {
         match r {
             Ok(row) => {
                 let raw = row.try_get_raw(0).map_err(|e| failure(&e, &sql))?;
-                let bytes = raw
-                    .as_bytes()
-                    .map_err(|e| Fault::Unread(format!("a value the server converted that sqlx did not read: {e}")))?;
+                let bytes = raw.as_bytes().map_err(|e| {
+                    Fault::Unread(format!(
+                        "a value the server converted that sqlx did not read: {e}"
+                    ))
+                })?;
                 Ok(bytes.to_vec())
             }
             Err(sqlx::Error::Database(d)) => match d.try_downcast_ref::<PgDatabaseError>() {
                 Some(pg) if pg.code() == "22021" => Err(server_failure(pg, &sql, |t| {
-                    t.replace("unnamed portal parameter $1", &format!("unnamed portal parameter ${n}"))
+                    t.replace(
+                        "unnamed portal parameter $1",
+                        &format!("unnamed portal parameter ${n}"),
+                    )
                 })),
                 Some(pg) if pg.position().is_none() => {
                     // The parameter's line is the last of the error's context.
-                    let label = if pg.r#where().is_some() { "" } else { "CONTEXT:  " };
+                    let label = if pg.r#where().is_some() {
+                        ""
+                    } else {
+                        "CONTEXT:  "
+                    };
                     Err(server_failure(pg, &sql, |t| {
                         format!("{t}\n{label}unnamed portal parameter ${n} = {shown}")
                     }))
@@ -654,7 +747,10 @@ impl Open {
             .fetch_one(self.conn())
             .await
             .map_err(|e| failure(&e, Session::QUERY))?;
-        let get = |i: usize| row.try_get::<String, _>(i).map_err(|e| failure(&e, Session::QUERY));
+        let get = |i: usize| {
+            row.try_get::<String, _>(i)
+                .map_err(|e| failure(&e, Session::QUERY))
+        };
         Ok(Session {
             time_zone: get(0)?,
             date_style: get(1)?,
@@ -665,8 +761,14 @@ impl Open {
     }
 
     /// A result's rows as PDO gives them.
-    async fn cells(&mut self, rows: &[PgRow], kinds: &[Result<Kind, String>]) -> Result<Vec<Vec<Cell>>, Fault> {
-        let follows = kinds.iter().any(|k| k.as_ref().is_ok_and(Kind::follows_session));
+    async fn cells(
+        &mut self,
+        rows: &[PgRow],
+        kinds: &[Result<Kind, String>],
+    ) -> Result<Vec<Vec<Cell>>, Fault> {
+        let follows = kinds
+            .iter()
+            .any(|k| k.as_ref().is_ok_and(Kind::follows_session));
         let session = match follows && !rows.is_empty() {
             true => Some(self.session().await?),
             false => None,
@@ -681,9 +783,9 @@ impl Open {
                     continue;
                 }
                 let kind = kind.as_ref().map_err(|what| Fault::Unread(what.clone()))?;
-                let bytes = raw
-                    .as_bytes()
-                    .map_err(|e| Fault::Unread(format!("a PostgreSQL value sqlx did not read: {e}")))?;
+                let bytes = raw.as_bytes().map_err(|e| {
+                    Fault::Unread(format!("a PostgreSQL value sqlx did not read: {e}"))
+                })?;
                 if *kind == Kind::Base(oid::REGTYPE) {
                     // A type's name is the catalog's, as the server writes it.
                     let o = bytes
@@ -702,7 +804,13 @@ impl Open {
 
     /// `sql` run as PDO runs a statement it prepared, named `name`, with `declared` parameters
     /// and the values bound to them, `None` where the page bound none.
-    async fn ran(&mut self, sql: String, binds: Vec<Option<Bind>>, declared: usize, name: String) -> Result<Ran, Fault> {
+    async fn ran(
+        &mut self,
+        sql: String,
+        binds: Vec<Option<Bind>>,
+        declared: usize,
+        name: String,
+    ) -> Result<Ran, Fault> {
         if place::statements(&sql) == 0 {
             return Err(empty());
         }
@@ -719,7 +827,9 @@ impl Open {
                 with_text: false,
             }));
         }
-        let args = self.args(binds.into_iter().flatten().collect(), &d.params).await?;
+        let args = self
+            .args(binds.into_iter().flatten().collect(), &d.params)
+            .await?;
         let mut q = sqlx::query(AssertSqlSafe(sql.clone()));
         for a in args {
             q = q.bind(a);
@@ -806,7 +916,10 @@ impl Connection for Open {
         declared: usize,
         name: Option<String>,
     ) -> Boxed<'_, Result<Ran, Fault>> {
-        Box::pin(async move { self.ran(sql, binds, declared, name.unwrap_or_default()).await })
+        Box::pin(async move {
+            self.ran(sql, binds, declared, name.unwrap_or_default())
+                .await
+        })
     }
 
     fn exec(&mut self, sql: String) -> Boxed<'_, Result<i64, Fault>> {
@@ -835,7 +948,10 @@ impl Connection for Open {
             if self.tx().await? != Tx::Idle {
                 return Ok(TxState::AlreadyActive);
             }
-            sqlx::raw_sql("BEGIN").execute(self.conn()).await.map_err(|e| failure(&e, "BEGIN"))?;
+            sqlx::raw_sql("BEGIN")
+                .execute(self.conn())
+                .await
+                .map_err(|e| failure(&e, "BEGIN"))?;
             Ok(TxState::Done)
         })
     }
@@ -846,7 +962,10 @@ impl Connection for Open {
                 return Ok(TxState::NoneActive);
             }
             let sql = if commit { "COMMIT" } else { "ROLLBACK" };
-            sqlx::raw_sql(sql).execute(self.conn()).await.map_err(|e| failure(&e, sql))?;
+            sqlx::raw_sql(sql)
+                .execute(self.conn())
+                .await
+                .map_err(|e| failure(&e, sql))?;
             Ok(TxState::Done)
         })
     }
@@ -863,9 +982,14 @@ impl Connection for Open {
         Box::pin(async move {
             let got = match name {
                 None => self.one("select lastval()", Vec::new()).await?,
-                Some(n) => self.one("select currval($1)", vec![Some(Bind::Bytes(n))]).await?,
+                Some(n) => {
+                    self.one("select currval($1)", vec![Some(Bind::Bytes(n))])
+                        .await?
+                }
             };
-            let got = got.ok_or_else(|| Fault::Unread("PDO::lastInsertId() of a sequence that gave no value".into()))?;
+            let got = got.ok_or_else(|| {
+                Fault::Unread("PDO::lastInsertId() of a sequence that gave no value".into())
+            })?;
             String::from_utf8(got).map_err(|_| Fault::Unread("a last id that is not UTF-8".into()))
         })
     }
@@ -908,11 +1032,17 @@ impl Connection for Open {
                        || '; Is Superuser: ' || current_setting('is_superuser') || '; Session Authorization: ' \
                        || current_setting('session_authorization') || '; Date Style: ' || current_setting('DateStyle')";
             let got = self.one(sql, Vec::new()).await?.unwrap_or_default();
-            String::from_utf8(got).map_err(|_| Fault::Unread("a server's information that is not UTF-8".into()))
+            String::from_utf8(got)
+                .map_err(|_| Fault::Unread("a server's information that is not UTF-8".into()))
         })
     }
 
-    fn column_meta(&mut self, sql: String, declared: usize, col: usize) -> Boxed<'_, Result<Vec<(String, Data)>, Fault>> {
+    fn column_meta(
+        &mut self,
+        sql: String,
+        declared: usize,
+        col: usize,
+    ) -> Boxed<'_, Result<Vec<(String, Data)>, Fault>> {
         Box::pin(async move {
             let types = vec![PgTypeInfo::with_oid(Oid(0)); declared];
             let s = self
@@ -921,7 +1051,9 @@ impl Connection for Open {
                 .await
                 .map_err(|e| failure(&e, &sql))?;
             let Some(c) = sqlx::Statement::columns(&s).get(col) else {
-                return Err(Fault::Unread("PDOStatement::getColumnMeta() of a column past the last".into()));
+                return Err(Fault::Unread(
+                    "PDOStatement::getColumnMeta() of a column past the last".into(),
+                ));
             };
             let name = c.name().to_string();
             let type_oid = c.type_info().oid().map(|o| o.0).unwrap_or(0);
@@ -937,7 +1069,10 @@ impl Connection for Open {
                 .fetch_one(self.conn())
                 .await
                 .map_err(|e| failure(&e, q))?;
-            let get_text = |i: usize| row.try_get::<Option<String>, _>(i).map_err(|e| failure(&e, q));
+            let get_text = |i: usize| {
+                row.try_get::<Option<String>, _>(i)
+                    .map_err(|e| failure(&e, q))
+            };
             let typname = get_text(0)?.unwrap_or_default();
             let typlen: i64 = row.try_get(1).map_err(|e| failure(&e, q))?;
             let table = get_text(2)?;
@@ -959,7 +1094,10 @@ impl Connection for Open {
             };
             let mut meta = vec![
                 ("pgsql:oid".to_string(), Data::Int(type_oid.into())),
-                ("pgsql:table_oid".to_string(), Data::Int(relation.unwrap_or(0).into())),
+                (
+                    "pgsql:table_oid".to_string(),
+                    Data::Int(relation.unwrap_or(0).into()),
+                ),
             ];
             if let Some(t) = table.filter(|_| relation.is_some()) {
                 meta.push(("table".into(), Data::bytes(t)));
@@ -977,7 +1115,19 @@ impl Connection for Open {
 /// Whether a column of the type `oid` may carry a modifier.
 fn takes_modifier(oid: u32) -> bool {
     use oid::*;
-    matches!(oid, NUMERIC | VARCHAR | BPCHAR | BIT | VARBIT | TIME | TIMETZ | TIMESTAMP | TIMESTAMPTZ | INTERVAL)
+    matches!(
+        oid,
+        NUMERIC
+            | VARCHAR
+            | BPCHAR
+            | BIT
+            | VARBIT
+            | TIME
+            | TIMETZ
+            | TIMESTAMP
+            | TIMESTAMPTZ
+            | INTERVAL
+    )
 }
 
 /// What PDO reads of a statement's text before PostgreSQL has it: the text with PDO's own
@@ -1050,7 +1200,11 @@ pub struct PgsqlHandle(pub(crate) Handle);
 macro_rules! own {
     ($name:literal) => {{
         fn r(_: &mut PgsqlHandle, _: &Args, _: &mut Call<'_>) -> Result<Answer, Stop> {
-            Err(Refusal::at(concat!("Pdo\\Pgsql::", $name, "(), a driver's own method"), 0).into())
+            Err(Refusal::at(
+                concat!("Pdo\\Pgsql::", $name, "(), a driver's own method"),
+                0,
+            )
+            .into())
         }
         r
     }};
@@ -1103,25 +1257,44 @@ const COPY_FILE: &[Param] = &[
     COPY_REST[1],
     COPY_REST[2],
 ];
-const COPY_TO_ARRAY: &[Param] = &[Param::string("tableName"), COPY_REST[0], COPY_REST[1], COPY_REST[2]];
-const LOB_OPEN: &[Param] = &[Param::string("oid"), Param::string("mode").or(Scalar::Str("rb"))];
+const COPY_TO_ARRAY: &[Param] = &[
+    Param::string("tableName"),
+    COPY_REST[0],
+    COPY_REST[1],
+    COPY_REST[2],
+];
+const LOB_OPEN: &[Param] = &[
+    Param::string("oid"),
+    Param::string("mode").or(Scalar::Str("rb")),
+];
 const GET_NOTIFY: &[Param] = &[
-    Param::int("fetchMode").or_named("PDO::FETCH_DEFAULT", Scalar::Int(crate::fetch::FETCH_DEFAULT)),
+    Param::int("fetchMode").or_named(
+        "PDO::FETCH_DEFAULT",
+        Scalar::Int(crate::fetch::FETCH_DEFAULT),
+    ),
     Param::int("timeoutMilliseconds").or(Scalar::Int(0)),
 ];
 
 /// `Pdo\Pgsql`'s own methods, each refused by name.
 const METHODS: &[Method<PgsqlHandle>] = &[
-    Method::new("escapeIdentifier", &[Param::string("input")], own!("escapeIdentifier"))
-        .returns(ReturnType::real("string")),
-    Method::new("copyFromArray", COPY_FROM_ARRAY, own!("copyFromArray")).returns(ReturnType::real("bool")),
+    Method::new(
+        "escapeIdentifier",
+        &[Param::string("input")],
+        own!("escapeIdentifier"),
+    )
+    .returns(ReturnType::real("string")),
+    Method::new("copyFromArray", COPY_FROM_ARRAY, own!("copyFromArray"))
+        .returns(ReturnType::real("bool")),
     Method::new("copyFromFile", COPY_FILE, own!("copyFromFile")).returns(ReturnType::real("bool")),
-    Method::new("copyToArray", COPY_TO_ARRAY, own!("copyToArray")).returns(ReturnType::real("array|false")),
+    Method::new("copyToArray", COPY_TO_ARRAY, own!("copyToArray"))
+        .returns(ReturnType::real("array|false")),
     Method::new("copyToFile", COPY_FILE, own!("copyToFile")).returns(ReturnType::real("bool")),
     Method::new("lobCreate", &[], own!("lobCreate")).returns(ReturnType::real("string|false")),
     Method::new("lobOpen", LOB_OPEN, own!("lobOpen")),
-    Method::new("lobUnlink", &[Param::string("oid")], own!("lobUnlink")).returns(ReturnType::real("bool")),
-    Method::new("getNotify", GET_NOTIFY, own!("getNotify")).returns(ReturnType::real("array|false")),
+    Method::new("lobUnlink", &[Param::string("oid")], own!("lobUnlink"))
+        .returns(ReturnType::real("bool")),
+    Method::new("getNotify", GET_NOTIFY, own!("getNotify"))
+        .returns(ReturnType::real("array|false")),
     Method::new("getPid", &[], own!("getPid")).returns(ReturnType::real("int")),
     Method::new(
         "setNoticeCallback",
@@ -1140,7 +1313,13 @@ impl Class for PgsqlHandle {
     const METHODS: &'static [Method<Self>] = METHODS;
 
     fn construct_waiting(args: &Args, call: &mut Call<'_>) -> Result<Later, Stop> {
-        pdo::opening_for(args, "Pdo\\Pgsql::__construct", "pgsql", |h| Object::new(PgsqlHandle(h)), call)
+        pdo::opening_for(
+            args,
+            "Pdo\\Pgsql::__construct",
+            "pgsql",
+            |h| Object::new(PgsqlHandle(h)),
+            call,
+        )
     }
 
     fn holds(&mut self, k: whp::plugin::Kept) {
@@ -1169,8 +1348,12 @@ const ADDED_CONSTANTS: &[Constant] = &[
 
 /// The driver's methods `pdo_pgsql` answers on a plain `PDO` by their old names.
 const ADDED_METHODS: &[Method<Handle>] = &[
-    Method::new("pgsqlCopyFromArray", COPY_FROM_ARRAY, old!("pgsqlCopyFromArray"))
-        .deprecated(since("use Pdo\\Pgsql::copyFromArray() instead")),
+    Method::new(
+        "pgsqlCopyFromArray",
+        COPY_FROM_ARRAY,
+        old!("pgsqlCopyFromArray"),
+    )
+    .deprecated(since("use Pdo\\Pgsql::copyFromArray() instead")),
     Method::new("pgsqlCopyFromFile", COPY_FILE, old!("pgsqlCopyFromFile"))
         .deprecated(since("use Pdo\\Pgsql::copyFromFile() instead")),
     Method::new("pgsqlCopyToArray", COPY_TO_ARRAY, old!("pgsqlCopyToArray"))
@@ -1181,11 +1364,16 @@ const ADDED_METHODS: &[Method<Handle>] = &[
         .deprecated(since("use Pdo\\Pgsql::lobCreate() instead")),
     Method::new("pgsqlLOBOpen", LOB_OPEN, old!("pgsqlLOBOpen"))
         .deprecated(since("use Pdo\\Pgsql::lobOpen() instead")),
-    Method::new("pgsqlLOBUnlink", &[Param::string("oid")], old!("pgsqlLOBUnlink"))
-        .deprecated(since("use Pdo\\Pgsql::lobUnlink() instead")),
+    Method::new(
+        "pgsqlLOBUnlink",
+        &[Param::string("oid")],
+        old!("pgsqlLOBUnlink"),
+    )
+    .deprecated(since("use Pdo\\Pgsql::lobUnlink() instead")),
     Method::new("pgsqlGetNotify", GET_NOTIFY, old!("pgsqlGetNotify"))
         .deprecated(since("use Pdo\\Pgsql::getNotify() instead")),
-    Method::new("pgsqlGetPid", &[], old!("pgsqlGetPid")).deprecated(since("use Pdo\\Pgsql::getPid() instead")),
+    Method::new("pgsqlGetPid", &[], old!("pgsqlGetPid"))
+        .deprecated(since("use Pdo\\Pgsql::getPid() instead")),
 ];
 
 whp::extension! {
@@ -1218,21 +1406,68 @@ mod tests {
 
     #[test]
     fn a_dsn_is_read_as_libpq_reads_it_with_its_key_over_the_argument() {
-        let got = t("host=127.0.0.1;port=28818;dbname=d;user=a", Some("b"), Some("p")).unwrap();
-        assert_eq!((got.host.as_str(), got.port, got.dbname.as_str()), ("127.0.0.1", 28818, "d"));
+        let got = t(
+            "host=127.0.0.1;port=28818;dbname=d;user=a",
+            Some("b"),
+            Some("p"),
+        )
+        .unwrap();
+        assert_eq!(
+            (got.host.as_str(), got.port, got.dbname.as_str()),
+            ("127.0.0.1", 28818, "d")
+        );
         assert_eq!((got.user.as_str(), got.password.as_str()), ("a", "p"));
         let got = t(" host=h port=1 ;;;", Some("u"), None).unwrap();
-        assert_eq!((got.port, got.dbname.as_str(), got.password.as_str()), (1, "u", ""));
-        assert_eq!(t("host=h;dbname=x;dbname=y", Some("u"), None).unwrap().dbname, "y");
-        let got = t("host=h;application_name='a b';options='-c TimeZone=UTC -c search_path=x'", Some("u"), None).unwrap();
+        assert_eq!(
+            (got.port, got.dbname.as_str(), got.password.as_str()),
+            (1, "u", "")
+        );
+        assert_eq!(
+            t("host=h;dbname=x;dbname=y", Some("u"), None)
+                .unwrap()
+                .dbname,
+            "y"
+        );
+        let got = t(
+            "host=h;application_name='a b';options='-c TimeZone=UTC -c search_path=x'",
+            Some("u"),
+            None,
+        )
+        .unwrap();
         assert_eq!(got.application_name.as_deref(), Some("a b"));
-        assert_eq!(got.options, [("TimeZone".into(), "UTC".into()), ("search_path".into(), "x".into())]);
-        assert_eq!(opened("host=h;nosuchkey=1"), "invalid connection option \"nosuchkey\"");
-        assert_eq!(opened("host=h;application_name=a b"), "missing \"=\" after \"b\" in connection info string");
-        assert_eq!(opened("host=h;port=abc"), "invalid integer value \"abc\" for connection option \"port\"");
-        assert_eq!(opened("host=h;sslmode=bogus"), "invalid sslmode value: \"bogus\"");
-        for refused in ["port=1", "host=h;sslmode=require", "host=h;connect_timeout=3", "host=/run/postgresql"] {
-            assert!(matches!(t(refused, Some("u"), None), Err(Fault::Unread(_))), "{refused}");
+        assert_eq!(
+            got.options,
+            [
+                ("TimeZone".into(), "UTC".into()),
+                ("search_path".into(), "x".into())
+            ]
+        );
+        assert_eq!(
+            opened("host=h;nosuchkey=1"),
+            "invalid connection option \"nosuchkey\""
+        );
+        assert_eq!(
+            opened("host=h;application_name=a b"),
+            "missing \"=\" after \"b\" in connection info string"
+        );
+        assert_eq!(
+            opened("host=h;port=abc"),
+            "invalid integer value \"abc\" for connection option \"port\""
+        );
+        assert_eq!(
+            opened("host=h;sslmode=bogus"),
+            "invalid sslmode value: \"bogus\""
+        );
+        for refused in [
+            "port=1",
+            "host=h;sslmode=require",
+            "host=h;connect_timeout=3",
+            "host=/run/postgresql",
+        ] {
+            assert!(
+                matches!(t(refused, Some("u"), None), Err(Fault::Unread(_))),
+                "{refused}"
+            );
         }
         assert!(matches!(t("host=h", None, None), Err(Fault::Unread(_))));
     }
@@ -1240,13 +1475,25 @@ mod tests {
     #[test]
     fn pdo_s_text_is_written_plainly_only_where_it_is_the_type_s() {
         assert_eq!(plain(b"41", oid::INT4), Some(41i32.to_be_bytes().to_vec()));
-        assert_eq!(plain(b"-7", oid::INT8), Some((-7i64).to_be_bytes().to_vec()));
+        assert_eq!(
+            plain(b"-7", oid::INT8),
+            Some((-7i64).to_be_bytes().to_vec())
+        );
         assert_eq!(plain(b" 12 ", oid::INT4), None);
         assert_eq!(plain(b"0x1A", oid::INT4), None);
         assert_eq!(plain(b"99999999999", oid::INT4), None);
-        assert_eq!(plain(b"0.3", oid::FLOAT8), Some(0.3f64.to_be_bytes().to_vec()));
-        assert_eq!(plain(b"1.0E+100", oid::FLOAT8), Some(1e100f64.to_be_bytes().to_vec()));
-        assert_eq!(plain(b"-0", oid::FLOAT8), Some((-0.0f64).to_be_bytes().to_vec()));
+        assert_eq!(
+            plain(b"0.3", oid::FLOAT8),
+            Some(0.3f64.to_be_bytes().to_vec())
+        );
+        assert_eq!(
+            plain(b"1.0E+100", oid::FLOAT8),
+            Some(1e100f64.to_be_bytes().to_vec())
+        );
+        assert_eq!(
+            plain(b"-0", oid::FLOAT8),
+            Some((-0.0f64).to_be_bytes().to_vec())
+        );
         assert_eq!(plain(b"1e-400", oid::FLOAT8), None);
         assert_eq!(plain(b"NaN", oid::FLOAT8), None);
         assert_eq!(plain(b"t", oid::BOOL), Some(vec![1]));
@@ -1259,7 +1506,12 @@ mod tests {
     fn sqlx_s_session_and_forms_on_the_server() {
         use sqlx::postgres::PgValueFormat;
         sqlx::test_block_on(async {
-            let at = t("host=127.0.0.1;port=28818;dbname=whp_pdo", Some("kenny"), None).unwrap();
+            let at = t(
+                "host=127.0.0.1;port=28818;dbname=whp_pdo",
+                Some("kenny"),
+                None,
+            )
+            .unwrap();
             let mut c = options(&at).unwrap().connect().await.unwrap();
             let format = |row: &PgRow| row.try_get_raw(0).unwrap().format();
             // A prepared statement's columns come in binary, the simple query's in text.
@@ -1268,7 +1520,10 @@ mod tests {
             let row = sqlx::raw_sql("select 1").fetch_one(&mut c).await.unwrap();
             assert_eq!(format(&row), PgValueFormat::Text);
             // sqlx's own start sets the session's time zone.
-            let row = sqlx::raw_sql("show timezone").fetch_one(&mut c).await.unwrap();
+            let row = sqlx::raw_sql("show timezone")
+                .fetch_one(&mut c)
+                .await
+                .unwrap();
             assert_eq!(row.try_get::<String, _>(0).unwrap(), "UTC");
             c.close().await.unwrap();
         });
@@ -1276,50 +1531,163 @@ mod tests {
 
     /// The values of the writers' census, each an expression.
     const CENSUS: &[&str] = &[
-        "1.50::numeric", "0::numeric", "(-0.0)::numeric", "1e-20::numeric", "1e20::numeric", "123.456::numeric(10,1)",
-        "'123456789012345678901234567890.123456789012345678901234567890'::numeric", "2::numeric ^ 200",
-        "'NaN'::numeric", "'Infinity'::numeric", "'-Infinity'::numeric", "-0.000012345::numeric", "99999.9999::numeric",
-        "10000::numeric", "0.0001::numeric", "-12345678.87654321::numeric", "1::numeric(10,3)",
-        "0.1::float8 + 0.2::float8", "1e15::float8", "1e16::float8", "123456789012345680::float8", "1e-5::float8",
-        "1.5e-7::float8", "0.000123::float8", "100::float8", "5e-324::float8", "1e308::float8", "-0::float8",
-        "2.2250738585072014e-308::float8", "1e14::float8", "123456789012345.6::float8", "1e-4::float8", "0.001::float8",
-        "1.5::real", "0.1::real", "3.4e38::real", "1e-45::real", "16777217::real", "(1::real / 3)", "1e6::real",
-        "1e7::real", "123456.7::real", "1e-4::real", "1e-5::real",
-        "'2026-11-28'::date", "'0001-01-01 BC'::date", "'0044-03-15 BC'::date", "'infinity'::date", "'-infinity'::date",
-        "'1999-12-31'::date", "'2000-02-29'::date", "'12345-06-07'::date", "'4713-01-01 BC'::date",
-        "'13:45:06.123456'::time", "'24:00'::time", "'00:00'::time", "'13:45:06.5'::time", "'23:59:59.999999'::time",
-        "'13:45:06+05:30'::timetz", "'13:45:06-08'::timetz", "'00:00:00+00'::timetz", "'13:45:06.25+05:45:30'::timetz",
-        "'2026-11-28 13:45:06.5'::timestamp", "'2026-07-01 00:00:00'::timestamp(0)", "'1999-12-31 23:59:59.999999'::timestamp",
-        "'0001-01-01 00:00:00 BC'::timestamp", "'infinity'::timestamp", "'-infinity'::timestamptz",
-        "'2026-11-28 13:45:06.123456+00'::timestamptz", "'2026-07-01 12:00:00+00'::timestamptz",
-        "'1900-01-01 00:00:00+00'::timestamptz", "'0010-05-05 10:00 BC'::timestamptz",
-        "'1 year 2 mons 3 days 04:05:06.7'::interval", "'-1 day'::interval", "'P1Y2M'::interval", "'0'::interval",
-        "'-1 year -2 mons +3 days'::interval", "'1 day -04:05:06'::interval", "'-04:05:06'::interval",
-        "'100 hours'::interval", "'1 mon -1 day'::interval", "'-1 mon 1 day'::interval", "'1.5 seconds'::interval",
-        "'-0.000001 seconds'::interval", "'14 mons'::interval", "'-14 mons'::interval", "'1 year 00:00:01'::interval",
-        "'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'::uuid", "'192.168.0.1'::inet", "'192.168.0.1/24'::inet", "'::1'::inet",
-        "'10.0.0.0/8'::cidr", "'2001:db8::1'::inet", "'2001:db8:0:0:1:0:0:1'::inet", "'::ffff:1.2.3.4'::inet",
-        "'fe80::/64'::cidr", "'::'::inet", "'1:0:0:0:0:0:0:8'::inet", "'1:2:3:4:5:6:7:8'::inet", "'::2'::inet",
-        "'::1.2.3.4'::inet", "'1::'::inet", "'1:0:0:2::'::inet", "'::1:0'::inet", "'::ffff:0:0'::inet",
-        "'0:0:0:0:0:1:0:0'::inet", "'1:0:2:0:0:3:0:0'::inet", "'::ffff'::inet",
-        "'1.50'::money", "'-1234567.891'::money", "'0'::money", "'1000'::money", "'-0.01'::money",
-        "'{1,2,3}'::int[]", "'{a,\"b c\",\"d,e\",\"\\\"\",NULL}'::text[]", "'{{1,2},{3,4}}'::int[]", "array[1, null, 3]",
-        "'{}'::int[]", "'{1.5,2.5}'::float8[]", "'{t,f}'::bool[]", "'[2:3]={7,8}'::int[]", "array['', 'NULL', 'null', 'a\\b']",
-        "array[1.5::numeric, 2]", "array['2026-11-28'::date]", "array['{}'::jsonb]", "'[0:1][1:2]={{1,2},{3,4}}'::int[]",
-        "'{\"a\": 1, \"b\": [1, 2.50]}'::json", "'{\"b\": 2, \"a\": 1, \"c\": 2.50}'::jsonb", "'null'::jsonb",
-        "'\"x\"'::json", "B'101'", "B'10100000111'::varbit", "'(1,2)'::point", "'(1.5,-0.25)'::point", "'a'::\"char\"",
-        "'nm'::name", "'ab'::char(5)", "'é'::text",
+        "1.50::numeric",
+        "0::numeric",
+        "(-0.0)::numeric",
+        "1e-20::numeric",
+        "1e20::numeric",
+        "123.456::numeric(10,1)",
+        "'123456789012345678901234567890.123456789012345678901234567890'::numeric",
+        "2::numeric ^ 200",
+        "'NaN'::numeric",
+        "'Infinity'::numeric",
+        "'-Infinity'::numeric",
+        "-0.000012345::numeric",
+        "99999.9999::numeric",
+        "10000::numeric",
+        "0.0001::numeric",
+        "-12345678.87654321::numeric",
+        "1::numeric(10,3)",
+        "0.1::float8 + 0.2::float8",
+        "1e15::float8",
+        "1e16::float8",
+        "123456789012345680::float8",
+        "1e-5::float8",
+        "1.5e-7::float8",
+        "0.000123::float8",
+        "100::float8",
+        "5e-324::float8",
+        "1e308::float8",
+        "-0::float8",
+        "2.2250738585072014e-308::float8",
+        "1e14::float8",
+        "123456789012345.6::float8",
+        "1e-4::float8",
+        "0.001::float8",
+        "1.5::real",
+        "0.1::real",
+        "3.4e38::real",
+        "1e-45::real",
+        "16777217::real",
+        "(1::real / 3)",
+        "1e6::real",
+        "1e7::real",
+        "123456.7::real",
+        "1e-4::real",
+        "1e-5::real",
+        "'2026-11-28'::date",
+        "'0001-01-01 BC'::date",
+        "'0044-03-15 BC'::date",
+        "'infinity'::date",
+        "'-infinity'::date",
+        "'1999-12-31'::date",
+        "'2000-02-29'::date",
+        "'12345-06-07'::date",
+        "'4713-01-01 BC'::date",
+        "'13:45:06.123456'::time",
+        "'24:00'::time",
+        "'00:00'::time",
+        "'13:45:06.5'::time",
+        "'23:59:59.999999'::time",
+        "'13:45:06+05:30'::timetz",
+        "'13:45:06-08'::timetz",
+        "'00:00:00+00'::timetz",
+        "'13:45:06.25+05:45:30'::timetz",
+        "'2026-11-28 13:45:06.5'::timestamp",
+        "'2026-07-01 00:00:00'::timestamp(0)",
+        "'1999-12-31 23:59:59.999999'::timestamp",
+        "'0001-01-01 00:00:00 BC'::timestamp",
+        "'infinity'::timestamp",
+        "'-infinity'::timestamptz",
+        "'2026-11-28 13:45:06.123456+00'::timestamptz",
+        "'2026-07-01 12:00:00+00'::timestamptz",
+        "'1900-01-01 00:00:00+00'::timestamptz",
+        "'0010-05-05 10:00 BC'::timestamptz",
+        "'1 year 2 mons 3 days 04:05:06.7'::interval",
+        "'-1 day'::interval",
+        "'P1Y2M'::interval",
+        "'0'::interval",
+        "'-1 year -2 mons +3 days'::interval",
+        "'1 day -04:05:06'::interval",
+        "'-04:05:06'::interval",
+        "'100 hours'::interval",
+        "'1 mon -1 day'::interval",
+        "'-1 mon 1 day'::interval",
+        "'1.5 seconds'::interval",
+        "'-0.000001 seconds'::interval",
+        "'14 mons'::interval",
+        "'-14 mons'::interval",
+        "'1 year 00:00:01'::interval",
+        "'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'::uuid",
+        "'192.168.0.1'::inet",
+        "'192.168.0.1/24'::inet",
+        "'::1'::inet",
+        "'10.0.0.0/8'::cidr",
+        "'2001:db8::1'::inet",
+        "'2001:db8:0:0:1:0:0:1'::inet",
+        "'::ffff:1.2.3.4'::inet",
+        "'fe80::/64'::cidr",
+        "'::'::inet",
+        "'1:0:0:0:0:0:0:8'::inet",
+        "'1:2:3:4:5:6:7:8'::inet",
+        "'::2'::inet",
+        "'::1.2.3.4'::inet",
+        "'1::'::inet",
+        "'1:0:0:2::'::inet",
+        "'::1:0'::inet",
+        "'::ffff:0:0'::inet",
+        "'0:0:0:0:0:1:0:0'::inet",
+        "'1:0:2:0:0:3:0:0'::inet",
+        "'::ffff'::inet",
+        "'1.50'::money",
+        "'-1234567.891'::money",
+        "'0'::money",
+        "'1000'::money",
+        "'-0.01'::money",
+        "'{1,2,3}'::int[]",
+        "'{a,\"b c\",\"d,e\",\"\\\"\",NULL}'::text[]",
+        "'{{1,2},{3,4}}'::int[]",
+        "array[1, null, 3]",
+        "'{}'::int[]",
+        "'{1.5,2.5}'::float8[]",
+        "'{t,f}'::bool[]",
+        "'[2:3]={7,8}'::int[]",
+        "array['', 'NULL', 'null', 'a\\b']",
+        "array[1.5::numeric, 2]",
+        "array['2026-11-28'::date]",
+        "array['{}'::jsonb]",
+        "'[0:1][1:2]={{1,2},{3,4}}'::int[]",
+        "'{\"a\": 1, \"b\": [1, 2.50]}'::json",
+        "'{\"b\": 2, \"a\": 1, \"c\": 2.50}'::jsonb",
+        "'null'::jsonb",
+        "'\"x\"'::json",
+        "B'101'",
+        "B'10100000111'::varbit",
+        "'(1,2)'::point",
+        "'(1.5,-0.25)'::point",
+        "'a'::\"char\"",
+        "'nm'::name",
+        "'ab'::char(5)",
+        "'é'::text",
     ];
 
     #[test]
     #[ignore = "needs PostgreSQL 18.6 on 127.0.0.1:28818, user kenny, database whp_pdo"]
     fn whp_writes_each_value_as_postgresql_writes_it() {
         sqlx::test_block_on(async {
-            let at = t("host=127.0.0.1;port=28818;dbname=whp_pdo", Some("kenny"), None).unwrap();
+            let at = t(
+                "host=127.0.0.1;port=28818;dbname=whp_pdo",
+                Some("kenny"),
+                None,
+            )
+            .unwrap();
             let mut c = options(&at).unwrap().connect().await.unwrap();
             let mut wrong = Vec::new();
             for digits in [1, 0, -3, 3] {
-                sqlx::raw_sql(AssertSqlSafe(format!("set extra_float_digits = {digits}"))).execute(&mut c).await.unwrap();
+                sqlx::raw_sql(AssertSqlSafe(format!("set extra_float_digits = {digits}")))
+                    .execute(&mut c)
+                    .await
+                    .unwrap();
                 let s = Session {
                     time_zone: "UTC".into(),
                     date_style: "ISO, MDY".into(),
@@ -1330,11 +1698,17 @@ mod tests {
                 for e in CENSUS {
                     // The binary form, and the text the simple query gives of the same value.
                     let sql = format!("select {e}");
-                    let row = sqlx::query(AssertSqlSafe(sql.clone())).fetch_one(&mut c).await.unwrap();
+                    let row = sqlx::query(AssertSqlSafe(sql.clone()))
+                        .fetch_one(&mut c)
+                        .await
+                        .unwrap();
                     let raw = row.try_get_raw(0).unwrap();
                     let kind = text::kind(&raw.type_info()).unwrap();
                     let got = text::text(&kind, raw.as_bytes().unwrap(), Some(&s)).unwrap();
-                    let row = sqlx::raw_sql(AssertSqlSafe(sql)).fetch_one(&mut c).await.unwrap();
+                    let row = sqlx::raw_sql(AssertSqlSafe(sql))
+                        .fetch_one(&mut c)
+                        .await
+                        .unwrap();
                     let want = row.try_get_raw(0).unwrap().as_str().unwrap().to_string();
                     if got != want {
                         wrong.push(format!("{e} at {digits}: whp {got:?}, PostgreSQL {want:?}"));
@@ -1350,7 +1724,12 @@ mod tests {
     #[ignore = "needs PostgreSQL 18.6 on 127.0.0.1:28818, user kenny, database whp_pdo"]
     fn a_type_s_name_is_the_one_regtype_writes() {
         sqlx::test_block_on(async {
-            let at = t("host=127.0.0.1;port=28818;dbname=whp_pdo", Some("kenny"), None).unwrap();
+            let at = t(
+                "host=127.0.0.1;port=28818;dbname=whp_pdo",
+                Some("kenny"),
+                None,
+            )
+            .unwrap();
             let mut c = options(&at).unwrap().connect().await.unwrap();
             let rows = sqlx::raw_sql(
                 "select oid::int8, format_type(oid, null), oid::regtype::text from pg_type \
@@ -1359,11 +1738,19 @@ mod tests {
             .fetch_all(&mut c)
             .await
             .unwrap();
-            let text = |r: &PgRow, i: usize| r.try_get_raw(i).unwrap().as_str().unwrap().to_string();
+            let text =
+                |r: &PgRow, i: usize| r.try_get_raw(i).unwrap().as_str().unwrap().to_string();
             let wrong: Vec<String> = rows
                 .iter()
                 .filter(|r| text(r, 1) != text(r, 2))
-                .map(|r| format!("{}: format_type {} regtype {}", text(r, 0), text(r, 1), text(r, 2)))
+                .map(|r| {
+                    format!(
+                        "{}: format_type {} regtype {}",
+                        text(r, 0),
+                        text(r, 1),
+                        text(r, 2)
+                    )
+                })
                 .collect();
             assert!(rows.len() > 100, "{} types", rows.len());
             c.close().await.unwrap();

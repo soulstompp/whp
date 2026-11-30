@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `pdo_sqlite`'s driver, on sqlx's SQLite driver: the DSN `sqlite:<file>` or `sqlite::memory:`,
 //! every value as the engine holds it, and the engine's own texts, codes and change counter.
@@ -8,7 +8,9 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection, SqliteRow};
-use sqlx::{AssertSqlSafe, Column, ConnectOptions, Decode, Executor, Row, SqlSafeStr, TypeInfo, ValueRef};
+use sqlx::{
+    AssertSqlSafe, Column, ConnectOptions, Decode, Executor, Row, SqlSafeStr, TypeInfo, ValueRef,
+};
 
 use crate::driver::{
     Begin, Bind, Boxed, Cell, Connection, Driver, Failure, Fault, Origin, Prepared, Ran, TxState,
@@ -44,7 +46,9 @@ fn failure(e: &sqlx::Error, extended: bool) -> Fault {
                 with_text: false,
             })
         }
-        other => Fault::Unread(format!("a SQLite connection's failure sqlx gave as {other}")),
+        other => Fault::Unread(format!(
+            "a SQLite connection's failure sqlx gave as {other}"
+        )),
     }
 }
 
@@ -90,7 +94,11 @@ fn unescaped(s: &str) -> Vec<u8> {
     let mut i = 0;
     while i < b.len() {
         let hex = |c: u8| (c as char).to_digit(16);
-        match (b[i], b.get(i + 1).copied().and_then(hex), b.get(i + 2).copied().and_then(hex)) {
+        match (
+            b[i],
+            b.get(i + 1).copied().and_then(hex),
+            b.get(i + 2).copied().and_then(hex),
+        ) {
             (b'%', Some(h), Some(l)) => {
                 out.push((h * 16 + l) as u8);
                 i += 3;
@@ -105,7 +113,11 @@ fn unescaped(s: &str) -> Vec<u8> {
 }
 
 impl Driver for Sqlite {
-    fn open(&self, rest: String, flags: Option<i64>) -> Boxed<'static, Result<Box<dyn Connection>, Fault>> {
+    fn open(
+        &self,
+        rest: String,
+        flags: Option<i64>,
+    ) -> Boxed<'static, Result<Box<dyn Connection>, Fault>> {
         Box::pin(async move {
             if shared_cache(&rest) {
                 return Err(Fault::Unread(SHARED_CACHE.into()));
@@ -113,7 +125,9 @@ impl Driver for Sqlite {
             let options = match rest.as_str() {
                 ":memory:" => SqliteConnectOptions::from_str("sqlite::memory:")
                     .map_err(|e| failure(&e, false))?,
-                file => SqliteConnectOptions::new().filename(file).create_if_missing(true),
+                file => SqliteConnectOptions::new()
+                    .filename(file)
+                    .create_if_missing(true),
             };
             let options = match flags {
                 None => options,
@@ -123,7 +137,9 @@ impl Driver for Sqlite {
                 }
                 Some(f) if f & (OPEN_READONLY | OPEN_READWRITE) == 0 => return Err(misuse()),
                 Some(f) => {
-                    return Err(Fault::Unread(format!("SQLite open flags {f}, which whp-pdo does not open with")));
+                    return Err(Fault::Unread(format!(
+                        "SQLite open flags {f}, which whp-pdo does not open with"
+                    )));
                 }
             };
             let options = options
@@ -133,7 +149,10 @@ impl Driver for Sqlite {
             let mut conn = match options.connect().await {
                 Ok(c) => c,
                 Err(sqlx::Error::Database(d)) => {
-                    let code = d.code().and_then(|c| c.parse::<i64>().ok()).map(|c| c & 0xff);
+                    let code = d
+                        .code()
+                        .and_then(|c| c.parse::<i64>().ok())
+                        .map(|c| c & 0xff);
                     return Err(Fault::Engine(Failure {
                         state: "HY000".into(),
                         code,
@@ -173,7 +192,9 @@ fn cells(row: &SqliteRow) -> Result<Vec<Cell>, Fault> {
             continue;
         }
         let ty = raw.type_info().name().to_string();
-        let unread = |e: sqlx::error::BoxDynError| Fault::Unread(format!("a SQLite {ty} value sqlx did not decode: {e}"));
+        let unread = |e: sqlx::error::BoxDynError| {
+            Fault::Unread(format!("a SQLite {ty} value sqlx did not decode: {e}"))
+        };
         out.push(match ty.as_str() {
             "INTEGER" => Cell::Int(<i64 as Decode<sqlx::Sqlite>>::decode(raw).map_err(unread)?),
             "REAL" => Cell::Real(<f64 as Decode<sqlx::Sqlite>>::decode(raw).map_err(unread)?),
@@ -238,8 +259,10 @@ impl Connection for Open {
                 .prepare(AssertSqlSafe(sql).into_sql_str())
                 .await
                 .map_err(|e| failure(&e, extended))?;
-            let columns: Vec<String> =
-                sqlx::Statement::columns(&s).iter().map(|c| c.name().to_string()).collect();
+            let columns: Vec<String> = sqlx::Statement::columns(&s)
+                .iter()
+                .map(|c| c.name().to_string())
+                .collect();
             let from: Vec<Option<(String, String)>> = sqlx::Statement::columns(&s)
                 .iter()
                 .map(|c| match c.origin() {
@@ -285,7 +308,10 @@ impl Connection for Open {
             }
             // Each row is read as the engine gives it, so the rows before a refusal are kept.
             let mut got: Vec<Result<Vec<Cell>, Fault>> = Vec::new();
-            let all = q.map(|row: SqliteRow| got.push(cells(&row))).fetch_all(&mut self.conn).await;
+            let all = q
+                .map(|row: SqliteRow| got.push(cells(&row)))
+                .fetch_all(&mut self.conn)
+                .await;
             let rows = got.into_iter().collect::<Result<Vec<_>, _>>()?;
             let failed = match all {
                 Ok(_) => None,

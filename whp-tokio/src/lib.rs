@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The `whp` command as a library: [`main`] is the command, with the plugins a host compiles in.
 //! The `whp` binary this crate ships passes none; a host with plugins is a binary of its own,
@@ -166,7 +166,9 @@ fn startup(
     way: whp::ini::Way,
     cwd: &[u8],
 ) -> Result<&'static whp::ini::Process, ExitCode> {
-    let env = |name: &[u8]| std::env::var_os(std::ffi::OsStr::from_bytes(name)).map(OsStringExt::into_vec);
+    let env = |name: &[u8]| {
+        std::env::var_os(std::ffi::OsStr::from_bytes(name)).map(OsStringExt::into_vec)
+    };
     let host = whp::ini::Host {
         way,
         cwd,
@@ -190,7 +192,9 @@ fn startup(
 fn usage() -> ExitCode {
     eprintln!("usage: whp run [-n] [-c <file or dir>] [-d name[=value]]... <page.php> [<arg>...]");
     eprintln!("       whp run -m");
-    eprintln!("       whp serve [-n] [-c <file or dir>] [-d name[=value]]... <dir> [--addr <addr>]");
+    eprintln!(
+        "       whp serve [-n] [-c <file or dir>] [-d name[=value]]... <dir> [--addr <addr>]"
+    );
     #[cfg(feature = "round")]
     {
         eprintln!(
@@ -394,9 +398,9 @@ fn run(args: Args, plugins: &'static Host) -> ExitCode {
 }
 
 fn serve(args: ServeArgs, plugins: &'static Host) -> ExitCode {
-    let settings = match cwd().and_then(|cwd| {
-        startup(&args.ini, whp::ini::Way::Serve, cwd.as_os_str().as_bytes())
-    }) {
+    let settings = match cwd()
+        .and_then(|cwd| startup(&args.ini, whp::ini::Way::Serve, cwd.as_os_str().as_bytes()))
+    {
         Ok(s) => s,
         Err(code) => return code,
     };

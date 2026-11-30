@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! What PHP's server reads off an HTTP request before the page's first line: `$_SERVER`'s keys
 //! for the request line and the headers, and the query and the `Cookie` header as the variables
@@ -123,18 +123,19 @@ pub(crate) struct Var {
     pub value: Vec<u8>,
 }
 
-/// A name as PHP reads an input variable's: cut at a NUL, its leading spaces dropped; the part
-/// before its first `[`, with `.` and space made `_`, and each bracket after it a key, the key
-/// ending at its first `]`. A first `[` that no `]` follows is read as part of the name, made `_`
-/// with every `.`, space and `[`. A name that is empty or starts with `[` names nothing, and one
-/// deeper than PHP's nesting limit is dropped. After a `]`, anything but `[` ends the name, and so
-/// does a later `[` that no `]` follows. A bracket empty or holding one whitespace byte appends.
+/// A name read as [`read_name_in`] reads it, at PHP's nesting limit.
 #[cfg(test)]
 pub(crate) fn read_name(name: &[u8], value: Vec<u8>) -> Option<Var> {
     read_name_in(name, value, MAX_NESTING)
 }
 
-/// A name read as [`read_name`] reads it, one with more than `nesting` bracket levels dropped.
+/// A name as PHP reads an input variable's: cut at a NUL, its leading spaces dropped; the part
+/// before its first `[`, with `.` and space made `_`, and each bracket after it a key, the key
+/// ending at its first `]`. A first `[` that no `]` follows is read as part of the name, made `_`
+/// with every `.`, space and `[`. A name that is empty or starts with `[` names nothing, and one
+/// with more than `nesting` bracket levels is dropped. After a `]`, anything but `[` ends the
+/// name, and so does a later `[` that no `]` follows. A bracket empty or holding one whitespace
+/// byte appends.
 pub(crate) fn read_name_in(name: &[u8], value: Vec<u8>, nesting: usize) -> Option<Var> {
     let name = &name[..name.iter().position(|&b| b == 0).unwrap_or(name.len())];
     let start = name.iter().position(|&b| b != b' ').unwrap_or(name.len());
@@ -182,16 +183,14 @@ pub(crate) fn decode(s: &[u8], plus: bool) -> Vec<u8> {
     let mut i = 0;
     while i < s.len() {
         match s[i] {
-            b'%' if i + 2 < s.len() => {
-                match (hex(s[i + 1]), hex(s[i + 2])) {
-                    (Some(h), Some(l)) => {
-                        out.push(h << 4 | l);
-                        i += 3;
-                        continue;
-                    }
-                    _ => out.push(b'%'),
+            b'%' if i + 2 < s.len() => match (hex(s[i + 1]), hex(s[i + 2])) {
+                (Some(h), Some(l)) => {
+                    out.push(h << 4 | l);
+                    i += 3;
+                    continue;
                 }
-            }
+                _ => out.push(b'%'),
+            },
             b'+' if plus => out.push(b' '),
             b => out.push(b),
         }
@@ -205,7 +204,10 @@ pub(crate) fn decode(s: &[u8], plus: bool) -> Vec<u8> {
 /// against `max_input_vars`: the first `keep` of them are kept, and PHP warns where more than
 /// `max_input_vars` count, which the second value says.
 pub(crate) fn query_vars_kept(query: &[u8], limits: &Limits, keep: usize) -> (Vec<Var>, bool) {
-    let pieces: Vec<&[u8]> = query.split(|&b| b == b'&').filter(|p| !p.is_empty()).collect();
+    let pieces: Vec<&[u8]> = query
+        .split(|&b| b == b'&')
+        .filter(|p| !p.is_empty())
+        .collect();
     let over = pieces.len() > limits.max_input_vars;
     let vars = pieces
         .into_iter()
@@ -230,7 +232,6 @@ pub(crate) fn too_many_vars(limits: &Limits) -> Vec<u8> {
     )
     .into_bytes()
 }
-
 
 /// The most bytes PHP's server takes of a `POST` body, its `post_max_size` by default, read
 /// against the request's `Content-Length`.
@@ -305,7 +306,10 @@ pub struct Upload {
 /// only a `POST`, and only a urlencoded or multipart form; none of a `POST` whose
 /// `Content-Length` is past `post_max_size` or a multipart `POST` with no boundary, which PHP
 /// warns about. As PHP reads it with no setting given.
-pub fn body_form(method: &[u8], headers: &[(Vec<u8>, Vec<u8>)]) -> Result<Option<BodyForm>, Refusal> {
+pub fn body_form(
+    method: &[u8],
+    headers: &[(Vec<u8>, Vec<u8>)],
+) -> Result<Option<BodyForm>, Refusal> {
     body_form_in(method, headers, &Limits::PHP)
 }
 
@@ -407,7 +411,11 @@ pub fn read_form_in(form: &BodyForm, body: &[u8], limits: &Limits) -> Result<For
 /// body's start, or after a line feed): where its line begins, where the next line begins, and
 /// whether it closes the body. None where there is none; a line that begins with the delimiter
 /// and goes on otherwise is refused.
-fn delimiter(body: &[u8], delim: &[u8], from: usize) -> Result<Option<(usize, usize, bool)>, Refusal> {
+fn delimiter(
+    body: &[u8],
+    delim: &[u8],
+    from: usize,
+) -> Result<Option<(usize, usize, bool)>, Refusal> {
     let mut at = from;
     while at + delim.len() <= body.len() {
         let Some(p) = body[at..].windows(delim.len()).position(|w| w == delim) else {
@@ -442,7 +450,10 @@ fn disposition(v: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
     let (mut name, mut filename) = (None, None);
     while !rest.is_empty() {
         rest = rest.strip_prefix(b";")?;
-        rest = &rest[rest.iter().position(|&b| b != b' ' && b != b'\t').unwrap_or(rest.len())..];
+        rest = &rest[rest
+            .iter()
+            .position(|&b| b != b' ' && b != b'\t')
+            .unwrap_or(rest.len())..];
         if rest.is_empty() {
             break;
         }
@@ -469,12 +480,18 @@ fn disposition(v: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
                 }
             }
             rest = &q[i + 1..];
-            rest = &rest[rest.iter().position(|&b| b != b' ' && b != b'\t').unwrap_or(rest.len())..];
+            rest = &rest[rest
+                .iter()
+                .position(|&b| b != b' ' && b != b'\t')
+                .unwrap_or(rest.len())..];
             value
         } else {
             let end = rest.iter().position(|&b| b == b';').unwrap_or(rest.len());
             let value = &rest[..end];
-            if value.iter().any(|&b| b.is_ascii_whitespace() || b == b'"' || b == b'\\') {
+            if value
+                .iter()
+                .any(|&b| b.is_ascii_whitespace() || b == b'"' || b == b'\\')
+            {
                 return None;
             }
             rest = &rest[end..];
@@ -497,7 +514,10 @@ fn disposition(v: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
 /// A `MAX_FILE_SIZE` field's value as PHP reads it: leading whitespace, a sign and the digits
 /// after it, held at the bounds of an int; 0 where there are none.
 fn leading_int(v: &[u8]) -> i64 {
-    let v = &v[v.iter().position(|b| !b.is_ascii_whitespace()).unwrap_or(v.len())..];
+    let v = &v[v
+        .iter()
+        .position(|b| !b.is_ascii_whitespace())
+        .unwrap_or(v.len())..];
     let (negative, v) = match v.first() {
         Some(b'-') => (true, &v[1..]),
         Some(b'+') => (false, &v[1..]),
@@ -535,7 +555,10 @@ fn multipart(boundary: &[u8], body: &[u8], limits: &Limits) -> Result<Form, Refu
         let mut disposition_value = None;
         let mut content_type = None;
         loop {
-            let eol = body[at..].iter().position(|&b| b == b'\n').ok_or_else(unread)?;
+            let eol = body[at..]
+                .iter()
+                .position(|&b| b == b'\n')
+                .ok_or_else(unread)?;
             let line = &body[at..at + eol];
             let line = line.strip_suffix(b"\r").unwrap_or(line);
             at += eol + 1;
@@ -577,7 +600,8 @@ fn multipart(boundary: &[u8], body: &[u8], limits: &Limits) -> Result<Form, Refu
             if name == b"MAX_FILE_SIZE" {
                 max_file_size = leading_int(&body[data.clone()]);
             }
-            form.fields.extend(read_name_in(&name, body[data].to_vec(), nesting));
+            form.fields
+                .extend(read_name_in(&name, body[data].to_vec(), nesting));
             continue;
         };
         if !limits.file_uploads {
@@ -622,7 +646,8 @@ fn multipart(boundary: &[u8], body: &[u8], limits: &Limits) -> Result<Form, Refu
         }
         if upload.error == 0 {
             let kind = content_type.unwrap_or_default();
-            let kind = kind[..kind.iter().position(|&b| b == b';').unwrap_or(kind.len())].trim_ascii_end();
+            let kind =
+                kind[..kind.iter().position(|&b| b == b';').unwrap_or(kind.len())].trim_ascii_end();
             if kind.iter().any(|b| b.is_ascii_whitespace()) {
                 return Err(unread());
             }
@@ -663,7 +688,11 @@ pub(crate) fn cookie_vars_kept(header: &[u8], limits: &Limits) -> (Vec<Var>, boo
         if counted > limits.max_input_vars {
             return (vars, true);
         }
-        vars.extend(read_name_in(name, decode(value, false), limits.max_input_nesting_level));
+        vars.extend(read_name_in(
+            name,
+            decode(value, false),
+            limits.max_input_nesting_level,
+        ));
     }
     (vars, false)
 }
@@ -686,11 +715,12 @@ pub(crate) fn header_keys(headers: &[(Vec<u8>, Vec<u8>)]) -> Vec<(Vec<u8>, Vec<u
         }
     }
     let mut keys: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-    let put = |keys: &mut Vec<(Vec<u8>, Vec<u8>)>, key: Vec<u8>, value: &[u8]| {
-        match keys.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, v)) => *v = value.to_vec(),
-            None => keys.push((key, value.to_vec())),
-        }
+    let put = |keys: &mut Vec<(Vec<u8>, Vec<u8>)>, key: Vec<u8>, value: &[u8]| match keys
+        .iter_mut()
+        .find(|(k, _)| *k == key)
+    {
+        Some((_, v)) => *v = value.to_vec(),
+        None => keys.push((key, value.to_vec())),
     };
     for (name, value) in &joined {
         if name == b"proxy" {
@@ -742,7 +772,10 @@ pub(crate) fn auth_keys(authorization: &[u8]) -> Vec<(&'static [u8], Vec<u8>)> {
     };
     if scheme(b"basic") {
         let decoded = base64_lenient(&authorization[6..]);
-        let decoded = &decoded[..decoded.iter().position(|&b| b == 0).unwrap_or(decoded.len())];
+        let decoded = &decoded[..decoded
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(decoded.len())];
         let Some(colon) = decoded.iter().position(|&b| b == b':') else {
             return Vec::new();
         };
@@ -792,7 +825,10 @@ mod tests {
     fn var(top: &str, keys: &[Option<&str>], value: &str) -> Var {
         Var {
             top: top.into(),
-            keys: keys.iter().map(|k| k.map(|k| k.as_bytes().to_vec())).collect(),
+            keys: keys
+                .iter()
+                .map(|k| k.map(|k| k.as_bytes().to_vec()))
+                .collect(),
             value: value.into(),
         }
     }
@@ -889,7 +925,9 @@ mod tests {
             .collect::<Vec<_>>()
         };
         let kv = |p: &[(&str, &str)]| -> Vec<(String, String)> {
-            p.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+            p.iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
         };
         assert_eq!(
             h(&[("A", "1"), ("B", "2"), ("a", "3")]),
@@ -900,7 +938,11 @@ mod tests {
             kv(&[("HTTP_X_FOO", "2")])
         );
         assert_eq!(
-            h(&[("Content_Type", "x"), ("Content.Length", "1"), ("Proxy", "p")]),
+            h(&[
+                ("Content_Type", "x"),
+                ("Content.Length", "1"),
+                ("Proxy", "p")
+            ]),
             kv(&[
                 ("CONTENT_TYPE", "x"),
                 ("HTTP_CONTENT_TYPE", "x"),
@@ -929,11 +971,26 @@ mod tests {
         assert_eq!(a("Basic dTpw=YTpi"), user_pw("u", Some("pa:b")));
         assert_eq!(a("Basic  dTpw"), user_pw("u", Some("p")));
         assert_eq!(a("Basic dTpwAHE="), user_pw("u", Some("p")));
-        for none in ["Basic dQA6cA==", "Basic", "Basic ", "Basic\tdTpw", "BasicdTpw", "Basic !!!!", "Bearer t", "Digest"] {
+        for none in [
+            "Basic dQA6cA==",
+            "Basic",
+            "Basic ",
+            "Basic\tdTpw",
+            "BasicdTpw",
+            "Basic !!!!",
+            "Bearer t",
+            "Digest",
+        ] {
             assert_eq!(a(none), Vec::new(), "{none:?}");
         }
-        assert_eq!(a("DIGEST  x"), vec![("PHP_AUTH_DIGEST".to_string(), b" x".to_vec())]);
-        assert_eq!(a("Digest "), vec![("PHP_AUTH_DIGEST".to_string(), b"".to_vec())]);
+        assert_eq!(
+            a("DIGEST  x"),
+            vec![("PHP_AUTH_DIGEST".to_string(), b" x".to_vec())]
+        );
+        assert_eq!(
+            a("Digest "),
+            vec![("PHP_AUTH_DIGEST".to_string(), b"".to_vec())]
+        );
     }
 
     fn hs(lines: &[(&str, &str)]) -> Vec<(Vec<u8>, Vec<u8>)> {
@@ -949,7 +1006,13 @@ mod tests {
         let url = ("Content-Type", "application/x-www-form-urlencoded");
         assert_eq!(form("POST", &[url]), Ok(Some(BodyForm::Urlencoded)));
         assert_eq!(
-            form("POST", &[("content-type", "Application/X-WWW-Form-Urlencoded ;charset=x")]),
+            form(
+                "POST",
+                &[(
+                    "content-type",
+                    "Application/X-WWW-Form-Urlencoded ;charset=x"
+                )]
+            ),
             Ok(Some(BodyForm::Urlencoded))
         );
         assert_eq!(form("PUT", &[url]), Ok(None));
@@ -958,16 +1021,37 @@ mod tests {
         assert_eq!(form("POST", &[]), Ok(None));
         let mp = |b: &str| Ok(Some(BodyForm::Multipart(b.as_bytes().to_vec())));
         let ct = |v: &'static str| [("Content-Type", v)];
-        assert_eq!(form("POST", &ct("multipart/form-data; boundary=BOUND")), mp("BOUND"));
-        assert_eq!(form("POST", &ct("Multipart/Form-Data; BOUNDARY=B")), mp("B"));
-        assert_eq!(form("POST", &ct("multipart/form-data; boundary=\"Q B\"")), mp("Q B"));
-        assert_eq!(form("POST", &ct("multipart/form-data; boundary=B,x")), mp("B"));
-        assert_eq!(form("POST", &ct("multipart/form-data; boundary=B; charset=x")), mp("B"));
-        assert_eq!(form("POST", &ct("multipart/form-data")), Ok(Some(BodyForm::NoBoundary)));
+        assert_eq!(
+            form("POST", &ct("multipart/form-data; boundary=BOUND")),
+            mp("BOUND")
+        );
+        assert_eq!(
+            form("POST", &ct("Multipart/Form-Data; BOUNDARY=B")),
+            mp("B")
+        );
+        assert_eq!(
+            form("POST", &ct("multipart/form-data; boundary=\"Q B\"")),
+            mp("Q B")
+        );
+        assert_eq!(
+            form("POST", &ct("multipart/form-data; boundary=B,x")),
+            mp("B")
+        );
+        assert_eq!(
+            form("POST", &ct("multipart/form-data; boundary=B; charset=x")),
+            mp("B")
+        );
+        assert_eq!(
+            form("POST", &ct("multipart/form-data")),
+            Ok(Some(BodyForm::NoBoundary))
+        );
         assert_eq!(form("PUT", &ct("multipart/form-data")), Ok(None));
         let length = |l: &'static str| [("Content-Type", "text/plain"), ("Content-Length", l)];
         assert_eq!(form("POST", &length("8388608")), Ok(None));
-        assert_eq!(form("POST", &length("8388609")), Ok(Some(BodyForm::TooLarge(8388609))));
+        assert_eq!(
+            form("POST", &length("8388609")),
+            Ok(Some(BodyForm::TooLarge(8388609)))
+        );
         assert_eq!(form("PUT", &length("8388609")), Ok(None));
         let warned = |f: BodyForm| read_form(&f, b"").unwrap().warnings;
         assert_eq!(
@@ -993,7 +1077,12 @@ mod tests {
             .map(|v| {
                 let mut name = String::from_utf8_lossy(&v.top).into_owned();
                 for k in &v.keys {
-                    name.push_str(&format!("[{}]", k.as_deref().map(String::from_utf8_lossy).unwrap_or_default()));
+                    name.push_str(&format!(
+                        "[{}]",
+                        k.as_deref()
+                            .map(String::from_utf8_lossy)
+                            .unwrap_or_default()
+                    ));
                 }
                 (name, String::from_utf8_lossy(&v.value).into_owned())
             })
@@ -1005,13 +1094,23 @@ mod tests {
         form.uploads
             .iter()
             .map(|u| {
-                (s(&u.at.top), s(&u.name), s(&u.full_path), s(&u.kind), u.error, u.size, s(&body[u.data.clone()]))
+                (
+                    s(&u.at.top),
+                    s(&u.name),
+                    s(&u.full_path),
+                    s(&u.kind),
+                    u.error,
+                    u.size,
+                    s(&body[u.data.clone()]),
+                )
             })
             .collect()
     }
 
     fn pairs(p: &[(&str, &str)]) -> Vec<(String, String)> {
-        p.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+        p.iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect()
     }
 
     #[test]
@@ -1021,20 +1120,41 @@ mod tests {
         let body = mp(&[
             (&cd("name=\"a\""), "1"),
             (&cd("name=\"b[]\""), "3\r\nwith CRLF"),
-            (&format!("{}\r\nContent-Type: text/plain", cd("name=\"f\"; filename=\"x.txt\"")), "hello\n"),
+            (
+                &format!(
+                    "{}\r\nContent-Type: text/plain",
+                    cd("name=\"f\"; filename=\"x.txt\"")
+                ),
+                "hello\n",
+            ),
             (&cd("name=\"g\"; filename=\"dir/sub\\\\c\\\\n.txt\""), "N"),
-            (&format!("{}\r\nContent-Type: text/plain", cd("name=\"empty\"; filename=\"\"")), "data"),
+            (
+                &format!(
+                    "{}\r\nContent-Type: text/plain",
+                    cd("name=\"empty\"; filename=\"\"")
+                ),
+                "data",
+            ),
             (&cd("name=\"zero\"; filename=\"zero.txt\""), ""),
             (&cd("name=\"d.e f\""), "v"),
             (&cd("NAME=x; X=y"), "2"),
             (&cd("name=\"q\\\"q\\x\""), "3"),
             ("X-Other: 1", "skipped"),
-            ("content-disposition: Form-Data; name=\"t\"; filename=\"t\"\r\nContent-Type:  text/plain; charset=x ", "T"),
+            (
+                "content-disposition: Form-Data; name=\"t\"; filename=\"t\"\r\nContent-Type:  text/plain; charset=x ",
+                "T",
+            ),
         ]);
         let form = read(&body).unwrap();
         assert_eq!(
             fields(&form),
-            pairs(&[("a", "1"), ("b[]", "3\r\nwith CRLF"), ("d_e_f", "v"), ("x", "2"), ("q\"q\\x", "3")])
+            pairs(&[
+                ("a", "1"),
+                ("b[]", "3\r\nwith CRLF"),
+                ("d_e_f", "v"),
+                ("x", "2"),
+                ("q\"q\\x", "3")
+            ])
         );
         let f = |t: &str, n: &str, p: &str, k: &str, e: u8, s: usize, d: &str| {
             (t.into(), n.into(), p.into(), k.into(), e, s, d.into())
@@ -1051,7 +1171,10 @@ mod tests {
         );
         // What comes before the first delimiter and after the last is skipped; a body of LF lines
         // reads as one of CRLF lines; a delimiter inside a line is the part's.
-        let form = read(b"junk\r\n--B\nContent-Disposition: form-data; name=\"a\"\n\nx--B y\n--B--\nafter").unwrap();
+        let form = read(
+            b"junk\r\n--B\nContent-Disposition: form-data; name=\"a\"\n\nx--B y\n--B--\nafter",
+        )
+        .unwrap();
         assert_eq!(fields(&form), pairs(&[("a", "x--B y")]));
         assert!(read(b"").unwrap().fields.is_empty());
         assert!(read(b"--B--\r\n").unwrap().fields.is_empty());
@@ -1064,36 +1187,98 @@ mod tests {
             b"--B\r\nContent-Disposition:   form-data ;  name = \"a\" \r\n\r\n1\r\n--B--\r\n",
             b"--B\r\nContent-Disposition: form-data;\r\n name=\"a\"\r\n\r\n1\r\n--B--\r\n",
         ] {
-            assert_eq!(read(unread).unwrap_err().what, UNREAD_MULTIPART, "{:?}", String::from_utf8_lossy(unread));
+            assert_eq!(
+                read(unread).unwrap_err().what,
+                UNREAD_MULTIPART,
+                "{:?}",
+                String::from_utf8_lossy(unread)
+            );
         }
     }
 
     #[test]
     fn a_multipart_body_keeps_phps_limits() {
         let read = |body: &[u8]| multipart(b"B", body, &Limits::PHP);
-        let file = |n: &str, d: &str| (format!("Content-Disposition: form-data; name=\"{n}\"; filename=\"{n}.txt\""), d.to_string());
-        let field = |n: &str, d: &str| (format!("Content-Disposition: form-data; name=\"{n}\""), d.to_string());
+        let file = |n: &str, d: &str| {
+            (
+                format!("Content-Disposition: form-data; name=\"{n}\"; filename=\"{n}.txt\""),
+                d.to_string(),
+            )
+        };
+        let field = |n: &str, d: &str| {
+            (
+                format!("Content-Disposition: form-data; name=\"{n}\""),
+                d.to_string(),
+            )
+        };
         let body = |parts: Vec<(String, String)>| {
-            mp(&parts.iter().map(|(h, d)| (h.as_str(), d.as_str())).collect::<Vec<_>>())
+            mp(&parts
+                .iter()
+                .map(|(h, d)| (h.as_str(), d.as_str()))
+                .collect::<Vec<_>>())
         };
         let errors = |parts: Vec<(String, String)>| {
-            read(&body(parts)).unwrap().uploads.iter().map(|u| (u.error, u.size)).collect::<Vec<_>>()
+            read(&body(parts))
+                .unwrap()
+                .uploads
+                .iter()
+                .map(|u| (u.error, u.size))
+                .collect::<Vec<_>>()
         };
         let big = "z".repeat(UPLOAD_MAX_FILESIZE + 1);
         assert_eq!(
-            errors(vec![field("MAX_FILE_SIZE", "5"), file("a", &big), file("b", "zzzzzz"), file("c", "zzzzz")]),
+            errors(vec![
+                field("MAX_FILE_SIZE", "5"),
+                file("a", &big),
+                file("b", "zzzzzz"),
+                file("c", "zzzzz")
+            ]),
             vec![(1, 0), (2, 0), (0, 5)]
         );
-        assert_eq!(errors(vec![field("MAX_FILE_SIZE", " 3x"), file("a", "zzzz")]), vec![(2, 0)]);
-        assert_eq!(errors(vec![field("MAX_FILE_SIZE", "-1"), file("a", "zz")]), vec![(2, 0)]);
-        assert_eq!(errors(vec![field("MAX_FILE_SIZE", "2"), field("MAX_FILE_SIZE", "0"), file("a", "zzz")]), vec![(0, 3)]);
-        assert_eq!(errors(vec![field("MAX_FILE_SIZE[]", "2"), file("a", "zzz")]), vec![(0, 3)]);
-        assert_eq!(errors(vec![field("MAX_FILE_SIZE", "99999999999999999999"), file("a", "zzz")]), vec![(0, 3)]);
+        assert_eq!(
+            errors(vec![field("MAX_FILE_SIZE", " 3x"), file("a", "zzzz")]),
+            vec![(2, 0)]
+        );
+        assert_eq!(
+            errors(vec![field("MAX_FILE_SIZE", "-1"), file("a", "zz")]),
+            vec![(2, 0)]
+        );
+        assert_eq!(
+            errors(vec![
+                field("MAX_FILE_SIZE", "2"),
+                field("MAX_FILE_SIZE", "0"),
+                file("a", "zzz")
+            ]),
+            vec![(0, 3)]
+        );
+        assert_eq!(
+            errors(vec![field("MAX_FILE_SIZE[]", "2"), file("a", "zzz")]),
+            vec![(0, 3)]
+        );
+        assert_eq!(
+            errors(vec![
+                field("MAX_FILE_SIZE", "99999999999999999999"),
+                file("a", "zzz")
+            ]),
+            vec![(0, 3)]
+        );
         let deep = format!("f{}", "[x]".repeat(65));
         assert_eq!(errors(vec![file(&deep, "d"), file("g", "e")]), vec![(0, 1)]);
-        let files = |n: usize| (1..=n).map(|i| file(&format!("f{i}"), "1")).collect::<Vec<_>>();
-        assert_eq!(read(&body(files(MAX_FILE_UPLOADS))).unwrap().uploads.len(), MAX_FILE_UPLOADS);
-        assert!(read(&body(files(MAX_FILE_UPLOADS))).unwrap().warnings.is_empty());
+        let files = |n: usize| {
+            (1..=n)
+                .map(|i| file(&format!("f{i}"), "1"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            read(&body(files(MAX_FILE_UPLOADS))).unwrap().uploads.len(),
+            MAX_FILE_UPLOADS
+        );
+        assert!(
+            read(&body(files(MAX_FILE_UPLOADS)))
+                .unwrap()
+                .warnings
+                .is_empty()
+        );
         let mut past = files(MAX_FILE_UPLOADS + 2);
         past.push(field("kept", "1"));
         let past = read(&body(past)).unwrap();
@@ -1101,13 +1286,31 @@ mod tests {
         assert_eq!(past.fields.len(), 1);
         assert_eq!(past.warnings, [TOO_MANY_FILES.to_vec()]);
         let mut empties: Vec<_> = (0..=MAX_FILE_UPLOADS)
-            .map(|i| (format!("Content-Disposition: form-data; name=\"e{i}\"; filename=\"\""), String::new()))
+            .map(|i| {
+                (
+                    format!("Content-Disposition: form-data; name=\"e{i}\"; filename=\"\""),
+                    String::new(),
+                )
+            })
             .collect();
         empties.push(file("real", "r"));
-        assert_eq!(read(&body(empties)).unwrap().uploads.len(), MAX_FILE_UPLOADS + 2);
-        let fields = |n: usize| (1..=n).map(|i| field(&format!("m{i}"), "1")).collect::<Vec<_>>();
-        assert_eq!(read(&body(fields(MAX_INPUT_VARS))).unwrap().fields.len(), MAX_INPUT_VARS);
-        assert_eq!(read(&body(fields(MAX_INPUT_VARS + 1))).unwrap_err().what, TOO_MANY_VARS);
+        assert_eq!(
+            read(&body(empties)).unwrap().uploads.len(),
+            MAX_FILE_UPLOADS + 2
+        );
+        let fields = |n: usize| {
+            (1..=n)
+                .map(|i| field(&format!("m{i}"), "1"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            read(&body(fields(MAX_INPUT_VARS))).unwrap().fields.len(),
+            MAX_INPUT_VARS
+        );
+        assert_eq!(
+            read(&body(fields(MAX_INPUT_VARS + 1))).unwrap_err().what,
+            TOO_MANY_VARS
+        );
         // Under the settings: a smaller file limit, and no files read at all.
         let small = Limits {
             upload_max_filesize: 2,

@@ -1,0 +1,13 @@
+ValueError: Argument number specifier must be greater than zero and less than 2147483647
+ValueError: Argument number specifier must be greater than zero and less than 2147483647
+ValueError: Argument number specifier must be greater than zero and less than 2147483647
+ValueError: Argument number specifier must be greater than zero and less than 2147483647
+ValueError: Unknown format specifier "$"
+ValueError: Argument number specifier must be greater than zero and less than 2147483647
+ValueError: Unknown format specifier "$"
+ValueError: Unknown format specifier "$"
+ValueError: Argument number specifier must be greater than zero and less than 2147483647
+ValueError: Argument number specifier must be greater than zero and less than 2147483647
+string(3) "3 a"
+string(3) "%$s"
+Argument number specifier must be greater than zero and less than 2147483647

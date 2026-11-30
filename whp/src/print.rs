@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The two ways PHP writes a float. Echo's, for `echo`, `print`, interpolation, `.`, `strval`,
 //! `(string)`, `implode`, `print_r`, `%s` and a comparison with a string, at the `precision`
@@ -46,7 +46,11 @@ fn digits_at(x: f64, precision: i64, json: bool, out: &mut Vec<u8>) {
         return;
     }
     if json && held == 0 && x == 0.0 {
-        out.extend_from_slice(if x.is_sign_negative() { b"-0.0E+0" } else { b"0.0E+0" });
+        out.extend_from_slice(if x.is_sign_negative() {
+            b"-0.0E+0"
+        } else {
+            b"0.0E+0"
+        });
         return;
     }
     if special(x, out) {

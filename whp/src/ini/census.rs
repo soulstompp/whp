@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The census: every case of `tests/ini/cases.txt` as PHP took it (`census.out`, written from
 //! the oracle by `docs/plans/whp/settings.nu census`), against whp's reader and order on the same
@@ -210,8 +210,10 @@ fn census() -> HashMap<String, Took> {
                 at.ini.insert(f[1].to_string(), out_value(f[2]));
             }
             "cfg" => {
-                at.cfg
-                    .insert(out_value(f[1]).unwrap(), Cfg::Value(out_value(f[2]).unwrap()));
+                at.cfg.insert(
+                    out_value(f[1]).unwrap(),
+                    Cfg::Value(out_value(f[2]).unwrap()),
+                );
             }
             "item" => {
                 let key = if let Some(n) = f[2].strip_prefix('i') {
@@ -244,10 +246,16 @@ fn show(v: &Option<Vec<u8>>) -> String {
 /// How whp's start differs from what PHP took; empty where it is the same.
 fn differences(case: &Case, took: &Took, files: &Memory, asked: &HashSet<Vec<u8>>) -> Vec<String> {
     let mut env: HashMap<Vec<u8>, Vec<u8>> = HashMap::new();
-    for e in [&b"HOME=/home/x"[..], b"E=env", b"EE=env2", b"EMPTY=", b"PHP_INI_SCAN_DIR="]
-        .iter()
-        .map(|e| e.to_vec())
-        .chain(case.env.iter().cloned())
+    for e in [
+        &b"HOME=/home/x"[..],
+        b"E=env",
+        b"EE=env2",
+        b"EMPTY=",
+        b"PHP_INI_SCAN_DIR=",
+    ]
+    .iter()
+    .map(|e| e.to_vec())
+    .chain(case.env.iter().cloned())
     {
         let eq = e.iter().position(|c| *c == b'=').unwrap();
         env.insert(e[..eq].to_vec(), e[eq + 1..].to_vec());
@@ -260,7 +268,11 @@ fn differences(case: &Case, took: &Took, files: &Memory, asked: &HashSet<Vec<u8>
             b"-n" => n = true,
             b"-c" => c = args.next().cloned(),
             b"-d" => d.push(args.next().unwrap().clone()),
-            other => panic!("{}: argument {:?}", case.name, String::from_utf8_lossy(other)),
+            other => panic!(
+                "{}: argument {:?}",
+                case.name,
+                String::from_utf8_lossy(other)
+            ),
         }
     }
     let host = Host {
@@ -283,7 +295,11 @@ fn differences(case: &Case, took: &Took, files: &Memory, asked: &HashSet<Vec<u8>
         diffs.push("the oracle's page did not end".into());
     }
     if s.loaded != took.loaded {
-        diffs.push(format!("loaded {} for {}", show(&s.loaded), show(&took.loaded)));
+        diffs.push(format!(
+            "loaded {} for {}",
+            show(&s.loaded),
+            show(&took.loaded)
+        ));
     }
     if s.scanned != took.scanned {
         diffs.push(format!("scanned {:?} for {:?}", s.scanned, took.scanned));
@@ -294,7 +310,12 @@ fn differences(case: &Case, took: &Took, files: &Memory, asked: &HashSet<Vec<u8>
             None => setting.default().map(<[u8]>::to_vec),
         };
         if t != *value {
-            diffs.push(format!("{} = {} for {}", setting.name(), show(value), show(&t)));
+            diffs.push(format!(
+                "{} = {} for {}",
+                setting.name(),
+                show(value),
+                show(&t)
+            ));
         }
     }
     for name in took.ini.keys() {
@@ -315,7 +336,10 @@ fn differences(case: &Case, took: &Took, files: &Memory, asked: &HashSet<Vec<u8>
     }
     for name in s.config.names() {
         if !asked.contains(name) {
-            diffs.push(format!("names.txt lacks {:?}", String::from_utf8_lossy(name)));
+            diffs.push(format!(
+                "names.txt lacks {:?}",
+                String::from_utf8_lossy(name)
+            ));
         }
     }
     if s.stderr != took.err {
@@ -356,7 +380,13 @@ fn census_of_settings() {
     for (kind, [same, refused, not]) in &kinds {
         eprintln!("census {kind}: {same} SAME, {refused} refused as listed, {not} not SAME");
     }
-    assert!(wrong.is_empty(), "{} of {} cases not SAME:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "{} of {} cases not SAME:\n{}",
+        wrong.len(),
+        cases.len(),
+        wrong.join("\n")
+    );
 }
 
 #[test]
@@ -378,5 +408,9 @@ fn census_of_quantities() {
         }
     }
     assert!(n > 0);
-    assert!(wrong.is_empty(), "quantities not SAME:\n{}", wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "quantities not SAME:\n{}",
+        wrong.join("\n")
+    );
 }

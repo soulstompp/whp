@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The string functions that are an algorithm over bytes: distances and likenesses, phonetic
 //! keys, the mail encodings, line breaking, translation, word and character counts, and C-style

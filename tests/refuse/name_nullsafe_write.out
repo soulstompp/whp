@@ -1,0 +1,4 @@
+
+Fatal error: Can't use nullsafe operator in write context in @@WHP_CORPUS@@/name_nullsafe_write.php on line 4
+Stack trace:
+#0 {main}

@@ -1,0 +1,82 @@
+string(2) "k1"
+int(1)
+bool(false)
+bool(true)
+string(3) "own"
+int(7)
+string(3) "own"
+int(7)
+outer got 9
+int(2)
+int(2)
+int(5)
+int(5)
+int(6)
+int(6)
+outer got 4
+outer got 4
+int(2)
+int(2)
+mid got r0
+string(3) "own"
+int(5)
+-- current
+main caught A
+current caught ClosedGeneratorException: Generator yielded from aborted, no return value available at line 33
+string(5) "after"
+bool(true)
+string(5) "after"
+-- key
+main caught A
+key caught ClosedGeneratorException: Generator yielded from aborted, no return value available at line 33
+int(0)
+bool(true)
+string(5) "after"
+-- valid
+main caught A
+valid caught ClosedGeneratorException: Generator yielded from aborted, no return value available at line 33
+bool(true)
+bool(true)
+string(5) "after"
+-- next
+main caught A
+next caught ClosedGeneratorException: Generator yielded from aborted, no return value available at line 33
+NULL
+bool(false)
+NULL
+-- rewind
+main caught A
+NULL
+rewind caught ClosedGeneratorException: Generator yielded from aborted, no return value available at line 33
+bool(true)
+string(5) "after"
+-- send
+main caught A
+send caught ClosedGeneratorException: Generator yielded from aborted, no return value available at line 33
+NULL
+bool(false)
+NULL
+-- throw
+main caught A
+throw caught ClosedGeneratorException: Generator yielded from aborted, no return value available at line 33
+main caught LogicException: L
+bool(false)
+NULL
+-- getReturn
+main caught A
+main caught Exception: Cannot get return value of a generator that hasn't returned
+getReturn caught ClosedGeneratorException: Generator yielded from aborted, no return value available at line 33
+bool(true)
+string(5) "after"
+-- foreach
+main caught A
+foreach caught ClosedGeneratorException: Generator yielded from aborted, no return value available at line 33
+int(0)
+string(5) "after"
+-- uncaught
+main caught A
+ClosedGeneratorException: Generator yielded from aborted, no return value available at line 51
+bool(false)
+-- throw after a return
+caught t
+bool(false)

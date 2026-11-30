@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! What PHP's request startup warns of under `whp serve`, before the page: a source holding more
 //! input variables than `max_input_vars`, a `POST` past `post_max_size`, a multipart body with no
@@ -75,14 +75,18 @@ fn ask(addr: &str, head: &[String], body: &[u8]) -> Vec<u8> {
     // it left unread; what it answered has come by then.
     let _ = stream.read_to_end(&mut got);
     let at = got.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
-    let (head, mut rest) = (String::from_utf8_lossy(&got[..at]).to_lowercase(), &got[at + 4..]);
+    let (head, mut rest) = (
+        String::from_utf8_lossy(&got[..at]).to_lowercase(),
+        &got[at + 4..],
+    );
     if !head.contains("transfer-encoding: chunked") {
         return rest.to_vec();
     }
     let mut out = Vec::new();
     loop {
         let eol = rest.windows(2).position(|w| w == b"\r\n").unwrap();
-        let n = usize::from_str_radix(std::str::from_utf8(&rest[..eol]).unwrap().trim(), 16).unwrap();
+        let n =
+            usize::from_str_radix(std::str::from_utf8(&rest[..eol]).unwrap().trim(), 16).unwrap();
         if n == 0 {
             return out;
         }
@@ -124,7 +128,12 @@ fn cases() -> Vec<(Vec<String>, Vec<u8>, &'static str, &'static str)> {
     parts.push_str("--BB\r\nContent-Disposition: form-data; name=\"field\"\r\n\r\nv\r\n--BB--\r\n");
     let q = vars("a", "&");
     vec![
-        (head("GET", &format!("?{q}"), &[]), Vec::new(), "1000 0 0 0", exceeded),
+        (
+            head("GET", &format!("?{q}"), &[]),
+            Vec::new(),
+            "1000 0 0 0",
+            exceeded,
+        ),
         (
             head("POST", "", &[form.clone(), length(q.len())]),
             q.clone().into_bytes(),
@@ -144,7 +153,11 @@ fn cases() -> Vec<(Vec<String>, Vec<u8>, &'static str, &'static str)> {
             "POST Content-Length of 8388609 bytes exceeds the limit of 8388608 bytes",
         ),
         (
-            head("POST", "?g=1", &["Content-Type: multipart/form-data".into(), length(3)]),
+            head(
+                "POST",
+                "?g=1",
+                &["Content-Type: multipart/form-data".into(), length(3)],
+            ),
             b"abc".to_vec(),
             "1 0 0 0",
             "Missing boundary in multipart/form-data POST data",
@@ -153,7 +166,10 @@ fn cases() -> Vec<(Vec<String>, Vec<u8>, &'static str, &'static str)> {
             head(
                 "POST",
                 "",
-                &["Content-Type: multipart/form-data; boundary=BB".into(), length(parts.len())],
+                &[
+                    "Content-Type: multipart/form-data; boundary=BB".into(),
+                    length(parts.len()),
+                ],
             ),
             parts.into_bytes(),
             "0 1 0 20",
@@ -168,8 +184,14 @@ fn the_request_startup_s_warnings_go_before_the_page_as_php_s_server_prints_them
     // where `display_startup_errors` is off, the warning still logged and still the last error.
     let sets: [(&[&str], Option<bool>); 3] = [
         (&["-n"], Some(true)),
-        (&["-n", "-d", "html_errors=0", "-d", "log_errors=1"], Some(false)),
-        (&["-n", "-d", "display_startup_errors=0", "-d", "log_errors=1"], None),
+        (
+            &["-n", "-d", "html_errors=0", "-d", "log_errors=1"],
+            Some(false),
+        ),
+        (
+            &["-n", "-d", "display_startup_errors=0", "-d", "log_errors=1"],
+            None,
+        ),
     ];
     for (flags, html) in sets {
         let (_server, log, addr) = serve(flags);
@@ -184,13 +206,21 @@ fn the_request_startup_s_warnings_go_before_the_page_as_php_s_server_prints_them
                 None => String::new(),
             };
             let want = format!("{shown}page start\n{counts}\n2 {text} Unknown 0\nend\n");
-            assert_eq!(String::from_utf8_lossy(&got), want, "{flags:?} {}", head[0].len());
+            assert_eq!(
+                String::from_utf8_lossy(&got),
+                want,
+                "{flags:?} {}",
+                head[0].len()
+            );
             if html != Some(true) {
                 // The server's log line, after its date: `[Sat Nov 28 20:09:42 2026] `.
                 let line = log.recv_timeout(PATIENCE).expect("the server's log line");
                 let logged = format!("] PHP Warning:  {text} in Unknown on line 0");
                 assert!(line.starts_with('[') && line.ends_with(&logged), "{line}");
-                assert_eq!(line.len(), "[Sat Nov 28 20:09:42 2026]".len() + logged.len() - 1);
+                assert_eq!(
+                    line.len(),
+                    "[Sat Nov 28 20:09:42 2026]".len() + logged.len() - 1
+                );
             }
         }
     }

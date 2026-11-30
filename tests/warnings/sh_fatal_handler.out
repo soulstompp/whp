@@ -1,0 +1,11 @@
+handler Undefined variable $undefined
+
+Deprecated: Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in @@WHP_CORPUS@@/sh_fatal_handler.php on line 2
+
+Fatal error: from handler in @@WHP_CORPUS@@/sh_fatal_handler.php on line 2
+Stack trace:
+#0 @@WHP_CORPUS@@/sh_fatal_handler.php(2): trigger_error('from handler', 256)
+#1 @@WHP_CORPUS@@/sh_fatal_handler.php(4): {closure:@@WHP_CORPUS@@/sh_fatal_handler.php:2}(2, 'Undefined varia...', '@@WHP_CORPUS:15@@...', 4)
+#2 {main}
+shut
+from handler 2

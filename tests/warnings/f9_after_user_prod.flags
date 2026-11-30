@@ -1,0 +1,1 @@
+["-n" "-d" "display_errors=0" "-d" "log_errors=1" "-d" "zend.exception_ignore_args=1"]

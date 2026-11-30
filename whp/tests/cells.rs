@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! A request that ends leaves no cell, no object and no block bytes behind it, whatever references
 //! and objects its page made. Counted under the `count` feature, one page at a time.
@@ -59,7 +59,11 @@ static COUNTED: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn left_after(page: &Path) -> Option<(usize, usize, usize)> {
     let dir = page.parent().unwrap().canonicalize().unwrap();
     let entry = Disk
-        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        .load(
+            page.as_os_str().as_bytes(),
+            dir.as_os_str().as_bytes(),
+            dir.as_os_str().as_bytes(),
+        )
         .ok()?;
     let _ = whp::run(&Disk, entry, &mut Vec::new());
     Some((
@@ -78,14 +82,19 @@ fn walks_by_reference(page: &Path) -> bool {
 #[test]
 fn every_request_leaves_no_cell_no_object_and_no_block_bytes() {
     let _counted = COUNTED.lock().unwrap_or_else(|e| e.into_inner());
-    let mut pages: Vec<PathBuf> = ["../tests/pages", "../tests/refuse", "../tests/whp", "../tests/whp/refuse"]
-        .iter()
-        .flat_map(|d| {
-            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(d);
-            std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path())
-        })
-        .filter(|p| p.extension() == Some(OsStr::new("php")))
-        .collect();
+    let mut pages: Vec<PathBuf> = [
+        "../tests/pages",
+        "../tests/refuse",
+        "../tests/whp",
+        "../tests/whp/refuse",
+    ]
+    .iter()
+    .flat_map(|d| {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(d);
+        std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path())
+    })
+    .filter(|p| p.extension() == Some(OsStr::new("php")))
+    .collect();
     pages.sort();
     let mut left = Vec::new();
     let mut by_reference = 0;
@@ -113,7 +122,11 @@ fn every_request_leaves_no_cell_no_object_and_no_block_bytes() {
 fn held_after(page: &Path) -> Option<usize> {
     let dir = page.parent().unwrap().canonicalize().unwrap();
     let entry = Disk
-        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        .load(
+            page.as_os_str().as_bytes(),
+            dir.as_os_str().as_bytes(),
+            dir.as_os_str().as_bytes(),
+        )
         .ok()?;
     let mut request = whp::Request::new(&Disk, entry);
     let held = request.held_bytes();
@@ -144,14 +157,19 @@ fn held_after(page: &Path) -> Option<usize> {
 #[test]
 fn every_request_s_own_count_of_its_block_bytes_ends_at_0() {
     let _counted = COUNTED.lock().unwrap_or_else(|e| e.into_inner());
-    let mut pages: Vec<PathBuf> = ["../tests/pages", "../tests/refuse", "../tests/whp", "../tests/whp/refuse"]
-        .iter()
-        .flat_map(|d| {
-            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(d);
-            std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path())
-        })
-        .filter(|p| p.extension() == Some(OsStr::new("php")))
-        .collect();
+    let mut pages: Vec<PathBuf> = [
+        "../tests/pages",
+        "../tests/refuse",
+        "../tests/whp",
+        "../tests/whp/refuse",
+    ]
+    .iter()
+    .flat_map(|d| {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(d);
+        std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path())
+    })
+    .filter(|p| p.extension() == Some(OsStr::new("php")))
+    .collect();
     pages.sort();
     let mut left = Vec::new();
     for page in &pages {
@@ -169,20 +187,25 @@ fn every_request_s_own_count_of_its_block_bytes_ends_at_0() {
 fn cells_at_end(page: &Path) -> usize {
     let dir = page.parent().unwrap().canonicalize().unwrap();
     let entry = Disk
-        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        .load(
+            page.as_os_str().as_bytes(),
+            dir.as_os_str().as_bytes(),
+            dir.as_os_str().as_bytes(),
+        )
         .expect("the page compiles");
     let mut request = whp::Request::new(&Disk, entry);
     loop {
         match request.resume(&mut Vec::new()).expect("the page runs") {
             whp::Step::Done(_) => return whp::live_cells(),
             whp::Step::Wait(whp::Wait::Page {
-                    path,
-                    from_dir,
-                    cwd,
-                    ..
-                }) => {
-                request.loaded(Disk.load(&path, &from_dir, &cwd).expect("the page compiles"))
-            }
+                path,
+                from_dir,
+                cwd,
+                ..
+            }) => request.loaded(
+                Disk.load(&path, &from_dir, &cwd)
+                    .expect("the page compiles"),
+            ),
             whp::Step::Wait(whp::Wait::Sleep(_)) => {}
             whp::Step::Wait(whp::Wait::Later(_)) => panic!("no plugin is compiled in"),
             whp::Step::Wait(whp::Wait::Append { .. }) => panic!("no page logs to a file"),
@@ -357,7 +380,11 @@ array(2) {
 "#;
     let dir = dir.canonicalize().unwrap();
     let entry = Disk
-        .load(page.as_os_str().as_bytes(), dir.as_os_str().as_bytes(), dir.as_os_str().as_bytes())
+        .load(
+            page.as_os_str().as_bytes(),
+            dir.as_os_str().as_bytes(),
+            dir.as_os_str().as_bytes(),
+        )
         .expect("the page compiles");
     whp::take_ended_cells();
     let mut out = Vec::new();

@@ -1,0 +1,9 @@
+int(42)
+NULL
+int(7)
+from finally at line 9
+Cannot get return value of a generator that hasn't returned at line 12
+began
+Cannot get return value of a generator that hasn't returned
+int(1)
+first

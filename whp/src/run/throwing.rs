@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Throwing and catching, as the machine runs them: a throwable made with its file, its line and
 //! its trace; a throw unwinding the frames, each frame's variables let go as it is left, to the
@@ -82,8 +82,9 @@ impl Fast {
 impl<S: Store + ?Sized> Machine<'_, S> {
     /// Takes out the `finally`s running in frame `fi`, for a generator's frame that stops.
     pub(super) fn take_fasts(&mut self, fi: usize) -> Vec<Fast> {
-        let (mine, others): (Vec<Fast>, Vec<Fast>) =
-            std::mem::take(&mut self.fasts).into_iter().partition(|f| f.frame == fi);
+        let (mine, others): (Vec<Fast>, Vec<Fast>) = std::mem::take(&mut self.fasts)
+            .into_iter()
+            .partition(|f| f.frame == fi);
         self.fasts = others;
         mine
     }
@@ -108,7 +109,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// Discards the `finally` of `region` running in frame `fi`, its close passing out of it.
-    pub(super) fn close_discard(&mut self, fi: usize, region: u32, line: u32) -> Result<(), Refusal> {
+    pub(super) fn close_discard(
+        &mut self,
+        fi: usize,
+        region: u32,
+        line: u32,
+    ) -> Result<(), Refusal> {
         self.fast_discard(fi, region, None, line)
     }
 
@@ -220,7 +226,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// `older` set as the previous throwable at the end of `newer`'s chain, the holder the caller
-    /// gives going with it; where it is in that chain already, or `newer` in its, it is let go.
+    /// gives going with it; where the two chains share a throwable, it is let go.
     fn chain(&mut self, newer: ObjRef, older: ObjRef, line: u32) -> Result<(), Refusal> {
         let previous = |b: &Blocks, o: ObjRef| match b.slot(At::Declared(o, throwables::PREVIOUS)) {
             Some(s) => match b.deref(s) {
@@ -229,17 +235,21 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             },
             None => None,
         };
-        let in_chain = |b: &Blocks, from: ObjRef, o: ObjRef| {
-            let mut at = Some(from);
-            while let Some(x) = at {
-                if x == o {
-                    return true;
+        let links = |b: &Blocks, from: ObjRef| {
+            let mut seen = vec![from];
+            while let Some(p) = previous(b, *seen.last().expect("a throwable")) {
+                if seen.contains(&p) {
+                    break;
                 }
-                at = previous(b, x);
+                seen.push(p);
             }
-            false
+            seen
         };
-        if in_chain(&self.blocks, newer, older) || in_chain(&self.blocks, older, newer) {
+        let theirs = links(&self.blocks, newer);
+        if links(&self.blocks, older)
+            .iter()
+            .any(|o| theirs.contains(o))
+        {
             self.blocks.release(Value::Object(older));
             return Ok(());
         }
@@ -282,6 +292,14 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if self.inside_clone_with() {
             return Err(Refusal::at(super::cloning::CLONE_WITH_TRACE, line));
         }
+        if self.entering.user_call
+            || self
+                .frames
+                .iter()
+                .any(|f| f.user_call && !f.leaving && !f.unwound)
+        {
+            return Err(Refusal::at(super::USER_CALL_TRACE, line));
+        }
         if self.frames.iter().any(|f| f.unseen == Some(true)) {
             return Err(Refusal::at(
                 "a throwable made inside a built-in's walk over a plugin's class that iterates, whose trace whp does not give",
@@ -303,7 +321,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             if by.is_none() {
                 self.blocks
                     .set(entry, key(b"file"), Value::Str(Str::Page(&page.path)), line)?;
-                self.blocks.set(entry, key(b"line"), Value::Int(at as i64), line)?;
+                self.blocks
+                    .set(entry, key(b"line"), Value::Int(at as i64), line)?;
             }
             self.blocks
                 .set(entry, key(b"function"), Value::Str(Str::Page(name)), line)?;
@@ -327,7 +346,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     self.blocks.share(v);
                     self.blocks.push(args, v, line)?;
                 }
-                self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
+                self.blocks
+                    .set(entry, key(b"args"), Value::Array(args), line)?;
             }
             self.blocks.push(trace, Value::Array(entry), line)?;
             if let Some(by) = by {
@@ -344,12 +364,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             {
                 continue;
             }
-            let caller = (0..i)
-                .rev()
-                .map(|c| self.frames[c])
-                .find(|c| {
-                    !c.leaving && !(c.unwound && c.kind != FrameKind::Main) && c.unseen.is_none()
-                });
+            let caller = (0..i).rev().map(|c| self.frames[c]).find(|c| {
+                !c.leaving && !(c.unwound && c.kind != FrameKind::Main) && c.unseen.is_none()
+            });
             let entry = self.blocks.new_array(d);
             // A `jsonSerialize()` that `json_encode` called shows no line, and the
             // `json_encode` beside it the line it was called on; so does a generator one of its
@@ -366,20 +383,29 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             let nulled = self
                 .nulled_call_at(i)
                 .map(|(call, at)| (call.map(|(k, given)| (k, given.to_vec())), at));
+            // So does an error handler called for a message raised inside a built-in's call,
+            // the call beside it.
+            let inside = self.raised_in_at(i);
             if let Some(c) = caller
                 && json.is_none()
                 && !self.generated_at(i)
                 && via.is_none()
                 && by.is_none()
                 && nulled.as_ref().is_none_or(|(call, _)| call.is_none())
+                && inside.is_none()
             {
                 let at = match nulled {
                     Some((_, at)) => at,
                     None => c.code.lines[c.pc.saturating_sub(1)],
                 };
+                self.blocks.set(
+                    entry,
+                    key(b"file"),
+                    Value::Str(Str::Page(&c.page.path)),
+                    line,
+                )?;
                 self.blocks
-                    .set(entry, key(b"file"), Value::Str(Str::Page(&c.page.path)), line)?;
-                self.blocks.set(entry, key(b"line"), Value::Int(at as i64), line)?;
+                    .set(entry, key(b"line"), Value::Int(at as i64), line)?;
             }
             if let Some(kind) = fr.included {
                 let name: &'static [u8] = match kind {
@@ -393,22 +419,30 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     let args = self.blocks.new_array(d);
                     self.blocks
                         .push(args, Value::Str(Str::Page(&fr.page.path)), line)?;
-                    self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
+                    self.blocks
+                        .set(entry, key(b"args"), Value::Array(args), line)?;
                 }
                 self.blocks
                     .set(entry, key(b"function"), Value::Str(Str::Page(name)), line)?;
             } else if let Some((func, _)) = fr.func {
-                self.blocks
-                    .set(entry, key(b"function"), Value::Str(Str::Page(&func.name)), line)?;
+                self.blocks.set(
+                    entry,
+                    key(b"function"),
+                    Value::Str(Str::Page(&func.name)),
+                    line,
+                )?;
                 if let Some(class) = fr.class {
-                    self.blocks
-                        .set(entry, key(b"class"), Value::Str(Str::Page(&class.name)), line)?;
+                    self.blocks.set(
+                        entry,
+                        key(b"class"),
+                        Value::Str(Str::Page(&class.name)),
+                        line,
+                    )?;
                     // A closure's frame shows `->` where it is bound to an object.
                     let is_static = match fr.closure {
-                        Some(_) => !matches!(
-                            self.blocks.var(fr.scope, b"this"),
-                            Some(Value::Object(_))
-                        ),
+                        Some(_) => {
+                            !matches!(self.blocks.var(fr.scope, b"this"), Some(Value::Object(_)))
+                        }
                         None => func.is_static,
                     };
                     let kind: &'static [u8] = if is_static { b"::" } else { b"->" };
@@ -424,7 +458,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 let args = self.blocks.new_array(d);
                 // An argument PHP hides shows as a `SensitiveParameterValue`: PHP's own methods'
                 // frames are the only ones whose names its list holds.
-                let mut named = fr.class.map_or(Vec::new(), |c| [&c.name[..], b"::"].concat());
+                let mut named = fr
+                    .class
+                    .map_or(Vec::new(), |c| [&c.name[..], b"::"].concat());
                 named.extend_from_slice(&func.name);
                 named.make_ascii_lowercase();
                 for (at, &p) in func.params[..(argc as usize).min(fixed)].iter().enumerate() {
@@ -446,7 +482,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     match self.blocks.var(fr.scope, name) {
                         Some(Value::Array(a)) => {
                             for (i, (k, v)) in self.blocks.entries(a).into_iter().enumerate() {
-                                if matches!(k, Key::Int(_)) && throwables::sensitive(&named, fixed + i)
+                                if matches!(k, Key::Int(_))
+                                    && throwables::sensitive(&named, fixed + i)
                                 {
                                     self.push_hidden(args, line)?;
                                     continue;
@@ -477,7 +514,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                         self.blocks.push(args, v, line)?;
                     }
                 }
-                self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
+                self.blocks
+                    .set(entry, key(b"args"), Value::Array(args), line)?;
             }
             self.blocks.push(trace, Value::Array(entry), line)?;
             if let Some(via) = via {
@@ -490,32 +528,62 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 let entry = self.blocks.new_array(d);
                 if let Some(c) = caller {
                     let at = c.code.lines[c.pc.saturating_sub(1)];
+                    self.blocks.set(
+                        entry,
+                        key(b"file"),
+                        Value::Str(Str::Page(&c.page.path)),
+                        line,
+                    )?;
                     self.blocks
-                        .set(entry, key(b"file"), Value::Str(Str::Page(&c.page.path)), line)?;
-                    self.blocks.set(entry, key(b"line"), Value::Int(at as i64), line)?;
+                        .set(entry, key(b"line"), Value::Int(at as i64), line)?;
                 }
-                self.blocks
-                    .set(entry, key(b"function"), Value::Str(Str::Page(b"json_encode")), line)?;
+                self.blocks.set(
+                    entry,
+                    key(b"function"),
+                    Value::Str(Str::Page(b"json_encode")),
+                    line,
+                )?;
                 if !ignore_args {
                     let args = self.blocks.new_array(d);
                     for v in given {
                         self.blocks.share(v);
                         self.blocks.push(args, v, line)?;
                     }
-                    self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
+                    self.blocks
+                        .set(entry, key(b"args"), Value::Array(args), line)?;
                 }
                 self.blocks.push(trace, Value::Array(entry), line)?;
             }
             if let Some((Some((name, given)), at)) = nulled {
                 self.nulled_entry(trace, caller, (name, &given[..], at), ignore_args, line)?;
             }
+            // A built-in PHP's own code called shows no line, and the built-in calling it back,
+            // where one did, after it.
+            if let Some((name, given, at, by, user_call)) = inside {
+                if user_call {
+                    return Err(Refusal::at(super::USER_CALL_TRACE, line));
+                }
+                let from = caller.filter(|_| by.is_none());
+                self.nulled_entry(trace, from, (name, &given[..], at), ignore_args, line)?;
+                if let Some(Some((name, given))) = by {
+                    let by = super::callbacks::ShownBy::Builtin(name, given);
+                    self.back_entry(trace, caller, by, ignore_args, line)?;
+                }
+            }
         }
         let file = Value::Str(Str::Page(&page.path));
-        self.blocks.write(At::Declared(o, throwables::FILE), file, line)?;
         self.blocks
-            .write(At::Declared(o, throwables::LINE), Value::Int(at as i64), line)?;
-        self.blocks
-            .write(At::Declared(o, throwables::TRACE), Value::Array(trace), line)
+            .write(At::Declared(o, throwables::FILE), file, line)?;
+        self.blocks.write(
+            At::Declared(o, throwables::LINE),
+            Value::Int(at as i64),
+            line,
+        )?;
+        self.blocks.write(
+            At::Declared(o, throwables::TRACE),
+            Value::Array(trace),
+            line,
+        )
     }
 
     /// A new `SensitiveParameterValue` pushed onto a trace entry's arguments `args`, in place of
@@ -542,9 +610,14 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let key = |k: &'static [u8]| Key::Str(Str::Page(k));
         let entry = self.blocks.new_array(d);
         if let Some(c) = caller {
+            self.blocks.set(
+                entry,
+                key(b"file"),
+                Value::Str(Str::Page(&c.page.path)),
+                line,
+            )?;
             self.blocks
-                .set(entry, key(b"file"), Value::Str(Str::Page(&c.page.path)), line)?;
-            self.blocks.set(entry, key(b"line"), Value::Int(at as i64), line)?;
+                .set(entry, key(b"line"), Value::Int(at as i64), line)?;
         }
         self.blocks
             .set(entry, key(b"function"), Value::Str(Str::Page(name)), line)?;
@@ -554,9 +627,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 self.blocks.share(v);
                 self.blocks.push(args, v, line)?;
             }
-            self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
+            self.blocks
+                .set(entry, key(b"args"), Value::Array(args), line)?;
         }
-        self.blocks.push(trace, Value::Array(entry), line).map(|_| ())
+        self.blocks
+            .push(trace, Value::Array(entry), line)
+            .map(|_| ())
     }
 
     /// A trace's entry for the method of `Generator` that resumed the generator whose entry is the
@@ -574,14 +650,23 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let entry = self.blocks.new_array(d);
         if let Some(c) = caller {
             let at = c.code.lines[c.pc.saturating_sub(1)];
+            self.blocks.set(
+                entry,
+                key(b"file"),
+                Value::Str(Str::Page(&c.page.path)),
+                line,
+            )?;
             self.blocks
-                .set(entry, key(b"file"), Value::Str(Str::Page(&c.page.path)), line)?;
-            self.blocks.set(entry, key(b"line"), Value::Int(at as i64), line)?;
+                .set(entry, key(b"line"), Value::Int(at as i64), line)?;
         }
         self.blocks
             .set(entry, key(b"function"), Value::Str(Str::Page(name)), line)?;
-        self.blocks
-            .set(entry, key(b"class"), Value::Str(Str::Page(b"Generator")), line)?;
+        self.blocks.set(
+            entry,
+            key(b"class"),
+            Value::Str(Str::Page(b"Generator")),
+            line,
+        )?;
         self.blocks
             .set(entry, key(b"type"), Value::Str(Str::Page(b"->")), line)?;
         if !ignore_args {
@@ -591,9 +676,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 let v = self.blocks.settle(v, d);
                 self.blocks.push(args, v, line)?;
             }
-            self.blocks.set(entry, key(b"args"), Value::Array(args), line)?;
+            self.blocks
+                .set(entry, key(b"args"), Value::Array(args), line)?;
         }
-        self.blocks.push(trace, Value::Array(entry), line).map(|_| ())
+        self.blocks
+            .push(trace, Value::Array(entry), line)
+            .map(|_| ())
     }
 
     /// What PHP's own code throws on `line`, which refusal `r` names: an object of its class, made
@@ -612,8 +700,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.made_throwable(o, call, line)?;
         let d = self.blocks.current_block();
         let message = self.blocks.adopt(d, t.message.clone());
-        self.blocks
-            .write(At::Declared(o, throwables::MESSAGE), Value::Str(message), line)?;
+        self.blocks.write(
+            At::Declared(o, throwables::MESSAGE),
+            Value::Str(message),
+            line,
+        )?;
         if t.code != 0 {
             self.blocks
                 .write(At::Declared(o, throwables::CODE), Value::Int(t.code), line)?;
@@ -660,8 +751,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 let d = self.blocks.current_block();
                 let s = self.blocks.adopt(d, out);
                 if step == Intrinsic::Text {
-                    self.blocks
-                        .write(At::Declared(this, throwables::STRING), Value::Str(s), line)?;
+                    self.blocks.write(
+                        At::Declared(this, throwables::STRING),
+                        Value::Str(s),
+                        line,
+                    )?;
                 }
                 self.stack.push(Value::Str(s));
                 return Ok(());
@@ -672,7 +766,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 );
             }
             Intrinsic::Argc => {
-                let given = self.frames.last().and_then(|f| f.func).map_or(0, |(_, n)| n);
+                let given = self
+                    .frames
+                    .last()
+                    .and_then(|f| f.func)
+                    .map_or(0, |(_, n)| n);
                 self.stack.push(Value::Int(given as i64));
                 return Ok(());
             }
@@ -682,15 +780,17 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 let Some(Value::Object(this)) = self.blocks.var(scope, b"this") else {
                     unreachable!("a throwable's constructor")
                 };
-                self.blocks.write(At::Declared(this, throwables::PREVIOUS), v, line)?;
+                self.blocks
+                    .write(At::Declared(this, throwables::PREVIOUS), v, line)?;
                 self.stack.push(Value::Null);
                 return Ok(());
             }
             Intrinsic::Str => (PropType::of(types::STRING, b"string"), b"string"),
             Intrinsic::Int => (PropType::of(types::INT, b"int"), b"int"),
-            Intrinsic::NullableStr => {
-                (PropType::of(types::STRING | types::NULL, b"?string"), b"?string")
-            }
+            Intrinsic::NullableStr => (
+                PropType::of(types::STRING | types::NULL, b"?string"),
+                b"?string",
+            ),
             Intrinsic::NullableInt => (PropType::of(types::INT | types::NULL, b"?int"), b"?int"),
             Intrinsic::Previous => (
                 PropType::class(b"throwable", true, b"?Throwable"),
@@ -745,10 +845,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.blocks.release_temp(v);
         self.throw_named(Refusal::throws(b"TypeError", m, at), None, line)?;
         let o = self.throws.last().expect("a throw").obj;
-        self.blocks
-            .write(At::Declared(o, throwables::FILE), Value::Str(Str::Page(file)), line)?;
-        self.blocks
-            .write(At::Declared(o, throwables::LINE), Value::Int(at as i64), line)
+        self.blocks.write(
+            At::Declared(o, throwables::FILE),
+            Value::Str(Str::Page(file)),
+            line,
+        )?;
+        self.blocks.write(
+            At::Declared(o, throwables::LINE),
+            Value::Int(at as i64),
+            line,
+        )
     }
 
     /// `throw`: the value on top of the stack thrown, where it is a throwable.
@@ -819,7 +925,13 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// A `finally` left for good, by a return or by a throw from inside it: what it ran for is
     /// let go, and where that was a throw and `over` is thrown now, it ends `over`'s chain.
-    fn fast_discard(&mut self, frame: usize, region: u32, over: Option<ObjRef>, line: u32) -> Result<(), Refusal> {
+    fn fast_discard(
+        &mut self,
+        frame: usize,
+        region: u32,
+        over: Option<ObjRef>,
+        line: u32,
+    ) -> Result<(), Refusal> {
         let Some(n) = self
             .fasts
             .iter()
@@ -929,9 +1041,16 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     }
 
     /// What frame `f` holds above `stack` operands and `walks` walks of its own let go, and what
-    /// its instructions had under way.
+    /// its instructions had under way; the object of a `new` whose arguments it cuts short with
+    /// no destructor to run.
     pub(super) fn cut_frame(&mut self, f: &Frame, stack: usize, walks: usize) {
-        let held: Vec<Value> = self.stack.drain((f.base + stack).min(self.stack.len())..).collect();
+        for o in self.news_above(f.base + stack) {
+            self.blocks.never_destruct(o);
+        }
+        let held: Vec<Value> = self
+            .stack
+            .drain((f.base + stack).min(self.stack.len())..)
+            .collect();
         for v in held {
             self.blocks.release_temp(v);
         }
@@ -977,7 +1096,10 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if let (Some(s), Some((func, _)), Some(caller)) = (this, f.func, fi.checked_sub(1)) {
             let c = self.frames[caller];
             if *func.key == *b"__construct"
-                && matches!(c.code.ops.get(c.pc.wrapping_sub(1)), Some(Op::CallMethod { keep: true, .. }))
+                && matches!(
+                    c.code.ops.get(c.pc.wrapping_sub(1)),
+                    Some(Op::CallMethod { keep: true, .. })
+                )
                 && let Value::Object(o) = self.blocks.deref(s)
             {
                 self.blocks.never_destruct(o);
@@ -1099,7 +1221,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         let o = self.throws.pop().expect("a throw").obj;
         let class = self.blocks.class_of(o);
-        let m = class.method(b"__tostring").expect("a throwable's __toString");
+        let m = class
+            .method(b"__tostring")
+            .expect("a throwable's __toString");
         let (page, _) = self.func_at(class, m.at);
         if std::ptr::eq(page, throwables::page()) {
             let mut text = Vec::new();
@@ -1126,6 +1250,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         use super::traces::Form;
         // The throw left every `@` under way.
         self.silences_left(0);
+        let (file, at) = self.uncaught_at(o);
+        let at = at.and_then(|l| u32::try_from(l).ok()).unwrap_or(0);
+        self.uncaught_recorded(text, file, at);
         // An uncaught throwable is a fatal error: shown, logged, or neither, as the errors'
         // settings say now. PHP's server answers 500 for one not shown, reported or not, before
         // any of the page went out.
@@ -1149,7 +1276,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     self.shown_on_stderr(shown);
                 }
                 Display::Stdout | Display::Stderr => {
-                    let form = if self.html_errors { Form::Html } else { Form::Plain };
+                    let form = if self.html_errors {
+                        Form::Html
+                    } else {
+                        Form::Plain
+                    };
                     let around = |name: &[u8]| self.setting(name).unwrap_or_default().to_vec();
                     let mut out = around(b"error_prepend_string");
                     out.extend_from_slice(&self.uncaught_text(o, text, form));
@@ -1184,7 +1315,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
 
     /// The method a class's table names, and the page that declares it: one of PHP's throwables'
     /// where the class inherits it from one.
-    pub(super) fn prelude_func(at: crate::compile::MethodRef) -> Option<(&'static Page, &'static Function)> {
+    pub(super) fn prelude_func(
+        at: crate::compile::MethodRef,
+    ) -> Option<(&'static Page, &'static Function)> {
         if at.class == crate::compile::OWN_CLASS {
             return None;
         }

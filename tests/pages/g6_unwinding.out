@@ -1,0 +1,47 @@
+Foo
+Dummy>Foo
+Dummy>Bar
+Dummy>Q>Bar>Foo
+Bar
+Dummy>Z
+Dummy>Foo>Bar
+Attempt to unset static property C::$a
+Class "Nope" not found
+Attempt to unset static property C::$p
+array(0) {
+}
+Attempt to unset static property C::$zz
+after
+int(30719)
+int(30711)
+int(30719)
+int(30719)
+int(2)
+int(3)
+int(30719)
+int(4439)
+int(0)
+int(30719)
+int(0)
+int(30719)
+int(2)
+int(30719)
+Cannot decrement a reference held by property Test::$foo of type int past its minimal value
+Cannot increment a reference held by property Test::$foo of type int past its maximal value
+int(9223372036854775807)
+bool(false)
+string(1) "0"
+bool(true)
+string(1) "1"
+array(3) {
+  [0]=>
+  string(4) "arsf"
+  [1]=>
+  string(4) "brsf"
+  [2]=>
+  string(4) "crsf"
+}
+Cannot access property starting with "\0" in __unset given 1
+Cannot access property starting with "\0" in __set given 1
+Cannot access property starting with "\0" in __get given 1
+str_replace(): Argument #4 ($count) could not be passed by reference

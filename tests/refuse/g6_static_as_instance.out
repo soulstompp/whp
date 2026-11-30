@@ -1,0 +1,47 @@
+
+Notice: Accessing static property A::$a as non static in @@WHP_CORPUS@@/g6_static_as_instance.php on line 12
+
+Warning: Undefined property: A::$a in @@WHP_CORPUS@@/g6_static_as_instance.php on line 12
+
+Notice: Accessing static property A::$b as non static in @@WHP_CORPUS@@/g6_static_as_instance.php on line 12
+
+Warning: Undefined property: A::$b in @@WHP_CORPUS@@/g6_static_as_instance.php on line 12
+
+Notice: Accessing static property A::$d as non static in @@WHP_CORPUS@@/g6_static_as_instance.php on line 12
+
+Warning: Undefined property: A::$d in @@WHP_CORPUS@@/g6_static_as_instance.php on line 12
+
+Notice: Accessing static property A::$e as non static in @@WHP_CORPUS@@/g6_static_as_instance.php on line 12
+
+Warning: Undefined property: A::$e in @@WHP_CORPUS@@/g6_static_as_instance.php on line 12
+NULL
+NULL
+NULL
+NULL
+
+Notice: Accessing static property B::$a as non static in @@WHP_CORPUS@@/g6_static_as_instance.php on line 12
+
+Warning: Undefined property: B::$a in @@WHP_CORPUS@@/g6_static_as_instance.php on line 12
+
+Notice: Accessing static property B::$b as non static in @@WHP_CORPUS@@/g6_static_as_instance.php on line 12
+
+Warning: Undefined property: B::$b in @@WHP_CORPUS@@/g6_static_as_instance.php on line 12
+
+Notice: Accessing static property B::$d as non static in @@WHP_CORPUS@@/g6_static_as_instance.php on line 12
+
+Warning: Undefined property: B::$d in @@WHP_CORPUS@@/g6_static_as_instance.php on line 12
+
+Notice: Accessing static property B::$e as non static in @@WHP_CORPUS@@/g6_static_as_instance.php on line 12
+
+Warning: Undefined property: B::$e in @@WHP_CORPUS@@/g6_static_as_instance.php on line 12
+NULL
+NULL
+NULL
+NULL
+
+Notice: Accessing static property A::$d as non static in @@WHP_CORPUS@@/g6_static_as_instance.php on line 23
+
+Warning: Undefined property: A::$d in @@WHP_CORPUS@@/g6_static_as_instance.php on line 23
+NULL
+Cannot access protected property A::$e
+Cannot access private property A::$a

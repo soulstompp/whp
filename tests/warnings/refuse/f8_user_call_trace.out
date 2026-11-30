@@ -1,0 +1,3 @@
+#0 [internal function]: g(1)
+#1 @@WHP_CORPUS@@/f8_user_call_trace.php(7): call_user_func('g', 1)
+#2 {main}

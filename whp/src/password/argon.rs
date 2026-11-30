@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! Argon2i and Argon2id: RustCrypto's `argon2` crate, and PHP's encoded form around it, whp's
 //! own.
@@ -25,7 +25,10 @@ pub(super) struct Setting {
 
 pub(super) fn encode(out: &mut Vec<u8>, bytes: &[u8]) {
     for chunk in bytes.chunks(3) {
-        let w = chunk.iter().enumerate().fold(0u32, |w, (i, &b)| w | u32::from(b) << (16 - 8 * i));
+        let w = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |w, (i, &b)| w | u32::from(b) << (16 - 8 * i));
         for k in 0..=chunk.len() {
             out.push(B64[((w >> (18 - 6 * k)) & 0x3f) as usize]);
         }
@@ -57,14 +60,22 @@ fn decode(chars: &[u8]) -> Option<Vec<u8>> {
 
 /// The hash of `password` under `setting` and `salt`, `len` bytes long. The memory the
 /// parameters ask for is reserved first; a host that cannot give it ends the hash.
-pub(super) fn raw(password: &[u8], salt: &[u8], setting: &Setting, len: usize) -> Result<Vec<u8>, HashError> {
-    let params = Params::new(setting.memory, setting.time, setting.threads, Some(len)).map_err(|e| HashError::Value(e.to_string()))?;
+pub(super) fn raw(
+    password: &[u8],
+    salt: &[u8],
+    setting: &Setting,
+    len: usize,
+) -> Result<Vec<u8>, HashError> {
+    let params = Params::new(setting.memory, setting.time, setting.threads, Some(len))
+        .map_err(|e| HashError::Value(e.to_string()))?;
     let algorithm = match setting.algo {
         Algo::Argon2i => argon2::Algorithm::Argon2i,
         _ => argon2::Algorithm::Argon2id,
     };
     let mut blocks: Vec<Block> = Vec::new();
-    blocks.try_reserve_exact(params.block_count()).map_err(|_| HashError::Memory)?;
+    blocks
+        .try_reserve_exact(params.block_count())
+        .map_err(|_| HashError::Memory)?;
     blocks.resize(params.block_count(), Block::new());
     let mut out = vec![0; len];
     Argon2::new(algorithm, setting.version, params)
@@ -129,14 +140,31 @@ pub(super) fn parse(hash: &[u8]) -> Option<(Setting, Vec<u8>, Vec<u8>)> {
     let salt = decode(&r[..cut])?;
     let h = decode(&r[cut + 1..])?;
     let version = Version::try_from(version).ok()?;
-    Some((Setting { algo, version, memory, time, threads }, salt, h))
+    Some((
+        Setting {
+            algo,
+            version,
+            memory,
+            time,
+            threads,
+        },
+        salt,
+        h,
+    ))
 }
 
 /// Checks a stored Argon2 hash as `password_verify` does: the hash is read to its first NUL.
 pub(super) fn verify(password: &[u8], hash: &[u8]) -> bool {
     let hash = super::c_string(hash);
-    let Some((setting, salt, h)) = parse(hash) else { return false };
-    if salt.len() < 8 || h.len() < 4 || setting.time < 1 || setting.threads < 1 || setting.threads > 0xff_ffff {
+    let Some((setting, salt, h)) = parse(hash) else {
+        return false;
+    };
+    if salt.len() < 8
+        || h.len() < 4
+        || setting.time < 1
+        || setting.threads < 1
+        || setting.threads > 0xff_ffff
+    {
         return false;
     }
     if u64::from(setting.memory) < 8 * u64::from(setting.threads) {

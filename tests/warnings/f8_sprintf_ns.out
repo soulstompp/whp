@@ -1,0 +1,10 @@
+Array to string conversion: {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:5}@- sprintf@13 {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:13}@7 N\t@13
+Array to string conversion: {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:5}@14 {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:14}@7 N\t@14
+Array to string conversion: {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:5}@15 {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:15}@7 N\t@15
+Array to string conversion: {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:5}@18 {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:16}@7 N\t@16
+Array to string conversion: {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:5}@19 {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:19}@7 N\t@19
+Array to string conversion: {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:5}@- strval@20 {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:20}@7 N\t@20
+Array to string conversion: {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:5}@21 {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:21}@7 N\t@21
+Object of class stdClass could not be converted to int: {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:5}@22 {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:22}@7 N\t@22
+Object of class stdClass could not be converted to int: {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:5}@- intval@23 {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:23}@7 N\t@23
+Object of class stdClass could not be converted to float: {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:5}@24 {closure:@@WHP_CORPUS@@/f8_sprintf_ns.php:24}@7 N\t@24

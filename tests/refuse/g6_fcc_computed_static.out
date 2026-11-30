@@ -1,0 +1,13 @@
+made
+object(Closure)#1 (2) {
+  ["function"]=>
+  string(1) "g"
+  ["static"]=>
+  array(1) {
+    ["m"]=>
+    array(1) {
+      [0]=>
+      int(1)
+    }
+  }
+}

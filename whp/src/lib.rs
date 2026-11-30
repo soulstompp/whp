@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! whp, the warren home page: PHP 8's templates, run as requests.
 //!
@@ -83,8 +83,8 @@ mod number;
 mod opcache;
 mod parse;
 mod password;
-pub mod plugin;
 mod pcre;
+pub mod plugin;
 mod print;
 // PHP's random engines: the functions draw from Mt19937 and the operating system's, the base's
 // classes from every engine.
@@ -152,6 +152,9 @@ pub(crate) struct Fatal {
     /// Whether the page raised it, at `E_USER_ERROR`: reported at that level, and its trace
     /// shown in the HTML form too, where PHP's own fatal errors show none.
     pub user: bool,
+    /// Whether PHP raised it as it compiled a page the request was beginning, past reading its
+    /// grammar: every message raised after it, to the request's end, is said as PHP then says it.
+    pub compiling: bool,
 }
 
 /// How PHP prints an error it raises as it reads or compiles a page.
@@ -226,6 +229,7 @@ impl Refusal {
                 discards: false,
                 compiled: None,
                 user: false,
+                compiling: false,
             })),
         }
     }
@@ -237,7 +241,10 @@ impl Refusal {
         r.what = format!(
             "the {} PHP raises as it compiles the page: {}",
             String::from_utf8_lossy(how.kind()).to_lowercase(),
-            r.fatal.as_ref().map_or(String::new(), |f| String::from_utf8_lossy(&f.message).into_owned())
+            r.fatal
+                .as_ref()
+                .map_or(String::new(), |f| String::from_utf8_lossy(&f.message)
+                    .into_owned())
         );
         if let Some(f) = r.fatal.as_mut() {
             f.compiled = Some(how);

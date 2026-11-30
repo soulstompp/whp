@@ -1,0 +1,22 @@
+pending self: C gone
+2
+named pending self: C gone
+2
+new pending self: C gone
+2
+variables: C gone
+1
+not begun under a cycle: 1
+begun under a cycle: 1
+ended under a cycle: 1
+a closure's, not begun: 1
+holding its holder: 1
+holding its holder, begun: 1
+holding its holder and C: C gone
+1
+holding an array: 1
+two: 1
+itself: 1
+itself, a closure's: 2
+itself and what it made: 1
+under two: 2

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! What PHP says as it compiles a page: the warnings and deprecations it prints before the page's
 //! first byte, or at the include, each time it compiles the page. The reader and the compiler
@@ -82,7 +82,9 @@ pub(crate) fn place(s: &[u8]) -> usize {
 pub(crate) fn note(when: When, at: usize, level: i64, text: Vec<u8>, line: u32) {
     NOTED.with(|n| {
         let mut n = n.borrow_mut();
-        let again = at != 0 && n.iter().any(|x| x.when == when && x.at == at && *x.said.text == *text);
+        let again = at != 0
+            && n.iter()
+                .any(|x| x.when == when && x.at == at && *x.said.text == *text);
         if !again {
             let text = text.into_boxed_slice();
             n.push(Noted {

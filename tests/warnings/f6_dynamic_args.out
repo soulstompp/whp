@@ -1,0 +1,55 @@
+Error: Cannot call func_num_args() dynamically
+Error: Cannot call func_get_args() dynamically
+Error: Cannot call func_num_args() dynamically
+Error: Cannot call func_num_args() dynamically
+Error: Cannot call func_get_args() dynamically
+int(2)
+array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+}
+int(2)
+Error: Cannot call func_num_args() dynamically
+ArgumentCountError: func_num_args() expects exactly 0 arguments, 1 given
+ArgumentCountError: func_get_args() expects exactly 0 arguments, 1 given
+ArgumentCountError: func_num_args() expects exactly 0 arguments, 2 given
+ArgumentCountError: func_num_args() expects exactly 0 arguments, 1 given
+Error: Cannot call func_num_args() dynamically
+Error: Cannot call func_get_args() dynamically
+Error: Cannot call func_num_args() dynamically
+int(0)
+Error: Cannot call func_num_args() dynamically
+int(2)
+array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+}
+Error: Cannot call func_get_args() dynamically in @@WHP_CORPUS@@/f6_dynamic_args.php:31
+Stack trace:
+#0 @@WHP_CORPUS@@/f6_dynamic_args.php(31): func_get_args()
+#1 @@WHP_CORPUS@@/f6_dynamic_args.php(32): g()
+#2 {main}
+ArgumentCountError: func_num_args() expects exactly 0 arguments, 1 given in @@WHP_CORPUS@@/f6_dynamic_args.php:33
+Stack trace:
+#0 [internal function]: func_num_args(5)
+#1 @@WHP_CORPUS@@/f6_dynamic_args.php(33): array_map('func_num_args', Array)
+#2 {main}
+ArgumentCountError: func_num_args() expects exactly 0 arguments, 2 given in @@WHP_CORPUS@@/f6_dynamic_args.php:34
+Stack trace:
+#0 @@WHP_CORPUS@@/f6_dynamic_args.php(34): func_num_args('a', 2)
+#1 {main}
+Error: func_get_args() cannot be called from the global scope in @@WHP_CORPUS@@/f6_dynamic_args.php:35
+Stack trace:
+#0 @@WHP_CORPUS@@/f6_dynamic_args.php(35): func_get_args()
+#1 {main}
+Error: func_num_args() must be called from a function context
+Error: func_num_args() must be called from a function context
+Error: func_get_args() cannot be called from the global scope
+Error: func_get_args() cannot be called from the global scope in @@WHP_CORPUS@@/f6_dynamic_args.php:39
+Stack trace:
+#0 @@WHP_CORPUS@@/f6_dynamic_args.php(39): func_get_args()
+#1 {main}

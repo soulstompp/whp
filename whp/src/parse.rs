@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! The parser: a page's tokens into statements, one function per production of the grammar the
 //! PHP manual describes. A construct whp does not run yet parses to a `Refused` node, or fails
@@ -8,7 +8,6 @@
 use winnow::combinator::{alt, delimited, fail, opt, preceded, repeat, separated, terminated};
 use winnow::error::ContextError;
 use winnow::prelude::*;
-use winnow::token::any;
 
 use crate::lex::{Cast, Kind, Kw, Magic, Op, Token};
 use crate::said::{E_COMPILE_WARNING, E_DEPRECATED, When, note, place};
@@ -23,6 +22,22 @@ pub struct Tok<'s> {
 
 type In<'a, 's> = &'a [Tok<'s>];
 type PResult<T> = winnow::Result<T, ContextError>;
+
+/// The next token, noted as reached: what stops a statement that does not parse is named by the
+/// furthest token its parse reached.
+fn any<'s>(i: &mut In<'_, 's>) -> PResult<Tok<'s>> {
+    if let Some(t) = i.first() {
+        reached(t);
+    }
+    winnow::token::any.parse_next(i)
+}
+
+/// Notes `t` as reached by the parser, where it lies further into the page than every token
+/// reached before.
+fn reached(t: &Tok<'_>) {
+    let at = std::ptr::from_ref(t) as usize;
+    FURTHEST.with(|f| f.set(f.get().max(at)));
+}
 
 /// What a page is refused as when its code nests deeper than PHP's parser takes.
 pub const TOO_DEEP: &str = "code nested deeper than PHP parses";
@@ -44,6 +59,8 @@ thread_local! {
     static OVER: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
     /// The most symbols held at once while the page was parsed.
     static PEAK: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// The furthest token of the page the parser has reached, by its address.
+    static FURTHEST: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// The `precision` a float literal joined to a string as the page is read is written at.
     static JOIN_PRECISION: std::cell::Cell<i64> =
         const { std::cell::Cell::new(crate::print::PRECISION) };
@@ -84,7 +101,10 @@ fn lead(s: &mut Stmt<'_>, first: Tok<'_>, page_first: bool) {
         StmtKind::Html(text)
             if page_first
                 && text.starts_with(b"#!")
-                && text.iter().position(|&c| c == b'\n').is_some_and(|n| n + 1 == text.len()) =>
+                && text
+                    .iter()
+                    .position(|&c| c == b'\n')
+                    .is_some_and(|n| n + 1 == text.len()) =>
         {
             LEADING.with(|l| l.set(Place::AfterShebang));
         }
@@ -273,7 +293,11 @@ impl Import<'_> {
     /// The name the import is reached by: its alias, or else the last part of its name.
     pub fn alias_or_last(&self) -> &[u8] {
         self.alias.unwrap_or_else(|| {
-            let at = self.name.iter().rposition(|&b| b == b'\\').map_or(0, |p| p + 1);
+            let at = self
+                .name
+                .iter()
+                .rposition(|&b| b == b'\\')
+                .map_or(0, |p| p + 1);
             &self.name[at..]
         })
     }
@@ -374,7 +398,10 @@ impl<'s> TypeDecl<'s> {
 
     /// Its names lowercased, each with its intersection, as written.
     pub fn spelled(&self) -> Vec<(Vec<u8>, u16)> {
-        self.names.iter().map(|n| (n.text.to_ascii_lowercase(), n.group)).collect()
+        self.names
+            .iter()
+            .map(|n| (n.text.to_ascii_lowercase(), n.group))
+            .collect()
     }
 }
 
@@ -701,13 +728,17 @@ pub enum Expr<'s> {
     Dim(Box<Expr<'s>>, Option<Box<Expr<'s>>>, u32),
     /// A call of a function by its name: as written, without the leading `\` of a fully
     /// qualified name or the `namespace\` of a relative one, and how it was written; `ends` is
-    /// the line its last argument ends on where that is a value as written, else 0.
+    /// the line its last argument ends on where that is a value as written, else 0. For
+    /// `call_user_func()` and `call_user_func_array()`, `ends` is the line PHP's compiler is on
+    /// once it has compiled the arguments after the callable, 0 for none, and `callable` the line
+    /// it is on once it has compiled the callable ([`leaves_of`]); `callable` is 0 for any other.
     Call {
         name: &'s [u8],
         form: Form,
         args: Vec<Expr<'s>>,
         line: u32,
         ends: u32,
+        callable: u32,
     },
     Unary(UnOp, Box<Expr<'s>>, u32),
     Cast(CastTo, Box<Expr<'s>>, u32),
@@ -803,11 +834,12 @@ pub enum Expr<'s> {
         args: Vec<Expr<'s>>,
         line: u32,
     },
-    /// `C::NAME` or `C::{expr}`, and the line of its `::`.
+    /// `C::NAME` or `C::{expr}`, the line its name ends on, and the line of its class.
     ClassConst {
         class: ClassRef<'s>,
         name: MemberName<'s>,
         line: u32,
+        class_line: u32,
     },
     /// `C::class`, and the line of its `::`.
     ClassName(ClassRef<'s>, u32),
@@ -854,7 +886,10 @@ pub enum Expr<'s> {
     },
     /// The only argument of a pipe's direct call: the pipe's value, under the `raise` operands
     /// the call's finding leaves on the stack.
-    Piped { raise: u32, line: u32 },
+    Piped {
+        raise: u32,
+        line: u32,
+    },
 }
 
 /// The class a `new`, a `::` or an `instanceof` names.
@@ -1034,7 +1069,10 @@ pub(crate) fn misread(src: &[u8], tokens: &[Token], toks: &[Tok<'_>]) -> Option<
             _ => {}
         }
     }
-    found.into_iter().min_by_key(|&(line, _)| line).map(|(line, text)| (text, line))
+    found
+        .into_iter()
+        .min_by_key(|&(line, _)| line)
+        .map(|(line, text)| (text, line))
 }
 
 /// Parses a page's significant tokens into its statements: every statement up to the first that
@@ -1047,6 +1085,7 @@ pub fn parse_page<'s>(toks: &[Tok<'s>]) -> (Vec<Stmt<'s>>, Option<ParseError>) {
     NESTED.with(|n| n.set(0));
     OVER.with(|o| o.set(None));
     PEAK.with(|p| p.set(0));
+    FURTHEST.with(|f| f.set(0));
     IN_NAMESPACE.with(|n| n.set(false));
     CONST_ALIASES.with(|c| c.borrow_mut().clear());
     LEADING.with(|l| l.set(Place::First));
@@ -1060,7 +1099,15 @@ pub fn parse_page<'s>(toks: &[Tok<'s>]) -> (Vec<Stmt<'s>>, Option<ParseError>) {
         return (stmts, None);
     }
     let at = toks.len() - input.len();
-    (stmts, Some(explain(toks, at)))
+    let far = furthest(toks).filter(|&far| far >= at).unwrap_or(at);
+    (stmts, Some(explain(toks, at, far)))
+}
+
+/// Where in `toks` the parser reached furthest, if it reached any of them.
+fn furthest(toks: &[Tok<'_>]) -> Option<usize> {
+    let base = toks.as_ptr() as usize;
+    let at = FURTHEST.with(|f| f.get()).checked_sub(base)? / size_of::<Tok<'_>>();
+    (at < toks.len()).then_some(at)
 }
 
 /// The most symbols the constructs of the page [`parse_page`] parsed last on this thread held at
@@ -1179,9 +1226,24 @@ fn namespace_header<'s>(i: &mut In<'_, 's>) -> PResult<(Option<&'s [u8]>, bool)>
     }
 }
 
-/// Names what stopped the parser: a construct whp does not run yet, or the token itself.
-fn explain(toks: &[Tok<'_>], at: usize) -> ParseError {
-    let line = toks[at].line;
+/// Names what stopped the parser in the statement at `at`, the furthest token it reached being
+/// at `far`: the construct outside the subset the statement holds, where its first token names
+/// one; else what the parser met at `far`; else the token there and the construct it stands in.
+fn explain(toks: &[Tok<'_>], at: usize, far: usize) -> ParseError {
+    let named = named_first(toks, at);
+    let named_wide = |e: &ParseError| {
+        AREAS.contains(&e.what.as_str()) || STATEMENT_WIDE.contains(&e.what.as_str())
+    };
+    match named {
+        Some(e) if !named_wide(&e) => e,
+        named => met(toks, at, far)
+            .or(named.filter(|e| !AREAS.contains(&e.what.as_str())))
+            .unwrap_or_else(|| stood_in(toks, at, far)),
+    }
+}
+
+/// What the first construct outside the subset in the statement at `at` names.
+fn named_first(toks: &[Tok<'_>], at: usize) -> Option<ParseError> {
     let end = toks[at..]
         .iter()
         .position(|t| matches!(t.kind, Kind::Char(b';') | Kind::CloseTag))
@@ -1211,21 +1273,640 @@ fn explain(toks: &[Tok<'_>], at: usize) -> ParseError {
                         Kind::Char(b'}') => depth -= 1,
                         _ => {}
                     }
-                    depth < 0
-                        || (depth == 0 && matches!(t.kind, Kind::Char(b';') | Kind::CloseTag))
+                    depth < 0 || (depth == 0 && matches!(t.kind, Kind::Char(b';') | Kind::CloseTag))
                 })
                 .map_or(toks.len(), |p| at + p + 1);
-            return first(at, whole, true).unwrap_or(e);
+            Some(first(at, whole, true).unwrap_or(e))
         }
-        Some(e) => return e,
-        None => {}
+        e => e,
     }
+}
+
+/// The words [`construct`] gives a family of constructs by the token that starts it: never a
+/// refusal's, which names what the parser met in its place.
+const AREAS: [&str; 9] = [
+    "classes",
+    "objects",
+    "exceptions",
+    "generators",
+    "variadics and spreads",
+    "references",
+    "attributes",
+    "enums",
+    "static variables",
+];
+
+/// What [`construct`] names beside the families by a token that may stand in a statement before
+/// the one the parser stopped at: named so only where the parser met nothing else.
+const STATEMENT_WIDE: [&str; 2] = ["goto", "@"];
+
+/// A token as a refusal quotes it: its text on one line, cut short.
+fn quoted(t: &Tok<'_>) -> String {
+    let text = String::from_utf8_lossy(t.text);
+    let text = text.trim();
+    let line = text.lines().next().unwrap_or("");
+    match line.char_indices().nth(24) {
+        Some((cut, _)) => format!("`{}…`", &line[..cut]),
+        None => format!("`{line}`"),
+    }
+}
+
+/// Where the statement holding `far` starts, at or after `at`: after the last `;`, `{` or `}`
+/// before it.
+fn statement_start(toks: &[Tok<'_>], at: usize, far: usize) -> usize {
+    (at..far)
+        .rev()
+        .find(|&n| {
+            matches!(
+                toks[n].kind,
+                Kind::Char(b';' | b'{' | b'}') | Kind::CloseTag
+            )
+        })
+        .map_or(at, |n| n + 1)
+}
+
+/// The bracket `far` stands inside, `(`, `[`, `{` or `#[`, by its place: the nearest before it
+/// left open.
+fn enclosing(toks: &[Tok<'_>], far: usize) -> Option<usize> {
+    let mut depth = 0i64;
+    for n in (0..far).rev() {
+        match toks[n].kind {
+            Kind::Char(b')' | b']' | b'}') => depth += 1,
+            Kind::Char(b'(' | b'[' | b'{')
+            | Kind::Attribute
+            | Kind::CurlyOpen
+            | Kind::DollarOpenCurlyBraces => {
+                if depth == 0 {
+                    return Some(n);
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether the token at `n` stands in a class's body, among its members: inside a `{` its
+/// declaration's header opens.
+fn in_class_body(toks: &[Tok<'_>], n: usize) -> bool {
+    let Some(open) = enclosing(toks, n).filter(|&o| toks[o].kind == Kind::Char(b'{')) else {
+        return false;
+    };
+    toks[..open]
+        .iter()
+        .rev()
+        .take_while(|t| !matches!(t.kind, Kind::Char(b';' | b'{' | b'}')))
+        .any(|t| {
+            matches!(
+                t.kind,
+                Kind::Keyword(Kw::Class | Kw::Interface | Kw::Trait) | Kind::Enum
+            )
+        })
+}
+
+/// The place of the bracket that closes the one opened at `open`.
+fn closing(toks: &[Tok<'_>], open: usize) -> Option<usize> {
+    let mut depth = 0i64;
+    for (n, t) in toks.iter().enumerate().skip(open) {
+        match t.kind {
+            Kind::Char(b'(' | b'[' | b'{')
+            | Kind::Attribute
+            | Kind::CurlyOpen
+            | Kind::DollarOpenCurlyBraces => depth += 1,
+            Kind::Char(b')' | b']' | b'}') => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(n);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// What the attribute group opened at `open` is named as: its first attribute, and what the
+/// groups before the declaration mark.
+fn attribute_at(toks: &[Tok<'_>], open: usize) -> ParseError {
+    let name = toks
+        .get(open + 1)
+        .filter(|t| {
+            matches!(
+                t.kind,
+                Kind::String | Kind::NameQualified | Kind::NameFullyQualified | Kind::NameRelative
+            )
+        })
+        .map_or_else(
+            || "…".to_string(),
+            |t| String::from_utf8_lossy(t.text.strip_prefix(b"\\").unwrap_or(t.text)).into_owned(),
+        );
+    // The declaration after the groups.
+    let mut after = open;
+    while toks.get(after).is_some_and(|t| t.kind == Kind::Attribute) {
+        match closing(toks, after) {
+            Some(close) => after = close + 1,
+            None => break,
+        }
+    }
+    let on = match (
+        toks.get(after).map(|t| t.kind),
+        toks.get(after + 1).map(|t| t.kind),
+    ) {
+        (Some(Kind::Keyword(Kw::Function)), Some(Kind::Char(b'('))) => " on a closure",
+        (Some(Kind::Keyword(Kw::Function)), _) => " on a function",
+        (Some(Kind::Keyword(Kw::Fn)), _) => " on an arrow function",
+        (Some(Kind::Keyword(Kw::Static)), Some(Kind::Keyword(Kw::Function))) => " on a closure",
+        (Some(Kind::Keyword(Kw::Static)), Some(Kind::Keyword(Kw::Fn))) => " on an arrow function",
+        (Some(Kind::Keyword(Kw::Const)), _) => " on a constant",
+        (Some(Kind::Keyword(Kw::Case)), _) => " on an enum case",
+        _ if toks
+            .get(enclosing(toks, open).unwrap_or(usize::MAX))
+            .is_some_and(|t| t.kind == Kind::Char(b'(')) =>
+        {
+            " on a parameter"
+        }
+        _ => "",
+    };
     ParseError {
-        line,
-        what: format!(
-            "cannot parse at `{}`",
-            String::from_utf8_lossy(toks[at].text)
+        line: toks[open].line,
+        what: format!("the attribute #[{name}]{on}"),
+    }
+}
+
+/// Whether `k` writes the place before it: an assignment, compound or not.
+fn writes(k: Kind) -> bool {
+    matches!(
+        k,
+        Kind::Char(b'=')
+            | Kind::Op(
+                Op::PlusEqual
+                    | Op::MinusEqual
+                    | Op::MulEqual
+                    | Op::DivEqual
+                    | Op::ConcatEqual
+                    | Op::ModEqual
+                    | Op::AndEqual
+                    | Op::OrEqual
+                    | Op::XorEqual
+                    | Op::PowEqual
+                    | Op::ShiftLeftEqual
+                    | Op::ShiftRightEqual
+                    | Op::CoalesceEqual
+                    | Op::Inc
+                    | Op::Dec
+            )
+    )
+}
+
+/// A write the statement from `start` to `far` makes that the parser stops in: a write or a
+/// reference through `?->`, or a write through a call's result.
+fn write_met(toks: &[Tok<'_>], start: usize, far: usize) -> Option<ParseError> {
+    let span = &toks[start..=far];
+    // A `?->` on the side a write or a reference takes: before the write, after the `&` or a
+    // foreach's `as`.
+    if let Some(n) = span
+        .iter()
+        .position(|t| t.kind == Kind::Op(Op::NullsafeArrow))
+    {
+        let reference = span[..n].iter().any(|t| is_amp(t.kind));
+        let written = span[n..].iter().any(|t| writes(t.kind))
+            || span[..n]
+                .iter()
+                .any(|t| matches!(t.kind, Kind::Keyword(Kw::As) | Kind::Op(Op::Inc | Op::Dec)));
+        if reference || written {
+            return Some(ParseError {
+                line: span[n].line,
+                what: match reference {
+                    true => "?-> in a reference",
+                    false => "?-> in a write",
+                }
+                .to_string(),
+            });
+        }
+    }
+    // The place before each write: a call's result, or an element or a property of one.
+    span.iter().enumerate().find_map(|(n, t)| {
+        let before = match t.kind {
+            Kind::Op(Op::Inc | Op::Dec) if n + 1 < span.len() && n == 0 => {
+                // `++f()`: the place after it.
+                return span[n + 1..]
+                    .windows(2)
+                    .position(|w| {
+                        w[1].kind == Kind::Char(b'(') && matches!(w[0].kind, Kind::String)
+                    })
+                    .filter(|_| span.last().is_some_and(|l| l.kind == Kind::Char(b';')))
+                    .map(|_| ParseError {
+                        line: t.line,
+                        what: "a write through a call's result".to_string(),
+                    });
+            }
+            k if writes(k) && n > 0 => n - 1,
+            _ => return None,
+        };
+        // Back over the elements and properties to what they start from.
+        let mut b = before;
+        loop {
+            match span[b].kind {
+                Kind::Char(b']') => {
+                    let mut depth = 0i64;
+                    let open = (0..=b).rev().find(|&m| {
+                        match span[m].kind {
+                            Kind::Char(b']') => depth += 1,
+                            Kind::Char(b'[') => depth -= 1,
+                            _ => {}
+                        }
+                        depth == 0
+                    })?;
+                    b = open.checked_sub(1)?;
+                }
+                Kind::String | Kind::Variable
+                    if b >= 2 && span[b - 1].kind == Kind::Op(Op::Arrow) =>
+                {
+                    b -= 2;
+                }
+                Kind::String
+                    if b == before && b >= 1 && span[b - 1].kind == Kind::Op(Op::DoubleColon) =>
+                {
+                    return Some(ParseError {
+                        line: t.line,
+                        what: "a write to a class constant".to_string(),
+                    });
+                }
+                Kind::Char(b')') => {
+                    return Some(ParseError {
+                        line: t.line,
+                        what: "a write through a call's result".to_string(),
+                    });
+                }
+                _ => return None,
+            }
+        }
+    })
+}
+
+/// What begins at the token at `n`, where the parser stopped at it or before it: the construct
+/// it starts, by it and the tokens around it.
+fn begun(toks: &[Tok<'_>], n: usize) -> Option<ParseError> {
+    let t = toks.get(n)?;
+    let kind = |m: usize| toks.get(m).map(|t| t.kind);
+    let prev = n.checked_sub(1).and_then(kind);
+    let next = kind(n + 1);
+    let found = |line: u32, what: &str| {
+        Some(ParseError {
+            line,
+            what: what.to_string(),
+        })
+    };
+    let lower = |m: usize| toks.get(m).map(|t| t.text.to_ascii_lowercase());
+    let class_body = || in_class_body(toks, n);
+    match t.kind {
+        // `{` after a property, opening its hooks.
+        Kind::Char(b'{')
+            if lower(n + 1).is_some_and(|w| w == b"get" || w == b"set")
+                || matches!(
+                    next,
+                    Some(
+                        Kind::AmpVar | Kind::AmpNotVar | Kind::Attribute | Kind::Keyword(Kw::Final)
+                    )
+                )
+                || (prev == Some(Kind::Variable) && class_body()) =>
+        {
+            found(t.line, "a property hook")
+        }
+        // `$a{0}`, an offset in braces.
+        Kind::Char(b'{') if matches!(prev, Some(Kind::Variable | Kind::Char(b']'))) => {
+            found(t.line, "an offset in braces, $a{…}, which PHP rejects")
+        }
+        // A type of a class constant, a union or an intersection.
+        Kind::Char(b'|') | Kind::AmpVar | Kind::AmpNotVar
+            if class_body()
+                && toks[..n]
+                    .iter()
+                    .rev()
+                    .take_while(|t| !matches!(t.kind, Kind::Char(b';' | b'{' | b'}')))
+                    .any(|t| t.kind == Kind::Keyword(Kw::Const)) =>
+        {
+            found(
+                t.line,
+                "a union or an intersection as a class constant's type",
+            )
+        }
+        Kind::Keyword(Kw::New)
+            if matches!(
+                next,
+                Some(
+                    Kind::Keyword(Kw::Class | Kw::Readonly | Kw::Final | Kw::Abstract)
+                        | Kind::Attribute
+                )
+            ) =>
+        {
+            found(t.line, "an anonymous class")
+        }
+        Kind::Keyword(Kw::Eval) => found(t.line, "eval()"),
+        Kind::Keyword(Kw::Goto) => found(t.line, "goto"),
+        // A label: a name and `:` where a statement starts.
+        Kind::String | Kind::Keyword(Kw::Exit | Kw::Die)
+            if next == Some(Kind::Char(b':'))
+                && matches!(
+                    prev,
+                    None | Some(Kind::Char(b';' | b'{' | b'}' | b':') | Kind::CloseTag)
+                ) =>
+        {
+            found(t.line, "a goto label")
+        }
+        Kind::Char(b':')
+            if matches!(prev, Some(Kind::String | Kind::Keyword(Kw::Exit | Kw::Die)))
+                && matches!(
+                    n.checked_sub(2).and_then(kind),
+                    None | Some(Kind::Char(b';' | b'{' | b'}' | b':') | Kind::CloseTag)
+                ) =>
+        {
+            found(toks[n - 1].line, "a goto label")
+        }
+        Kind::Op(Op::Ellipsis) => {
+            let open = enclosing(toks, n)?;
+            let array = match toks[open].kind {
+                Kind::Char(b'[') => true,
+                Kind::Char(b'(') => {
+                    open.checked_sub(1).and_then(kind) == Some(Kind::Keyword(Kw::Array))
+                }
+                _ => false,
+            };
+            if !array {
+                return None;
+            }
+            let assigned = closing(toks, open)
+                .and_then(|close| kind(close + 1))
+                .is_some_and(|k| k == Kind::Char(b'='));
+            match assigned {
+                true => found(t.line, "a spread among a list's places"),
+                false => found(t.line, "array unpacking, a spread in an array"),
+            }
+        }
+        Kind::Attribute => Some(attribute_at(toks, n)),
+        // The declaration after an attribute group the parser stopped at.
+        _ if prev == Some(Kind::Char(b']')) => {
+            let mut depth = 0i64;
+            let open = (0..n).rev().find(|&m| {
+                match toks[m].kind {
+                    Kind::Char(b']') => depth += 1,
+                    Kind::Char(b'[') | Kind::Attribute => depth -= 1,
+                    _ => {}
+                }
+                depth == 0
+            })?;
+            // The first group of those before the declaration.
+            let mut first = open;
+            while first > 0
+                && toks[first].kind == Kind::Attribute
+                && toks[first - 1].kind == Kind::Char(b']')
+            {
+                let mut depth = 0i64;
+                match (0..first).rev().find(|&m| {
+                    match toks[m].kind {
+                        Kind::Char(b']') => depth += 1,
+                        Kind::Char(b'[') | Kind::Attribute => depth -= 1,
+                        _ => {}
+                    }
+                    depth == 0
+                }) {
+                    Some(m) if toks[m].kind == Kind::Attribute => first = m,
+                    _ => break,
+                }
+            }
+            (toks[first].kind == Kind::Attribute).then(|| attribute_at(toks, first))
+        }
+        // `static` where a class's name goes.
+        Kind::Keyword(Kw::Static)
+            if matches!(
+                prev,
+                Some(Kind::Keyword(
+                    Kw::Class
+                        | Kw::Interface
+                        | Kw::Trait
+                        | Kw::Extends
+                        | Kw::Implements
+                        | Kw::Use
+                        | Kw::InsteadOf
+                ))
+            ) || (prev == Some(Kind::Char(b'('))
+                && n.checked_sub(2).and_then(kind) == Some(Kind::Keyword(Kw::Catch)))
+                || (next == Some(Kind::Op(Op::DoubleColon)) && prev == Some(Kind::Char(b'{'))) =>
+        {
+            found(t.line, "static as a class's name, which PHP rejects")
+        }
+        // `b"…"`, a string marked binary.
+        Kind::ConstantEncapsedString | Kind::Char(b'"') | Kind::StartHeredoc
+            if n > 0
+                && toks[n - 1].kind == Kind::String
+                && toks[n - 1].text.eq_ignore_ascii_case(b"b") =>
+        {
+            found(t.line, "a string marked binary, b\"…\"")
+        }
+        // `fn() use (…)`, an arrow function given a `use`.
+        Kind::Keyword(Kw::Use)
+            if prev == Some(Kind::Char(b')'))
+                && toks[..n]
+                    .iter()
+                    .rev()
+                    .take_while(|t| !matches!(t.kind, Kind::Char(b';' | b'{' | b'}')))
+                    .any(|t| t.kind == Kind::Keyword(Kw::Fn)) =>
+        {
+            found(
+                t.line,
+                "an arrow function with a use, which PHP cannot parse",
+            )
+        }
+        // A `use` declaration inside a block or a function.
+        Kind::Keyword(Kw::Use)
+            if matches!(prev, Some(Kind::Char(b';' | b'{' | b'}')))
+                && enclosing(toks, n).is_some_and(|o| toks[o].kind == Kind::Char(b'{'))
+                && !class_body() =>
+        {
+            found(
+                t.line,
+                "a use declaration inside a block or a function, which PHP cannot parse",
+            )
+        }
+        // `static $$name`.
+        Kind::Keyword(Kw::Static) if next == Some(Kind::Char(b'$')) => found(
+            t.line,
+            "a variable variable declared static, which PHP cannot parse",
         ),
+        // A name PHP reserves, given to a class or as an alias.
+        Kind::Keyword(_)
+            if matches!(
+                prev,
+                Some(Kind::Keyword(Kw::Class | Kw::Interface | Kw::Trait) | Kind::Enum)
+            ) || (prev == Some(Kind::Keyword(Kw::As))
+                && toks[statement_start(toks, 0, n)].kind == Kind::Keyword(Kw::Use)) =>
+        {
+            let of = match prev {
+                Some(Kind::Keyword(Kw::As)) => "an alias",
+                Some(Kind::Keyword(Kw::Interface)) => "an interface",
+                Some(Kind::Keyword(Kw::Trait)) => "a trait",
+                Some(Kind::Enum) => "an enum",
+                _ => "a class",
+            };
+            Some(ParseError {
+                line: t.line,
+                what: format!("{of} named {}, a name PHP reserves", quoted(t)),
+            })
+        }
+        // A name PHP reserves, declared as a function or a constant.
+        Kind::Keyword(_) | Kind::Magic(_)
+            if matches!(prev, Some(Kind::Keyword(Kw::Function | Kw::Const))) && !class_body() =>
+        {
+            let of = match prev {
+                Some(Kind::Keyword(Kw::Function)) => "a function",
+                _ => "a constant",
+            };
+            Some(ParseError {
+                line: t.line,
+                what: format!("{of} named {}, a name PHP reserves", quoted(t)),
+            })
+        }
+        // An element as a foreach's value: `as $v[0]`.
+        Kind::Char(b'[')
+            if prev == Some(Kind::Variable)
+                && n.checked_sub(2).and_then(kind) == Some(Kind::Keyword(Kw::As)) =>
+        {
+            found(t.line, "an element as a foreach's target")
+        }
+        // A number run into a name or a `_`: `100_`, `0xg1`.
+        Kind::String
+            if matches!(prev, Some(Kind::LNumber | Kind::DNumber))
+                && toks[n - 1].line == t.line
+                && t.text
+                    .first()
+                    .is_some_and(|&c| c == b'_' || c.is_ascii_alphabetic()) =>
+        {
+            Some(ParseError {
+                line: t.line,
+                what: format!("a number run into {}, which PHP cannot parse", quoted(t)),
+            })
+        }
+        // `break 0`, `continue $x`.
+        _ if matches!(prev, Some(Kind::Keyword(Kw::Break | Kw::Continue)))
+            && !matches!(t.kind, Kind::Char(b';') | Kind::CloseTag)
+            && !(t.kind == Kind::LNumber
+                && t.text.iter().all(u8::is_ascii_digit)
+                && t.text != b"0") =>
+        {
+            found(
+                t.line,
+                "break or continue with a level other than a whole number above 0",
+            )
+        }
+        Kind::Char(b';')
+            if matches!(
+                n.checked_sub(2).and_then(kind),
+                Some(Kind::Keyword(Kw::Break | Kw::Continue))
+            ) && toks[n - 1].text == b"0" =>
+        {
+            found(
+                t.line,
+                "break or continue with a level other than a whole number above 0",
+            )
+        }
+        _ => None,
+    }
+}
+
+/// What the parser met where it stopped, at `far`, in the statement the page's top level
+/// started at `at`: a write it cannot take, or the construct the token there begins, or the one
+/// after it, where the parser stopped as it looked at that one.
+fn met(toks: &[Tok<'_>], at: usize, far: usize) -> Option<ParseError> {
+    let start = statement_start(toks, at, far);
+    write_met(toks, start, far)
+        .or_else(|| begun(toks, far))
+        .or_else(|| begun(toks, far + 1))
+}
+
+/// The construct a token the parser stopped at stands in, where it begins none it names: the
+/// bracket it is inside, by what opens it, or its statement.
+fn stood_in(toks: &[Tok<'_>], at: usize, far: usize) -> ParseError {
+    let t = &toks[far];
+    let kind = |m: usize| toks.get(m).map(|t| t.kind);
+    // The statement it stands in, where its first token names one.
+    let statement = match toks[statement_start(toks, at, far)].kind {
+        Kind::Keyword(Kw::Use) => Some("a use declaration"),
+        Kind::Keyword(Kw::Function) => Some("a function's declaration"),
+        Kind::Keyword(Kw::Const) => Some("a const declaration"),
+        Kind::Keyword(Kw::Global) => Some("a global statement"),
+        Kind::Keyword(Kw::Static) => Some("a static statement"),
+        Kind::Keyword(Kw::Echo) => Some("an echo"),
+        Kind::Keyword(Kw::Return) => Some("a return"),
+        Kind::Keyword(Kw::Yield) | Kind::YieldFrom => Some("a yield"),
+        _ => None,
+    };
+    let within = match enclosing(toks, far).filter(|&open| open >= at) {
+        Some(open) => {
+            let before = open.checked_sub(1).and_then(kind);
+            let header = |k: Kw| -> Option<&'static str> {
+                Some(match k {
+                    Kw::Foreach => "a foreach's header",
+                    Kw::For => "a for's header",
+                    Kw::While => "a while's condition",
+                    Kw::If | Kw::ElseIf => "an if's condition",
+                    Kw::Switch => "a switch's subject",
+                    Kw::Match => "a match's subject",
+                    Kw::Catch => "a catch's types",
+                    Kw::Array => "an array",
+                    Kw::List => "a list",
+                    Kw::Isset => "isset()",
+                    Kw::Unset => "unset()",
+                    Kw::Empty => "empty()",
+                    Kw::Declare => "a declare",
+                    Kw::Use => "a closure's use",
+                    Kw::Function | Kw::Fn => "a function's parameters",
+                    _ => return None,
+                })
+            };
+            match (toks[open].kind, before) {
+                (Kind::Char(b'('), Some(Kind::Keyword(k))) => header(k).unwrap_or("parentheses"),
+                (Kind::Char(b'('), Some(Kind::String))
+                    if open >= 2 && kind(open - 2) == Some(Kind::Keyword(Kw::Function)) =>
+                {
+                    "a function's parameters"
+                }
+                (
+                    Kind::Char(b'('),
+                    Some(
+                        Kind::String
+                        | Kind::NameQualified
+                        | Kind::NameFullyQualified
+                        | Kind::Variable
+                        | Kind::Char(b')' | b']'),
+                    ),
+                ) => "a call's arguments",
+                (Kind::Char(b'('), _) => "parentheses",
+                (Kind::Char(b'['), _) => "an array or an element's key",
+                (Kind::Attribute, _) => "an attribute",
+                (Kind::Char(b'{'), Some(Kind::NsSeparator | Kind::Char(b'\\'))) => "a group use",
+                (Kind::Char(b'{'), Some(Kind::Char(b')')))
+                    if toks[at..open]
+                        .iter()
+                        .rposition(|t| t.kind == Kind::Keyword(Kw::Match))
+                        .is_some_and(|m| closing(toks, at + m + 1) == Some(open - 1)) =>
+                {
+                    "a match's arms"
+                }
+                (Kind::Char(b'{'), _) if in_class_body(toks, far) => "a class's body",
+                (Kind::Char(b'{'), _) => statement.unwrap_or("a block"),
+                _ => "a string's interpolation",
+            }
+        }
+        None => statement.unwrap_or("a statement"),
+    };
+    let after = match far.checked_sub(1).map(|p| toks[p].kind) {
+        Some(Kind::EndHeredoc) => " after a heredoc's closing label",
+        _ => "",
+    };
+    ParseError {
+        line: t.line,
+        what: format!("{}{after} in {within}", quoted(t)),
     }
 }
 
@@ -1266,7 +1947,7 @@ fn construct(t: &Tok<'_>, next: Option<&Tok<'_>>) -> Option<&'static str> {
             Kw::Goto => "goto",
             Kw::HaltCompiler => "__halt_compiler where PHP rejects it",
             Kw::Declare | Kw::EndDeclare => "declare",
-            Kw::Eval => "eval",
+            Kw::Eval => "eval()",
             Kw::Const => "a const declaration PHP cannot parse",
             _ => return None,
         },
@@ -1405,7 +2086,10 @@ fn statement_here<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
         }
         Kind::Keyword(Kw::Unset) => delimited(
             (any, ch(b'(')),
-            terminated(separated(1.., items_within(2, expr), ch(b',')), opt(ch(b','))),
+            terminated(
+                separated(1.., items_within(2, expr), ch(b',')),
+                opt(ch(b',')),
+            ),
             (ch(b')'), end),
         )
         .map(StmtKind::Unset)
@@ -1420,11 +2104,13 @@ fn statement_here<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
         Kind::Keyword(Kw::Static) if i.get(1).is_some_and(|t| t.kind == Kind::Variable) => {
             static_statement(i)
         }
-        Kind::Keyword(Kw::Global) => {
-            delimited(any, separated(1.., items_within(1, global_name), ch(b',')), end)
-                .map(StmtKind::Global)
-                .parse_next(i)
-        }
+        Kind::Keyword(Kw::Global) => delimited(
+            any,
+            separated(1.., items_within(1, global_name), ch(b',')),
+            end,
+        )
+        .map(StmtKind::Global)
+        .parse_next(i),
         Kind::Keyword(Kw::Try) => try_statement(i),
         Kind::Keyword(Kw::Declare) => declare_statement(i),
         _ if class_ahead(i) => class_declaration.map(StmtKind::Class).parse_next(i),
@@ -1444,6 +2130,7 @@ fn statement_here<'s>(i: &mut In<'_, 's>) -> PResult<Stmt<'s>> {
                 args: Vec::new(),
                 line: t.line,
                 ends: 0,
+                callable: 0,
             }))
         }
         _ => {
@@ -1489,7 +2176,10 @@ fn declare_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
         let body = inner_within(i, 6)?;
         (kw(Kw::EndDeclare), end).parse_next(i)?;
         Some(body)
-    } else if matches!(i.first().map(|t| t.kind), Some(Kind::Char(b';') | Kind::CloseTag)) {
+    } else if matches!(
+        i.first().map(|t| t.kind),
+        Some(Kind::Char(b';') | Kind::CloseTag)
+    ) {
         end(i)?;
         None
     } else {
@@ -1597,8 +2287,10 @@ fn if_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
         let c = paren_at(i, 2)?;
         arms.push((c, body_within(i, 5)?));
     }
-    let otherwise =
-        opt(preceded(kw(Kw::Else), |i: &mut In<'_, 's>| body_within(i, 2))).parse_next(i)?;
+    let otherwise = opt(preceded(kw(Kw::Else), |i: &mut In<'_, 's>| {
+        body_within(i, 2)
+    }))
+    .parse_next(i)?;
     Ok(StmtKind::If { arms, otherwise })
 }
 
@@ -1752,9 +2444,13 @@ fn static_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
         let value = opt(preceded(ch(b'='), value_within(2))).parse_next(i)?;
         Ok((name, value))
     };
-    delimited(kw(Kw::Static), separated(1.., items_within(1, one), ch(b',')), end)
-        .map(StmtKind::Static)
-        .parse_next(i)
+    delimited(
+        kw(Kw::Static),
+        separated(1.., items_within(1, one), ch(b',')),
+        end,
+    )
+    .map(StmtKind::Static)
+    .parse_next(i)
 }
 
 /// `const A = value, B = value;`, which stands only at the top level: each name one word.
@@ -1918,9 +2614,16 @@ fn switch_statement<'s>(i: &mut In<'_, 's>) -> PResult<StmtKind<'s>> {
         match sep.kind {
             Kind::Char(b':') => {}
             Kind::Char(b';') => {
-                let text = b"Case statements followed by a semicolon (;) are deprecated, use a colon \
+                let text =
+                    b"Case statements followed by a semicolon (;) are deprecated, use a colon \
                              (:) instead";
-                note(When::Compiling, place(t.text), E_DEPRECATED, text.to_vec(), t.line);
+                note(
+                    When::Compiling,
+                    place(t.text),
+                    E_DEPRECATED,
+                    text.to_vec(),
+                    t.line,
+                );
             }
             _ => return fail.parse_next(i),
         }
@@ -1964,7 +2667,10 @@ fn function_declaration<'s>(i: &mut In<'_, 's>) -> PResult<Function<'s>> {
     let (f, by_ref, name) = (kw(Kw::Function), amp, name).parse_next(i)?;
     let params: Vec<Param<'s>> = delimited(
         ch(b'('),
-        terminated(separated(0.., items_within(5, param), ch(b',')), opt(ch(b','))),
+        terminated(
+            separated(0.., items_within(5, param), ch(b',')),
+            opt(ch(b',')),
+        ),
         ch(b')'),
     )
     .parse_next(i)?;
@@ -2027,7 +2733,10 @@ fn names_constant(t: &Tok<'_>) -> bool {
         Kind::String | Kind::NameQualified | Kind::NameFullyQualified | Kind::NameRelative
     );
     let text = t.text.strip_prefix(b"\\").unwrap_or(t.text);
-    named && ![&b"true"[..], b"false", b"null"].iter().any(|w| text.eq_ignore_ascii_case(w))
+    named
+        && ![&b"true"[..], b"false", b"null"]
+            .iter()
+            .any(|w| text.eq_ignore_ascii_case(w))
 }
 
 /// A name a type may hold: a name, qualified or not, `array`, `callable` or `static`.
@@ -2285,7 +2994,10 @@ fn class_declaration<'s>(i: &mut In<'_, 's>) -> PResult<Class<'s>> {
     };
     let (members, close) = preceded(
         ch(b'{'),
-        (repeat(0.., |i: &mut In<'_, 's>| within(i, 7, member)), ch(b'}')),
+        (
+            repeat(0.., |i: &mut In<'_, 's>| within(i, 7, member)),
+            ch(b'}'),
+        ),
     )
     .parse_next(i)?;
     Ok(Class {
@@ -2410,9 +3122,8 @@ fn member<'s>(i: &mut In<'_, 's>) -> PResult<Member<'s>> {
                 Some(n) if n.kind != Kind::Char(b'=') => Some(single_type(i)?),
                 _ => None,
             };
-            let items =
-                separated(1.., (ident, preceded(ch(b'='), value_within(3))), ch(b','))
-                    .parse_next(i)?;
+            let items = separated(1.., (ident, preceded(ch(b'='), value_within(3))), ch(b','))
+                .parse_next(i)?;
             ch(b';').parse_next(i)?;
             Ok(Member::Const(Const {
                 attributes,
@@ -2456,7 +3167,10 @@ fn method<'s>(
     let (function, by_ref, name) = (kw(Kw::Function), amp, ident).parse_next(i)?;
     let params: Vec<MethodParam<'s>> = delimited(
         ch(b'('),
-        terminated(separated(0.., items_within(5, method_param), ch(b',')), opt(ch(b','))),
+        terminated(
+            separated(0.., items_within(5, method_param), ch(b',')),
+            opt(ch(b',')),
+        ),
         ch(b')'),
     )
     .parse_next(i)?;
@@ -2464,9 +3178,11 @@ fn method<'s>(
     let (body, end) = match opt(ch(b';')).parse_next(i)? {
         Some(semi) => (None, semi.line),
         None => {
-            let (body, close): (Vec<Stmt<'s>>, Tok<'s>) =
-                (preceded(ch(b'{'), |i: &mut In<'_, 's>| inner_within(i, 11)), ch(b'}'))
-                    .parse_next(i)?;
+            let (body, close): (Vec<Stmt<'s>>, Tok<'s>) = (
+                preceded(ch(b'{'), |i: &mut In<'_, 's>| inner_within(i, 11)),
+                ch(b'}'),
+            )
+                .parse_next(i)?;
             (Some(body), close.line)
         }
     };
@@ -2611,10 +3327,9 @@ fn new_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         return fail.parse_next(i);
     };
     let class = match c.kind {
-        Kind::String
-        | Kind::NameFullyQualified
-        | Kind::NameQualified
-        | Kind::NameRelative => class_ref(class_name(i)?),
+        Kind::String | Kind::NameFullyQualified | Kind::NameQualified | Kind::NameRelative => {
+            class_ref(class_name(i)?)
+        }
         Kind::Keyword(Kw::Static) => {
             any.parse_next(i)?;
             ClassRef::Static
@@ -2625,19 +3340,37 @@ fn new_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         }
         _ => return fail.parse_next(i),
     };
+    // `new C::$name`: the class is the static property's value.
+    let class = match i.first().copied() {
+        Some(d)
+            if d.kind == Kind::Op(Op::DoubleColon)
+                && !matches!(class, ClassRef::Dynamic(_))
+                && i.get(1)
+                    .is_some_and(|n| matches!(n.kind, Kind::Variable | Kind::Char(b'$'))) =>
+        {
+            any.parse_next(i)?;
+            let base = Expr::StaticProp {
+                class,
+                name: static_prop_name(i)?,
+                line: d.line,
+            };
+            ClassRef::Dynamic(Box::new(new_variable_from(i, base)?))
+        }
+        _ => class,
+    };
     let args = match opt(|i: &mut In<'_, 's>| args_at(i, 2)).parse_next(i)? {
         Some(args) => args,
         // `new C->m()` is a parse error: a member of a `new` needs its argument list.
         None => match i.first() {
             Some(t) if t.kind == Kind::Op(Op::Arrow) => {
                 return Ok(Expr::Refused {
-                    what: "cannot parse at `->`",
+                    what: "-> after a new without its argument list, which PHP cannot parse",
                     line: t.line,
                 });
             }
             Some(t) if t.kind == Kind::Op(Op::NullsafeArrow) => {
                 return Ok(Expr::Refused {
-                    what: "cannot parse at `?->`",
+                    what: "?-> after a new without its argument list, which PHP cannot parse",
                     line: t.line,
                 });
             }
@@ -2653,12 +3386,17 @@ fn new_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
 
 /// The variable a `new` takes its class from, with its elements and properties, never a call.
 fn new_variable<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
-    let mut base = match i.first() {
+    let base = match i.first() {
         Some(t) if t.kind == Kind::Char(b'$') => variable_variable(i)?,
         _ => kind(Kind::Variable)
             .map(|t| Expr::Var(&t.text[1..], t.line))
             .parse_next(i)?,
     };
+    new_variable_from(i, base)
+}
+
+/// The rest of the variable a `new` takes its class from, after `base`.
+fn new_variable_from<'s>(i: &mut In<'_, 's>, mut base: Expr<'s>) -> PResult<Expr<'s>> {
     while let Some(t) = i.first().copied() {
         base = match t.kind {
             Kind::Char(b'[') => {
@@ -2703,11 +3441,9 @@ fn member_name<'s>(i: &mut In<'_, 's>) -> PResult<MemberName<'s>> {
             MemberName::Dynamic(Box::new(Expr::Var(&t.text[1..], t.line)))
         }
         Kind::Char(b'$') => MemberName::Dynamic(Box::new(variable_variable(i)?)),
-        Kind::Char(b'{') => {
-            MemberName::Dynamic(Box::new(
-                delimited(any, value_within(3), ch(b'}')).parse_next(i)?,
-            ))
-        }
+        Kind::Char(b'{') => MemberName::Dynamic(Box::new(
+            delimited(any, value_within(3), ch(b'}')).parse_next(i)?,
+        )),
         _ => return fail.parse_next(i),
     })
 }
@@ -2735,37 +3471,67 @@ fn arrow<'s>(i: &mut In<'_, 's>, base: Expr<'s>) -> PResult<Expr<'s>> {
     let t = any.parse_next(i)?;
     let nullsafe = t.kind == Kind::Op(Op::NullsafeArrow);
     let named_at = i.first().map_or(t.line, |n| n.line);
+    let from: In<'_, 's> = i;
     let name = member_name(i)?;
-    Ok(match opt(|i: &mut In<'_, 's>| args_at(i, 3)).parse_next(i)? {
-        // A call is on the line its name begins on.
-        Some(args) => Expr::MethodCall {
-            line: named_at,
-            base: Box::new(base),
-            name,
-            args,
-            nullsafe,
+    // A property is read on the line its name leaves.
+    let read_at = match leaves(&from[..from.len() - i.len()]) {
+        0 => t.line,
+        l => l,
+    };
+    Ok(
+        match opt(|i: &mut In<'_, 's>| args_at(i, 3)).parse_next(i)? {
+            // A call is on the line its name begins on.
+            Some(args) => Expr::MethodCall {
+                line: named_at,
+                base: Box::new(base),
+                name,
+                args,
+                nullsafe,
+            },
+            None => Expr::Prop {
+                base: Box::new(base),
+                name,
+                nullsafe,
+                line: read_at,
+            },
         },
-        None => Expr::Prop {
-            base: Box::new(base),
-            name,
-            nullsafe,
-            line: t.line,
-        },
-    })
+    )
 }
 
-/// After a class: `::$name`, `::name(args)`, `::$name(args)`, `::NAME`, `::{expr}` or `::class`.
-fn static_member<'s>(i: &mut In<'_, 's>, class: ClassRef<'s>) -> PResult<Expr<'s>> {
+/// After a class, written on `class_line`: `::$name`, `::name(args)`, `::$name(args)`, `::NAME`,
+/// `::{expr}` or `::class`.
+fn static_member<'s>(
+    i: &mut In<'_, 's>,
+    class: ClassRef<'s>,
+    class_line: u32,
+) -> PResult<Expr<'s>> {
     let line = kind(Kind::Op(Op::DoubleColon)).parse_next(i)?.line;
     let Some(t) = i.first().copied() else {
         return fail.parse_next(i);
     };
+    let from: In<'_, 's> = i;
     let name = match t.kind {
         Kind::Variable if i.get(1).is_some_and(|n| n.kind == Kind::Char(b'(')) => {
             any.parse_next(i)?;
             MemberName::Dynamic(Box::new(Expr::Var(&t.text[1..], t.line)))
         }
-        Kind::Variable | Kind::Char(b'$') => {
+        // `C::$$name(args)`: a method named by the variable's variable.
+        Kind::Char(b'$') => {
+            let mut v = variable_variable(i)?;
+            if i.first().is_some_and(|n| n.kind == Kind::Char(b'(')) {
+                MemberName::Dynamic(Box::new(v))
+            } else {
+                let name = match &mut v {
+                    Expr::Var(name, _) => MemberName::Named(name),
+                    Expr::VarVar(name, _) => {
+                        MemberName::Dynamic(Box::new(std::mem::replace(&mut **name, Expr::Null)))
+                    }
+                    _ => return fail.parse_next(i),
+                };
+                return Ok(Expr::StaticProp { class, name, line });
+            }
+        }
+        Kind::Variable => {
             let name = static_prop_name(i)?;
             return Ok(Expr::StaticProp { class, name, line });
         }
@@ -2778,23 +3544,30 @@ fn static_member<'s>(i: &mut In<'_, 's>, class: ClassRef<'s>) -> PResult<Expr<'s
             }
             MemberName::Named(t.text)
         }
-        Kind::Char(b'{') => {
-            MemberName::Dynamic(Box::new(
-                delimited(any, value_within(3), ch(b'}')).parse_next(i)?,
-            ))
-        }
+        Kind::Char(b'{') => MemberName::Dynamic(Box::new(
+            delimited(any, value_within(3), ch(b'}')).parse_next(i)?,
+        )),
         _ => return fail.parse_next(i),
     };
-    Ok(match opt(|i: &mut In<'_, 's>| args_at(i, 3)).parse_next(i)? {
-        // A call is on the line its name begins on.
-        Some(args) => Expr::StaticCall {
-            line: t.line,
-            class,
-            name,
-            args,
+    // A constant is read on the line its name ends on.
+    let read_at = from[..from.len() - i.len()].last().map_or(line, |n| n.line);
+    Ok(
+        match opt(|i: &mut In<'_, 's>| args_at(i, 3)).parse_next(i)? {
+            // A call is on the line its name begins on.
+            Some(args) => Expr::StaticCall {
+                line: t.line,
+                class,
+                name,
+                args,
+            },
+            None => Expr::ClassConst {
+                class,
+                name,
+                line: read_at,
+                class_line,
+            },
         },
-        None => Expr::ClassConst { class, name, line },
-    })
+    )
 }
 
 /// clone_expr: `clone value`, or PHP 8.5's `clone(value)` and `clone(value, [properties])`.
@@ -2803,7 +3576,10 @@ fn clone_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     if i.first().is_some_and(|n| n.kind == Kind::Char(b'(')) {
         let mut args: Vec<Expr<'s>> = delimited(
             ch(b'('),
-            terminated(separated(1..=2, items_within(2, expr), ch(b',')), opt(ch(b','))),
+            terminated(
+                separated(1..=2, items_within(2, expr), ch(b',')),
+                opt(ch(b',')),
+            ),
             ch(b')'),
         )
         .parse_next(i)?;
@@ -2814,11 +3590,17 @@ fn clone_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             line: t.line,
         });
     }
+    let from: In<'_, 's> = i;
     let subject = within(i, 1, |i: &mut In<'_, 's>| expr_from(i, power::POSTFIX))?;
+    // On the line its value leaves.
+    let line = match leaves_of(&subject, &from[..from.len() - i.len()], i.first()) {
+        0 => t.line,
+        l => l,
+    };
     Ok(Expr::Clone {
         subject: Box::new(subject),
         with: None,
-        line: t.line,
+        line,
     })
 }
 
@@ -2832,9 +3614,11 @@ fn instanceof_class<'s>(i: &mut In<'_, 's>, power: i64) -> PResult<ClassRef<'s>>
             any.parse_next(i)?;
             Ok(ClassRef::Static)
         }
-        _ => Ok(ClassRef::Dynamic(Box::new(within(i, 2, |i: &mut In<'_, 's>| {
-            expr_from(i, power)
-        })?))),
+        _ => Ok(ClassRef::Dynamic(Box::new(within(
+            i,
+            2,
+            |i: &mut In<'_, 's>| expr_from(i, power),
+        )?))),
     }
 }
 
@@ -3015,9 +3799,11 @@ fn assign<'s>(op: Option<BinOp>, place: Expr<'s>, value: Expr<'s>, line: u32) ->
 fn pattern_of(list: Expr<'_>, outer: Option<bool>) -> Result<Pattern<'_>, (&'static str, u32)> {
     let mut list = list;
     let (items, short, line) = match &mut list {
-        Expr::Array(items, line, short) => {
-            (std::mem::take(items).into_iter().map(Some).collect(), *short, *line)
-        }
+        Expr::Array(items, line, short) => (
+            std::mem::take(items).into_iter().map(Some).collect(),
+            *short,
+            *line,
+        ),
         Expr::List(items, short, line) => (std::mem::take(items), *short, *line),
         _ => unreachable!("a list"),
     };
@@ -3163,8 +3949,9 @@ fn pipe<'s>(value: Expr<'s>, mut call: Expr<'s>, line: u32) -> Expr<'s> {
         _ => None,
     };
     if let Some(raise) = raise
-        && let Expr::Call { args, .. } | Expr::StaticCall { args, .. } | Expr::MethodCall { args, .. } =
-            &mut call
+        && let Expr::Call { args, .. }
+        | Expr::StaticCall { args, .. }
+        | Expr::MethodCall { args, .. } = &mut call
     {
         *args = vec![Expr::Piped { raise, line }];
     }
@@ -3228,8 +4015,35 @@ fn expr_here<'s>(i: &mut In<'_, 's>, min: i64) -> PResult<Expr<'s>> {
                 if let Prefix::Cast(c) = op {
                     non_canonical(c, &t);
                 }
-                let a = within(i, 1, |i: &mut In<'_, 's>| expr_from(i, power))?;
-                fold_prefix(op, a, t.line)?
+                let from: In<'_, 's> = i;
+                let mut a = within(i, 1, |i: &mut In<'_, 's>| expr_from(i, power))?;
+                // A place an assignment follows is the assignment's, which the operator then
+                // takes whole: PHP reads `@$a = $b` and `!$a = f()` as `@($a = $b)`, `!($a = f())`.
+                if matches!(op, Prefix::Unary(_) | Prefix::Cast(_))
+                    && (a.is_place() || matches!(a, Expr::Array(_, _, true) | Expr::List(..)))
+                    && i.first().is_some_and(|n| {
+                        matches!(
+                            infix(n.kind),
+                            Some((_, _, Infix::Assign(_) | Infix::AssignCoalesce))
+                        )
+                    })
+                {
+                    *i = from;
+                    a = within(i, 1, |i: &mut In<'_, 's>| expr_from(i, power::ASSIGN))?;
+                }
+                // A cast, a unary operator or `print` is on the line its operand leaves.
+                let line = match op {
+                    Prefix::Cast(_)
+                    | Prefix::Print
+                    | Prefix::Unary(UnOp::Neg | UnOp::Plus | UnOp::Not | UnOp::BitNot) => {
+                        match leaves_of(&a, &from[..from.len() - i.len()], i.first()) {
+                            0 => t.line,
+                            l => l,
+                        }
+                    }
+                    _ => t.line,
+                };
+                fold_prefix(op, a, line)?
             }
         },
     };
@@ -3330,7 +4144,16 @@ fn expr_here<'s>(i: &mut In<'_, 's>, min: i64) -> PResult<Expr<'s>> {
                 bare_ternary = None;
                 continue;
             }
-            lhs = fold_infix(op, lhs, rhs, t.line)?;
+            // A binary operator is on the line its second operand leaves.
+            let line = match op {
+                Infix::Bin(BinOp::And | BinOp::Or) => t.line,
+                Infix::Bin(_) => match leaves_of(&rhs, &from[..from.len() - i.len()], i.first()) {
+                    0 => t.line,
+                    l => l,
+                },
+                _ => t.line,
+            };
+            lhs = fold_infix(op, lhs, rhs, line)?;
             lhs_literal = false;
             bare_ternary = None;
             continue;
@@ -3354,8 +4177,8 @@ fn yield_expr<'s>(i: &mut In<'_, 's>) -> PResult<Option<Expr<'s>>> {
         }
         Kind::Keyword(Kw::Yield) => {
             any.parse_next(i)?;
-            let first =
-                opt(|i: &mut In<'_, 's>| within(i, 1, |i| expr_from(i, power::ASSIGN))).parse_next(i)?;
+            let first = opt(|i: &mut In<'_, 's>| within(i, 1, |i| expr_from(i, power::ASSIGN)))
+                .parse_next(i)?;
             let Some(first) = first else {
                 return Ok(Some(Expr::Yield {
                     key: None,
@@ -3363,7 +4186,10 @@ fn yield_expr<'s>(i: &mut In<'_, 's>) -> PResult<Option<Expr<'s>>> {
                     line: t.line,
                 }));
             };
-            if opt(kind(Kind::Op(Op::DoubleArrow))).parse_next(i)?.is_none() {
+            if opt(kind(Kind::Op(Op::DoubleArrow)))
+                .parse_next(i)?
+                .is_none()
+            {
                 return Ok(Some(Expr::Yield {
                     key: None,
                     value: Some(Box::new(first)),
@@ -3436,10 +4262,19 @@ fn operand<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     }
     loop {
         if let Some(t) = opt(ch(b'[')).parse_next(i)? {
+            let from: In<'_, 's> = i;
             let key = opt(value_within(2)).parse_next(i)?;
+            // An element is read on the line its key leaves.
+            let line = match &key {
+                Some(k) => match leaves_of(k, &from[..from.len() - i.len()], i.first()) {
+                    0 => t.line,
+                    l => l,
+                },
+                None => t.line,
+            };
             fits(i, 4)?;
             ch(b']').parse_next(i)?;
-            base = Expr::Dim(Box::new(base), key.map(Box::new), t.line);
+            base = Expr::Dim(Box::new(base), key.map(Box::new), line);
             continue;
         }
         if let Some(t) = i.first() {
@@ -3448,7 +4283,17 @@ fn operand<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
                 continue;
             }
             if t.kind == Kind::Op(Op::DoubleColon) {
-                base = static_member(i, ClassRef::Dynamic(Box::new(base)))?;
+                // A `?->` chain's null passes over a `::` member after it, which whp does not
+                // compile into the chain.
+                let line = t.line;
+                let safe = base.nullsafe_chain();
+                base = static_member(i, ClassRef::Dynamic(Box::new(base)), line)?;
+                if safe {
+                    base = Expr::Refused {
+                        what: "a :: member of a ?-> chain",
+                        line,
+                    };
+                }
                 continue;
             }
             // A value called: a variable, an element, a property in parentheses, a string or an
@@ -3489,7 +4334,10 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         }
         Kind::DNumber => {
             any.parse_next(i)?;
-            Ok(Expr::Float(float_literal(t.text)))
+            Ok(match radix_past_int(t.text) {
+                Some(what) => Expr::Refused { what, line: t.line },
+                None => Expr::Float(float_literal(t.text)),
+            })
         }
         Kind::ConstantEncapsedString => {
             any.parse_next(i)?;
@@ -3531,7 +4379,10 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
         }
         Kind::Keyword(Kw::Isset) => delimited(
             (any, ch(b'(')),
-            terminated(separated(1.., items_within(2, expr), ch(b',')), opt(ch(b','))),
+            terminated(
+                separated(1.., items_within(2, expr), ch(b',')),
+                opt(ch(b',')),
+            ),
             (|i: &mut In<'_, 's>| fits(i, 4), ch(b')')),
         )
         .map(Expr::Isset)
@@ -3570,6 +4421,7 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
                 args,
                 line: t.line,
                 ends: 0,
+                callable: 0,
             })
         }
         // `readonly(…)` calls the global function of that name, wherever it is written.
@@ -3584,6 +4436,7 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
                 args,
                 line: t.line,
                 ends: 0,
+                callable: 0,
             })
         }
         Kind::Keyword(Kw::New) => new_expr(i),
@@ -3592,15 +4445,16 @@ fn primary<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             if i.get(1)
                 .is_some_and(|n| n.kind == Kind::Op(Op::DoubleColon)) =>
         {
-            any.parse_next(i)?;
-            static_member(i, ClassRef::Static)
+            let s = any.parse_next(i)?;
+            static_member(i, ClassRef::Static, s.line)
         }
         Kind::String | Kind::NameFullyQualified | Kind::NameQualified | Kind::NameRelative => {
             name(i)
         }
         Kind::Keyword(Kw::Function | Kw::Fn) => closure(i, false),
         Kind::Keyword(Kw::Static)
-            if i.get(1).is_some_and(|n| matches!(n.kind, Kind::Keyword(Kw::Function | Kw::Fn))) =>
+            if i.get(1)
+                .is_some_and(|n| matches!(n.kind, Kind::Keyword(Kw::Function | Kw::Fn))) =>
         {
             any.parse_next(i)?;
             closure(i, true)
@@ -3618,7 +4472,10 @@ fn closure<'s>(i: &mut In<'_, 's>, is_static: bool) -> PResult<Expr<'s>> {
     let by_ref = amp(i)?;
     let params: Vec<Param<'s>> = delimited(
         ch(b'('),
-        terminated(separated(0.., items_within(5, param), ch(b',')), opt(ch(b','))),
+        terminated(
+            separated(0.., items_within(5, param), ch(b',')),
+            opt(ch(b',')),
+        ),
         ch(b')'),
     )
     .parse_next(i)?;
@@ -3627,15 +4484,19 @@ fn closure<'s>(i: &mut In<'_, 's>, is_static: bool) -> PResult<Expr<'s>> {
         let taken: Vec<Capture<'s>> = delimited(
             ch(b'('),
             terminated(
-                separated(1.., |i: &mut In<'_, 's>| {
-                    let by_ref = amp(i)?;
-                    let v = kind(Kind::Variable).parse_next(i)?;
-                    Ok(Capture {
-                        name: &v.text[1..],
-                        by_ref: by_ref.is_some(),
-                        line: v.line,
-                    })
-                }, ch(b',')),
+                separated(
+                    1..,
+                    |i: &mut In<'_, 's>| {
+                        let by_ref = amp(i)?;
+                        let v = kind(Kind::Variable).parse_next(i)?;
+                        Ok(Capture {
+                            name: &v.text[1..],
+                            by_ref: by_ref.is_some(),
+                            line: v.line,
+                        })
+                    },
+                    ch(b','),
+                ),
                 opt(ch(b',')),
             ),
             ch(b')'),
@@ -3650,7 +4511,11 @@ fn closure<'s>(i: &mut In<'_, 's>, is_static: bool) -> PResult<Expr<'s>> {
         let value = within(i, 4, expr)?;
         let read = &from[..from.len() - i.len()];
         let end = read.last().map_or(at, |t| t.line);
-        let line = if read.first().map(|t| t.line) == Some(end) { end } else { 0 };
+        let line = if read.first().map(|t| t.line) == Some(end) {
+            end
+        } else {
+            0
+        };
         let ret = Stmt {
             line: read.first().map_or(at, |t| t.line),
             kind: StmtKind::Return(Some(value), line),
@@ -3667,8 +4532,7 @@ fn closure<'s>(i: &mut In<'_, 's>, is_static: bool) -> PResult<Expr<'s>> {
     };
     let given: Vec<&Param<'s>> = params.iter().collect();
     let refused =
-        crate::types::signature_error(&given, returns.as_ref(), &body, t.line, Default::default())
-            .or_else(|| capture_error(&params, &uses));
+        crate::types::signature_error(&given, returns.as_ref(), &body, t.line, Default::default());
     Ok(Expr::Closure(Box::new(Closure {
         params,
         uses,
@@ -3681,26 +4545,6 @@ fn closure<'s>(i: &mut In<'_, 's>, is_static: bool) -> PResult<Expr<'s>> {
         end,
         refused,
     })))
-}
-
-/// What PHP rejects in a closure's `use` as it compiles it: `$this`, a superglobal, a name also
-/// a parameter's, a name taken twice.
-fn capture_error(params: &[Param<'_>], uses: &[Capture<'_>]) -> Option<(&'static str, u32)> {
-    for (n, c) in uses.iter().enumerate() {
-        if c.name == b"this" {
-            return Some(("$this taken by a closure's use, which PHP rejects", c.line));
-        }
-        if crate::compile::SUPERGLOBALS.contains(&c.name) {
-            return Some(("a superglobal taken by a closure's use, which PHP rejects", c.line));
-        }
-        if params.iter().any(|p| p.name == c.name) {
-            return Some(("a closure's use taking a parameter's name, which PHP rejects", c.line));
-        }
-        if uses[..n].iter().any(|d| d.name == c.name) {
-            return Some(("a closure's use taking a variable twice, which PHP rejects", c.line));
-        }
-    }
-    None
 }
 
 /// Whether `x` is a value as written: a scalar, or an array of them.
@@ -3727,6 +4571,322 @@ fn value_ends(read: &[Tok<'_>], args: &[Expr<'_>]) -> u32 {
     }
 }
 
+/// The line PHP's compiler is on once it has compiled `x`, read from its tokens `read` and the
+/// token after them, `next`, where the instruction that takes `x` as its last operand stands
+/// (read off the oracle): a variable assigned, or one given a `??=`, is on its own line; an
+/// arrow function on the line of the token after it; anything else as [`leaves`] reads it.
+pub(crate) fn leaves_of(x: &Expr<'_>, read: &[Tok<'_>], next: Option<&Tok<'_>>) -> u32 {
+    match x {
+        Expr::Assign(place, ..) | Expr::AssignCoalesce(place, ..)
+            if let Expr::Var(_, line) = &**place =>
+        {
+            *line
+        }
+        Expr::Destructure(_, _, line) => *line,
+        // The token after an arrow function: the `)` of parentheses around it, or the next.
+        Expr::Closure(c) if c.arrow => {
+            let (mut lo, mut hi) = (0, read.len());
+            while hi > lo + 1
+                && read[lo].kind == Kind::Char(b'(')
+                && opener(&read[..hi], hi - 1) == Some(lo)
+            {
+                lo += 1;
+                hi -= 1;
+            }
+            match read.get(hi) {
+                Some(t) => t.line,
+                None => next.map_or(c.end, |t| t.line),
+            }
+        }
+        _ => leaves(read),
+    }
+}
+
+/// The line PHP's compiler is on once it has compiled the expression whose tokens are `t`, read
+/// off the oracle: the line of its last part, past the brackets, quotes and commas that close
+/// it, a `++` or `--` after it, and an `instanceof` with the class it names. A call with no
+/// arguments is on the line of its `(`, an empty array on that of its `]`, an array of constants
+/// on that of its first element's value, and a closure on that of its `}`. 0 for no tokens.
+pub(crate) fn leaves(t: &[Tok<'_>]) -> u32 {
+    let mut end = t.len();
+    while let Some(i) = end.checked_sub(1) {
+        let k = t[i];
+        let before = i.checked_sub(1).map(|b| t[b]);
+        match k.kind {
+            Kind::Char(b',' | b'"' | b'`') => end = i,
+            Kind::Char(b')' | b']' | b'}') => {
+                let Some(j) = opener(t, i) else {
+                    return k.line;
+                };
+                let after = j.checked_sub(1).map(|b| t[b]);
+                let array = match k.kind {
+                    Kind::Char(b')') => after.is_some_and(|a| a.kind == Kind::Keyword(Kw::Array)),
+                    Kind::Char(b']') => {
+                        t[j].kind == Kind::Char(b'[') && !after.is_some_and(ends_operand)
+                    }
+                    _ => false,
+                };
+                if array {
+                    return array_leaves(&t[j + 1..i], k.line);
+                }
+                if k.kind == Kind::Char(b'}') && function_body(&t[..j]) {
+                    return k.line;
+                }
+                if j + 1 == i {
+                    return t[j].line;
+                }
+                end = i;
+            }
+            Kind::EndHeredoc if before.is_some_and(|b| b.kind == Kind::StartHeredoc) => {
+                return k.line;
+            }
+            Kind::EndHeredoc => end = i,
+            Kind::Op(Op::Inc | Op::Dec) if before.is_some_and(ends_operand) => end = i,
+            Kind::String | Kind::NameQualified | Kind::NameFullyQualified | Kind::NameRelative
+                if before.is_some_and(|b| b.kind == Kind::Keyword(Kw::InstanceOf)) =>
+            {
+                end = i - 1;
+            }
+            // `C::class`, worked out while compiling, is on the line of the class's name.
+            Kind::Keyword(Kw::Class)
+                if i >= 2
+                    && t[i - 1].kind == Kind::Op(Op::DoubleColon)
+                    && matches!(
+                        t[i - 2].kind,
+                        Kind::String | Kind::NameQualified | Kind::NameFullyQualified
+                    ) =>
+            {
+                return t[i - 2].line;
+            }
+            _ => return k.line,
+        }
+    }
+    0
+}
+
+/// Where the bracket closed at `t[close]` opens, counting every bracket between.
+fn opener(t: &[Tok<'_>], close: usize) -> Option<usize> {
+    let mut depth = 0u32;
+    for j in (0..=close).rev() {
+        match t[j].kind {
+            Kind::Char(b')' | b']' | b'}') => depth += 1,
+            Kind::Char(b'(' | b'[' | b'{')
+            | Kind::CurlyOpen
+            | Kind::DollarOpenCurlyBraces
+            | Kind::Attribute => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(j);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether a token ends a value, so that a `[` after it reads an element rather than starting an
+/// array, and a `++` after it is the value's.
+fn ends_operand(t: Tok<'_>) -> bool {
+    matches!(
+        t.kind,
+        Kind::Variable
+            | Kind::String
+            | Kind::NameQualified
+            | Kind::NameFullyQualified
+            | Kind::NameRelative
+            | Kind::ConstantEncapsedString
+            | Kind::Magic(_)
+            | Kind::Char(b')' | b']' | b'}' | b'"')
+    )
+}
+
+/// Whether the `{` after the tokens `t` opens a function's body: after its parameters, its
+/// `use` and its return type.
+fn function_body(t: &[Tok<'_>]) -> bool {
+    let mut end = t.len();
+    // A return type: back to its `:`.
+    if t.last().is_some_and(|l| l.kind != Kind::Char(b')')) {
+        let Some(colon) = t.iter().rposition(|x| x.kind == Kind::Char(b':')) else {
+            return false;
+        };
+        let typed = t[colon + 1..].iter().all(|x| {
+            matches!(
+                x.kind,
+                Kind::String
+                    | Kind::NameQualified
+                    | Kind::NameFullyQualified
+                    | Kind::NameRelative
+                    | Kind::Keyword(Kw::Static | Kw::Array | Kw::Callable)
+                    | Kind::Char(b'?' | b'|' | b'&' | b'(' | b')')
+            )
+        });
+        if !typed {
+            return false;
+        }
+        end = colon;
+    }
+    let Some(close) = end
+        .checked_sub(1)
+        .filter(|&c| t[c].kind == Kind::Char(b')'))
+    else {
+        return false;
+    };
+    let Some(open) = opener(t, close) else {
+        return false;
+    };
+    let Some(before) = open.checked_sub(1).map(|b| t[b]) else {
+        return false;
+    };
+    match before.kind {
+        Kind::Keyword(Kw::Function | Kw::Use) => true,
+        Kind::Char(b'&') => open >= 2 && t[open - 2].kind == Kind::Keyword(Kw::Function),
+        _ => false,
+    }
+}
+
+/// The line an array whose elements are the tokens `items`, closed on line `close`, leaves the
+/// compiler on: its `]` where it has none, its first element's value where every element is a
+/// constant PHP works out while compiling, and its last element otherwise.
+fn array_leaves(items: &[Tok<'_>], close: u32) -> u32 {
+    if items.is_empty() {
+        return close;
+    }
+    if !items
+        .iter()
+        .enumerate()
+        .all(|(n, x)| folded_token(items, n, x))
+    {
+        return leaves(items);
+    }
+    let mut depth = 0u32;
+    let mut first = items.len();
+    let mut value = 0;
+    for (n, x) in items.iter().enumerate() {
+        match x.kind {
+            Kind::Char(b'(' | b'[') => depth += 1,
+            Kind::Char(b')' | b']') => depth = depth.saturating_sub(1),
+            Kind::Char(b',') if depth == 0 => {
+                first = n;
+                break;
+            }
+            Kind::Op(Op::DoubleArrow | Op::Ellipsis) if depth == 0 => value = n + 1,
+            _ => {}
+        }
+    }
+    match leaves(&items[value..first]) {
+        0 => close,
+        line => line,
+    }
+}
+
+/// Whether the token `x`, the `n`th of `items`, belongs to a constant PHP works out while
+/// compiling: a literal, a constant PHP folds, a class's `::class`, or the operators, brackets
+/// and commas between them.
+fn folded_token(items: &[Tok<'_>], n: usize, x: &Tok<'_>) -> bool {
+    let named = |x: &Tok<'_>| {
+        matches!(
+            x.kind,
+            Kind::String | Kind::NameQualified | Kind::NameFullyQualified | Kind::NameRelative
+        )
+    };
+    match x.kind {
+        Kind::LNumber
+        | Kind::DNumber
+        | Kind::ConstantEncapsedString
+        | Kind::StartHeredoc
+        | Kind::EncapsedAndWhitespace
+        | Kind::EndHeredoc
+        | Kind::Magic(_)
+        | Kind::Keyword(Kw::Array) => true,
+        Kind::Char(
+            b'(' | b')' | b'[' | b']' | b',' | b'+' | b'-' | b'*' | b'/' | b'%' | b'.' | b'|'
+            | b'&' | b'^' | b'~' | b'!' | b'<' | b'>' | b'?' | b':',
+        ) => true,
+        Kind::Op(
+            Op::DoubleArrow
+            | Op::Ellipsis
+            | Op::Pow
+            | Op::ShiftLeft
+            | Op::ShiftRight
+            | Op::Spaceship
+            | Op::Equal
+            | Op::NotEqual
+            | Op::Identical
+            | Op::NotIdentical
+            | Op::SmallerOrEqual
+            | Op::GreaterOrEqual
+            | Op::BooleanAnd
+            | Op::BooleanOr
+            | Op::Coalesce,
+        ) => true,
+        // `C::class`.
+        Kind::Op(Op::DoubleColon) => {
+            n > 0
+                && named(&items[n - 1])
+                && items
+                    .get(n + 1)
+                    .is_some_and(|c| c.kind == Kind::Keyword(Kw::Class))
+        }
+        Kind::Keyword(Kw::Class) => n > 0 && items[n - 1].kind == Kind::Op(Op::DoubleColon),
+        _ if named(x) => {
+            if items
+                .get(n + 1)
+                .is_some_and(|c| c.kind == Kind::Op(Op::DoubleColon))
+            {
+                return items
+                    .get(n + 2)
+                    .is_some_and(|c| c.kind == Kind::Keyword(Kw::Class));
+            }
+            let text = match x.kind {
+                Kind::NameFullyQualified => &x.text[1..],
+                _ => x.text,
+            };
+            matches!(
+                text.to_ascii_lowercase().as_slice(),
+                b"true" | b"false" | b"null"
+            ) || (x.kind != Kind::NameQualified
+                && x.kind != Kind::NameRelative
+                && crate::builtins::php_folds(text).is_some())
+        }
+        _ => false,
+    }
+}
+
+/// For a `call_user_func()` given `args`, read from the tokens `read` and followed by `next`:
+/// the line PHP's compiler is on once it has compiled the callable, and once it has compiled
+/// the arguments after it (0 for none). Both 0 where the tokens do not divide into the arguments.
+fn user_call_lines(read: &[Tok<'_>], args: &[Expr<'_>], next: Option<&Tok<'_>>) -> (u32, u32) {
+    let mut ranges = Vec::new();
+    let (mut depth, mut from) = (0u32, 0);
+    for (n, t) in read.iter().enumerate() {
+        match t.kind {
+            Kind::Char(b'(' | b'[' | b'{')
+            | Kind::CurlyOpen
+            | Kind::DollarOpenCurlyBraces
+            | Kind::Attribute => depth += 1,
+            Kind::Char(b')' | b']' | b'}') => depth = depth.saturating_sub(1),
+            Kind::Char(b',') if depth == 0 => {
+                ranges.push((from, n));
+                from = n + 1;
+            }
+            _ => {}
+        }
+    }
+    if from < read.len() {
+        ranges.push((from, read.len()));
+    }
+    if ranges.len() != args.len() || args.is_empty() {
+        return (0, 0);
+    }
+    let lines = |k: usize| {
+        let (a, b) = ranges[k];
+        leaves_of(&args[k], &read[a..b], read.get(b).or(next))
+    };
+    let last = args.len() - 1;
+    (lines(0), if last > 0 { lines(last) } else { 0 })
+}
+
 /// A name: a call `name(args)`, a class's member `name::…`, or a constant.
 fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     let t = any.parse_next(i)?;
@@ -3739,15 +4899,22 @@ fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
     if i.first()
         .is_some_and(|n| n.kind == Kind::Op(Op::DoubleColon))
     {
-        return static_member(i, class_ref(t.text));
+        return static_member(i, class_ref(t.text), t.line);
     }
     if opt(ch(b'(')).parse_next(i)?.is_some() {
         let from: In<'_, 's> = i;
         let mut args = args_after(i, 1)?;
-        let ends = value_ends(&from[..from.len() - i.len()], &args);
-        if matches!(form, Form::Unqualified | Form::Fully) && text.eq_ignore_ascii_case(b"assert")
+        let read = &from[..from.len() - i.len()];
+        let mut ends = value_ends(read, &args);
+        let mut callable = 0;
+        if matches!(form, Form::Unqualified | Form::Fully) && text.eq_ignore_ascii_case(b"assert") {
+            describe(&mut args, read, t.line);
+        }
+        if matches!(form, Form::Unqualified | Form::Fully)
+            && (text.eq_ignore_ascii_case(b"call_user_func")
+                || text.eq_ignore_ascii_case(b"call_user_func_array"))
         {
-            describe(&mut args, &from[..from.len() - i.len()], t.line);
+            (callable, ends) = user_call_lines(read, &args, i.first());
         }
         ch(b')').parse_next(i)?;
         return Ok(Expr::Call {
@@ -3756,6 +4923,7 @@ fn name<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
             args,
             line: t.line,
             ends,
+            callable,
         });
     }
     Ok(constant_name(text, form, t.line))
@@ -3814,8 +4982,7 @@ fn constant_name(text: &[u8], form: Form, line: u32) -> Expr<'_> {
     }
     let in_namespace = IN_NAMESPACE.with(|n| n.get());
     let imported = form == Form::Unqualified && const_imported(text);
-    let global =
-        form == Form::Fully || (form != Form::Qualified && !in_namespace && !imported);
+    let global = form == Form::Fully || (form != Form::Qualified && !in_namespace && !imported);
     if form == Form::Unqualified || global {
         match text.to_ascii_lowercase().as_slice() {
             b"true" => return Expr::Bool(true),
@@ -3872,9 +5039,11 @@ fn argument<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
 /// array_items: `value`, `key => value`, separated by commas, a trailing comma allowed, after the
 /// `open` symbols that open the array.
 fn array_items<'s>(i: &mut In<'_, 's>, open: u32) -> PResult<Vec<Item<'s>>> {
-    let items: Vec<Item<'s>> =
-        terminated(separated(0.., items_within(open, array_item), ch(b',')), opt(ch(b',')))
-            .parse_next(i)?;
+    let items: Vec<Item<'s>> = terminated(
+        separated(0.., items_within(open, array_item), ch(b',')),
+        opt(ch(b',')),
+    )
+    .parse_next(i)?;
     fits(i, open + if items.is_empty() { 1 } else { 2 })?;
     Ok(items)
 }
@@ -3978,7 +5147,9 @@ fn match_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
                 Kind::Char(b')' | b']' | b'}') => depth -= 1,
                 Kind::Keyword(Kw::Default)
                     if depth == 1
-                        && read.get(n + 1).is_some_and(|a| a.kind == Kind::Op(Op::DoubleArrow)) =>
+                        && read
+                            .get(n + 1)
+                            .is_some_and(|a| a.kind == Kind::Op(Op::DoubleArrow)) =>
                 {
                     defaults += 1;
                     if defaults == 2 {
@@ -4007,11 +5178,14 @@ fn match_expr<'s>(i: &mut In<'_, 's>) -> PResult<Expr<'s>> {
 fn match_arm<'s>(i: &mut In<'_, 's>, held: u32) -> PResult<(Option<Vec<Expr<'s>>>, Expr<'s>)> {
     let conds = alt((
         kw(Kw::Default).map(|_| None),
-        terminated(separated(1.., items_within(held, expr), ch(b',')), opt(ch(b','))).map(Some),
+        terminated(
+            separated(1.., items_within(held, expr), ch(b',')),
+            opt(ch(b',')),
+        )
+        .map(Some),
     ))
     .parse_next(i)?;
-    let value =
-        preceded(kind(Kind::Op(Op::DoubleArrow)), value_within(held + 2)).parse_next(i)?;
+    let value = preceded(kind(Kind::Op(Op::DoubleArrow)), value_within(held + 2)).parse_next(i)?;
     Ok((conds, value))
 }
 
@@ -4239,6 +5413,27 @@ fn num_string<'s>(text: &[u8], negative: bool) -> Expr<'s> {
     Expr::Str(s)
 }
 
+/// What whp refuses a float literal as: a binary or octal integer too large for an int, whose
+/// float PHP gives by a rounding of its own that whp does not follow.
+fn radix_past_int(text: &[u8]) -> Option<&'static str> {
+    let lower = text.to_ascii_lowercase();
+    if lower.starts_with(b"0b") {
+        Some(
+            "a binary integer literal past PHP_INT_MAX, whose float PHP rounds by a rule of its own",
+        )
+    } else if lower.starts_with(b"0o")
+        || (lower.len() > 1
+            && lower[0] == b'0'
+            && lower.iter().all(|b| b.is_ascii_digit() || *b == b'_'))
+    {
+        Some(
+            "an octal integer literal past PHP_INT_MAX, whose float PHP rounds by a rule of its own",
+        )
+    } else {
+        None
+    }
+}
+
 /// A float literal: decimal, or an integer in any base too large for an int.
 fn float_literal(text: &[u8]) -> f64 {
     let clean: String = text
@@ -4460,9 +5655,15 @@ mod tests {
     }
 
     #[test]
-    fn an_operator_carries_its_line() {
+    fn an_operator_carries_the_line_its_second_operand_leaves() {
         let e = one_expr("<?php 7\n/\n2;");
-        assert!(matches!(e, Expr::Bin(BinOp::Div, _, _, 2)), "{e:?}");
+        assert!(matches!(e, Expr::Bin(BinOp::Div, _, _, 3)), "{e:?}");
+        let e = one_expr("<?php 7\n/\nf(\n2\n);");
+        assert!(matches!(e, Expr::Bin(BinOp::Div, _, _, 4)), "{e:?}");
+        let e = one_expr("<?php 7\n/\n[\n1,\n2\n][0];");
+        assert!(matches!(e, Expr::Bin(BinOp::Div, _, _, 6)), "{e:?}");
+        let e = one_expr("<?php 7\n.\n[\n1,\n2\n];");
+        assert!(matches!(e, Expr::Bin(BinOp::Concat, _, _, 4)), "{e:?}");
     }
 
     #[test]
@@ -4499,7 +5700,10 @@ mod tests {
             assert!(cook(bad, Quote::Double, None).is_err(), "{bad:?}");
         }
         // An octal escape past `\377` keeps its low byte.
-        assert_eq!(cook(br"\400\777", Quote::Double, None).unwrap(), b"\x00\xff");
+        assert_eq!(
+            cook(br"\400\777", Quote::Double, None).unwrap(),
+            b"\x00\xff"
+        );
     }
 
     #[test]
@@ -4553,7 +5757,8 @@ mod tests {
 
     #[test]
     fn a_function_declares_its_types() {
-        let stmts = try_parse("<?php\nfunction f(?int $a, int|string $b): string { return 'x'; }").unwrap();
+        let stmts =
+            try_parse("<?php\nfunction f(?int $a, int|string $b): string { return 'x'; }").unwrap();
         let StmtKind::Function(f) = &stmts[0].kind else {
             panic!()
         };
@@ -4561,16 +5766,25 @@ mod tests {
         let a = f.params[0].ty.as_ref().expect("a type");
         assert!(a.nullable);
         assert_eq!(f.params[1].ty.as_ref().map(|t| t.names.len()), Some(2));
-        assert_eq!(f.returns.as_ref().map(|t| t.names[0].text), Some(&b"string"[..]));
+        assert_eq!(
+            f.returns.as_ref().map(|t| t.names[0].text),
+            Some(&b"string"[..])
+        );
     }
 
     #[test]
     fn a_type_php_rejects_is_refused_by_name() {
         for (src, what) in [
-            ("<?php\nfunction f(int|INT $a) {}", "a type naming one kind twice, a compile error PHP raises"),
+            (
+                "<?php\nfunction f(int|INT $a) {}",
+                "a type naming one kind twice, a compile error PHP raises",
+            ),
             ("<?php\nfunction f(?int|string $a) {}", NULLABLE_UNION),
             ("<?php\nfunction f(?A&B $a) {}", NULLABLE_INTERSECTION),
-            ("<?php\nfunction f(): void { return 1; }", "a void function returning a value, a compile error PHP raises"),
+            (
+                "<?php\nfunction f(): void { return 1; }",
+                "a void function returning a value, a compile error PHP raises",
+            ),
         ] {
             let stmts = try_parse(src).unwrap();
             let StmtKind::Function(f) = &stmts[0].kind else {
@@ -4718,7 +5932,11 @@ mod tests {
         };
         assert!(g.modifiers.is_static && g.modifiers.is_final && g.by_ref.is_some());
         assert_eq!(g.params.len(), 2);
-        assert!(g.returns.as_ref().is_some_and(|t| t.nullable && t.names[0].text == b"self"));
+        assert!(
+            g.returns
+                .as_ref()
+                .is_some_and(|t| t.nullable && t.names[0].text == b"self")
+        );
         assert!(g.refused.is_none());
     }
 
@@ -4799,7 +6017,10 @@ mod tests {
     #[test]
     fn properties_and_methods_through_arrows() {
         let e = one_expr("<?php $o?->p->q;");
-        let Expr::Prop { ref base, nullsafe, .. } = e else {
+        let Expr::Prop {
+            ref base, nullsafe, ..
+        } = e
+        else {
             panic!()
         };
         assert!(!nullsafe);
@@ -4948,7 +6169,9 @@ mod tests {
     #[test]
     fn properties_in_strings_and_foreach_targets() {
         let e = one_expr("<?php \"a $o->p b $o?->q {$o->r()}\";");
-        let Expr::Interp(ref parts, _) = e else { panic!() };
+        let Expr::Interp(ref parts, _) = e else {
+            panic!()
+        };
         assert!(matches!(
             &parts[1],
             Part::Expr(Expr::Prop {
@@ -4994,15 +6217,15 @@ mod tests {
 
     #[test]
     fn what_milestone_5_leaves_refused_does_not_parse() {
-        for src in [
-            "<?php class A { public string $s { get => 'x'; } }",
-            "<?php $o = new class {};",
+        for (src, what) in [
+            (
+                "<?php class A { public string $s { get => 'x'; } }",
+                "a property hook",
+            ),
+            ("<?php $o = new class {};", "an anonymous class"),
         ] {
             let err = try_parse(src).unwrap_err();
-            assert!(
-                matches!(err.what.as_str(), "classes" | "objects"),
-                "{src}: {err:?}"
-            );
+            assert_eq!(err.what, what, "{src}");
         }
     }
 
@@ -5014,7 +6237,7 @@ mod tests {
         );
         assert_eq!(
             refusal("<?php\nfinal\nclass A implements SplObserver {}"),
-            ("classes".into(), 2)
+            ("a class implementing SplObserver".into(), 2)
         );
         assert_eq!(
             refusal("<?php\nclass A {\n function __destruct($x) {} }"),
@@ -5022,29 +6245,38 @@ mod tests {
         );
         assert_eq!(
             refusal("<?php\nif (1) {\n class A implements SplObserver {} }"),
-            ("classes".into(), 3)
+            ("a class implementing SplObserver".into(), 3)
         );
         assert_eq!(
             refusal("<?php\nenum E implements SplObserver { case A; }"),
-            ("classes".into(), 2)
+            ("an enum implementing SplObserver".into(), 2)
         );
-        assert_eq!(refusal("<?php\n#[X]\nclass A {}"), ("attributes".into(), 2));
+        assert_eq!(
+            refusal("<?php\n#[X]\nclass A {}"),
+            ("the attribute #[X] on a class".into(), 2)
+        );
         assert_eq!(
             refusal("<?php echo 1;\n$a = new static(1);"),
-            ("objects".into(), 2)
+            ("new self, parent or static outside a method".into(), 2)
         );
         // `$this` outside an object compiles: PHP throws where it is read.
         let src = b"<?php\nfunction f() {\n return $this\n->b(); }";
         assert!(crate::compile::compile_page(b"/t.php", src).is_ok());
         assert_eq!(
             refusal("<?php\necho 1;\necho new C\n->m();"),
-            ("cannot parse at `->`".into(), 4)
+            (
+                "-> after a new without its argument list, which PHP cannot parse".into(),
+                4
+            )
         );
         assert_eq!(
             refusal("<?php\necho ($a?->b)\n->c;"),
             ("a ?-> chain in parentheses with more after it".into(), 3)
         );
-        assert_eq!(refusal("<?php\n$a = &f()\n->c;"), ("objects".into(), 3));
+        assert_eq!(
+            refusal("<?php\n$a = &f()\n->c;"),
+            ("a reference through a call's result".into(), 3)
+        );
         assert_eq!(
             refusal("<?php\nforeach ([1] as $x) {\n try { } finally { break; } }"),
             (
@@ -5060,11 +6292,18 @@ mod tests {
         // A constant PHP has and whp does not is refused by its name.
         assert_eq!(
             refusal("<?php\necho CURLOPT_URL;"),
-            ("the constant CURLOPT_URL: the extension curl is not in whp".into(), 2)
+            (
+                "the constant CURLOPT_URL: the extension curl is not in whp".into(),
+                2
+            )
         );
         assert_eq!(
             refusal("<?php\nfunction f($a = (object) []) {}"),
-            ("objects".into(), 2)
+            (
+                "an (object) cast or instanceof in a constant expression, which PHP does not take as one"
+                    .into(),
+                2
+            )
         );
     }
 
@@ -5076,7 +6315,10 @@ mod tests {
                 .into_iter()
                 .map(|s| match s.kind {
                     StmtKind::Namespace { name, braced } => {
-                        format!("ns {} {braced}", String::from_utf8_lossy(name.unwrap_or(b"-")))
+                        format!(
+                            "ns {} {braced}",
+                            String::from_utf8_lossy(name.unwrap_or(b"-"))
+                        )
                     }
                     StmtKind::NamespaceEnd => "end".to_string(),
                     _ => "stmt".to_string(),
@@ -5153,8 +6395,14 @@ mod tests {
                 .collect::<Vec<_>>(),
             s => panic!("{s:?}"),
         };
-        assert_eq!(imports("<?php use \\A\\B, C as D;"), ["A\\B as B", "C as D"]);
-        assert_eq!(imports("<?php use function A\\f as g;"), ["function A\\f as g"]);
+        assert_eq!(
+            imports("<?php use \\A\\B, C as D;"),
+            ["A\\B as B", "C as D"]
+        );
+        assert_eq!(
+            imports("<?php use function A\\f as g;"),
+            ["function A\\f as g"]
+        );
         assert_eq!(
             imports("<?php use A\\{B\\C, function f, const K as L,};"),
             ["A\\B\\C as C", "function A\\f as f", "const A\\K as L"]

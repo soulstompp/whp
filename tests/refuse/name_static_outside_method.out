@@ -1,0 +1,4 @@
+
+Fatal error: Cannot use "static" when no class scope is active in @@WHP_CORPUS@@/name_static_outside_method.php on line 5
+Stack trace:
+#0 {main}

@@ -1,0 +1,10 @@
+Error: Non-static method Foo::bar() cannot be called statically
+Error: Non-static method Foo::bar() cannot be called statically
+Error: Non-static method Foo::BaR() cannot be called statically
+Error: Non-static method Foo::bar() cannot be called statically
+Error: Call to undefined method Sub::bar()
+Error: Non-static method Both::bar() cannot be called statically
+Error: Non-static method Both::bar() cannot be called statically
+__callStatic bar
+Error: Call to undefined method Foo::bar()
+Error: Non-static method Foo::bar() cannot be called statically

@@ -1,0 +1,34 @@
+
+Fatal error: Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f) in @@WHP_CORPUS@@/inc/f9_abstract.php on line 3
+Stack trace:
+#0 {main}
+== shutdown, error_reporting 30719
+  before: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+  a warning: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+  a deprecation: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+  a notice: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+  E_USER_WARNING: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+  E_USER_NOTICE: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+  E_USER_DEPRECATED: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+== shutdown, a handler set in it, error_reporting 30719
+  before: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+  a warning: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+  a deprecation: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+  a notice: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+  E_USER_WARNING: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+  E_USER_NOTICE: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+  E_USER_DEPRECATED: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+== destructor of a local, error_reporting 30719
+  before: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+  a warning: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+  a deprecation: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+  a notice: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+  E_USER_WARNING: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+  E_USER_NOTICE: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+  E_USER_DEPRECATED: 1 Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f)
+
+Fatal error: Class F9Q contains 1 abstract method and must therefore be declared abstract or implement the remaining method (F9P::f) in @@WHP_CORPUS@@/inc/f9_abstract.php on line 3
+Stack trace:
+#0 @@WHP_CORPUS@@/f9_link_abstract.php(6): trigger_error('not said', 256)
+#1 [internal function]: {closure:@@WHP_CORPUS@@/f9_link_abstract.php:4}()
+#2 {main}

@@ -1,0 +1,4 @@
+before
+
+Deprecated: Function mhash() is deprecated since 8.1 in @@WHP_CORPUS@@/f6_mhash_misfit.php on line 6
+mhash(): Argument #1 ($algo) must be of type int, array given

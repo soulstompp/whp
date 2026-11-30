@@ -1,0 +1,7 @@
+x
+
+Notice: Only variables should be assigned by reference in @@WHP_CORPUS@@/g6_builtin_write_ns.php on line 7
+int(3)
+
+Notice: Only variables should be passed by reference in @@WHP_CORPUS@@/g6_builtin_write_ns.php on line 11
+ok

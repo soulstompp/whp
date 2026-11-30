@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Kenneth Allen Flegal and DappleAI
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 //! `brick-compose <target> <template> <list> <count>…`: the brick template composed for PostgreSQL
 //! with `count` values of its list, for each count, as `cargo sqlc compose` lays out a target:
@@ -27,7 +27,11 @@ fn names(list: &[String], indent: &str) -> String {
 
 /// `manifest.json` for the one file `file`, composed as `composed`.
 fn manifest(file: &str, composed: &ComposedSql) -> String {
-    let starts: Vec<String> = composed.statement_starts.iter().map(usize::to_string).collect();
+    let starts: Vec<String> = composed
+        .statement_starts
+        .iter()
+        .map(usize::to_string)
+        .collect();
     format!(
         "{{\n  \"dialect\": \"postgres\",\n  \"with\": false,\n  \"views\": null,\n  \"search_path\": [],\n  \"respell\": false,\n  \"files\": {{\n    \"{file}\": {{\n      \"bind_params\": {},\n      \"statement_starts\": {}\n    }}\n  }}\n}}\n",
         names(&composed.bind_params, "      "),
@@ -41,21 +45,34 @@ fn run(args: &[String]) -> Result<(), String> {
     };
     let dir = whp_brick::templates();
     let parsed = parse_template_file(&dir.join(template)).map_err(|e| e.to_string())?;
-    let composer = source::composer(&dir, &Flags::new(Dialect::Postgres)).map_err(|e| e.to_string())?;
+    let composer =
+        source::composer(&dir, &Flags::new(Dialect::Postgres)).map_err(|e| e.to_string())?;
     let one = composer.compose(&parsed).map_err(|e| e.to_string())?;
     let file = source::composed_file(Path::new(template));
     for count in counts {
-        let n: usize = count.parse().map_err(|_| format!("{count} is not a count"))?;
-        let mut values: BTreeMap<String, Vec<()>> =
-            one.bind_params.iter().map(|p| (p.clone(), vec![()])).collect();
+        let n: usize = count
+            .parse()
+            .map_err(|_| format!("{count} is not a count"))?;
+        let mut values: BTreeMap<String, Vec<()>> = one
+            .bind_params
+            .iter()
+            .map(|p| (p.clone(), vec![()]))
+            .collect();
         values.insert(list.clone(), vec![(); n]);
-        let composed = composer.compose_with_values(&parsed, &values).map_err(|e| e.to_string())?;
+        let composed = composer
+            .compose_with_values(&parsed, &values)
+            .map_err(|e| e.to_string())?;
         let at = Path::new(target).join(count);
         let out = at.join(&file);
         std::fs::create_dir_all(out.parent().unwrap_or(&at)).map_err(|e| e.to_string())?;
         std::fs::write(&out, &composed.sql).map_err(|e| e.to_string())?;
-        std::fs::write(at.join("manifest.json"), manifest(&file, &composed)).map_err(|e| e.to_string())?;
-        println!("Composed {} with {n} value(s) of {list} into {}", template, out.display());
+        std::fs::write(at.join("manifest.json"), manifest(&file, &composed))
+            .map_err(|e| e.to_string())?;
+        println!(
+            "Composed {} with {n} value(s) of {list} into {}",
+            template,
+            out.display()
+        );
     }
     Ok(())
 }
