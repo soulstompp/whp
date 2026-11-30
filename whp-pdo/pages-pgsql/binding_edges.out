@@ -1,0 +1,319 @@
+prepare empty, run                      PDOException: SQLSTATE[HY000]: General error:  | code='HY000' info=array (
+  0 => 'HY000',
+  1 => NULL,
+  2 => '',
+)
+prepare comment, run                    PDOException: SQLSTATE[HY000]: General error:  | code='HY000' info=array (
+  0 => 'HY000',
+  1 => NULL,
+  2 => '',
+)
+prepare empty                           PDOException: SQLSTATE[HY000]: General error:  | code='HY000' info=array (
+  0 => 'HY000',
+  1 => NULL,
+  2 => '',
+)
+exec empty                              PDOException: SQLSTATE[HY000]: General error:  | code='HY000' info=array (
+  0 => 'HY000',
+  1 => NULL,
+  2 => '',
+)
+exec comment                            PDOException: SQLSTATE[HY000]: General error:  | code='HY000' info=array (
+  0 => 'HY000',
+  1 => NULL,
+  2 => '',
+)
+exec ;;                                 PDOException: SQLSTATE[HY000]: General error:  | code='HY000' info=array (
+  0 => 'HY000',
+  1 => NULL,
+  2 => '',
+)
+plain backslash                         array (
+  0 => 'a\\',
+  1 => 'v',
+  2 => 'b',
+)
+plain backslash 2                       array (
+  0 => 'select current_query(), \'a\\\' || $1',
+  1 => 'a\\v',
+)
+:1 by :1                                array (
+  0 => 'select current_query(), $1',
+  1 => 'v',
+)
+:1x                                     array (
+  0 => 'select current_query(), $1',
+  1 => 'v',
+)
+a:b                                     array (
+  0 => 'select current_query(), $1 ||$2',
+  1 => 'xy',
+)
+x:y two                                 PDOException: SQLSTATE[HY093]: Invalid parameter number: :y | code='HY093' info=array (
+  0 => 'HY093',
+  1 => NULL,
+  2 => ':y',
+)
+too few of 2                            PDOException: SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 1 parameters, but prepared statement "pdo_stmt_0000000a" requires 2 | code='08P01' info=array (
+  0 => '08P01',
+  1 => 7,
+  2 => 'ERROR:  bind message supplies 1 parameters, but prepared statement "pdo_stmt_0000000a" requires 2',
+)
+too few of 2 by bind                    PDOException: SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 1 parameters, but prepared statement "pdo_stmt_0000000b" requires 2 | code='08P01' info=array (
+  0 => '08P01',
+  1 => 7,
+  2 => 'ERROR:  bind message supplies 1 parameters, but prepared statement "pdo_stmt_0000000b" requires 2',
+)
+page $1 none                            PDOException: SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_0000000c" requires 1 | code='08P01' info=array (
+  0 => '08P01',
+  1 => 7,
+  2 => 'ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_0000000c" requires 1',
+)
+page $1 two given                       PDOException: SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 2 parameters, but prepared statement "pdo_stmt_0000000d" requires 1 | code='08P01' info=array (
+  0 => '08P01',
+  1 => 7,
+  2 => 'ERROR:  bind message supplies 2 parameters, but prepared statement "pdo_stmt_0000000d" requires 1',
+)
+page $2 given one                       PDOException: SQLSTATE[42P18]: Indeterminate datatype: 7 ERROR:  could not determine data type of parameter $1 | code='42P18' info=array (
+  0 => '42P18',
+  1 => 7,
+  2 => 'ERROR:  could not determine data type of parameter $1',
+)
+page $1 named given                     PDOException: SQLSTATE[HY093]: Invalid parameter number: :a | code='HY093' info=array (
+  0 => 'HY093',
+  1 => NULL,
+  2 => ':a',
+)
+prepare ?, none bound                   PDOException: SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000010" requires 1 | code='08P01' info=array (
+  0 => '08P01',
+  1 => 7,
+  2 => 'ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000010" requires 1',
+)
+bindParam INT 41                        array (
+  0 => 42,
+  1 => '41',
+)
+bindParam BOOL true                     array (
+  0 => true,
+  1 => true,
+)
+bindParam BOOL 7                        array (
+  0 => true,
+  1 => true,
+)
+bindParam LOB str                       array (
+  0 => 'ab',
+  1 => 'ab',
+)
+bindParam LOB int                       array (
+  0 => '5',
+  1 => '5',
+)
+bindParam STR float                     array (
+  0 => '1.5',
+  1 => '1.5',
+)
+bindParam none int                      array (
+  0 => '5',
+  1 => '5',
+)
+bindParam null type                     array (
+  0 => NULL,
+  1 => 5,
+)
+bindValue STMT                          array (
+  0 => true,
+  1 => '5',
+)
+bindValue 99                            array (
+  0 => true,
+  1 => 't',
+)
+name twice                              PDOException: SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_0000001b" requires 1 | code='08P01' info=array (
+  0 => '08P01',
+  1 => 7,
+  2 => 'ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_0000001b" requires 1',
+)
+name after                              PDOException: SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_0000001c" requires 1 | code='08P01' info=array (
+  0 => '08P01',
+  1 => 7,
+  2 => 'ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_0000001c" requires 1',
+)
+exec then                               PDOException: SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_0000001d" requires 1 | code='08P01' info=array (
+  0 => '08P01',
+  1 => 7,
+  2 => 'ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_0000001d" requires 1',
+)
+query then                              PDOException: SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_0000001f" requires 1 | code='08P01' info=array (
+  0 => '08P01',
+  1 => 7,
+  2 => 'ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_0000001f" requires 1',
+)
+same stmt twice                         PDOException: SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000020" requires 1 | code='08P01' info=array (
+  0 => '08P01',
+  1 => 7,
+  2 => 'ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000020" requires 1',
+)
+int conv spaces                         12
+int conv hex                            26
+int conv big                            PDOException: SQLSTATE[22003]: Numeric value out of range: 7 ERROR:  value "99999999999" is out of range for type integer
+CONTEXT:  unnamed portal parameter $1 = '...' | code='22003' info=array (
+  0 => '22003',
+  1 => 7,
+  2 => 'ERROR:  value "99999999999" is out of range for type integer
+CONTEXT:  unnamed portal parameter $1 = \'...\'',
+)
+int conv float                          PDOException: SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type integer: "1.5"
+CONTEXT:  unnamed portal parameter $1 = '...' | code='22P02' info=array (
+  0 => '22P02',
+  1 => 7,
+  2 => 'ERROR:  invalid input syntax for type integer: "1.5"
+CONTEXT:  unnamed portal parameter $1 = \'...\'',
+)
+bool conv 1                             true
+bool conv empty                         PDOException: SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type boolean: ""
+CONTEXT:  unnamed portal parameter $1 = '' | code='22P02' info=array (
+  0 => '22P02',
+  1 => 7,
+  2 => 'ERROR:  invalid input syntax for type boolean: ""
+CONTEXT:  unnamed portal parameter $1 = \'\'',
+)
+date conv                               '2026-11-28'
+two bad                                 PDOException: SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type integer: "x"
+CONTEXT:  unnamed portal parameter $1 = '...' | code='22P02' info=array (
+  0 => '22P02',
+  1 => 7,
+  2 => 'ERROR:  invalid input syntax for type integer: "x"
+CONTEXT:  unnamed portal parameter $1 = \'...\'',
+)
+bad utf8 text                           PDOException: SQLSTATE[22021]: Character not in repertoire: 7 ERROR:  invalid byte sequence for encoding "UTF8": 0xff
+CONTEXT:  unnamed portal parameter $1 | code='22021' info=array (
+  0 => '22021',
+  1 => 7,
+  2 => 'ERROR:  invalid byte sequence for encoding "UTF8": 0xff
+CONTEXT:  unnamed portal parameter $1',
+)
+bad utf8 int                            PDOException: SQLSTATE[22021]: Character not in repertoire: 7 ERROR:  invalid byte sequence for encoding "UTF8": 0xff
+CONTEXT:  unnamed portal parameter $1 | code='22021' info=array (
+  0 => '22021',
+  1 => 7,
+  2 => 'ERROR:  invalid byte sequence for encoding "UTF8": 0xff
+CONTEXT:  unnamed portal parameter $1',
+)
+nul text                                'a'
+lob bad utf8 to int                     PDOException: SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  insufficient data left in message
+CONTEXT:  unnamed portal parameter $1 | code='08P01' info=array (
+  0 => '08P01',
+  1 => 7,
+  2 => 'ERROR:  insufficient data left in message
+CONTEXT:  unnamed portal parameter $1',
+)
+lob into int                            PDOException: SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  insufficient data left in message
+CONTEXT:  unnamed portal parameter $1 | code='08P01' info=array (
+  0 => '08P01',
+  1 => 7,
+  2 => 'ERROR:  insufficient data left in message
+CONTEXT:  unnamed portal parameter $1',
+)
+lob into bytea                          '615c30303062'
+str into bytea                          '610062'
+lastInsertId none                       PDOException: SQLSTATE[55000]: Object not in prerequisite state: 7 ERROR:  lastval is not yet defined in this session | code='55000' info=array (
+  0 => '55000',
+  1 => 7,
+  2 => 'ERROR:  lastval is not yet defined in this session',
+)
+errorInfo after                         array (
+  0 => '55000',
+  1 => 7,
+  2 => 'ERROR:  lastval is not yet defined in this session',
+)
+:x:y both                               Error: Call to undefined function q() | code=0 info=NULL
+:x :y                                   Error: Call to undefined function q() | code=0 info=NULL
+(:x):y                                  Error: Call to undefined function q() | code=0 info=NULL
+:x:y:z                                  Error: Call to undefined function q() | code=0 info=NULL
+?:y                                     Error: Call to undefined function q() | code=0 info=NULL
+:é                                     Error: Call to undefined function q() | code=0 info=NULL
+a$b ?                                   array (
+  0 => 1,
+  1 => 'v',
+)
+$a$ ? $a$                               Error: Call to undefined function q() | code=0 info=NULL
+$ ?                                     Error: Call to undefined function q() | code=0 info=NULL
+e-string upper                          Error: Call to undefined function q() | code=0 info=NULL
+ident e-string                          Error: Call to undefined function q() | code=0 info=NULL
+-- in string                            Error: Call to undefined function q() | code=0 info=NULL
+/* unterminated                         Error: Call to undefined function q() | code=0 info=NULL
+unterminated string                     Error: Call to undefined function q() | code=0 info=NULL
+? after name                            Error: Call to undefined function q() | code=0 info=NULL
+LOB bool var                            array (
+  0 => 't',
+  1 => true,
+)
+INT bool var                            array (
+  0 => '1',
+  1 => '1',
+)
+STMT bool var                           array (
+  0 => 'f',
+  1 => false,
+)
+STR bool var maxlen                     array (
+  0 => 'f',
+  1 => false,
+)
+float var INT                           array (
+  0 => '0.5',
+  1 => '0.5',
+)
+execute twice var                       array (
+  0 => '7',
+  1 => '7',
+)
+bindValue unknown name                  PDOException: SQLSTATE[HY093]: Invalid parameter number: :b | code='HY093' info=array (
+  0 => 'HY093',
+  1 => NULL,
+  2 => ':b',
+)
+bindValue pos 2                         PDOException: SQLSTATE[HY093]: Invalid parameter number: parameter was not defined | code='HY093' info=array (
+  0 => 'HY093',
+  1 => NULL,
+  2 => 'parameter was not defined',
+)
+bindValue name on ?                     PDOException: SQLSTATE[HY093]: Invalid parameter number: :a | code='HY093' info=array (
+  0 => 'HY093',
+  1 => NULL,
+  2 => ':a',
+)
+bindValue pos on named                  array (
+  0 => true,
+  1 => true,
+  2 => 'x',
+)
+bindValue pos 2 on named                PDOException: SQLSTATE[HY093]: Invalid parameter number: parameter was not defined | code='HY093' info=array (
+  0 => 'HY093',
+  1 => NULL,
+  2 => 'parameter was not defined',
+)
+bindValue none stmt                     true
+bindParam unknown                       PDOException: SQLSTATE[HY093]: Invalid parameter number: :b | code='HY093' info=array (
+  0 => 'HY093',
+  1 => NULL,
+  2 => ':b',
+)
+execute pos on named                    'x'
+execute named a and :a                  'y'
+rowCount before exec                    array (
+  0 => 0,
+  1 => 0,
+)
+errorInfo exec ok                       array (
+  0 => '00000',
+  1 => NULL,
+  2 => NULL,
+)
+quote scs                               array (
+  0 => '\'a\'\'b\\c\'',
+  1 => '\'\\x78\'',
+  2 => '\'a\'',
+  3 => false,
+)

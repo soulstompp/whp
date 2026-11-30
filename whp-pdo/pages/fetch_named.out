@@ -1,0 +1,188 @@
+-- fetch
+array(2) {
+  ["a"]=>
+  array(3) {
+    [0]=>
+    int(1)
+    [1]=>
+    string(3) "one"
+    [2]=>
+    int(10)
+  }
+  ["b"]=>
+  int(1)
+}
+-- no repeats
+array(3) {
+  ["id"]=>
+  int(1)
+  ["n"]=>
+  int(10)
+  ["s"]=>
+  string(3) "one"
+}
+-- fetchAll
+array(3) {
+  [0]=>
+  array(1) {
+    ["a"]=>
+    array(2) {
+      [0]=>
+      int(1)
+      [1]=>
+      string(3) "one"
+    }
+  }
+  [1]=>
+  array(1) {
+    ["a"]=>
+    array(2) {
+      [0]=>
+      int(2)
+      [1]=>
+      string(3) "two"
+    }
+  }
+  [2]=>
+  array(1) {
+    ["a"]=>
+    array(2) {
+      [0]=>
+      int(3)
+      [1]=>
+      string(5) "three"
+    }
+  }
+}
+-- folded to one name
+array(1) {
+  ["a"]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    string(3) "one"
+  }
+}
+-- fetchAll with an argument
+ArgumentCountError: PDOStatement::fetchAll() expects exactly 1 argument for the fetch mode provided, 2 given
+-- setFetchMode with an argument
+ArgumentCountError: PDOStatement::setFetchMode() expects exactly 1 arguments for the fetch mode provided, 2 given
+-- setFetchMode
+bool(true)
+-- fetch in it
+array(1) {
+  ["a"]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    string(3) "one"
+  }
+}
+-- fetchAll in it
+array(2) {
+  [0]=>
+  array(1) {
+    ["a"]=>
+    array(2) {
+      [0]=>
+      int(2)
+      [1]=>
+      string(3) "two"
+    }
+  }
+  [1]=>
+  array(1) {
+    ["a"]=>
+    array(2) {
+      [0]=>
+      int(3)
+      [1]=>
+      string(5) "three"
+    }
+  }
+}
+-- walk
+0 => array(1) {
+  ["a"]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    string(3) "one"
+  }
+}
+1 => array(1) {
+  ["a"]=>
+  array(2) {
+    [0]=>
+    int(2)
+    [1]=>
+    string(3) "two"
+  }
+}
+2 => array(1) {
+  ["a"]=>
+  array(2) {
+    [0]=>
+    int(3)
+    [1]=>
+    string(5) "three"
+  }
+}
+-- default
+bool(true)
+-- fetch by default
+array(1) {
+  ["a"]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    string(3) "one"
+  }
+}
+-- fetchAll by default
+array(3) {
+  [0]=>
+  array(1) {
+    ["k"]=>
+    array(2) {
+      [0]=>
+      int(10)
+      [1]=>
+      string(3) "one"
+    }
+  }
+  [1]=>
+  array(1) {
+    ["k"]=>
+    array(2) {
+      [0]=>
+      int(20)
+      [1]=>
+      string(3) "two"
+    }
+  }
+  [2]=>
+  array(1) {
+    ["k"]=>
+    array(2) {
+      [0]=>
+      int(20)
+      [1]=>
+      string(5) "three"
+    }
+  }
+}
+-- stringified
+array(1) {
+  ["a"]=>
+  array(2) {
+    [0]=>
+    string(1) "1"
+    [1]=>
+    string(2) "10"
+  }
+}

@@ -1,0 +1,18 @@
+string(4) "Lite"
+bool(true)
+bool(true)
+string(7) "default"
+int(1)
+string(6) "sqlite"
+string(6) "Deeper"
+array(1) {
+  [0]=>
+  int(1)
+}
+string(4) "Lite"
+string(11) "constructed"
+int(1)
+PDOException: Db::connect() cannot be used for connecting to the "sqlite" driver, either call Pdo\Sqlite::connect() or PDO::connect() instead
+string(10) "Pdo\Sqlite"
+string(10) "Pdo\Sqlite"
+PDOException: could not find driver

@@ -1,0 +1,60 @@
+SQLSTATE[42601]: Syntax error: 7 ERROR:  cannot insert multiple commands into a prepared statement
+array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  string(3) "one"
+}
+array(3) {
+  [0]=>
+  array(2) {
+    ["id"]=>
+    int(1)
+    ["s"]=>
+    string(3) "one"
+  }
+  [1]=>
+  array(2) {
+    ["id"]=>
+    int(2)
+    ["s"]=>
+    string(3) "two"
+  }
+  [2]=>
+  array(2) {
+    ["id"]=>
+    int(3)
+    ["s"]=>
+    string(5) "three"
+  }
+}
+array(3) {
+  [0]=>
+  string(3) "one"
+  [1]=>
+  string(3) "two"
+  [2]=>
+  string(5) "three"
+}
+object(Named)#5 (2) {
+  ["id"]=>
+  int(1)
+  ["s"]=>
+  string(3) "one"
+}
+object(stdClass)#4 (1) {
+  ["id"]=>
+  int(1)
+}
+SQLSTATE[HY000]: General error: 
+SQLSTATE[HY000]: General error: 
+ValueError: PDO::query(): Argument #2 ($fetchMode) cannot use PDO::FETCH_CLASSTYPE, PDO::FETCH_PROPS_LATE, or PDO::FETCH_SERIALIZE fetch flags with a fetch mode other than PDO::FETCH_CLASS
+ValueError: PDO::query(): Argument #2 ($fetchMode) must be a bitmask of PDO::FETCH_* constants
+ValueError: PDO::query(): Argument #1 ($query) must not be empty
+string(32) "select s from t order by id desc"
+int(1)
+int(3)
+string(5) "three"
+string(3) "two"
+int(3)
+int(3)

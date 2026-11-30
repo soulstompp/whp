@@ -1,0 +1,34 @@
+string(9) "Pdo\Pgsql"
+string(3) "PDO"
+bool(true)
+bool(true)
+int(1000)
+int(1001)
+escapeIdentifier    true true
+copyFromArray       true true
+copyFromFile        true true
+copyToArray         true true
+copyToFile          true true
+lobCreate           true true
+lobOpen             true true
+lobUnlink           true true
+getNotify           true true
+getPid              true true
+setNoticeCallback   true true
+query               true true
+GETPID              true true
+nope                false false
+bool(false)
+bool(true)
+bool(true)
+string(6) "8.5.13"
+string(9) "Pdo\Pgsql"
+string(9) "Pdo\Pgsql"
+string(4) "Mine"
+string(4) "Mine"
+bool(true)
+string(12) "PDOStatement"
+array(1) {
+  ["one"]=>
+  int(1)
+}

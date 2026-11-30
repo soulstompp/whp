@@ -1,0 +1,39 @@
+[package]
+name = "whp-pdo"
+description = "PHP's PDO for whp, on sqlx: a plugin compiled into a host, so a page written for PHP's PDO runs on whp unchanged. One Cargo feature a driver."
+keywords = ["php", "pdo", "sqlx", "sqlite", "whp"]
+categories = ["database", "template-engine"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["sqlite"]
+sqlite = ["sqlx/sqlite"]
+pgsql = ["sqlx/postgres"]
+sqlc = ["dep:sql-composer"]
+count = ["whp/count"]
+
+[[bin]]
+name = "whp-pdo-host"
+path = "src/main.rs"
+doc = false
+required-features = ["sqlite"]
+
+[[test]]
+name = "pgsql"
+path = "tests/pgsql.rs"
+required-features = ["pgsql"]
+
+[dependencies]
+whp = { path = "../whp", version = "0.0.1" }
+whp-tokio = { path = "../whp-tokio", version = "0.0.1" }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio"] }
+sql-composer = { version = "0.1.1", optional = true }

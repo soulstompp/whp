@@ -1,0 +1,189 @@
+-- default
+array(1) {
+  [0]=>
+  string(12) "PDOStatement"
+}
+-- set
+bool(true)
+-- get
+array(1) {
+  [0]=>
+  string(2) "St"
+}
+-- query
+object(St)#2 (3) {
+  ["queryString"]=>
+  string(13) "select 1 as a"
+  ["tag"]=>
+  string(7) "default"
+  ["log"]=>
+  array(1) {
+    [0]=>
+    string(18) "ctor select 1 as a"
+  }
+}
+-- its class
+array(3) {
+  [0]=>
+  string(2) "St"
+  [1]=>
+  bool(true)
+  [2]=>
+  array(1) {
+    [0]=>
+    int(1)
+  }
+}
+-- prepare
+object(St)#3 (3) {
+  ["queryString"]=>
+  string(13) "select 2 as b"
+  ["tag"]=>
+  string(7) "default"
+  ["log"]=>
+  array(1) {
+    [0]=>
+    string(18) "ctor select 2 as b"
+  }
+}
+-- with arguments
+bool(true)
+-- get with them
+array(2) {
+  [0]=>
+  string(2) "St"
+  [1]=>
+  array(1) {
+    [0]=>
+    string(5) "given"
+  }
+}
+-- query with them
+object(St)#3 (3) {
+  ["queryString"]=>
+  string(13) "select 1 as a"
+  ["tag"]=>
+  string(5) "given"
+  ["log"]=>
+  array(1) {
+    [0]=>
+    string(18) "ctor select 1 as a"
+  }
+}
+-- three entries
+bool(true)
+-- get, its name as declared
+array(2) {
+  [0]=>
+  string(2) "St"
+  [1]=>
+  array(1) {
+    [0]=>
+    string(1) "a"
+  }
+}
+-- a class with no constructor
+bool(true)
+-- query of it
+object(StNone)#3 (2) {
+  ["queryString"]=>
+  string(8) "select 1"
+  ["x"]=>
+  int(1)
+}
+-- set public constructor
+TypeError: PDO::setAttribute(): Argument #2 ($value) User-supplied statement class cannot have a public constructor
+-- set not a statement
+TypeError: PDO::setAttribute(): Argument #2 ($value) PDO::ATTR_STATEMENT_CLASS class must be derived from PDOStatement
+-- set no class
+TypeError: PDO::setAttribute(): Argument #2 ($value) PDO::ATTR_STATEMENT_CLASS class must be a valid class
+-- set a string
+TypeError: PDO::setAttribute(): Argument #2 ($value) PDO::ATTR_STATEMENT_CLASS value must be of type array, string given
+-- set empty
+ValueError: PDO::setAttribute(): Argument #2 ($value) PDO::ATTR_STATEMENT_CLASS value must be an array with the format array(classname, constructor_args)
+-- set arguments a string
+TypeError: PDO::setAttribute(): Argument #2 ($value) PDO::ATTR_STATEMENT_CLASS constructor_args must be of type ?array, string given
+-- set arguments null
+TypeError: PDO::setAttribute(): Argument #2 ($value) PDO::ATTR_STATEMENT_CLASS constructor_args must be of type ?array, null given
+-- set keyed
+ValueError: PDO::setAttribute(): Argument #2 ($value) PDO::ATTR_STATEMENT_CLASS value must be an array with the format array(classname, constructor_args)
+-- set an int class
+TypeError: PDO::setAttribute(): Argument #2 ($value) PDO::ATTR_STATEMENT_CLASS class must be a valid class
+-- set an int
+TypeError: PDO::setAttribute(): Argument #2 ($value) PDO::ATTR_STATEMENT_CLASS value must be of type array, int given
+-- kept after those
+array(1) {
+  [0]=>
+  string(6) "StNone"
+}
+-- abstract
+bool(true)
+-- query of an abstract class
+Error: Cannot instantiate abstract class StAbs
+-- prepare of an abstract class
+Error: Cannot instantiate abstract class StAbs
+-- a constructor that throws
+Exception: in the constructor
+-- back to PDOStatement
+bool(true)
+-- get
+array(1) {
+  [0]=>
+  string(12) "PDOStatement"
+}
+-- PDOStatement with arguments
+bool(true)
+-- query of it
+Error: User-supplied statement does not accept constructor arguments
+-- an option
+array(2) {
+  [0]=>
+  array(2) {
+    [0]=>
+    string(2) "St"
+    [1]=>
+    array(1) {
+      [0]=>
+      string(6) "option"
+    }
+  }
+  [1]=>
+  object(St)#3 (3) {
+    ["queryString"]=>
+    string(8) "select 1"
+    ["tag"]=>
+    string(6) "option"
+    ["log"]=>
+    array(1) {
+      [0]=>
+      string(13) "ctor select 1"
+    }
+  }
+}
+-- an option, not a statement
+TypeError: PDO::__construct(): Argument #4 ($options) PDO::ATTR_STATEMENT_CLASS class must be derived from PDOStatement
+-- an option, public constructor
+TypeError: PDO::__construct(): Argument #4 ($options) User-supplied statement class cannot have a public constructor
+-- an option, a string
+TypeError: PDO::__construct(): Argument #4 ($options) PDO::ATTR_STATEMENT_CLASS value must be of type array, string given
+-- prepare given it
+object(St)#3 (3) {
+  ["queryString"]=>
+  string(8) "select 1"
+  ["tag"]=>
+  string(8) "prepared"
+  ["log"]=>
+  array(1) {
+    [0]=>
+    string(13) "ctor select 1"
+  }
+}
+-- the connection keeps its own
+array(1) {
+  [0]=>
+  string(12) "PDOStatement"
+}
+-- prepare given not a statement
+TypeError: PDO::ATTR_STATEMENT_CLASS class must be derived from PDOStatement
+-- prepare given a string
+TypeError: PDO::ATTR_STATEMENT_CLASS value must be of type array, string given

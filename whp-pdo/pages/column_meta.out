@@ -1,0 +1,184 @@
+bool(false)
+array(8) {
+  ["native_type"]=>
+  string(7) "integer"
+  ["pdo_type"]=>
+  int(1)
+  ["sqlite:decl_type"]=>
+  string(7) "INTEGER"
+  ["table"]=>
+  string(1) "t"
+  ["flags"]=>
+  array(0) {
+  }
+  ["name"]=>
+  string(1) "a"
+  ["len"]=>
+  int(-1)
+  ["precision"]=>
+  int(0)
+}
+array(8) {
+  ["native_type"]=>
+  string(6) "string"
+  ["pdo_type"]=>
+  int(2)
+  ["sqlite:decl_type"]=>
+  string(4) "BLOB"
+  ["table"]=>
+  string(1) "t"
+  ["flags"]=>
+  array(1) {
+    [0]=>
+    string(4) "blob"
+  }
+  ["name"]=>
+  string(1) "d"
+  ["len"]=>
+  int(-1)
+  ["precision"]=>
+  int(0)
+}
+array(7) {
+  ["native_type"]=>
+  string(7) "integer"
+  ["pdo_type"]=>
+  int(1)
+  ["table"]=>
+  string(1) "t"
+  ["flags"]=>
+  array(0) {
+  }
+  ["name"]=>
+  string(1) "f"
+  ["len"]=>
+  int(-1)
+  ["precision"]=>
+  int(0)
+}
+array(6) {
+  ["native_type"]=>
+  string(7) "integer"
+  ["pdo_type"]=>
+  int(1)
+  ["flags"]=>
+  array(0) {
+  }
+  ["name"]=>
+  string(4) "calc"
+  ["len"]=>
+  int(-1)
+  ["precision"]=>
+  int(0)
+}
+column -1: ValueError [0] PDOStatement::getColumnMeta(): Argument #1 ($column) must be greater than or equal to 0
+after 0 fetches
+  a integer 1 INTEGER t 
+  b string 2 TEXT t 
+  c double 2 REAL t 
+  d string 2 BLOB t blob
+  e string 2 varchar(10) t 
+  f integer 1 - t 
+  g integer 1 numeric t 
+  h integer 1 boolean t 
+  i integer 1 datetime t 
+  j integer 1 INTEGER t 
+  calc integer 1 - - 
+  one integer 1 - - 
+  lit string 2 - - 
+  n null 0 - - 
+  r double 2 - - 
+  tb string 2 TEXT t 
+after 1 fetches
+  a integer 1 INTEGER t 
+  b string 2 TEXT t 
+  c double 2 REAL t 
+  d string 2 BLOB t blob
+  e string 2 varchar(10) t 
+  f integer 1 - t 
+  g integer 1 numeric t 
+  h integer 1 boolean t 
+  i integer 1 datetime t 
+  j integer 1 INTEGER t 
+  calc integer 1 - - 
+  one integer 1 - - 
+  lit string 2 - - 
+  n null 0 - - 
+  r double 2 - - 
+  tb string 2 TEXT t 
+after 2 fetches
+  a integer 1 INTEGER t 
+  b string 2 TEXT t 
+  c null 0 REAL t 
+  d null 0 BLOB t 
+  e null 0 varchar(10) t 
+  f null 0 - t 
+  g null 0 numeric t 
+  h null 0 boolean t 
+  i null 0 datetime t 
+  j null 0 INTEGER t 
+  calc integer 1 - - 
+  one integer 1 - - 
+  lit string 2 - - 
+  n null 0 - - 
+  r double 2 - - 
+  tb string 2 TEXT t 
+after 3 fetches
+  a null 0 INTEGER t 
+  b null 0 TEXT t 
+  c null 0 REAL t 
+  d null 0 BLOB t 
+  e null 0 varchar(10) t 
+  f null 0 - t 
+  g null 0 numeric t 
+  h null 0 boolean t 
+  i null 0 datetime t 
+  j null 0 INTEGER t 
+  calc null 0 - - 
+  one null 0 - - 
+  lit null 0 - - 
+  n null 0 - - 
+  r null 0 - - 
+  tb null 0 TEXT t 
+bool(false)
+a integer 1 INTEGER t 
+bb string 2 - - 
+a integer 1 INTEGER t 
+b string 2 TEXT t 
+array(6) {
+  ["native_type"]=>
+  string(7) "integer"
+  ["pdo_type"]=>
+  int(1)
+  ["flags"]=>
+  array(0) {
+  }
+  ["name"]=>
+  string(8) "count(*)"
+  ["len"]=>
+  int(-1)
+  ["precision"]=>
+  int(0)
+}
+array(8) {
+  ["native_type"]=>
+  string(4) "null"
+  ["pdo_type"]=>
+  int(0)
+  ["sqlite:decl_type"]=>
+  string(7) "INTEGER"
+  ["table"]=>
+  string(1) "t"
+  ["flags"]=>
+  array(0) {
+  }
+  ["name"]=>
+  string(1) "a"
+  ["len"]=>
+  int(-1)
+  ["precision"]=>
+  int(0)
+}
+bool(false)
+A integer 1 INTEGER t 
+BEE string 2 TEXT t 

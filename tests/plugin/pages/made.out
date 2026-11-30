@@ -1,0 +1,49 @@
+int(0)
+int(1)
+int(6)
+int(6)
+int(11)
+int(11)
+int(11)
+constructed first with x=1
+object(Point)#1 (3) {
+  ["x"]=>
+  int(1)
+  ["y":protected]=>
+  int(2)
+  ["z":"Point":private]=>
+  int(3)
+}
+int(3)
+constructed late with x=0
+object(Point)#2 (3) {
+  ["x"]=>
+  int(4)
+  ["y":protected]=>
+  int(0)
+  ["z":"Point":private]=>
+  int(0)
+}
+object(Plain)#3 (1) {
+  ["a"]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    int(2)
+  }
+}
+object(stdClass)#3 (2) {
+  ["made"]=>
+  string(4) "here"
+  ["n"]=>
+  int(1)
+}
+before
+after
+int(5)
+object(WhpTest\Slow)#3 (0) {
+}
+ValueError: WhpTest\Slow::__construct(): Argument #1 ($ms) must be greater than or equal to 0
+int(3)
+end

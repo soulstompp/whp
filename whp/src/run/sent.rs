@@ -162,6 +162,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             Callee::NoCtor => Goes::Unknown,
             Callee::Enum(..) => Goes::Unheld(ENUM_NAMED),
             Callee::Plugin(n) => self.plugin_goes(Target::Function(n), name),
+            Callee::Added(addition, method) => self.plugin_goes(Target::Added { addition, method }, name),
             Callee::PluginMethod => match self.plugin_method_target() {
                 Some(t) => self.plugin_goes(t, name),
                 None => Goes::Unheld(PLUGIN_NAMED),
@@ -406,6 +407,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let plugin = match callee {
             Callee::Plugin(n) => Some(Target::Function(n)),
             Callee::PluginMethod => self.plugin_method_target(),
+            Callee::Added(addition, method) => Some(Target::Added { addition, method }),
             _ => None,
         };
         if let Some(target) = plugin {
@@ -425,10 +427,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 let param = params.get(g as usize).map_or("", |p| p.name);
                 let m = format!("{shown_name}(): Argument #{} (${param}) not passed", g + 1);
                 let r = Refusal::throws(b"ArgumentCountError", m, line);
-                let inside = match target {
-                    Target::Function(n) => Some((None, host.function_name(n), &shown[..])),
-                    _ => None,
+                let name = match target {
+                    Target::Function(n) => host.function_name(n),
+                    _ => b"",
                 };
+                let inside = self.plugin_inside(target, name, &shown[..]);
                 self.throw_named(r, inside, line)?;
                 let p = self.pending.pop().expect("a found call");
                 for (_, c) in p.cells {

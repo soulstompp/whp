@@ -1,0 +1,90 @@
+-- 'pgsql:host=127.0.0.1;port=28818;dbname=whp_pdo;user=kenny'
+   current_user='kenny' | current_database='whp_pdo' | app='' | port=28818 | tz='Europe/Lisbon' | sp='"$user", public'
+-- 'pgsql:host=127.0.0.1 port=28818 dbname=whp_pdo user=kenny'
+   current_user='kenny' | current_database='whp_pdo' | app='' | port=28818 | tz='Europe/Lisbon' | sp='"$user", public'
+-- 'pgsql:host=127.0.0.1;port=28818;dbname=whp_pdo' user='kenny' password=NULL
+   current_user='kenny' | current_database='whp_pdo' | app='' | port=28818 | tz='Europe/Lisbon' | sp='"$user", public'
+-- 'pgsql:host=127.0.0.1;port=28818;dbname=whp_pdo;user=kenny;password=anything'
+   current_user='kenny' | current_database='whp_pdo' | app='' | port=28818 | tz='Europe/Lisbon' | sp='"$user", public'
+-- 'pgsql:host=127.0.0.1;port=28818;dbname=whp_pdo;user=nosuchrole' user='kenny' password=NULL
+   PDOException code=7
+   message: 'SQLSTATE[08006] [7] connection to server at "127.0.0.1", port 28818 failed: FATAL:  role "nosuchrole" does not exist'
+   errorInfo: array (
+  0 => '08006',
+  1 => 7,
+  2 => 'connection to server at "127.0.0.1", port 28818 failed: FATAL:  role "nosuchrole" does not exist',
+)
+-- 'pgsql:host=127.0.0.1;port=28818;dbname=whp_pdo;user=kenny' user='nosuchrole' password=NULL
+   current_user='kenny' | current_database='whp_pdo' | app='' | port=28818 | tz='Europe/Lisbon' | sp='"$user", public'
+-- 'pgsql:host=127.0.0.1;port=28818;dbname=whp_pdo;user=kenny;password=a' user=NULL password='b'
+   current_user='kenny' | current_database='whp_pdo' | app='' | port=28818 | tz='Europe/Lisbon' | sp='"$user", public'
+-- 'pgsql:host=127.0.0.1;port=28818;dbname=whp_pdo;user=kenny;sslmode=disable'
+   current_user='kenny' | current_database='whp_pdo' | app='' | port=28818 | tz='Europe/Lisbon' | sp='"$user", public'
+-- 'pgsql:host=127.0.0.1;port=28818;dbname=whp_pdo;user=kenny;sslmode=bogus'
+   PDOException code=7
+   message: 'SQLSTATE[08006] [7] invalid sslmode value: "bogus"'
+   errorInfo: array (
+  0 => '08006',
+  1 => 7,
+  2 => 'invalid sslmode value: "bogus"',
+)
+-- 'pgsql:host=127.0.0.1;port=28818;dbname=whp_pdo;user=kenny;application_name=whp probe'
+   PDOException code=7
+   message: 'SQLSTATE[08006] [7] missing "=" after "probe" in connection info string'
+   errorInfo: array (
+  0 => '08006',
+  1 => 7,
+  2 => 'missing "=" after "probe" in connection info string',
+)
+-- 'pgsql:host=127.0.0.1;port=28818;dbname=whp_pdo;user=kenny;application_name=\'whp probe\''
+   current_user='kenny' | current_database='whp_pdo' | app='whp probe' | port=28818 | tz='Europe/Lisbon' | sp='"$user", public'
+-- 'pgsql:host=127.0.0.1;port=28818;dbname=whp_pdo;user=kenny;options=\'-c TimeZone=UTC -c search_path=pg_catalog\''
+   current_user='kenny' | current_database='whp_pdo' | app='' | port=28818 | tz='UTC' | sp='pg_catalog'
+-- 'pgsql:host=127.0.0.1;port=28818;dbname=whp_pdo;user=kenny;nosuchkey=1'
+   PDOException code=7
+   message: 'SQLSTATE[08006] [7] invalid connection option "nosuchkey"'
+   errorInfo: array (
+  0 => '08006',
+  1 => 7,
+  2 => 'invalid connection option "nosuchkey"',
+)
+-- 'pgsql:host=127.0.0.1;port=28818;dbname=whp_pdo;user=kenny;dbname=postgres;dbname=whp_pdo'
+   current_user='kenny' | current_database='whp_pdo' | app='' | port=28818 | tz='Europe/Lisbon' | sp='"$user", public'
+-- 'pgsql:host=localhost;port=28818;dbname=whp_pdo;user=kenny'
+   current_user='kenny' | current_database='whp_pdo' | app='' | port=28818 | tz='Europe/Lisbon' | sp='"$user", public'
+-- 'pgsql:host=127.0.0.1;port=abc;dbname=whp_pdo;user=kenny'
+   PDOException code=7
+   message: 'SQLSTATE[08006] [7] invalid integer value "abc" for connection option "port"'
+   errorInfo: array (
+  0 => '08006',
+  1 => 7,
+  2 => 'invalid integer value "abc" for connection option "port"',
+)
+-- 'pgsql:host=127.0.0.1;port=28818;dbname=whp_pdo_none;user=kenny'
+   PDOException code=7
+   message: 'SQLSTATE[08006] [7] connection to server at "127.0.0.1", port 28818 failed: FATAL:  database "whp_pdo_none" does not exist'
+   errorInfo: array (
+  0 => '08006',
+  1 => 7,
+  2 => 'connection to server at "127.0.0.1", port 28818 failed: FATAL:  database "whp_pdo_none" does not exist',
+)
+-- 'pgsql:host=127.0.0.1;port=28818;dbname=whp_pdo;user=nosuchrole'
+   PDOException code=7
+   message: 'SQLSTATE[08006] [7] connection to server at "127.0.0.1", port 28818 failed: FATAL:  role "nosuchrole" does not exist'
+   errorInfo: array (
+  0 => '08006',
+  1 => 7,
+  2 => 'connection to server at "127.0.0.1", port 28818 failed: FATAL:  role "nosuchrole" does not exist',
+)
+-- 'pgsql:host=127.0.0.1;port=28818;dbname=whp_pdo;user=kenny'
+   current_user='kenny' | current_database='whp_pdo' | app='' | port=28818 | tz='Europe/Lisbon' | sp='"$user", public'
+-- 'pgsql:host=127.0.0.1;port=28818;dbname=whp_pdo;user=kenny'
+   current_user='kenny' | current_database='whp_pdo' | app='' | port=28818 | tz='Europe/Lisbon' | sp='"$user", public'
+-- 'pgsql:;;;host=127.0.0.1;port=28818;dbname=whp_pdo;user=kenny'
+   current_user='kenny' | current_database='whp_pdo' | app='' | port=28818 | tz='Europe/Lisbon' | sp='"$user", public'
+-- 'pgsql: host=127.0.0.1;port=28818;dbname=whp_pdo;user=kenny'
+   current_user='kenny' | current_database='whp_pdo' | app='' | port=28818 | tz='Europe/Lisbon' | sp='"$user", public'
+-- Pdo\Pgsql with another driver's DSN
+PDOException: Pdo\Pgsql::__construct() cannot be used for connecting to the "sqlite" driver, either call Pdo\Sqlite::__construct() or PDO::__construct() instead
+PDOException: Pdo\Pgsql::connect() cannot be used for connecting to the "sqlite" driver, either call Pdo\Sqlite::connect() or PDO::connect() instead
+string(9) "Pdo\Pgsql"

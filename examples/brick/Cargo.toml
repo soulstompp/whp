@@ -1,0 +1,28 @@
+[package]
+name = "whp-brick"
+description = "sql-composer's brick example as PHP pages on whp: Brick\\Catalogue in plain PHP over PDO and Whp\\Sqlc\\prepare(), on PostgreSQL."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "whp-brick"
+path = "src/main.rs"
+doc = false
+
+[[bin]]
+name = "brick-compose"
+path = "src/bin/compose.rs"
+doc = false
+
+[dependencies]
+whp = { path = "../../whp" }
+whp-tokio = { path = "../../whp-tokio" }
+whp-pdo = { path = "../../whp-pdo", features = ["pgsql", "sqlc"] }

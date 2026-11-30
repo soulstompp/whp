@@ -1,0 +1,41 @@
+bool(false)
+bool(true)
+bool(true)
+int(2)
+bool(true)
+bool(false)
+int(0)
+bool(true)
+int(1)
+bool(true)
+bool(false)
+int(1)
+int(0)
+bool(true)
+PDOException code=0: There is already an active transaction
+bool(true)
+int(1)
+bool(true)
+bool(false)
+PDOException code=0: There is no active transaction
+PDOException code=0: There is no active transaction
+bool(true)
+int(0)
+bool(false)
+bool(true)
+int(0)
+bool(false)
+PDOException code=0: There is no active transaction
+int(0)
+bool(true)
+bool(true)
+bool(false)
+array(2) {
+  [0]=>
+  int(2)
+  [1]=>
+  int(7)
+}
+int(0)
+int(1)
+done

@@ -1,0 +1,50 @@
+object PDO
+object Pdo\Pgsql
+object Pdo\Pgsql
+object Pdo\Pgsql
+object PDO
+object PDO
+PDOException code=0: could not find driver
+PDOException code=0: could not find driver
+PDOException code=0: PDO::__construct(): Argument #1 ($dsn) must be a valid data source name
+PDOException code=0: PDO::__construct(): Argument #1 ($dsn) must be a valid data source name
+object Pdo\Sqlite
+ValueError code=0: PDO::__construct(): Argument #4 ($options) Error mode must be one of the PDO::ERRMODE_* constants
+PDOException code=7: SQLSTATE[08006] [7] connection to server at "127.0.0.1", port 28818 failed: FATAL:  database "whp_pdo_none" does not exist
+array(3) {
+  [0]=>
+  string(5) "08006"
+  [1]=>
+  int(7)
+  [2]=>
+  string(102) "connection to server at "127.0.0.1", port 28818 failed: FATAL:  database "whp_pdo_none" does not exist"
+}
+PDOException code=0: Db::connect() cannot be used for connecting to the "pgsql" driver, either call Pdo\Pgsql::connect() or PDO::connect() instead
+object Pg
+object Db
+bool(true)
+bool(true)
+bool(true)
+array(3) {
+  [0]=>
+  string(6) "sqlite"
+  [1]=>
+  string(5) "mysql"
+  [2]=>
+  string(5) "pgsql"
+}
+array(3) {
+  [0]=>
+  string(6) "sqlite"
+  [1]=>
+  string(5) "mysql"
+  [2]=>
+  string(5) "pgsql"
+}
+object(PDO)#4 (0) {
+}
+object(PDOStatement)#5 (1) {
+  ["queryString"]=>
+  string(13) "select 1 as a"
+}
+done

@@ -750,6 +750,12 @@ fn compare_objects(
     if b.class_of(p).key != b.class_of(q).key {
         return Ok(Some(None));
     }
+    if b.has_state(p) || b.has_state(q) {
+        return Err(Refusal::at(
+            "a comparison of objects of a plugin's class, which PHP answers by the class's own way of comparing",
+            line,
+        ));
+    }
     if path.left.contains(&p) {
         return Err(nesting_too_deep(line));
     }

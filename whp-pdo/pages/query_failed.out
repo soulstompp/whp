@@ -1,0 +1,99 @@
+a 2
+caught 4 SQLSTATE[HY000]: General error: 1 integer overflow
+b 4
+s 3
+c 5
+-- then exec
+caught 5 SQLSTATE[HY000]: General error: 1 integer overflow
+x 3
+-- then prepare
+caught 5 SQLSTATE[HY000]: General error: 1 integer overflow
+x 5 st 3
+-- twice
+caught 5 SQLSTATE[HY000]: General error: 1 integer overflow
+caught 5 SQLSTATE[HY000]: General error: 1 integer overflow
+x 5
+-- the other calls that let it go, and those that keep it
+caught 5 SQLSTATE[HY000]: General error: 1 integer overflow
+quote: x 3
+caught 5 SQLSTATE[HY000]: General error: 1 integer overflow
+getAttribute: x 3
+caught 5 SQLSTATE[HY000]: General error: 1 integer overflow
+setAttribute: x 3
+caught 5 SQLSTATE[HY000]: General error: 1 integer overflow
+lastInsertId: x 3
+caught 5 SQLSTATE[HY000]: General error: 1 integer overflow
+errorCode: x 5
+caught 5 SQLSTATE[HY000]: General error: 1 integer overflow
+errorInfo: x 5
+caught 5 SQLSTATE[HY000]: General error: 1 integer overflow
+inTransaction: x 5
+caught 5 SQLSTATE[HY000]: General error: 1 integer overflow
+beginTransaction: x 5
+-- silent
+bool(false)
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(1)
+  [2]=>
+  string(16) "integer overflow"
+}
+x 5
+array(1) {
+  [0]=>
+  array(2) {
+    [1]=>
+    int(1)
+    [0]=>
+    int(1)
+  }
+}
+x 3
+-- the connection goes
+caught 4 SQLSTATE[HY000]: General error: 1 integer overflow
+x 4
+x after 3
+-- a statement class
+caught 5 SQLSTATE[HY000]: General error: 1 integer overflow
+before the next
+constructed
+after the next
+-- past the first row
+array(1) {
+  [0]=>
+  int(1)
+}
+PDOException: SQLSTATE[HY000]: General error: 1 integer overflow
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(1)
+  [2]=>
+  string(16) "integer overflow"
+}
+fetchAll SQLSTATE[HY000]: General error: 1 integer overflow
+bool(true)
+string(1) "5"
+fetchColumn SQLSTATE[HY000]: General error: 1 integer overflow
+array(1) {
+  [0]=>
+  int(1)
+}
+bool(false)
+string(5) "HY000"
+object(PDOStatement)#5 (1) {
+  ["queryString"]=>
+  string(77) "create table z (a unique); insert into z values (1); insert into z values (1)"
+}
+bool(false)
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(1)
+  [2]=>
+  string(49) "RAISE() may only be used within a trigger-program"
+}

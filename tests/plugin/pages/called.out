@@ -1,0 +1,20 @@
+WhpTest\Shelf
+WhpTest\TallShelf
+object(Mine)#1 (1) {
+  ["tag"]=>
+  string(4) "mine"
+}
+1 2 cup,mug shelf
+Mine Yours Yours Yours
+Mine Mine
+Yours
+RuntimeException: Mine::open() cannot open a tall shelf, either call WhpTest\TallShelf::open() or WhpTest\Shelf::open() instead
+Tall 1 2 Tall
+bool(true)
+bool(true)
+bool(true)
+RuntimeException: WhpTest\TallShelf::open() opens only tall shelves
+RuntimeException: Tall::open() opens only tall shelves
+Mine's constructor
+Error: Yours object is uninitialized
+end

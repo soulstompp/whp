@@ -1,0 +1,37 @@
+{
+  "dialect": "postgres",
+  "with": false,
+  "views": null,
+  "search_path": [],
+  "respell": false,
+  "files": {
+    "sets/select_sets_by_themes.sql": {
+      "bind_params": [
+        "min_year",
+        "theme_ids",
+        "theme_ids",
+        "theme_ids",
+        "theme_ids",
+        "theme_ids",
+        "theme_ids",
+        "theme_ids",
+        "theme_ids",
+        "theme_ids",
+        "theme_ids",
+        "theme_ids",
+        "theme_ids",
+        "theme_ids",
+        "theme_ids",
+        "theme_ids",
+        "theme_ids",
+        "theme_ids",
+        "theme_ids",
+        "theme_ids",
+        "theme_ids"
+      ],
+      "statement_starts": [
+        0
+      ]
+    }
+  }
+}

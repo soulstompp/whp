@@ -1,0 +1,21 @@
+int(0)
+NULL
+NULL
+int(6)
+int(6)
+int(6)
+int(100)
+101 102 7 7 oak
+bool(true)
+bool(false)
+bool(false)
+int(2)
+pine pine
+7 oak
+TypeError: Cannot assign string to property WhpTest\Shelf::$made of type int
+TypeError: Cannot assign array to property WhpTest\Shelf::$label of type ?string
+int(7)
+Error: Access to undeclared static property WhpTest\Shelf::$nope
+int(7)
+bool(true)
+end

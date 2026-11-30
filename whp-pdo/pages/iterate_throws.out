@@ -1,0 +1,27 @@
+ValueError: Invalid column index @13
+#0 /w/iterate_throws.php(20): walk(Object(PDOStatement))
+#1 {main}
+1 frames
+row 0 x
+ValueError: Invalid column index @25
+#0 {main}
+0 frames
+ValueError: Invalid column index @36
+#0 /w/iterate_throws.php(36): InternalIterator->next()
+#1 {main}
+1 frames
+ValueError: Invalid column index @40
+#0 /w/iterate_throws.php(40): PDOStatement->getIterator()
+#1 {main}
+1 frames
+got 1
+RuntimeException: no 2 @45
+#0 /w/iterate_throws.php(51): Row->__construct()
+#1 {main}
+1 frames
+got 1
+RuntimeException: no 2 @45
+#0 /w/iterate_throws.php(58): Row->__construct()
+#1 /w/iterate_throws.php(62): rows(Object(PDO))
+#2 {main}
+2 frames

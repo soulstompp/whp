@@ -1,0 +1,568 @@
+-- busy by default
+int(60000)
+-- timeout 5
+int(5000)
+-- timeout 0
+int(0)
+-- timeout -1
+int(0)
+-- timeout '9'
+int(9000)
+-- timeout true
+int(1000)
+-- timeout 3000000
+int(0)
+-- timeout 1099511627776
+int(0)
+-- timeout '7.5'
+TypeError: Attribute value must be of type int for selected attribute, string given
+-- timeout 2.5
+TypeError: Attribute value must be of type int for selected attribute, float given
+-- timeout NULL
+TypeError: Attribute value must be of type int for selected attribute, null given
+-- timeout 'x'
+TypeError: Attribute value must be of type int for selected attribute, string given
+-- get timeout
+PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+-- timeout option
+int(3000)
+-- timeout option 0
+int(0)
+-- the pragma itself
+int(1234)
+-- ORACLE_NULLS 0
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(0)
+}
+-- ORACLE_NULLS 1
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(1)
+}
+-- ORACLE_NULLS 2
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(2)
+}
+-- ORACLE_NULLS 3
+ValueError: PDO::setAttribute(): Argument #2 ($value) PDO::ATTR_ORACLE_NULLS must be one of the PDO::NULL_* constants
+-- ORACLE_NULLS -1
+ValueError: PDO::setAttribute(): Argument #2 ($value) PDO::ATTR_ORACLE_NULLS must be one of the PDO::NULL_* constants
+-- ORACLE_NULLS '1'
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(1)
+}
+-- ORACLE_NULLS true
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(1)
+}
+-- ORACLE_NULLS NULL
+TypeError: Attribute value must be of type int for selected attribute, null given
+-- ORACLE_NULLS 'x'
+TypeError: Attribute value must be of type int for selected attribute, string given
+-- ORACLE_NULLS 1.0
+TypeError: Attribute value must be of type int for selected attribute, float given
+-- ORACLE_NULLS array (
+)
+TypeError: Attribute value must be of type int for selected attribute, array given
+-- ORACLE_NULLS option 3
+ValueError: PDO::__construct(): Argument #4 ($options) PDO::ATTR_ORACLE_NULLS must be one of the PDO::NULL_* constants
+-- CASE 0
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(0)
+}
+-- CASE 1
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(1)
+}
+-- CASE 2
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(2)
+}
+-- CASE 3
+ValueError: PDO::setAttribute(): Argument #2 ($value) Case folding mode must be one of the PDO::CASE_* constants
+-- CASE -1
+ValueError: PDO::setAttribute(): Argument #2 ($value) Case folding mode must be one of the PDO::CASE_* constants
+-- CASE '1'
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(1)
+}
+-- CASE true
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(1)
+}
+-- CASE NULL
+TypeError: Attribute value must be of type int for selected attribute, null given
+-- CASE 'x'
+TypeError: Attribute value must be of type int for selected attribute, string given
+-- CASE 1.0
+TypeError: Attribute value must be of type int for selected attribute, float given
+-- CASE array (
+)
+TypeError: Attribute value must be of type int for selected attribute, array given
+-- CASE option 3
+ValueError: PDO::__construct(): Argument #4 ($options) Case folding mode must be one of the PDO::CASE_* constants
+-- nulls 0
+array(6) {
+  ["a"]=>
+  NULL
+  ["b"]=>
+  string(0) ""
+  ["c"]=>
+  string(0) ""
+  ["d"]=>
+  string(1) " "
+  ["e"]=>
+  int(0)
+  ["f"]=>
+  string(1) "0"
+}
+-- nulls 0 stringified
+array(3) {
+  [0]=>
+  NULL
+  [1]=>
+  string(0) ""
+  [2]=>
+  string(1) "1"
+}
+-- nulls 1
+array(6) {
+  ["a"]=>
+  NULL
+  ["b"]=>
+  NULL
+  ["c"]=>
+  NULL
+  ["d"]=>
+  string(1) " "
+  ["e"]=>
+  int(0)
+  ["f"]=>
+  string(1) "0"
+}
+-- nulls 1 stringified
+array(3) {
+  [0]=>
+  NULL
+  [1]=>
+  NULL
+  [2]=>
+  string(1) "1"
+}
+-- nulls 2
+array(6) {
+  ["a"]=>
+  string(0) ""
+  ["b"]=>
+  string(0) ""
+  ["c"]=>
+  string(0) ""
+  ["d"]=>
+  string(1) " "
+  ["e"]=>
+  int(0)
+  ["f"]=>
+  string(1) "0"
+}
+-- nulls 2 stringified
+array(3) {
+  [0]=>
+  string(0) ""
+  [1]=>
+  string(0) ""
+  [2]=>
+  string(1) "1"
+}
+-- nulls bound
+array(2) {
+  [0]=>
+  string(0) ""
+  [1]=>
+  int(0)
+}
+-- nulls fetchColumn
+string(0) ""
+-- nulls as the fetch reads them
+string(0) ""
+-- case as the query ran
+array(1) {
+  ["Ab"]=>
+  int(1)
+}
+-- case as execute ran
+array(1) {
+  ["ab"]=>
+  int(1)
+}
+-- case of letters not ASCII
+array(2) {
+  ["ÉtÉ"]=>
+  int(1)
+  ["a_b"]=>
+  int(2)
+}
+-- case in getColumnMeta
+string(2) "AB"
+-- bindColumn by the folded name
+bool(true)
+-- bindColumn by the name written
+PDOException: SQLSTATE[HY000]: General error: Did not find column name 'ab' in the defined columns; it will not be bound
+-- bound
+string(1) "1"
+-- bindColumn by a name before it runs
+bool(true)
+-- fetched
+bool(true)
+-- extended 0
+bool(true)
+-- insert into u values (1, 1, 1)
+PDOException: SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: u.a
+array(3) {
+  [0]=>
+  string(5) "23000"
+  [1]=>
+  int(19)
+  [2]=>
+  string(29) "UNIQUE constraint failed: u.a"
+}
+-- insert into u values (2, null, 1)
+PDOException: SQLSTATE[23000]: Integrity constraint violation: 19 NOT NULL constraint failed: u.b
+array(3) {
+  [0]=>
+  string(5) "23000"
+  [1]=>
+  int(19)
+  [2]=>
+  string(31) "NOT NULL constraint failed: u.b"
+}
+-- insert into u values (3, 1, -1)
+PDOException: SQLSTATE[23000]: Integrity constraint violation: 19 CHECK constraint failed: c > 0
+array(3) {
+  [0]=>
+  string(5) "23000"
+  [1]=>
+  int(19)
+  [2]=>
+  string(30) "CHECK constraint failed: c > 0"
+}
+-- selec
+PDOException: SQLSTATE[HY000]: General error: 1 near "selec": syntax error
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(1)
+  [2]=>
+  string(26) "near "selec": syntax error"
+}
+-- extended 1
+bool(true)
+-- insert into u values (1, 1, 1)
+PDOException: SQLSTATE[HY000]: General error: 2067 UNIQUE constraint failed: u.a
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(2067)
+  [2]=>
+  string(29) "UNIQUE constraint failed: u.a"
+}
+-- insert into u values (2, null, 1)
+PDOException: SQLSTATE[HY000]: General error: 1299 NOT NULL constraint failed: u.b
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(1299)
+  [2]=>
+  string(31) "NOT NULL constraint failed: u.b"
+}
+-- insert into u values (3, 1, -1)
+PDOException: SQLSTATE[HY000]: General error: 275 CHECK constraint failed: c > 0
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(275)
+  [2]=>
+  string(30) "CHECK constraint failed: c > 0"
+}
+-- selec
+PDOException: SQLSTATE[HY000]: General error: 1 near "selec": syntax error
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(1)
+  [2]=>
+  string(26) "near "selec": syntax error"
+}
+-- extended true
+bool(true)
+-- insert into u values (1, 1, 1)
+PDOException: SQLSTATE[HY000]: General error: 2067 UNIQUE constraint failed: u.a
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(2067)
+  [2]=>
+  string(29) "UNIQUE constraint failed: u.a"
+}
+-- insert into u values (2, null, 1)
+PDOException: SQLSTATE[HY000]: General error: 1299 NOT NULL constraint failed: u.b
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(1299)
+  [2]=>
+  string(31) "NOT NULL constraint failed: u.b"
+}
+-- insert into u values (3, 1, -1)
+PDOException: SQLSTATE[HY000]: General error: 275 CHECK constraint failed: c > 0
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(275)
+  [2]=>
+  string(30) "CHECK constraint failed: c > 0"
+}
+-- selec
+PDOException: SQLSTATE[HY000]: General error: 1 near "selec": syntax error
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(1)
+  [2]=>
+  string(26) "near "selec": syntax error"
+}
+-- extended 5
+bool(true)
+-- insert into u values (1, 1, 1)
+PDOException: SQLSTATE[HY000]: General error: 2067 UNIQUE constraint failed: u.a
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(2067)
+  [2]=>
+  string(29) "UNIQUE constraint failed: u.a"
+}
+-- insert into u values (2, null, 1)
+PDOException: SQLSTATE[HY000]: General error: 1299 NOT NULL constraint failed: u.b
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(1299)
+  [2]=>
+  string(31) "NOT NULL constraint failed: u.b"
+}
+-- insert into u values (3, 1, -1)
+PDOException: SQLSTATE[HY000]: General error: 275 CHECK constraint failed: c > 0
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(275)
+  [2]=>
+  string(30) "CHECK constraint failed: c > 0"
+}
+-- selec
+PDOException: SQLSTATE[HY000]: General error: 1 near "selec": syntax error
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(1)
+  [2]=>
+  string(26) "near "selec": syntax error"
+}
+-- extended -1
+bool(true)
+-- insert into u values (1, 1, 1)
+PDOException: SQLSTATE[HY000]: General error: 2067 UNIQUE constraint failed: u.a
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(2067)
+  [2]=>
+  string(29) "UNIQUE constraint failed: u.a"
+}
+-- insert into u values (2, null, 1)
+PDOException: SQLSTATE[HY000]: General error: 1299 NOT NULL constraint failed: u.b
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(1299)
+  [2]=>
+  string(31) "NOT NULL constraint failed: u.b"
+}
+-- insert into u values (3, 1, -1)
+PDOException: SQLSTATE[HY000]: General error: 275 CHECK constraint failed: c > 0
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(275)
+  [2]=>
+  string(30) "CHECK constraint failed: c > 0"
+}
+-- selec
+PDOException: SQLSTATE[HY000]: General error: 1 near "selec": syntax error
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(1)
+  [2]=>
+  string(26) "near "selec": syntax error"
+}
+-- read only
+int(1)
+-- read only, a write
+PDOException: SQLSTATE[HY000]: General error: 8 attempt to write a readonly database
+-- read and write
+int(0)
+-- open flags 0
+PDOException: SQLSTATE[HY000] [21] bad parameter or other API misuse
+int(21)
+-- open flags 'x'
+PDOException: SQLSTATE[HY000] [21] bad parameter or other API misuse
+int(21)
+-- open flags set
+bool(false)
+-- transaction mode 3
+bool(false)
+-- transaction mode 2
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(2)
+}
+-- transaction mode option
+int(1)
+-- unknown options
+int(2)
+set AUTOCOMMIT 1: false
+set AUTOCOMMIT 0: false
+set AUTOCOMMIT 'x': false
+set PREFETCH 1: false
+set PREFETCH 0: false
+set PREFETCH 'x': false
+set TIMEOUT 1: true
+set TIMEOUT 0: true
+set TIMEOUT 'x': -- set TIMEOUT
+TypeError: Attribute value must be of type int for selected attribute, string given
+set SERVER_INFO 1: false
+set SERVER_INFO 0: false
+set SERVER_INFO 'x': false
+set CONNECTION_STATUS 1: false
+set CONNECTION_STATUS 0: false
+set CONNECTION_STATUS 'x': false
+set CURSOR_NAME 1: false
+set CURSOR_NAME 0: false
+set CURSOR_NAME 'x': false
+set CURSOR 1: false
+set CURSOR 0: false
+set CURSOR 'x': false
+set FETCH_TABLE_NAMES 1: false
+set FETCH_TABLE_NAMES 0: false
+set FETCH_TABLE_NAMES 'x': false
+set FETCH_CATALOG_NAMES 1: false
+set FETCH_CATALOG_NAMES 0: false
+set FETCH_CATALOG_NAMES 'x': false
+set DRIVER_NAME 1: false
+set DRIVER_NAME 0: false
+set DRIVER_NAME 'x': false
+set SERVER_VERSION 1: false
+set SERVER_VERSION 0: false
+set SERVER_VERSION 'x': false
+set CLIENT_VERSION 1: false
+set CLIENT_VERSION 0: false
+set CLIENT_VERSION 'x': false
+set MAX_COLUMN_LEN 1: false
+set MAX_COLUMN_LEN 0: false
+set MAX_COLUMN_LEN 'x': false
+set EMULATE_PREPARES 1: false
+set EMULATE_PREPARES 0: false
+set EMULATE_PREPARES 'x': false
+set DEFAULT_STR_PARAM 1: false
+set DEFAULT_STR_PARAM 0: false
+set DEFAULT_STR_PARAM 'x': false
+-- get AUTOCOMMIT
+PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+-- get PREFETCH
+PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+-- get SERVER_INFO
+PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+-- get CONNECTION_STATUS
+PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+-- get CURSOR_NAME
+PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+-- get CURSOR
+PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+-- get FETCH_TABLE_NAMES
+PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+-- get FETCH_CATALOG_NAMES
+PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+-- get MAX_COLUMN_LEN
+PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+-- get EMULATE_PREPARES
+PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+-- get DEFAULT_STR_PARAM
+PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+-- get OPEN_FLAGS
+PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+set OPEN_FLAGS: false
+-- get READONLY_STATEMENT
+PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+set READONLY_STATEMENT: false
+-- get EXTENDED_RESULT_CODES
+PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+set EXTENDED_RESULT_CODES: true
+-- get BUSY_STATEMENT
+PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+set BUSY_STATEMENT: false
+-- get EXPLAIN_STATEMENT
+PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+set EXPLAIN_STATEMENT: false
+-- set 999
+bool(false)
+-- get 999
+PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute

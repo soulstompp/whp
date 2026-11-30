@@ -1,0 +1,242 @@
+-- 'select current_query(), ?, ?' array (  0 => 'a',  1 => 'b',)
+   server got: 'select current_query(), $1, $2'
+   rest: array (
+  0 => 'a',
+  1 => 'b',
+)
+-- 'select current_query(), :x, :y' array (  'x' => 'a',  'y' => 'b',)
+   server got: 'select current_query(), $1, $2'
+   rest: array (
+  0 => 'a',
+  1 => 'b',
+)
+-- 'select current_query(), :x::int + 1, :y::text' array (  'x' => '41',  'y' => 'b',)
+   server got: 'select current_query(), $1::int + 1, $2::text'
+   rest: array (
+  0 => 42,
+  1 => 'b',
+)
+-- 'select current_query(), :x, :x' array (  'x' => 'same',)
+   server got: 'select current_query(), $1, $1'
+   rest: array (
+  0 => 'same',
+  1 => 'same',
+)
+-- 'select current_query(), :x || :y || :x' array (  'x' => 'A',  'y' => 'B',)
+   server got: 'select current_query(), $1 || $2 || $1'
+   rest: array (
+  0 => 'ABA',
+)
+-- 'select current_query(), \'?\', \':x\', ?' array (  0 => 'v',)
+   server got: 'select current_query(), \'?\', \':x\', $1'
+   rest: array (
+  0 => '?',
+  1 => ':x',
+  2 => 'v',
+)
+-- 'select current_query(), \'it\'\'s ? :x\', ?' array (  0 => 'v',)
+   server got: 'select current_query(), \'it\'\'s ? :x\', $1'
+   rest: array (
+  0 => 'it\'s ? :x',
+  1 => 'v',
+)
+-- 'select current_query(), E\'it\\\'s ? :x\', ?' array (  0 => 'v',)
+   server got: 'select current_query(), E\'it\\\'s ? :x\', $1'
+   rest: array (
+  0 => 'it\'s ? :x',
+  1 => 'v',
+)
+-- 'select current_query(), 1 as "?", 2 as ":x", ?' array (  0 => 'v',)
+   server got: 'select current_query(), 1 as "?", 2 as ":x", $1'
+   rest: array (
+  0 => 1,
+  1 => 2,
+  2 => 'v',
+)
+-- 'select current_query(), 1 as "a""?", ?' array (  0 => 'v',)
+   server got: 'select current_query(), 1 as "a""?", $1'
+   rest: array (
+  0 => 1,
+  1 => 'v',
+)
+-- 'select current_query(), ? -- ? :x
+, 2' array (  0 => 'v',)
+   server got: 'select current_query(), $1 -- ? :x
+, 2'
+   rest: array (
+  0 => 'v',
+  1 => 2,
+)
+-- 'select current_query(), ? /* ? :x */, 2' array (  0 => 'v',)
+   server got: 'select current_query(), $1 /* ? :x */, 2'
+   rest: array (
+  0 => 'v',
+  1 => 2,
+)
+-- 'select current_query(), ? /* a /* nested ? */ :x */, 2' array (  0 => 'v',)
+   PDOException: SQLSTATE[HY093]: Invalid parameter number: mixed named and positional parameters
+-- 'select current_query(), $$a ? :x$$, ?' array (  0 => 'v',)
+   server got: 'select current_query(), $$a ? :x$$, $1'
+   rest: array (
+  0 => 'a ? :x',
+  1 => 'v',
+)
+-- 'select current_query(), $t$a ? :x $$ ?$t$, ?' array (  0 => 'v',)
+   server got: 'select current_query(), $t$a ? :x $$ ?$t$, $1'
+   rest: array (
+  0 => 'a ? :x $$ ?',
+  1 => 'v',
+)
+-- 'select current_query(), \'{"a": 1}\'::jsonb ?? \'a\'' array ()
+   server got: 'select current_query(), \'{"a": 1}\'::jsonb ? \'a\''
+   rest: array (
+  0 => true,
+)
+-- 'select current_query(), \'{"a": 1}\'::jsonb ??| array[\'a\', \'b\'], \'{"a": 1}\'::jsonb ??& array[\'a\', \'b\']' array ()
+   server got: 'select current_query(), \'{"a": 1}\'::jsonb ?| array[\'a\', \'b\'], \'{"a": 1}\'::jsonb ?& array[\'a\', \'b\']'
+   rest: array (
+  0 => true,
+  1 => false,
+)
+-- 'select current_query(), \'{"a": 1}\'::jsonb ? \'a\'' array ()
+   PDOException: SQLSTATE[42601]: Syntax error: 7 ERROR:  syntax error at or near "$1"
+LINE 1: select current_query(), '{"a": 1}'::jsonb $1 'a'
+                                                  ^
+-- 'select current_query(), \'{"a": 1}\'::jsonb ? ?' array (  0 => 'a',)
+   PDOException: SQLSTATE[42601]: Syntax error: 7 ERROR:  syntax error at or near "$1"
+LINE 1: select current_query(), '{"a": 1}'::jsonb $1 $2
+                                                  ^
+-- 'select current_query(), ?? , ?' array (  0 => 'v',)
+   PDOException: SQLSTATE[42601]: Syntax error: 7 ERROR:  syntax error at or near ","
+LINE 1: select current_query(), ? , $1
+                                  ^
+-- 'select current_query(), \'??\', ?' array (  0 => 'v',)
+   server got: 'select current_query(), \'??\', $1'
+   rest: array (
+  0 => '??',
+  1 => 'v',
+)
+-- 'select current_query(), :a1, :a_b, :_c' array (  'a1' => 1,  'a_b' => 2,  '_c' => 3,)
+   server got: 'select current_query(), $1, $2, $3'
+   rest: array (
+  0 => '1',
+  1 => '2',
+  2 => '3',
+)
+-- 'select current_query(), :Ab, :ab' array (  'Ab' => 'upper',  'ab' => 'lower',)
+   server got: 'select current_query(), $1, $2'
+   rest: array (
+  0 => 'upper',
+  1 => 'lower',
+)
+-- 'select current_query(), :1' array (  1 => 'v',)
+   PDOException: SQLSTATE[HY093]: Invalid parameter number: parameter was not defined
+-- 'select current_query(), $1' array (  0 => 'v',)
+   server got: 'select current_query(), $1'
+   rest: array (
+  0 => NULL,
+)
+-- 'select current_query(), $1, ?' array (  0 => 'v',  1 => 'w',)
+   PDOException: SQLSTATE[HY093]: Invalid parameter number: parameter was not defined
+-- 'select current_query(), ?1' array (  0 => 'v',)
+   PDOException: SQLSTATE[42P18]: Indeterminate datatype: 7 ERROR:  could not determine data type of parameter $1
+-- 'select current_query(), :x:y' array (  'x' => 'v',)
+   PDOException: SQLSTATE[42601]: Syntax error: 7 ERROR:  syntax error at or near ":"
+LINE 1: select current_query(), $1:y
+                                  ^
+-- 'select current_query(), ::text' array ()
+   PDOException: SQLSTATE[42601]: Syntax error: 7 ERROR:  syntax error at or near "::"
+LINE 1: select current_query(), ::text
+                                ^
+-- 'select current_query(), ?, :x' array (  0 => 'v',  'x' => 'w',)
+   PDOException: SQLSTATE[HY093]: Invalid parameter number: mixed named and positional parameters
+-- 'select current_query(), ?::text[]' array (  0 => '{a,b}',)
+   server got: 'select current_query(), $1::text[]'
+   rest: array (
+  0 => '{a,b}',
+)
+-- 'select current_query(), array[?, ?]' array (  0 => 'a',  1 => 'b',)
+   server got: 'select current_query(), array[$1, $2]'
+   rest: array (
+  0 => '{a,b}',
+)
+-- 'select current_query(), 1 as x:y' array (  'y' => 'v',)
+   PDOException: SQLSTATE[HY093]: Invalid parameter number: :y
+-- 'select current_query(), :x:y' array (  'x' => 'a',  'y' => 'b',)
+   PDOException: SQLSTATE[HY093]: Invalid parameter number: :y
+-- 'select current_query(), (:x):y' array (  'x' => 'a',  'y' => 'b',)
+   PDOException: SQLSTATE[42601]: Syntax error: 7 ERROR:  syntax error at or near "$2"
+LINE 1: select current_query(), ($1)$2
+                                    ^
+-- 'select current_query(), :1' array (  ':1' => 'v',)
+   server got: 'select current_query(), $1'
+   rest: array (
+  0 => 'v',
+)
+-- 'select current_query(), :1x' array (  ':1x' => 'v',)
+   server got: 'select current_query(), $1'
+   rest: array (
+  0 => 'v',
+)
+-- 'select current_query(), :é' array (  'é' => 'v',)
+   PDOException: SQLSTATE[HY093]: Invalid parameter number: :é
+-- 'select current_query(), 1 as a$b, ?' array (  0 => 'v',)
+   server got: 'select current_query(), 1 as a$b, $1'
+   rest: array (
+  0 => 1,
+  1 => 'v',
+)
+-- 'select current_query(), \'a\\\' || ?' array (  0 => 'v',)
+   server got: 'select current_query(), \'a\\\' || $1'
+   rest: array (
+  0 => 'a\\v',
+)
+-- 'select current_query(), 1 as a?' array (  0 => 'v',)
+   PDOException: SQLSTATE[42P18]: Indeterminate datatype: 7 ERROR:  could not determine data type of parameter $1
+-- 'select current_query(), ?::text, ?::text' array (  0 => 'a',)
+   PDOException: SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 1 parameters, but prepared statement "pdo_stmt_00000028" requires 2
+-- 'select $1::text' array ()
+   PDOException: SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000029" requires 1
+-- 'select $1::text' array (  0 => 'a',  1 => 'b',)
+   PDOException: SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 2 parameters, but prepared statement "pdo_stmt_0000002a" requires 1
+-- 'select $2::text' array (  0 => 'a',)
+   PDOException: SQLSTATE[42P18]: Indeterminate datatype: 7 ERROR:  could not determine data type of parameter $1
+-- 'select $1::text' array (  'a' => 'x',)
+   PDOException: SQLSTATE[HY093]: Invalid parameter number: :a
+-- 'select current_query(), ? /* ?' array (  0 => 'v',)
+   PDOException: SQLSTATE[42601]: Syntax error: 7 ERROR:  unterminated /* comment at or near "/* ?"
+LINE 1: select current_query(), $1 /* ?
+                                   ^
+-- 'select current_query(), ? || \'abc' array (  0 => 'v',)
+   PDOException: SQLSTATE[42601]: Syntax error: 7 ERROR:  unterminated quoted string at or near "'abc"
+LINE 1: select current_query(), $1 || 'abc
+                                      ^
+-- the names PDO gives its statements, counted for each connection
+1 SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000001" requires 1
+2 SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000002" requires 1
+3 SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000003" requires 1
+4 SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000004" requires 1
+5 SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000005" requires 1
+6 SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000006" requires 1
+7 SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000007" requires 1
+8 SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000008" requires 1
+9 SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000009" requires 1
+10 SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_0000000a" requires 1
+11 SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_0000000b" requires 1
+12 SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_0000000c" requires 1
+13 SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_0000000d" requires 1
+14 SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_0000000e" requires 1
+15 SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_0000000f" requires 1
+16 SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000010" requires 1
+17 SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000011" requires 1
+18 SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000012" requires 1
+after exec: SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000013" requires 1
+after query: SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000015" requires 1
+one of two: SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 1 parameters, but prepared statement "pdo_stmt_00000016" requires 2
+a second connection: SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 0 parameters, but prepared statement "pdo_stmt_00000001" requires 1
+-- the statements the server holds
+before: 1
+after prepare: 1
+after execute: 2
+after a second execute: 2
+after unset: 1

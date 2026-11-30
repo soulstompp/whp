@@ -1,0 +1,90 @@
+get 0: : PDOException ['IM001'] SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+  IM001 | 0
+  IM001
+get 1: : PDOException ['IM001'] SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+  IM001 | 0
+  IM001
+get 2: : PDOException ['IM001'] SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+  IM001 | 0
+  IM001
+get 3: : PDOException ['IM001'] SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+  IM001 | 0
+  IM001
+get 4: : PDOException ['IM001'] SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+  IM001 | 0
+  IM001
+get 5: : PDOException ['IM001'] SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+  IM001 | 0
+  IM001
+get 8: : PDOException ['IM001'] SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+  IM001 | 0
+  IM001
+get 11: : PDOException ['IM001'] SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+  IM001 | 0
+  IM001
+get 12: : PDOException ['IM001'] SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+  IM001 | 0
+  IM001
+get 13: : PDOException ['IM001'] SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+  IM001 | 0
+  IM001
+get 16: : PDOException ['IM001'] SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+  IM001 | 0
+  IM001
+get 17: : PDOException ['IM001'] SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+  IM001 | 0
+  IM001
+get 19: : PDOException ['IM001'] SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+  IM001 | 0
+  IM001
+get 20: bool(false)
+  00000
+get 1000: : PDOException ['IM001'] SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+  IM001 | 0
+  IM001
+get 1002: : PDOException ['IM001'] SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+  IM001 | 0
+  IM001
+get 1003: bool(false)
+  00000
+get 1004: int(0)
+  00000
+get 1005: : PDOException ['IM001'] SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+  IM001 | 0
+  IM001
+get 99: : PDOException ['IM001'] SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+  IM001 | 0
+  IM001
+set 0: bool(false)
+set 3: bool(false)
+set 8: bool(false)
+set 17: bool(false)
+set 19: bool(false)
+set 1000: bool(false)
+set 1001: bool(false)
+set 1003: bool(false)
+set 1004: bool(true)
+set 1004: bool(true)
+set 1004: bool(true)
+set 99: bool(false)
+explain 9: ValueError [0] explain mode must be one of the Pdo\Sqlite::EXPLAIN_MODE_* constants
+explain x: TypeError [0] explain mode must be of type int, string given
+int(0)
+bool(false)
+bool(true)
+bool(true)
+bool(true)
+bool(false)
+bool(true)
+bool(false)
+bool(false)
+bool(false)
+bool(false)
+array(3) {
+  [0]=>
+  string(5) "00000"
+  [1]=>
+  NULL
+  [2]=>
+  NULL
+}

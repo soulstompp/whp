@@ -1,0 +1,124 @@
+a 2
+caught 4 SQLSTATE[42703]: Undefined column: 7 ERROR:  column "nosuch" does not exist
+LINE 1: select nosuch
+               ^
+b 4
+s 3
+c 5
+-- then exec
+caught 5 SQLSTATE[42703]: Undefined column: 7 ERROR:  column "nosuch" does not exist
+LINE 1: select nosuch
+               ^
+x 3
+-- then prepare
+caught 5 SQLSTATE[42703]: Undefined column: 7 ERROR:  column "nosuch" does not exist
+LINE 1: select nosuch
+               ^
+x 5 st 3
+-- twice
+caught 5 SQLSTATE[42703]: Undefined column: 7 ERROR:  column "nosuch" does not exist
+LINE 1: select nosuch
+               ^
+caught 5 SQLSTATE[42703]: Undefined column: 7 ERROR:  column "nosuch" does not exist
+LINE 1: select nosuch
+               ^
+x 5
+-- the other calls that let it go, and those that keep it
+caught 5 SQLSTATE[42703]: Undefined column: 7 ERROR:  column "nosuch" does not exist
+LINE 1: select nosuch
+               ^
+quote: x 3
+caught 5 SQLSTATE[42703]: Undefined column: 7 ERROR:  column "nosuch" does not exist
+LINE 1: select nosuch
+               ^
+getAttribute: x 3
+caught 5 SQLSTATE[42703]: Undefined column: 7 ERROR:  column "nosuch" does not exist
+LINE 1: select nosuch
+               ^
+setAttribute: x 3
+caught 5 SQLSTATE[42703]: Undefined column: 7 ERROR:  column "nosuch" does not exist
+LINE 1: select nosuch
+               ^
+lastInsertId: lastInsertId: SQLSTATE[55000]: Object not in prerequisite state: 7 ERROR:  lastval is not yet defined in this session
+x 5
+caught 4 SQLSTATE[42703]: Undefined column: 7 ERROR:  column "nosuch" does not exist
+LINE 1: select nosuch
+               ^
+errorCode: x 4
+caught 4 SQLSTATE[42703]: Undefined column: 7 ERROR:  column "nosuch" does not exist
+LINE 1: select nosuch
+               ^
+errorInfo: x 4
+caught 4 SQLSTATE[42703]: Undefined column: 7 ERROR:  column "nosuch" does not exist
+LINE 1: select nosuch
+               ^
+inTransaction: x 4
+caught 4 SQLSTATE[42703]: Undefined column: 7 ERROR:  column "nosuch" does not exist
+LINE 1: select nosuch
+               ^
+beginTransaction: x 4
+-- an empty statement
+caught 4 SQLSTATE[HY000]: General error: 
+x 4
+-- silent
+bool(false)
+array(3) {
+  [0]=>
+  string(5) "42703"
+  [1]=>
+  int(7)
+  [2]=>
+  string(77) "ERROR:  column "nosuch" does not exist
+LINE 1: select nosuch
+               ^"
+}
+x 4
+array(1) {
+  [0]=>
+  array(2) {
+    ["?column?"]=>
+    int(1)
+    [0]=>
+    int(1)
+  }
+}
+x 5
+-- the connection goes
+caught 6 SQLSTATE[42703]: Undefined column: 7 ERROR:  column "nosuch" does not exist
+LINE 1: select nosuch
+               ^
+x 6
+x after 5
+-- a statement class
+array(1) {
+  [0]=>
+  string(2) "St"
+}
+caught 4 SQLSTATE[42703]: Undefined column: 7 ERROR:  column "nosuch" does not exist
+LINE 1: select nosuch
+               ^
+before the next
+constructed
+string(2) "St"
+after the next
+-- past the first row
+PDOException: SQLSTATE[22012]: Division by zero: 7 ERROR:  division by zero
+execute SQLSTATE[22012]: Division by zero: 7 ERROR:  division by zero
+array(3) {
+  [0]=>
+  string(5) "22012"
+  [1]=>
+  int(7)
+  [2]=>
+  string(24) "ERROR:  division by zero"
+}
+bool(false)
+string(5) "22012"
+array(3) {
+  [0]=>
+  string(5) "22012"
+  [1]=>
+  int(7)
+  [2]=>
+  string(24) "ERROR:  division by zero"
+}

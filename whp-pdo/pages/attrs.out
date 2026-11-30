@@ -1,0 +1,42 @@
+ATTR_AUTOCOMMIT               PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+ATTR_PREFETCH                 PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+ATTR_TIMEOUT                  PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+ATTR_ERRMODE                  2
+ATTR_SERVER_VERSION           '3.46.1'
+ATTR_CLIENT_VERSION           '3.46.1'
+ATTR_SERVER_INFO              PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+ATTR_CONNECTION_STATUS        PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+ATTR_CASE                     0
+ATTR_CURSOR_NAME              PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+ATTR_CURSOR                   PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+ATTR_ORACLE_NULLS             0
+ATTR_PERSISTENT               false
+ATTR_STATEMENT_CLASS          array (
+  0 => 'PDOStatement',
+)
+ATTR_FETCH_TABLE_NAMES        PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+ATTR_FETCH_CATALOG_NAMES      PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+ATTR_DRIVER_NAME              'sqlite'
+ATTR_STRINGIFY_FETCHES        false
+ATTR_MAX_COLUMN_LEN           PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+ATTR_EMULATE_PREPARES         PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+ATTR_DEFAULT_FETCH_MODE       4
+ATTR_DEFAULT_STR_PARAM        PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+Pdo\Sqlite::ATTR_OPEN_FLAGS             PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+Pdo\Sqlite::ATTR_READONLY_STATEMENT     PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+Pdo\Sqlite::ATTR_EXTENDED_RESULT_CODES  PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+Pdo\Sqlite::ATTR_BUSY_STATEMENT         PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+Pdo\Sqlite::ATTR_EXPLAIN_STATEMENT      PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+Pdo\Sqlite::ATTR_TRANSACTION_MODE       0
+sqlite_version(): 3.46.1
+bool(true)
+int(2)
+int(2)
+string(5) "00000"
+int(2147483648)
+int(2048)
+int(2)
+bool(true)
+bool(true)
+bool(true)
+bool(false)

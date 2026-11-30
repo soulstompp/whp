@@ -1,0 +1,104 @@
+SQL: [27] select * from t where a = ?
+Params:  0
+NULL
+SQL: [27] select * from t where a = ?
+Params:  1
+Key: Position #0:
+paramno=0
+name=[0] ""
+is_param=1
+param_type=1
+SQL: [27] select * from t where a = ?
+Params:  1
+Key: Position #0:
+paramno=0
+name=[0] ""
+is_param=1
+param_type=1
+SQL: [41] select * from t where a = :a and b = :bee
+Params:  2
+Key: Name: [4] :bee
+paramno=-1
+name=[4] ":bee"
+is_param=1
+param_type=2
+Key: Name: [2] :a
+paramno=-1
+name=[2] ":a"
+is_param=1
+param_type=5
+SQL: [41] select * from t where a = :a and b = :bee
+Params:  2
+Key: Name: [4] :bee
+paramno=1
+name=[4] ":bee"
+is_param=1
+param_type=2
+Key: Name: [2] :a
+paramno=0
+name=[2] ":a"
+is_param=1
+param_type=5
+SQL: [41] select * from t where a = :a and b = :bee
+Params:  2
+Key: Name: [2] :a
+paramno=0
+name=[2] ":a"
+is_param=1
+param_type=2
+Key: Name: [4] :bee
+paramno=1
+name=[4] ":bee"
+is_param=1
+param_type=2
+SQL: [23] select '?' , ? , :n, ?3
+Params:  4
+Key: Position #0:
+paramno=0
+name=[0] ""
+is_param=1
+param_type=0
+Key: Name: [2] :n
+paramno=-1
+name=[2] ":n"
+is_param=1
+param_type=3
+Key: Position #4:
+paramno=4
+name=[0] ""
+is_param=1
+param_type=99
+Key: Position #1:
+paramno=1
+name=[0] ""
+is_param=1
+param_type=-2147483647
+SQL: [15] select ?, ?, :c
+Params:  3
+Key: Position #0:
+paramno=0
+name=[0] ""
+is_param=1
+param_type=2
+Key: Name: [2] :c
+paramno=-1
+name=[2] ":c"
+is_param=1
+param_type=2
+Key: Position #1:
+paramno=1
+name=[0] ""
+is_param=1
+param_type=1
+SQL: [8] select 1
+Params:  0
+SQL: [18] select 1;
+select 2
+Params:  0
+SQL: [8] select ?
+Params:  1
+Key: Position #0:
+paramno=0
+name=[0] ""
+is_param=1
+param_type=2

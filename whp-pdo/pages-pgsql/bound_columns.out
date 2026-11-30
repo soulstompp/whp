@@ -1,0 +1,78 @@
+bool(true)
+string(1) "1"
+string(1) "x"
+string(3) "2.5"
+int(1)
+NULL
+SQLSTATE[HY093]: Invalid parameter number: mixed named and positional parameters
+SQL: [47] select :a::text as a, :b::int + 1 as b, :a as c
+Params:  2
+Key: Name: [2] :a
+paramno=0
+name=[2] ":a"
+is_param=1
+param_type=2
+Key: Name: [2] :b
+paramno=1
+name=[2] ":b"
+is_param=1
+param_type=1
+SQL: [47] select :a::text as a, :b::int + 1 as b, :a as c
+Params:  2
+Key: Name: [2] :a
+paramno=0
+name=[2] ":a"
+is_param=1
+param_type=2
+Key: Name: [2] :b
+paramno=1
+name=[2] ":b"
+is_param=1
+param_type=1
+array(3) {
+  ["a"]=>
+  string(4) "it's"
+  ["b"]=>
+  int(6)
+  ["c"]=>
+  string(4) "it's"
+}
+SQL: [22] select ?::text, ?::int
+Params:  2
+Key: Position #1:
+paramno=1
+name=[0] ""
+is_param=1
+param_type=1
+Key: Position #0:
+paramno=0
+name=[0] ""
+is_param=1
+param_type=2
+array(2) {
+  [0]=>
+  string(1) "x"
+  [1]=>
+  int(7)
+}
+1 2
+2 4
+3 6
+array(7) {
+  ["pgsql:oid"]=>
+  int(23)
+  ["pgsql:table_oid"]=>
+  int(0)
+  ["native_type"]=>
+  string(4) "int4"
+  ["pdo_type"]=>
+  int(1)
+  ["name"]=>
+  string(3) "one"
+  ["len"]=>
+  int(4)
+  ["precision"]=>
+  int(-1)
+}
+bool(false)
+int(1)

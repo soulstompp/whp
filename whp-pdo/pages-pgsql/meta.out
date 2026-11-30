@@ -1,0 +1,67 @@
+== select * from pmeta.t
+  {"pgsql:oid":21,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"int2","pdo_type":1,"name":"i2","len":2,"precision":-1}
+  {"pgsql:oid":23,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"int4","pdo_type":1,"name":"i4","len":4,"precision":-1}
+  {"pgsql:oid":20,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"int8","pdo_type":1,"name":"i8","len":8,"precision":-1}
+  {"pgsql:oid":1700,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"numeric","pdo_type":2,"name":"nu","len":-1,"precision":-1}
+  {"pgsql:oid":1700,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"numeric","pdo_type":2,"name":"n62","len":-1,"precision":393222}
+  {"pgsql:oid":700,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"float4","pdo_type":2,"name":"r","len":4,"precision":-1}
+  {"pgsql:oid":701,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"float8","pdo_type":2,"name":"d","len":8,"precision":-1}
+  {"pgsql:oid":16,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"bool","pdo_type":5,"name":"b","len":1,"precision":-1}
+  {"pgsql:oid":25,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"text","pdo_type":2,"name":"tx","len":-1,"precision":-1}
+  {"pgsql:oid":1043,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"varchar","pdo_type":2,"name":"vc","len":-1,"precision":14}
+  {"pgsql:oid":1042,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"bpchar","pdo_type":2,"name":"ch","len":-1,"precision":9}
+  {"pgsql:oid":17,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"bytea","pdo_type":3,"name":"by","len":-1,"precision":-1}
+  {"pgsql:oid":114,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"json","pdo_type":2,"name":"js","len":-1,"precision":-1}
+  {"pgsql:oid":3802,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"jsonb","pdo_type":2,"name":"jb","len":-1,"precision":-1}
+  {"pgsql:oid":1007,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"_int4","pdo_type":2,"name":"ai","len":-1,"precision":-1}
+  {"pgsql:oid":1009,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"_text","pdo_type":2,"name":"at","len":-1,"precision":-1}
+  {"pgsql:oid":1082,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"date","pdo_type":2,"name":"dt","len":4,"precision":-1}
+  {"pgsql:oid":1083,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"time","pdo_type":2,"name":"tm","len":8,"precision":-1}
+  {"pgsql:oid":1266,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"timetz","pdo_type":2,"name":"tz","len":12,"precision":-1}
+  {"pgsql:oid":1114,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"timestamp","pdo_type":2,"name":"ts","len":8,"precision":3}
+  {"pgsql:oid":1184,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"timestamptz","pdo_type":2,"name":"tt","len":8,"precision":-1}
+  {"pgsql:oid":1186,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"interval","pdo_type":2,"name":"iv","len":16,"precision":-1}
+  {"pgsql:oid":2950,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"uuid","pdo_type":2,"name":"uu","len":16,"precision":-1}
+  {"pgsql:oid":869,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"inet","pdo_type":2,"name":"ine","len":-1,"precision":-1}
+  {"pgsql:oid":650,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"cidr","pdo_type":2,"name":"ci","len":-1,"precision":-1}
+  {"pgsql:oid":790,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"money","pdo_type":2,"name":"mo","len":8,"precision":-1}
+  {"pgsql:oid":26,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"oid","pdo_type":3,"name":"oi","len":4,"precision":-1}
+  {"pgsql:oid":"<oid of type mood>","pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"mood","pdo_type":2,"name":"mood","len":4,"precision":-1}
+  {"pgsql:oid":23,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"int4","pdo_type":1,"name":"pos","len":4,"precision":-1}
+  {"pgsql:oid":"<oid of type pair>","pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"pair","pdo_type":2,"name":"pr","len":-1,"precision":-1}
+== select 1 as a, 1::int8 as b, 'x' as c, null as d, i4 + 1 as f, i4 as "Mixed", t.i2 from pmeta.t t
+  {"pgsql:oid":23,"pgsql:table_oid":0,"native_type":"int4","pdo_type":1,"name":"a","len":4,"precision":-1}
+  {"pgsql:oid":20,"pgsql:table_oid":0,"native_type":"int8","pdo_type":1,"name":"b","len":8,"precision":-1}
+  {"pgsql:oid":25,"pgsql:table_oid":0,"native_type":"text","pdo_type":2,"name":"c","len":-1,"precision":-1}
+  {"pgsql:oid":25,"pgsql:table_oid":0,"native_type":"text","pdo_type":2,"name":"d","len":-1,"precision":-1}
+  {"pgsql:oid":23,"pgsql:table_oid":0,"native_type":"int4","pdo_type":1,"name":"f","len":4,"precision":-1}
+  {"pgsql:oid":23,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"int4","pdo_type":1,"name":"Mixed","len":4,"precision":-1}
+  {"pgsql:oid":21,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"int2","pdo_type":1,"name":"i2","len":2,"precision":-1}
+== select x.i4, y.i4 from pmeta.t x, pmeta.t y
+  {"pgsql:oid":23,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"int4","pdo_type":1,"name":"i4","len":4,"precision":-1}
+  {"pgsql:oid":23,"pgsql:table_oid":"<oid of pmeta.t>","table":"t","native_type":"int4","pdo_type":1,"name":"i4","len":4,"precision":-1}
+-- column keys present, and its other uses
+array(8) {
+  [0]=>
+  string(9) "pgsql:oid"
+  [1]=>
+  string(15) "pgsql:table_oid"
+  [2]=>
+  string(5) "table"
+  [3]=>
+  string(11) "native_type"
+  [4]=>
+  string(8) "pdo_type"
+  [5]=>
+  string(4) "name"
+  [6]=>
+  string(3) "len"
+  [7]=>
+  string(9) "precision"
+}
+bool(false)
+bool(false)
+ValueError: PDOStatement::getColumnMeta(): Argument #1 ($column) must be greater than or equal to 0
+bool(false)
+string(4) "int4"
+string(4) "int2"

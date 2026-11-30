@@ -1,0 +1,85 @@
+0.1 + 0.2                          string(3) "0.3"
+1.0 / 3                            string(22) "0.33333333333333333333"
+1e308::float8 * 10                 PDOException: SQLSTATE[22003]: Numeric value out of range: 7 ERROR:  value out of range: overflow
+-1e308::float8 * 10                PDOException: SQLSTATE[22003]: Numeric value out of range: 7 ERROR:  value out of range: overflow
+9223372036854775807                int(9223372036854775807)
+9223372036854775807 + 1            PDOException: SQLSTATE[22003]: Numeric value out of range: 7 ERROR:  bigint out of range
+-9223372036854775808               int(-9223372036854775808)
+2 / 3                              int(0)
+7 % 3                              int(1)
+'12' + 1                           int(13)
+'1e3' + 0                          PDOException: SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type integer: "1e3"
+LINE 1: select '1e3' + 0
+               ^
+'abc' + 1                          PDOException: SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type integer: "abc"
+LINE 1: select 'abc' + 1
+               ^
+100000000000000000000              string(21) "100000000000000000000"
+1.0                                string(3) "1.0"
+1e15                               string(16) "1000000000000000"
+1e16                               string(17) "10000000000000000"
+123456789012345678                 int(123456789012345678)
+0.1                                string(3) "0.1"
+to_char(0.1, '0.99999999999999999999') string(23) " 0.10000000000000000000"
+1e100::float8::text                string(6) "1e+100"
+(0.1::float8)::numeric(30,20)      string(22) "0.10000000000000000000"
+round(2.5)                         string(1) "3"
+round(-2.5)                        string(2) "-3"
+round(1.005, 2)                    string(4) "1.01"
+round(2.5::float8)                 float(2)
+cast(1.9 as int)                   int(2)
+cast('x' as real)                  PDOException: SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type real: "x"
+LINE 1: select cast('x' as real)
+                    ^
+upper('é')                        string(2) "É"
+lower('ÉA')                       string(3) "éa"
+length('é')                       int(1)
+length('\x00ff'::bytea)            int(2)
+encode('é'::bytea, 'hex')         string(4) "c3a9"
+'a' || null                        NULL
+pg_typeof(1.0)                     string(7) "numeric"
+sqrt(2)                            float(1.4142135623730951)
+pow(2, 0.5)                        string(18) "1.4142135623730950"
+pi()                               float(3.141592653589793)
+1/0                                PDOException: SQLSTATE[22012]: Division by zero: 7 ERROR:  division by zero
+1.0/0                              PDOException: SQLSTATE[22012]: Division by zero: 7 ERROR:  division by zero
+'\x000000'::bytea::text            string(8) "\x000000"
+json_build_object('a', 1.5, 'b', null) string(23) "{"a" : 1.5, "b" : null}"
+date '2026-11-26' + interval '1 month' string(19) "2026-12-26 00:00:00"
+to_char(date '2026-11-26', 'DDD')  string(3) "330"
+random() = random()                bool(false)
+'A' = 'a'                          bool(false)
+'A' like 'a'                       bool(false)
+strpos('héllo', 'l')              int(3)
+substr('héllo', 2, 2)             string(3) "él"
+quote_literal(0.1)                 string(5) "'0.1'"
+quote_literal('\x00'::bytea)       string(8) "E'\\x00'"
+1e-7                               string(9) "0.0000001"
+-0.0                               string(3) "0.0"
+-0.0::float8                       float(-0)
+0.0 = -0.0                         bool(true)
+(0.1 + 0.2)::text                  string(3) "0.3"
+1.5::text                          string(3) "1.5"
+100.0::text                        string(5) "100.0"
+1e15 + 0.3                         string(18) "1000000000000000.3"
+(0.1::float8 + 0.2::float8)::text  string(19) "0.30000000000000004"
+(2.0 / 3)::text                    string(22) "0.66666666666666666667"
+'NaN'::float8                      float(NAN)
+'Infinity'::float8                 float(INF)
+'-Infinity'::numeric               string(9) "-Infinity"
+'NaN'::numeric                     string(3) "NaN"
+-- PHP values going in through execute
+9223372036854775807            '9223372036854775807' | '9223372036854775807' | 'text'
+-9223372036854775807-1         '-9223372036854775808' | '-9223372036854775808' | 'text'
+0.1                            '0.1' | '0.1' | 'text'
+1.0E+100                       '1.0E+100' | '1.0E+100' | 'text'
+-0.0                           '-0' | '-0' | 'text'
+1.0                            '1' | '1' | 'text'
+1.5E-7                         '1.5E-7' | '1.5E-7' | 'text'
+true                           '1' | '1' | 'text'
+false                          '' | '' | 'text'
+NULL                           NULL | NULL | 'text'
+'0x1A'                         '0x1A' | '0x1A' | 'text'
+'007'                          '007' | '007' | 'text'
+''                             '' | '' | 'text'
+' 12 '                         ' 12 ' | ' 12 ' | 'text'

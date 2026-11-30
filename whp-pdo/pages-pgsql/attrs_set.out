@@ -1,0 +1,71 @@
+set ATTR_AUTOCOMMIT false                           false
+set ATTR_AUTOCOMMIT true                            false
+set ATTR_PREFETCH 10                                true
+set ATTR_TIMEOUT 5                                  false
+set ATTR_ERRMODE 2                                  true
+set ATTR_SERVER_VERSION '1'                         false
+set ATTR_CLIENT_VERSION '1'                         false
+set ATTR_SERVER_INFO 'x'                            false
+set ATTR_CONNECTION_STATUS 'x'                      false
+set ATTR_CASE 2                                     true
+set ATTR_CASE 0                                     true
+set ATTR_CURSOR_NAME 'c'                            false
+set ATTR_CURSOR 1                                   false
+set ATTR_ORACLE_NULLS 0                             true
+set ATTR_PERSISTENT true                            false
+set ATTR_PERSISTENT false                           false
+set ATTR_FETCH_TABLE_NAMES true                     false
+set ATTR_FETCH_CATALOG_NAMES true                   false
+set ATTR_DRIVER_NAME 'x'                            false
+set ATTR_STRINGIFY_FETCHES false                    true
+set ATTR_MAX_COLUMN_LEN 10                          false
+set ATTR_EMULATE_PREPARES true                      true
+set ATTR_EMULATE_PREPARES false                     true
+set ATTR_EMULATE_PREPARES 'yes'                     TypeError: Attribute value must be of type bool for selected attribute, string given
+set ATTR_DEFAULT_FETCH_MODE 4                       true
+set ATTR_DEFAULT_STR_PARAM 1073741824               false
+set ATTR_DEFAULT_STR_PARAM 536870912                false
+set Pdo\Pgsql::ATTR_DISABLE_PREPARES true           true
+get it                                              true
+set Pdo\Pgsql::ATTR_DISABLE_PREPARES 0              true
+get it                                              false
+set Pdo\Pgsql::ATTR_RESULT_MEMORY_SIZE 1024         false
+get it                                              PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+get ATTR_EMULATE_PREPARES                           false
+get ATTR_DEFAULT_STR_PARAM                          PDOException: SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+set 1000000                                         false
+get ATTR_CASE after                                 0
+-- in the constructor's options
+option 0 => false                                   'SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute'
+option 2 => 3                                       'SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute'
+option 1 => 0                                       'SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute'
+option 20 => true                                   true
+option 1000 => true                                 true
+option 17 => true                                   true
+option 8 => 1                                       1
+option 19 => 3                                      3
+option 10 => 1                                      'SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute'
+option 3 => 0                                       0
+option 12 => false                                  false
+-- a statement's attributes
+statement get ATTR_CURSOR_NAME                      PDOException: SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+statement set ATTR_CURSOR_NAME                      PDOException: SQLSTATE[IM001]: Driver does not support this function: This driver doesn't support setting attributes
+statement get ATTR_CURSOR                           PDOException: SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+statement set ATTR_CURSOR                           PDOException: SQLSTATE[IM001]: Driver does not support this function: This driver doesn't support setting attributes
+statement get ATTR_EMULATE_PREPARES                 false
+statement set ATTR_EMULATE_PREPARES                 PDOException: SQLSTATE[IM001]: Driver does not support this function: This driver doesn't support setting attributes
+statement get ATTR_PREFETCH                         PDOException: SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+statement set ATTR_PREFETCH                         PDOException: SQLSTATE[IM001]: Driver does not support this function: This driver doesn't support setting attributes
+statement get ATTR_FETCH_TABLE_NAMES                PDOException: SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+statement set ATTR_FETCH_TABLE_NAMES                PDOException: SQLSTATE[IM001]: Driver does not support this function: This driver doesn't support setting attributes
+statement get Pdo\Pgsql::ATTR_DISABLE_PREPARES      PDOException: SQLSTATE[IM001]: Driver does not support this function: driver doesn't support getting that attribute
+statement set Pdo\Pgsql::ATTR_DISABLE_PREPARES      PDOException: SQLSTATE[IM001]: Driver does not support this function: This driver doesn't support setting attributes
+string(5) "IM001"
+array(3) {
+  [0]=>
+  string(5) "IM001"
+  [1]=>
+  NULL
+  [2]=>
+  NULL
+}

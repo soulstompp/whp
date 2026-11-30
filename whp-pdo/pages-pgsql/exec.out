@@ -1,0 +1,28 @@
+"create temp table t (a int, b text)"              int(0)
+"insert into t values (1, 'x'), (2, 'y'), (3, 'z')" int(3)
+"update t set b = 'q' where a > 1"                 int(2)
+"delete from t where a = 3"                        int(1)
+"delete from t where a > 100"                      int(0)
+"select 1 union select 2"                          int(0)
+"select a from t"                                  int(0)
+"insert into t values (4, 'w') returning a"        int(0)
+"update t set b = 'r' returning a"                 int(0)
+"show datestyle"                                   int(0)
+"explain select 1"                                 int(0)
+"  -- a comment\n select 1;  "                     int(0)
+"select 1;;"                                       int(0)
+"select count(*) from t"                           int(0)
+"create temp table u as select * from t"           int(3)
+"alter table u add column c int"                   int(0)
+"drop table u"                                     int(0)
+"truncate t"                                       int(0)
+"insert into t select g, g::text from generate_series(1, 25) g" int(25)
+array(3) {
+  [0]=>
+  int(25)
+  [1]=>
+  int(1)
+  [2]=>
+  string(1) "9"
+}
+done

@@ -1,0 +1,7 @@
+before
+
+Fatal error: Uncaught PDOException: SQLSTATE[HY000]: General error: 1 no such table: missing in /w/uncaught.php:5
+Stack trace:
+#0 /w/uncaught.php(5): PDO->query('select * from m...')
+#1 {main}
+  thrown in /w/uncaught.php on line 5

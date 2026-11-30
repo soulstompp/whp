@@ -1,0 +1,555 @@
+#### (none)
+int 7              declared {{text}} back '7'
+int max            declared {{text}} back '9223372036854775807'
+float 0.1+0.2      declared {{text}} back '0.3'
+float 1e100        declared {{text}} back '1.0E+100'
+float -0.0         declared {{text}} back '-0'
+float 2.0          declared {{text}} back '2'
+true               declared {{text}} back '1'
+false              declared {{text}} back ''
+null               declared {{text}} back NULL
+string '7'         declared {{text}} back '7'
+string 'abc'       declared {{text}} back 'abc'
+string ''          declared {{text}} back ''
+string 't'         declared {{text}} back 't'
+#### PARAM_NULL
+int 7              declared {{text}} back NULL
+int max            declared {{text}} back NULL
+float 0.1+0.2      declared {{text}} back NULL
+float 1e100        declared {{text}} back NULL
+float -0.0         declared {{text}} back NULL
+float 2.0          declared {{text}} back NULL
+true               declared {{text}} back NULL
+false              declared {{text}} back NULL
+null               declared {{text}} back NULL
+string '7'         declared {{text}} back NULL
+string 'abc'       declared {{text}} back NULL
+string ''          declared {{text}} back NULL
+string 't'         declared {{text}} back NULL
+#### PARAM_BOOL
+int 7              declared {{text}} back 't'
+int max            declared {{text}} back 't'
+float 0.1+0.2      declared {{text}} back '0.3'
+float 1e100        declared {{text}} back '1.0E+100'
+float -0.0         declared {{text}} back '-0'
+float 2.0          declared {{text}} back '2'
+true               declared {{text}} back 't'
+false              declared {{text}} back 'f'
+null               declared {{text}} back NULL
+string '7'         declared {{text}} back '7'
+string 'abc'       declared {{text}} back 'abc'
+string ''          declared {{text}} back ''
+string 't'         declared {{text}} back 't'
+#### PARAM_INT
+int 7              declared {{text}} back '7'
+int max            declared {{text}} back '9223372036854775807'
+float 0.1+0.2      declared {{text}} back '0.3'
+float 1e100        declared {{text}} back '1.0E+100'
+float -0.0         declared {{text}} back '-0'
+float 2.0          declared {{text}} back '2'
+true               declared {{text}} back '1'
+false              declared {{text}} back '0'
+null               declared {{text}} back NULL
+string '7'         declared {{text}} back '7'
+string 'abc'       declared {{text}} back 'abc'
+string ''          declared {{text}} back ''
+string 't'         declared {{text}} back 't'
+#### PARAM_STR
+int 7              declared {{text}} back '7'
+int max            declared {{text}} back '9223372036854775807'
+float 0.1+0.2      declared {{text}} back '0.3'
+float 1e100        declared {{text}} back '1.0E+100'
+float -0.0         declared {{text}} back '-0'
+float 2.0          declared {{text}} back '2'
+true               declared {{text}} back '1'
+false              declared {{text}} back ''
+null               declared {{text}} back NULL
+string '7'         declared {{text}} back '7'
+string 'abc'       declared {{text}} back 'abc'
+string ''          declared {{text}} back ''
+string 't'         declared {{text}} back 't'
+#### PARAM_LOB
+int 7              declared {{text}} back '7'
+int max            declared {{text}} back '9223372036854775807'
+float 0.1+0.2      declared {{text}} back '0.3'
+float 1e100        declared {{text}} back '1.0E+100'
+float -0.0         declared {{text}} back '-0'
+float 2.0          declared {{text}} back '2'
+true               declared {{text}} back 't'
+false              declared {{text}} back 'f'
+null               declared {{text}} back NULL
+string '7'         declared {{text}} back '7'
+string 'abc'       declared {{text}} back 'abc'
+string ''          declared {{text}} back ''
+string 't'         declared {{text}} back 't'
+#### PARAM_STR|NATL
+int 7              declared {{text}} back '7'
+int max            declared {{text}} back '9223372036854775807'
+float 0.1+0.2      declared {{text}} back '0.3'
+float 1e100        declared {{text}} back '1.0E+100'
+float -0.0         declared {{text}} back '-0'
+float 2.0          declared {{text}} back '2'
+true               declared {{text}} back '1'
+false              declared {{text}} back ''
+null               declared {{text}} back NULL
+string '7'         declared {{text}} back '7'
+string 'abc'       declared {{text}} back 'abc'
+string ''          declared {{text}} back ''
+string 't'         declared {{text}} back 't'
+#### PARAM_STR_CHAR
+int 7              declared {{text}} back NULL
+int max            declared {{text}} back NULL
+float 0.1+0.2      declared {{text}} back NULL
+float 1e100        declared {{text}} back NULL
+float -0.0         declared {{text}} back NULL
+float 2.0          declared {{text}} back NULL
+true               declared {{text}} back NULL
+false              declared {{text}} back NULL
+null               declared {{text}} back NULL
+string '7'         declared {{text}} back NULL
+string 'abc'       declared {{text}} back NULL
+string ''          declared {{text}} back NULL
+string 't'         declared {{text}} back NULL
+#### PARAM_STMT
+int 7              declared {{text}} back '7'
+int max            declared {{text}} back '9223372036854775807'
+float 0.1+0.2      declared {{text}} back '0.3'
+float 1e100        declared {{text}} back '1.0E+100'
+float -0.0         declared {{text}} back '-0'
+float 2.0          declared {{text}} back '2'
+true               declared {{text}} back 't'
+false              declared {{text}} back 'f'
+null               declared {{text}} back NULL
+string '7'         declared {{text}} back '7'
+string 'abc'       declared {{text}} back 'abc'
+string ''          declared {{text}} back ''
+string 't'         declared {{text}} back 't'
+#### 99
+int 7              declared {{text}} back '7'
+int max            declared {{text}} back '9223372036854775807'
+float 0.1+0.2      declared {{text}} back '0.3'
+float 1e100        declared {{text}} back '1.0E+100'
+float -0.0         declared {{text}} back '-0'
+float 2.0          declared {{text}} back '2'
+true               declared {{text}} back 't'
+false              declared {{text}} back 'f'
+null               declared {{text}} back NULL
+string '7'         declared {{text}} back '7'
+string 'abc'       declared {{text}} back 'abc'
+string ''          declared {{text}} back ''
+string 't'         declared {{text}} back 't'
+#### the text sent, by ?::text
+(none)          float 0.1+0.2   '0.3'
+(none)          float 1e100     '1.0E+100'
+(none)          float -0.0      '-0'
+(none)          true            '1'
+(none)          false           ''
+(none)          int 7           '7'
+PARAM_NULL      float 0.1+0.2   NULL
+PARAM_NULL      float 1e100     NULL
+PARAM_NULL      float -0.0      NULL
+PARAM_NULL      true            NULL
+PARAM_NULL      false           NULL
+PARAM_NULL      int 7           NULL
+PARAM_BOOL      float 0.1+0.2   '0.3'
+PARAM_BOOL      float 1e100     '1.0E+100'
+PARAM_BOOL      float -0.0      '-0'
+PARAM_BOOL      true            't'
+PARAM_BOOL      false           'f'
+PARAM_BOOL      int 7           't'
+PARAM_INT       float 0.1+0.2   '0.3'
+PARAM_INT       float 1e100     '1.0E+100'
+PARAM_INT       float -0.0      '-0'
+PARAM_INT       true            '1'
+PARAM_INT       false           '0'
+PARAM_INT       int 7           '7'
+PARAM_STR       float 0.1+0.2   '0.3'
+PARAM_STR       float 1e100     '1.0E+100'
+PARAM_STR       float -0.0      '-0'
+PARAM_STR       true            '1'
+PARAM_STR       false           ''
+PARAM_STR       int 7           '7'
+PARAM_LOB       float 0.1+0.2   '0.3'
+PARAM_LOB       float 1e100     '1.0E+100'
+PARAM_LOB       float -0.0      '-0'
+PARAM_LOB       true            't'
+PARAM_LOB       false           'f'
+PARAM_LOB       int 7           '7'
+PARAM_STR|NATL  float 0.1+0.2   '0.3'
+PARAM_STR|NATL  float 1e100     '1.0E+100'
+PARAM_STR|NATL  float -0.0      '-0'
+PARAM_STR|NATL  true            '1'
+PARAM_STR|NATL  false           ''
+PARAM_STR|NATL  int 7           '7'
+PARAM_STR_CHAR  float 0.1+0.2   NULL
+PARAM_STR_CHAR  float 1e100     NULL
+PARAM_STR_CHAR  float -0.0      NULL
+PARAM_STR_CHAR  true            NULL
+PARAM_STR_CHAR  false           NULL
+PARAM_STR_CHAR  int 7           NULL
+PARAM_STMT      float 0.1+0.2   '0.3'
+PARAM_STMT      float 1e100     '1.0E+100'
+PARAM_STMT      float -0.0      '-0'
+PARAM_STMT      true            't'
+PARAM_STMT      false           'f'
+PARAM_STMT      int 7           '7'
+99              float 0.1+0.2   '0.3'
+99              float 1e100     '1.0E+100'
+99              float -0.0      '-0'
+99              true            't'
+99              false           'f'
+99              int 7           '7'
+#### each value into a parameter of the type the server gives it
+select ?::int + 1 '41'                        array (
+  0 => 42,
+)
+select ?::int + 1 41                          array (
+  0 => 42,
+)
+select ?::int + 1 ' 12 '                      array (
+  0 => 13,
+)
+select ?::int + 1 '0x1A'                      array (
+  0 => 27,
+)
+select ?::int '99999999999'                   SQLSTATE[22003]: Numeric value out of range: 7 ERROR:  value "99999999999" is out of range for type integer
+CONTEXT:  unnamed portal parameter $1 = '...'
+array(3) {
+  [0]=>
+  string(5) "22003"
+  [1]=>
+  int(7)
+  [2]=>
+  string(106) "ERROR:  value "99999999999" is out of range for type integer
+CONTEXT:  unnamed portal parameter $1 = '...'"
+}
+select ?::int 1.5                             SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type integer: "1.5"
+CONTEXT:  unnamed portal parameter $1 = '...'
+array(3) {
+  [0]=>
+  string(5) "22P02"
+  [1]=>
+  int(7)
+  [2]=>
+  string(98) "ERROR:  invalid input syntax for type integer: "1.5"
+CONTEXT:  unnamed portal parameter $1 = '...'"
+}
+select ?::int 'abc'                           SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type integer: "abc"
+CONTEXT:  unnamed portal parameter $1 = '...'
+array(3) {
+  [0]=>
+  string(5) "22P02"
+  [1]=>
+  int(7)
+  [2]=>
+  string(98) "ERROR:  invalid input syntax for type integer: "abc"
+CONTEXT:  unnamed portal parameter $1 = '...'"
+}
+select ?::bigint '-9223372036854775808'       array (
+  0 => -9223372036854775807-1,
+)
+select ?::smallint '40000'                    SQLSTATE[22003]: Numeric value out of range: 7 ERROR:  value "40000" is out of range for type smallint
+CONTEXT:  unnamed portal parameter $1 = '...'
+array(3) {
+  [0]=>
+  string(5) "22003"
+  [1]=>
+  int(7)
+  [2]=>
+  string(101) "ERROR:  value "40000" is out of range for type smallint
+CONTEXT:  unnamed portal parameter $1 = '...'"
+}
+select ?::bool true                           array (
+  0 => true,
+)
+select ?::bool false                          SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type boolean: ""
+CONTEXT:  unnamed portal parameter $1 = ''
+array(3) {
+  [0]=>
+  string(5) "22P02"
+  [1]=>
+  int(7)
+  [2]=>
+  string(92) "ERROR:  invalid input syntax for type boolean: ""
+CONTEXT:  unnamed portal parameter $1 = ''"
+}
+select ?::bool 'yes'                          array (
+  0 => true,
+)
+select ?::numeric '1.50'                      array (
+  0 => '1.50',
+)
+select ?::numeric 0.30000000000000004         array (
+  0 => '0.3',
+)
+select ?::numeric 'x'                         SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type numeric: "x"
+CONTEXT:  unnamed portal parameter $1 = '...'
+array(3) {
+  [0]=>
+  string(5) "22P02"
+  [1]=>
+  int(7)
+  [2]=>
+  string(96) "ERROR:  invalid input syntax for type numeric: "x"
+CONTEXT:  unnamed portal parameter $1 = '...'"
+}
+select ?::float8 '0.3'                        array (
+  0 => 0.3,
+)
+select ?::float8 1.0E+100                     array (
+  0 => 1.0E+100,
+)
+select ?::float8 'NaN'                        array (
+  0 => NAN,
+)
+select ?::float8 '1e400'                      SQLSTATE[22003]: Numeric value out of range: 7 ERROR:  "1e400" is out of range for type double precision
+CONTEXT:  unnamed portal parameter $1 = '...'
+array(3) {
+  [0]=>
+  string(5) "22003"
+  [1]=>
+  int(7)
+  [2]=>
+  string(103) "ERROR:  "1e400" is out of range for type double precision
+CONTEXT:  unnamed portal parameter $1 = '...'"
+}
+select ?::real '0.1'                          array (
+  0 => 0.1,
+)
+select ?::date '2026-11-28'                   array (
+  0 => '2026-11-28',
+)
+select ?::date '2026-13-45'                   SQLSTATE[22008]: Datetime field overflow: 7 ERROR:  date/time field value out of range: "2026-13-45"
+HINT:  Perhaps you need a different "DateStyle" setting.
+CONTEXT:  unnamed portal parameter $1 = '...'
+array(3) {
+  [0]=>
+  string(5) "22008"
+  [1]=>
+  int(7)
+  [2]=>
+  string(159) "ERROR:  date/time field value out of range: "2026-13-45"
+HINT:  Perhaps you need a different "DateStyle" setting.
+CONTEXT:  unnamed portal parameter $1 = '...'"
+}
+select ?::date 'today'                        array (
+  0 => '2026-11-28',
+)
+select ?::uuid 'x'                            SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type uuid: "x"
+CONTEXT:  unnamed portal parameter $1 = '...'
+array(3) {
+  [0]=>
+  string(5) "22P02"
+  [1]=>
+  int(7)
+  [2]=>
+  string(93) "ERROR:  invalid input syntax for type uuid: "x"
+CONTEXT:  unnamed portal parameter $1 = '...'"
+}
+select ?::uuid 'A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11'array (
+  0 => 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11',
+)
+select ?::int[] '{1,2,3}'                     array (
+  0 => '{1,2,3}',
+)
+select ?::int[] '{1,x}'                       SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type integer: "x"
+CONTEXT:  unnamed portal parameter $1 = '...'
+array(3) {
+  [0]=>
+  string(5) "22P02"
+  [1]=>
+  int(7)
+  [2]=>
+  string(96) "ERROR:  invalid input syntax for type integer: "x"
+CONTEXT:  unnamed portal parameter $1 = '...'"
+}
+select ?::jsonb '{"b": 2, "a": 1}'            array (
+  0 => '{"a": 1, "b": 2}',
+)
+select ?::jsonb '{bad'                        SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type json
+DETAIL:  Token "bad" is invalid.
+CONTEXT:  JSON data, line 1: {bad
+unnamed portal parameter $1 = '...'
+array(3) {
+  [0]=>
+  string(5) "22P02"
+  [1]=>
+  int(7)
+  [2]=>
+  string(145) "ERROR:  invalid input syntax for type json
+DETAIL:  Token "bad" is invalid.
+CONTEXT:  JSON data, line 1: {bad
+unnamed portal parameter $1 = '...'"
+}
+select ?::json '{bad'                         SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type json
+DETAIL:  Token "bad" is invalid.
+CONTEXT:  JSON data, line 1: {bad
+unnamed portal parameter $1 = '...'
+array(3) {
+  [0]=>
+  string(5) "22P02"
+  [1]=>
+  int(7)
+  [2]=>
+  string(145) "ERROR:  invalid input syntax for type json
+DETAIL:  Token "bad" is invalid.
+CONTEXT:  JSON data, line 1: {bad
+unnamed portal parameter $1 = '...'"
+}
+select ?::inet '10.0.0.1'                     array (
+  0 => '10.0.0.1',
+)
+select ?::interval '1 day 2 hours'            array (
+  0 => '1 day 02:00:00',
+)
+select ?::time '25:00'                        SQLSTATE[22008]: Datetime field overflow: 7 ERROR:  date/time field value out of range: "25:00"
+CONTEXT:  unnamed portal parameter $1 = '...'
+array(3) {
+  [0]=>
+  string(5) "22008"
+  [1]=>
+  int(7)
+  [2]=>
+  string(97) "ERROR:  date/time field value out of range: "25:00"
+CONTEXT:  unnamed portal parameter $1 = '...'"
+}
+select ?::text 'a' . "\0" . 'b'               array (
+  0 => 'a',
+)
+select ?::int 'ÿ'                             SQLSTATE[22021]: Character not in repertoire: 7 ERROR:  invalid byte sequence for encoding "UTF8": 0xff
+CONTEXT:  unnamed portal parameter $1
+array(3) {
+  [0]=>
+  string(5) "22021"
+  [1]=>
+  int(7)
+  [2]=>
+  string(93) "ERROR:  invalid byte sequence for encoding "UTF8": 0xff
+CONTEXT:  unnamed portal parameter $1"
+}
+select ?::text 'ÿ'                            SQLSTATE[22021]: Character not in repertoire: 7 ERROR:  invalid byte sequence for encoding "UTF8": 0xff
+CONTEXT:  unnamed portal parameter $1
+array(3) {
+  [0]=>
+  string(5) "22021"
+  [1]=>
+  int(7)
+  [2]=>
+  string(93) "ERROR:  invalid byte sequence for encoding "UTF8": 0xff
+CONTEXT:  unnamed portal parameter $1"
+}
+select ?::varchar(2) 'abc'                    array (
+  0 => 'ab',
+)
+select ?::char(2) 'abc'                       array (
+  0 => 'ab',
+)
+select ?::name 'nm'                           array (
+  0 => 'nm',
+)
+select ?::int, ?::date 'x'                    SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  bind message supplies 1 parameters, but prepared statement "pdo_stmt_00000168" requires 2
+array(3) {
+  [0]=>
+  string(5) "08P01"
+  [1]=>
+  int(7)
+  [2]=>
+  string(97) "ERROR:  bind message supplies 1 parameters, but prepared statement "pdo_stmt_00000168" requires 2"
+}
+select length(?) 'abc'                        array (
+  0 => 3,
+)
+select ? || ? 'a'                             array (
+  0 => 'aa',
+)
+#### execute([...]) declares nothing
+array(4) {
+  [0]=>
+  string(1) "1"
+  [1]=>
+  string(3) "1.5"
+  [2]=>
+  string(1) "1"
+  [3]=>
+  NULL
+}
+string(21) "{text,text,text,text}"
+#### PARAM_LOB into bytea and text columns
+SQLSTATE[22021]: Character not in repertoire: 7 ERROR:  invalid byte sequence for encoding "UTF8": 0x00
+CONTEXT:  unnamed portal parameter $2
+SQLSTATE[08P01]: <<Unknown error>>: 7 ERROR:  insufficient data left in message
+CONTEXT:  unnamed portal parameter $1
+610062 | plain
+61 | x
+610062 | y
+#### bindParam reads its variable at each execute
+string(1) "1"
+string(3) "two"
+NULL
+bool(true)
+int(42)
+string(2) "41"
+41 type 1           '41' '41' '41'
+true type 5         't' true true
+7 type 5            't' true true
+'ab' type 3         'ab' 'ab' 'ab'
+5 type 3            '5' '5' '5'
+true type 3         't' true true
+true type 1         '1' '1' '1'
+false type 4        'f' false false
+0.5 type 1          '0.5' '0.5' '0.5'
+5 type 0            NULL 5 5
+string(3) "1.5"
+string(3) "1.5"
+string(1) "f"
+bool(false)
+array(2) {
+  [0]=>
+  string(1) "A"
+  [1]=>
+  string(1) "B"
+}
+ValueError: PDOStatement::bindValue(): Argument #1 ($param) must be greater than or equal to 1
+PDOException: SQLSTATE[HY093]: Invalid parameter number: :nope
+array(3) {
+  [0]=>
+  string(5) "HY093"
+  [1]=>
+  NULL
+  [2]=>
+  string(5) ":nope"
+}
+PDOException: SQLSTATE[HY093]: Invalid parameter number: parameter was not defined
+array(3) {
+  [0]=>
+  string(5) "HY093"
+  [1]=>
+  NULL
+  [2]=>
+  string(25) "parameter was not defined"
+}
+PDOException: SQLSTATE[HY093]: Invalid parameter number: :a
+bool(true)
+bool(true)
+string(8) "by place"
+PDOException: SQLSTATE[HY093]: Invalid parameter number: parameter was not defined
+PDOException: SQLSTATE[HY093]: Invalid parameter number: :b
+string(1) "x"
+string(1) "y"
+bool(true)
+#### PARAM_INT with values out of reach
+'007'                   '007' {{text}}
+'4.5'                   '4.5' {{text}}
+4.5                     '4.5' {{text}}
+'9223372036854775808'   '9223372036854775808' {{text}}
+'abc'                   'abc' {{text}}
+1.0E+30                 '1.0E+30' {{text}}
+#### PARAM_BOOL with strings
+'t'       't' {{text}}
+'f'       'f' {{text}}
+'0'       '0' {{text}}
+'1'       '1' {{text}}
+''        '' {{text}}
+'yes'     'yes' {{text}}
+'abc'     'abc' {{text}}
+2         't' {{text}}

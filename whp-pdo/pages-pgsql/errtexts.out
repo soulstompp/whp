@@ -1,0 +1,460 @@
+== undefined table
+message: 'SQLSTATE[42P01]: Undefined table: 7 ERROR:  relation "nope" does not exist
+LINE 1: select * from nope
+                      ^'
+code:    '42P01'
+info:    array (
+  0 => '42P01',
+  1 => 7,
+  2 => 'ERROR:  relation "nope" does not exist
+LINE 1: select * from nope
+                      ^',
+)
+== undefined column
+message: 'SQLSTATE[42703]: Undefined column: 7 ERROR:  column "nope" does not exist
+LINE 1: select nope from perr.t
+               ^'
+code:    '42703'
+info:    array (
+  0 => '42703',
+  1 => 7,
+  2 => 'ERROR:  column "nope" does not exist
+LINE 1: select nope from perr.t
+               ^',
+)
+== undefined column, a hint
+message: 'SQLSTATE[42703]: Undefined column: 7 ERROR:  column t.idd does not exist
+LINE 1: select perr.t.idd from perr.t
+               ^
+HINT:  Perhaps you meant to reference the column "t.id".'
+code:    '42703'
+info:    array (
+  0 => '42703',
+  1 => 7,
+  2 => 'ERROR:  column t.idd does not exist
+LINE 1: select perr.t.idd from perr.t
+               ^
+HINT:  Perhaps you meant to reference the column "t.id".',
+)
+== undefined function, a hint
+message: 'SQLSTATE[42883]: Undefined function: 7 ERROR:  function nope_fn(integer) does not exist
+LINE 1: select nope_fn(1)
+               ^
+HINT:  No function matches the given name and argument types. You might need to add explicit type casts.'
+code:    '42883'
+info:    array (
+  0 => '42883',
+  1 => 7,
+  2 => 'ERROR:  function nope_fn(integer) does not exist
+LINE 1: select nope_fn(1)
+               ^
+HINT:  No function matches the given name and argument types. You might need to add explicit type casts.',
+)
+== syntax error
+message: 'SQLSTATE[42601]: Syntax error: 7 ERROR:  syntax error at or near "selec"
+LINE 1: selec 1
+        ^'
+code:    '42601'
+info:    array (
+  0 => '42601',
+  1 => 7,
+  2 => 'ERROR:  syntax error at or near "selec"
+LINE 1: selec 1
+        ^',
+)
+== syntax error at end
+message: 'SQLSTATE[42601]: Syntax error: 7 ERROR:  syntax error at end of input
+LINE 1: select (1
+                 ^'
+code:    '42601'
+info:    array (
+  0 => '42601',
+  1 => 7,
+  2 => 'ERROR:  syntax error at end of input
+LINE 1: select (1
+                 ^',
+)
+== syntax error on line 3
+message: 'SQLSTATE[42601]: Syntax error: 7 ERROR:  syntax error at or near "4"
+LINE 3:   3 4
+            ^'
+code:    '42601'
+info:    array (
+  0 => '42601',
+  1 => 7,
+  2 => 'ERROR:  syntax error at or near "4"
+LINE 3:   3 4
+            ^',
+)
+== syntax error after a tab and a multibyte letter
+message: 'SQLSTATE[42601]: Syntax error: 7 ERROR:  syntax error at or near "\'b\'"
+LINE 1: select \'é\', \'á\' \'b\' x y
+                        ^'
+code:    '42601'
+info:    array (
+  0 => '42601',
+  1 => 7,
+  2 => 'ERROR:  syntax error at or near "\'b\'"
+LINE 1: select \'é\', \'á\' \'b\' x y
+                        ^',
+)
+== syntax error far into a long line
+message: 'SQLSTATE[42601]: Syntax error: 7 ERROR:  syntax error at or near "1"
+LINE 1: ...1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 1 + 2 + 2 ...
+                                                             ^'
+code:    '42601'
+info:    array (
+  0 => '42601',
+  1 => 7,
+  2 => 'ERROR:  syntax error at or near "1"
+LINE 1: ...1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 1 + 2 + 2 ...
+                                                             ^',
+)
+== unique violation (primary key)
+message: 'SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint "t_pkey"
+DETAIL:  Key (id)=(1) already exists.'
+code:    '23505'
+info:    array (
+  0 => '23505',
+  1 => 7,
+  2 => 'ERROR:  duplicate key value violates unique constraint "t_pkey"
+DETAIL:  Key (id)=(1) already exists.',
+)
+== unique violation (unique column)
+message: 'SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint "t_e_key"
+DETAIL:  Key (e)=(x) already exists.'
+code:    '23505'
+info:    array (
+  0 => '23505',
+  1 => 7,
+  2 => 'ERROR:  duplicate key value violates unique constraint "t_e_key"
+DETAIL:  Key (e)=(x) already exists.',
+)
+== not-null violation
+message: 'SQLSTATE[23502]: Not null violation: 7 ERROR:  null value in column "n" of relation "t" violates not-null constraint
+DETAIL:  Failing row contains (3, null, 1, null, z).'
+code:    '23502'
+info:    array (
+  0 => '23502',
+  1 => 7,
+  2 => 'ERROR:  null value in column "n" of relation "t" violates not-null constraint
+DETAIL:  Failing row contains (3, null, 1, null, z).',
+)
+== check violation
+message: 'SQLSTATE[23514]: Check violation: 7 ERROR:  new row for relation "t" violates check constraint "t_c_check"
+DETAIL:  Failing row contains (4, 1, 0, null, w).'
+code:    '23514'
+info:    array (
+  0 => '23514',
+  1 => 7,
+  2 => 'ERROR:  new row for relation "t" violates check constraint "t_c_check"
+DETAIL:  Failing row contains (4, 1, 0, null, w).',
+)
+== named check violation
+message: 'SQLSTATE[23514]: Check violation: 7 ERROR:  new row for relation "t" violates check constraint "c_small"
+DETAIL:  Failing row contains (5, 1, 100, null, v).'
+code:    '23514'
+info:    array (
+  0 => '23514',
+  1 => 7,
+  2 => 'ERROR:  new row for relation "t" violates check constraint "c_small"
+DETAIL:  Failing row contains (5, 1, 100, null, v).',
+)
+== foreign key violation
+message: 'SQLSTATE[23503]: Foreign key violation: 7 ERROR:  insert or update on table "t" violates foreign key constraint "t_f_fkey"
+DETAIL:  Key (f)=(9) is not present in table "parent".'
+code:    '23503'
+info:    array (
+  0 => '23503',
+  1 => 7,
+  2 => 'ERROR:  insert or update on table "t" violates foreign key constraint "t_f_fkey"
+DETAIL:  Key (f)=(9) is not present in table "parent".',
+)
+== division by zero
+message: 'SQLSTATE[22012]: Division by zero: 7 ERROR:  division by zero'
+code:    '22012'
+info:    array (
+  0 => '22012',
+  1 => 7,
+  2 => 'ERROR:  division by zero',
+)
+== division by zero, prepared
+message: 'SQLSTATE[22012]: Division by zero: 7 ERROR:  division by zero'
+code:    '22012'
+info:    array (
+  0 => '22012',
+  1 => 7,
+  2 => 'ERROR:  division by zero',
+)
+== bad cast
+message: 'SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type integer: "abc"
+LINE 1: select \'abc\'::int
+               ^'
+code:    '22P02'
+info:    array (
+  0 => '22P02',
+  1 => 7,
+  2 => 'ERROR:  invalid input syntax for type integer: "abc"
+LINE 1: select \'abc\'::int
+               ^',
+)
+== bad cast of a bound value
+message: 'SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type integer: "abc"
+CONTEXT:  unnamed portal parameter $1 = \'...\''
+code:    '22P02'
+info:    array (
+  0 => '22P02',
+  1 => 7,
+  2 => 'ERROR:  invalid input syntax for type integer: "abc"
+CONTEXT:  unnamed portal parameter $1 = \'...\'',
+)
+== bad cast of a bound value to a date
+message: 'SQLSTATE[22008]: Datetime field overflow: 7 ERROR:  date/time field value out of range: "2026-13-45"
+HINT:  Perhaps you need a different "DateStyle" setting.
+CONTEXT:  unnamed portal parameter $1 = \'...\''
+code:    '22008'
+info:    array (
+  0 => '22008',
+  1 => 7,
+  2 => 'ERROR:  date/time field value out of range: "2026-13-45"
+HINT:  Perhaps you need a different "DateStyle" setting.
+CONTEXT:  unnamed portal parameter $1 = \'...\'',
+)
+== numeric out of range
+message: 'SQLSTATE[22003]: Numeric value out of range: 7 ERROR:  integer out of range'
+code:    '22003'
+info:    array (
+  0 => '22003',
+  1 => 7,
+  2 => 'ERROR:  integer out of range',
+)
+== value too long
+array(1) {
+  [0]=>
+  array(2) {
+    [0]=>
+    string(3) "abc"
+    [1]=>
+    string(3) "abc"
+  }
+}
+== string too long into a column
+message: 'SQLSTATE[22001]: String data, right truncated: 7 ERROR:  value too long for type character varying(2)'
+code:    '22001'
+info:    array (
+  0 => '22001',
+  1 => 7,
+  2 => 'ERROR:  value too long for type character varying(2)',
+)
+== RAISE EXCEPTION with a custom SQLSTATE
+message: 'SQLSTATE[WH001]: <<Unknown error>>: 7 ERROR:  custom 42 text
+DETAIL:  the detail
+HINT:  the hint
+CONTEXT:  PL/pgSQL function inline_code_block line 1 at RAISE'
+code:    'WH001'
+info:    array (
+  0 => 'WH001',
+  1 => 7,
+  2 => 'ERROR:  custom 42 text
+DETAIL:  the detail
+HINT:  the hint
+CONTEXT:  PL/pgSQL function inline_code_block line 1 at RAISE',
+)
+== RAISE EXCEPTION, default SQLSTATE
+message: 'SQLSTATE[P0001]: Raise exception: 7 ERROR:  plain
+CONTEXT:  PL/pgSQL function inline_code_block line 1 at RAISE'
+code:    'P0001'
+info:    array (
+  0 => 'P0001',
+  1 => 7,
+  2 => 'ERROR:  plain
+CONTEXT:  PL/pgSQL function inline_code_block line 1 at RAISE',
+)
+== RAISE with a known SQLSTATE name
+message: 'SQLSTATE[23505]: Unique violation: 7 ERROR:  made up
+CONTEXT:  PL/pgSQL function inline_code_block line 1 at RAISE'
+code:    '23505'
+info:    array (
+  0 => '23505',
+  1 => 7,
+  2 => 'ERROR:  made up
+CONTEXT:  PL/pgSQL function inline_code_block line 1 at RAISE',
+)
+== an error inside a function, with its CONTEXT
+message: 'SQLSTATE[22012]: Division by zero: 7 ERROR:  division by zero
+CONTEXT:  PL/pgSQL assignment "x := 1 / 0"
+PL/pgSQL function inline_code_block line 1 at assignment'
+code:    '22012'
+info:    array (
+  0 => '22012',
+  1 => 7,
+  2 => 'ERROR:  division by zero
+CONTEXT:  PL/pgSQL assignment "x := 1 / 0"
+PL/pgSQL function inline_code_block line 1 at assignment',
+)
+== a multi-line message
+message: 'SQLSTATE[P0001]: Raise exception: 7 ERROR:  line one
+line two
+CONTEXT:  PL/pgSQL function inline_code_block line 1 at RAISE'
+code:    'P0001'
+info:    array (
+  0 => 'P0001',
+  1 => 7,
+  2 => 'ERROR:  line one
+line two
+CONTEXT:  PL/pgSQL function inline_code_block line 1 at RAISE',
+)
+== an unknown error class
+message: 'SQLSTATE[99999]: <<Unknown error>>: 7 ERROR:  odd
+CONTEXT:  PL/pgSQL function inline_code_block line 1 at RAISE'
+code:    '99999'
+info:    array (
+  0 => '99999',
+  1 => 7,
+  2 => 'ERROR:  odd
+CONTEXT:  PL/pgSQL function inline_code_block line 1 at RAISE',
+)
+== a permission error
+message: 'SQLSTATE[22023]: Invalid parameter value: 7 ERROR:  role "nosuchrole" does not exist'
+code:    '22023'
+info:    array (
+  0 => '22023',
+  1 => 7,
+  2 => 'ERROR:  role "nosuchrole" does not exist',
+)
+== an invalid parameter value
+message: 'SQLSTATE[22023]: Invalid parameter value: 7 ERROR:  invalid value for parameter "lock_timeout": "soon"'
+code:    '22023'
+info:    array (
+  0 => '22023',
+  1 => 7,
+  2 => 'ERROR:  invalid value for parameter "lock_timeout": "soon"',
+)
+== an unknown setting
+message: 'SQLSTATE[42601]: Syntax error: 7 ERROR:  syntax error at or near "all"
+LINE 1: set nosuch.thing.at.all = 1; show nosuch_setting
+                            ^'
+code:    '42601'
+info:    array (
+  0 => '42601',
+  1 => 7,
+  2 => 'ERROR:  syntax error at or near "all"
+LINE 1: set nosuch.thing.at.all = 1; show nosuch_setting
+                            ^',
+)
+#### inside an aborted transaction
+== the failing statement
+message: 'SQLSTATE[22012]: Division by zero: 7 ERROR:  division by zero'
+code:    '22012'
+info:    array (
+  0 => '22012',
+  1 => 7,
+  2 => 'ERROR:  division by zero',
+)
+bool(true)
+== the next statement
+message: 'SQLSTATE[25P02]: In failed sql transaction: 7 ERROR:  current transaction is aborted, commands ignored until end of transaction block'
+code:    '25P02'
+info:    array (
+  0 => '25P02',
+  1 => 7,
+  2 => 'ERROR:  current transaction is aborted, commands ignored until end of transaction block',
+)
+== the next statement, prepared
+message: 'SQLSTATE[25P02]: In failed sql transaction: 7 ERROR:  current transaction is aborted, commands ignored until end of transaction block'
+code:    '25P02'
+info:    array (
+  0 => '25P02',
+  1 => 7,
+  2 => 'ERROR:  current transaction is aborted, commands ignored until end of transaction block',
+)
+commit: bool(true)
+bool(false)
+int(1)
+#### a lock timeout
+== lock timeout
+message: 'SQLSTATE[55P03]: Lock not available: 7 ERROR:  canceling statement due to lock timeout
+LINE 1: select * from perr.parent
+                      ^'
+code:    '55P03'
+info:    array (
+  0 => '55P03',
+  1 => 7,
+  2 => 'ERROR:  canceling statement due to lock timeout
+LINE 1: select * from perr.parent
+                      ^',
+)
+== lock timeout, prepared
+message: 'SQLSTATE[55P03]: Lock not available: 7 ERROR:  canceling statement due to lock timeout
+LINE 1: select * from perr.parent where id = $1
+                      ^'
+code:    '55P03'
+info:    array (
+  0 => '55P03',
+  1 => 7,
+  2 => 'ERROR:  canceling statement due to lock timeout
+LINE 1: select * from perr.parent where id = $1
+                      ^',
+)
+== after the lock is released
+array(1) {
+  [0]=>
+  array(1) {
+    [0]=>
+    int(0)
+  }
+}
+#### statement timeout
+== statement timeout
+message: 'SQLSTATE[57014]: Query canceled: 7 ERROR:  canceling statement due to statement timeout'
+code:    '57014'
+info:    array (
+  0 => '57014',
+  1 => 7,
+  2 => 'ERROR:  canceling statement due to statement timeout',
+)
+#### notices
+int(0)
+array(1) {
+  [0]=>
+  array(1) {
+    [0]=>
+    int(1)
+  }
+}
+int(0)
+array(3) {
+  [0]=>
+  string(5) "00000"
+  [1]=>
+  NULL
+  [2]=>
+  NULL
+}
+int(0)
+#### errors in silent mode
+bool(false)
+string(5) "WH002"
+array(3) {
+  [0]=>
+  string(5) "WH002"
+  [1]=>
+  int(7)
+  [2]=>
+  string(95) "ERROR:  quiet
+DETAIL:  d
+HINT:  h
+CONTEXT:  PL/pgSQL function inline_code_block line 1 at RAISE"
+}
+bool(false)
+string(5) "22P02"
+array(3) {
+  [0]=>
+  string(5) "22P02"
+  [1]=>
+  int(7)
+  [2]=>
+  string(96) "ERROR:  invalid input syntax for type integer: "x"
+CONTEXT:  unnamed portal parameter $1 = '...'"
+}
+string(5) "00000"

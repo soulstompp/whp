@@ -1,0 +1,78 @@
+-- in at start
+bool(false)
+-- commit with none
+PDOException: There is no active transaction
+int(0)
+NULL
+-- rollBack with none
+PDOException: There is no active transaction
+int(0)
+NULL
+-- begin
+bool(true)
+-- in
+bool(true)
+-- begin again
+PDOException: There is already an active transaction
+int(0)
+NULL
+-- insert
+int(1)
+-- rollBack
+bool(true)
+-- count
+int(0)
+-- begin
+bool(true)
+-- insert
+int(1)
+-- commit
+bool(true)
+-- count
+int(1)
+-- exec BEGIN
+int(1)
+-- in after exec BEGIN
+bool(true)
+-- beginTransaction inside SQL BEGIN
+PDOException: There is already an active transaction
+int(0)
+NULL
+-- exec COMMIT
+int(1)
+-- in after exec COMMIT
+bool(false)
+-- begin
+bool(true)
+-- exec COMMIT inside
+int(1)
+-- in
+bool(false)
+-- commit
+PDOException: There is no active transaction
+int(0)
+NULL
+-- begin
+bool(true)
+-- savepoint
+int(1)
+-- insert
+int(1)
+-- rollback to
+int(1)
+-- commit
+bool(true)
+-- count
+int(1)
+-- changes after
+int(1)
+int(0)
+bool(true)
+-- begin immediate
+bool(true)
+-- in
+bool(true)
+-- commit
+bool(true)
+-- a transaction left open at the end
+end

@@ -1,0 +1,14 @@
+string(7) "'plain'"
+string(7) "'it''s'"
+string(2) "''"
+string(4) "'é'"
+string(9) "'x''y''z'"
+string(5) "'a"b'"
+string(12) "'back\slash'"
+string(3) "'5'"
+string(3) "'x'"
+string(3) "'x'"
+string(45) "SQLite PDO::quote does not support null bytes"
+int(0)
+NULL
+string(4) "it's"

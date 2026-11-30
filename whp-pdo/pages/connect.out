@@ -1,0 +1,44 @@
+object PDO
+object Pdo\Sqlite
+object Pdo\Sqlite
+object Pdo\Sqlite
+object PDO
+object PDO
+PDOException code=0: could not find driver
+PDOException code=0: could not find driver
+PDOException code=0: could not find driver
+PDOException code=0: could not find driver
+PDOException code=0: PDO::__construct(): Argument #1 ($dsn) must be a valid data source name
+PDOException code=0: PDO::__construct(): Argument #1 ($dsn) must be a valid data source name
+PDOException code=0: could not find driver
+ValueError code=0: PDO::__construct(): Argument #4 ($options) Error mode must be one of the PDO::ERRMODE_* constants
+PDOException code=14: SQLSTATE[HY000] [14] unable to open database file
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(14)
+  [2]=>
+  string(28) "unable to open database file"
+}
+PDOException code=0: Db::connect() cannot be used for connecting to the "sqlite" driver, either call Pdo\Sqlite::connect() or PDO::connect() instead
+object Lite
+object Db
+bool(true)
+bool(true)
+bool(true)
+array(1) {
+  [0]=>
+  string(6) "sqlite"
+}
+array(1) {
+  [0]=>
+  string(6) "sqlite"
+}
+object(PDO)#4 (0) {
+}
+object(PDOStatement)#5 (1) {
+  ["queryString"]=>
+  string(13) "select 1 as a"
+}
+done

@@ -1,0 +1,78 @@
+-- in at start
+bool(false)
+-- commit with none
+PDOException: There is no active transaction
+int(0)
+NULL
+-- rollBack with none
+PDOException: There is no active transaction
+int(0)
+NULL
+-- begin
+bool(true)
+-- in
+bool(true)
+-- begin again
+PDOException: There is already an active transaction
+int(0)
+NULL
+-- insert
+int(1)
+-- rollBack
+bool(true)
+-- count
+int(0)
+-- begin
+bool(true)
+-- insert
+int(1)
+-- commit
+bool(true)
+-- count
+int(1)
+-- exec BEGIN
+int(0)
+-- in after exec BEGIN
+bool(true)
+-- beginTransaction inside SQL BEGIN
+PDOException: There is already an active transaction
+int(0)
+NULL
+-- exec COMMIT
+int(0)
+-- in after exec COMMIT
+bool(false)
+-- begin
+bool(true)
+-- exec COMMIT inside
+int(0)
+-- in
+bool(false)
+-- commit
+PDOException: There is no active transaction
+int(0)
+NULL
+-- begin
+bool(true)
+-- savepoint
+int(0)
+-- insert
+int(1)
+-- rollback to
+int(0)
+-- commit
+bool(true)
+-- count
+int(1)
+-- changes after
+int(0)
+SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute
+bool(false)
+-- begin
+bool(true)
+-- in
+bool(true)
+-- commit
+bool(true)
+-- a transaction left open at the end
+end

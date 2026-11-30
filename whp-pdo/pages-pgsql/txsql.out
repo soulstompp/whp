@@ -1,0 +1,58 @@
+begin                                       true | in=true
+insert 1                                    1 | in=true
+insert 1 again                              PDOException: SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint "t_pkey" / DETAIL:  Key (a)=(1) already exists. | in=true
+select in the aborted transaction           PDOException: SQLSTATE[25P02]: In failed sql transaction: 7 ERROR:  current transaction is aborted, commands ignored until end of transaction block | in=true
+commit the aborted transaction              true | in=false
+count                                       0 | in=false
+begin                                       true | in=true
+insert 2                                    1 | in=true
+bad statement                               PDOException: SQLSTATE[22012]: Division by zero: 7 ERROR:  division by zero | in=true
+rollBack the aborted transaction            true | in=false
+count                                       0 | in=false
+begin                                       true | in=true
+insert 3                                    1 | in=true
+savepoint s                                 0 | in=true
+insert 3 again                              PDOException: SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint "t_pkey" / DETAIL:  Key (a)=(3) already exists. | in=true
+rollback to s                               0 | in=true
+insert 4                                    1 | in=true
+release s                                   0 | in=true
+release s again                             PDOException: SQLSTATE[3B001]: Invalid savepoint specification: 7 ERROR:  savepoint "s" does not exist | in=true
+rollBack                                    true | in=false
+count                                       0 | in=false
+savepoint outside a transaction             PDOException: SQLSTATE[25P01]: No active sql transaction: 7 ERROR:  SAVEPOINT can only be used in transaction blocks | in=false
+exec START TRANSACTION                      0 | in=true
+current isolation                           'serializable' | in=true
+exec END                                    0 | in=false
+exec BEGIN                                  0 | in=true
+exec ABORT                                  0 | in=false
+exec COMMIT with none                       0 | in=false
+exec ROLLBACK with none                     0 | in=false
+begin                                       true | in=true
+exec ROLLBACK inside                        0 | in=false
+rollBack after it                           PDOException: There is no active transaction | in=false
+begin                                       true | in=true
+exec BEGIN inside                           0 | in=true
+commit                                      true | in=false
+-- a commit that fails on a deferred constraint
+begin                                       true | in=true
+insert 1, 1 into the deferred table         2 | in=true
+commit                                      PDOException: SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint "d_a_key" / DETAIL:  Key (a)=(1) already exists. | in=false
+count of d                                  0 | in=false
+-- the same by SQL
+exec BEGIN                                  0 | in=true
+insert 2, 2                                 2 | in=true
+exec COMMIT                                 PDOException: SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint "d_a_key" / DETAIL:  Key (a)=(2) already exists. | in=false
+-- the server's own state, beside PDO's
+begin                                       true | in=true
+xact id assigned                            true | in=true
+commit                                      true | in=false
+-- set transaction outside one
+set transaction read only                   0 | in=false
+-- read only transaction
+begin                                       true | in=true
+set transaction read only                   0 | in=true
+insert into a temp table                    1 | in=true
+create a table                              PDOException: SQLSTATE[25006]: Read only sql transaction: 7 ERROR:  cannot execute CREATE TABLE in a read-only transaction | in=true
+rollBack                                    true | in=false
+-- a transaction open when the PDO goes away
+the session is gone                         0 | in=false

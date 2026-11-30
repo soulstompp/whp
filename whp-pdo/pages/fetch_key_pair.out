@@ -1,0 +1,117 @@
+-- text keys
+array(3) {
+  ["one"]=>
+  int(10)
+  ["two"]=>
+  int(20)
+  ["three"]=>
+  int(20)
+}
+-- a key twice
+array(2) {
+  [10]=>
+  string(3) "one"
+  [20]=>
+  string(5) "three"
+}
+-- null, real and blob keys
+array(3) {
+  [""]=>
+  int(1)
+  ["1.5"]=>
+  int(2)
+  ["A"]=>
+  int(3)
+}
+-- reals
+array(6) {
+  [2]=>
+  int(1)
+  ["-0"]=>
+  int(2)
+  ["1.0E+20"]=>
+  int(3)
+  ["INF"]=>
+  int(4)
+  ["0.3"]=>
+  int(5)
+  ["2.7"]=>
+  int(6)
+}
+-- strings of digits
+array(4) {
+  [7]=>
+  int(1)
+  ["07"]=>
+  int(2)
+  ["-0"]=>
+  int(3)
+  [-7]=>
+  int(4)
+}
+-- the int range
+array(2) {
+  [9223372036854775807]=>
+  int(1)
+  ["9223372036854775808"]=>
+  int(2)
+}
+-- three columns
+PDOException: SQLSTATE[HY000]: General error: PDO::FETCH_KEY_PAIR fetch mode requires the result set to contain exactly 2 columns.
+array(2) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(0)
+}
+string(5) "HY000"
+-- one column
+PDOException: SQLSTATE[HY000]: General error: PDO::FETCH_KEY_PAIR fetch mode requires the result set to contain exactly 2 columns.
+-- three columns, no rows
+array(0) {
+}
+-- no rows
+array(0) {
+}
+-- an argument
+ArgumentCountError: PDOStatement::fetchAll() expects exactly 1 argument for the fetch mode provided, 2 given
+-- setFetchMode
+bool(true)
+-- fetchAll in it
+array(2) {
+  [10]=>
+  string(3) "one"
+  [20]=>
+  string(5) "three"
+}
+-- query in it
+array(2) {
+  [10]=>
+  string(3) "one"
+  [20]=>
+  string(5) "three"
+}
+-- default
+array(2) {
+  [10]=>
+  string(3) "one"
+  [20]=>
+  string(5) "three"
+}
+-- stringified
+array(2) {
+  [10]=>
+  string(1) "1"
+  [20]=>
+  string(1) "3"
+}
+-- nulls as strings
+array(1) {
+  [""]=>
+  string(0) ""
+}
+-- after one fetch
+array(1) {
+  [20]=>
+  string(5) "three"
+}

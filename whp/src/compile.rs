@@ -547,6 +547,8 @@ pub struct ClassConst {
     pub line: u32,
     /// Its declared type, if any.
     pub ty: Option<PropType>,
+    /// What PHP prints as it reads it, where it is a plugin's constant marked deprecated.
+    pub deprecated: Option<Box<str>>,
 }
 
 /// A static property: its name, who may reach it, and its default, computed at the class's first
@@ -755,6 +757,9 @@ pub struct Function {
     /// A function's declared return type, where it declares one.
     pub ret: Option<Declared>,
     pub code: Code,
+    /// A method of a plugin's class: the signature its plugin declares, which a method declared
+    /// again over it is checked against, and whether its return type is tentative.
+    pub signed: Option<(&'static Function, bool)>,
 }
 
 /// A method's return type, of those whp runs: none, none under `#[\ReturnTypeWillChange]`,
@@ -2281,6 +2286,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                             value,
                             line: k.line,
                             ty,
+                            deprecated: None,
                         });
                         lines.consts.push(k.line);
                     }
@@ -2324,6 +2330,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                         value: CExpr::Case(cases.len() as u32 - 1),
                         line: *line,
                         ty: None,
+                        deprecated: None,
                     });
                     lines.consts.push(*line);
                 }
@@ -2929,9 +2936,15 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 // A constructor's signature is checked only against an abstract one.
                 let signed = *mine.key != *b"__construct" || theirs.is_abstract;
                 let theirs_at = exported(theirs, base).at.class;
-                if signed && (HOST_CLASS..PRELUDE_CLASS).contains(&theirs_at) {
-                    return Err((OVER_PLUGIN, line));
-                }
+                // A plugin's method is checked against the signature its plugin declares, a
+                // tentative return type of it as PHP checks one of its own.
+                let (g, tentative) = match (HOST_CLASS..PRELUDE_CLASS).contains(&theirs_at) {
+                    true if signed => match g.signed {
+                        Some((s, tentative)) => (s, tentative),
+                        None => return Err((OVER_PLUGIN, line)),
+                    },
+                    _ => (g, false),
+                };
                 if signed && (f.variadic || g.variadic) {
                     return Err((VARIADIC_VARIANCE, line));
                 }
@@ -2939,9 +2952,17 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 if theirs.is_final
                     || theirs.is_static != mine.is_static
                     || rank(mine.vis) > rank(theirs.vis)
-                    || (signed && !fits(f, g, &this_key, &is_a))
+                    || (signed && !fits_params(f, g, &this_key, &is_a))
                 {
                     return rejected(line);
+                }
+                if signed && !fits_return(f, g, &this_key, &is_a) {
+                    if !tentative {
+                        return rejected(line);
+                    }
+                    if f.returns != Returns::WillChange {
+                        return Err((DEPRECATED, line));
+                    }
                 }
                 table[n].root = theirs.root.clone();
             }
@@ -3681,6 +3702,7 @@ impl<'d, 'w> PageCompiler<'d, 'w> {
                 .collect(),
             ret: e.ret.clone(),
             code,
+            signed: None,
         })
     }
 
@@ -6065,9 +6087,19 @@ fn fits(
     this: &[u8],
     is_a: crate::types::IsA<'_>,
 ) -> bool {
+    fits_params(f, g, this, is_a) && fits_return(f, g, this, is_a)
+}
+
+/// Whether method `f`'s return type may stand where `g`'s stands, as [`fits`] reads it.
+fn fits_return(
+    f: &Function,
+    g: &Function,
+    this: &[u8],
+    is_a: crate::types::IsA<'_>,
+) -> bool {
     use crate::types::within;
     let untyped = |r: Returns| matches!(r, Returns::Untyped | Returns::WillChange);
-    let returns = match &g.ret {
+    match &g.ret {
         // A return type declared narrows or stays; one left out is `mixed`, which only
         // `#[\ReturnTypeWillChange]` lets a type narrow without.
         Some(theirs) => within(f.ret.as_ref(), Some(theirs), this, is_a) == Some(true),
@@ -6078,7 +6110,18 @@ fn fits(
                 || (g.returns == Returns::Iface(b"traversable")
                     && matches!(f.returns, Returns::Iface(_)))
         }
-    };
+    }
+}
+
+/// Whether method `f`'s parameters may stand where `g`'s stand, as [`fits`] reads them, and its
+/// reference returned where `g` returns one.
+fn fits_params(
+    f: &Function,
+    g: &Function,
+    this: &[u8],
+    is_a: crate::types::IsA<'_>,
+) -> bool {
+    use crate::types::within;
     // Each parameter takes what it took, or more.
     let params = (0..g.params.len().min(f.params.len())).all(|n| {
         let none = None;
@@ -6090,7 +6133,6 @@ fn fits(
         && f.required <= g.required
         && g.by_ref.iter().zip(&f.by_ref).all(|(a, b)| a == b)
         && (!g.returns_ref || f.returns_ref)
-        && returns
 }
 
 /// What a class's traits give it: their methods, each with the name and visibility the class

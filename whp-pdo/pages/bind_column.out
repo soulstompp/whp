@@ -1,0 +1,129 @@
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+array(3) {
+  ["a"]=>
+  int(1)
+  ["b"]=>
+  string(1) "x"
+  ["c"]=>
+  float(1.5)
+}
+NULL
+int(0)
+string(3) "1.5"
+NULL
+bool(true)
+NULL
+int(12)
+NULL
+bool(true)
+NULL
+int(0)
+string(1) "0"
+bool(false)
+NULL
+int(0)
+string(1) "0"
+BOOL
+bool(true)
+bool(true)
+bool(true)
+BOOL
+bool(true)
+bool(true)
+NULL
+BOOL
+bool(false)
+bool(false)
+bool(false)
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+INT
+int(1)
+int(0)
+int(1)
+INT
+int(2)
+int(12)
+NULL
+INT
+int(0)
+int(0)
+int(0)
+STR
+string(1) "1"
+string(1) "x"
+string(3) "1.5"
+STR
+string(1) "2"
+string(2) "12"
+NULL
+STR
+string(1) "0"
+string(1) "0"
+string(1) "0"
+99
+int(1)
+string(1) "x"
+float(1.5)
+99
+int(2)
+string(2) "12"
+NULL
+99
+int(0)
+string(1) "0"
+float(0)
+bound again
+NULL
+string(1) "1"
+array(2) {
+  [0]=>
+  &NULL
+  [1]=>
+  &NULL
+}
+array(3) {
+  [0]=>
+  bool(true)
+  [1]=>
+  bool(true)
+  [2]=>
+  bool(true)
+}
+array(2) {
+  [0]=>
+  &string(1) "0"
+  [1]=>
+  &string(1) "0"
+}
+bool(true)
+bool(true)
+bool(false)
+place 0: ValueError [0] PDOStatement::bindColumn(): Argument #1 ($column) must be greater than or equal to 1
+bool(true)
+a place past the last: ValueError [0] Invalid column index
+bool(true)
+bool(true)
+bool(true)
+int(1)
+string(1) "x"
+object(stdClass)#2 (2) {
+  ["a"]=>
+  int(2)
+  ["b"]=>
+  string(2) "12"
+}
+string(2) "12"

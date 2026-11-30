@@ -1,0 +1,183 @@
+int(2)
+string(5) "00000"
+array(3) {
+  [0]=>
+  string(5) "00000"
+  [1]=>
+  NULL
+  [2]=>
+  NULL
+}
+PDOException
+string(131) "SQLSTATE[42P01]: Undefined table: 7 ERROR:  relation "missing" does not exist
+LINE 1: select * from missing
+                      ^"
+string(5) "42P01"
+array(3) {
+  [0]=>
+  string(5) "42P01"
+  [1]=>
+  int(7)
+  [2]=>
+  string(95) "ERROR:  relation "missing" does not exist
+LINE 1: select * from missing
+                      ^"
+}
+int(8)
+NULL
+bool(true)
+bool(true)
+string(5) "00000"
+array(3) {
+  [0]=>
+  string(5) "00000"
+  [1]=>
+  NULL
+  [2]=>
+  NULL
+}
+string(137) "SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint "t_pkey"
+DETAIL:  Key (a)=(1) already exists."
+string(5) "23505"
+array(3) {
+  [0]=>
+  string(5) "23505"
+  [1]=>
+  int(7)
+  [2]=>
+  string(100) "ERROR:  duplicate key value violates unique constraint "t_pkey"
+DETAIL:  Key (a)=(1) already exists."
+}
+prepare returned
+string(137) "SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint "t_pkey"
+DETAIL:  Key (a)=(1) already exists."
+string(5) "23505"
+array(3) {
+  [0]=>
+  string(5) "23505"
+  [1]=>
+  int(7)
+  [2]=>
+  string(100) "ERROR:  duplicate key value violates unique constraint "t_pkey"
+DETAIL:  Key (a)=(1) already exists."
+}
+string(5) "00000"
+string(239) "SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type integer: "x"
+LINE 1: ... table m (a integer primary key); insert into m values ('x')
+                                                                   ^"
+array(3) {
+  [0]=>
+  string(5) "22P02"
+  [1]=>
+  int(7)
+  [2]=>
+  string(191) "ERROR:  invalid input syntax for type integer: "x"
+LINE 1: ... table m (a integer primary key); insert into m values ('x')
+                                                                   ^"
+}
+string(94) "SQLSTATE[42601]: Syntax error: 7 ERROR:  syntax error at or near "nope"
+LINE 1: nope
+        ^"
+string(74) "SQLSTATE[22003]: Numeric value out of range: 7 ERROR:  bigint out of range"
+== silent
+bool(false)
+string(5) "42P01"
+array(3) {
+  [0]=>
+  string(5) "42P01"
+  [1]=>
+  int(7)
+  [2]=>
+  string(95) "ERROR:  relation "missing" does not exist
+LINE 1: select * from missing
+                      ^"
+}
+string(5) "00000"
+array(3) {
+  [0]=>
+  string(5) "00000"
+  [1]=>
+  NULL
+  [2]=>
+  NULL
+}
+object(PDOStatement)#4 (1) {
+  ["queryString"]=>
+  string(8) "select 1"
+}
+string(5) "00000"
+array(3) {
+  [0]=>
+  string(5) "00000"
+  [1]=>
+  NULL
+  [2]=>
+  NULL
+}
+bool(false)
+string(5) "42601"
+array(3) {
+  [0]=>
+  string(5) "42601"
+  [1]=>
+  int(7)
+  [2]=>
+  string(61) "ERROR:  syntax error at or near "nope"
+LINE 1: nope
+        ^"
+}
+object(PDOStatement)#4 (1) {
+  ["queryString"]=>
+  string(12) "select nope("
+}
+string(5) "00000"
+bool(false)
+string(5) "23505"
+array(3) {
+  [0]=>
+  string(5) "23505"
+  [1]=>
+  int(7)
+  [2]=>
+  string(100) "ERROR:  duplicate key value violates unique constraint "t_pkey"
+DETAIL:  Key (a)=(1) already exists."
+}
+string(5) "00000"
+bool(true)
+string(5) "00000"
+array(3) {
+  [0]=>
+  string(5) "00000"
+  [1]=>
+  NULL
+  [2]=>
+  NULL
+}
+== attribute values
+ValueError: PDO::setAttribute(): Argument #2 ($value) Error mode must be one of the PDO::ERRMODE_* constants
+TypeError: Attribute value must be of type int for selected attribute, string given
+ValueError: PDO::setAttribute(): Argument #2 ($value) Case folding mode must be one of the PDO::CASE_* constants
+bool(false)
+bool(true)
+bool(false)
+bool(false)
+bool(true)
+bool(true)
+string(94) "SQLSTATE[IM001]: Driver does not support this function: driver does not support that attribute"
+string(5) "IM001"
+array(2) {
+  [0]=>
+  string(5) "IM001"
+  [1]=>
+  int(0)
+}
+string(5) "IM001"
+array(3) {
+  [0]=>
+  string(5) "IM001"
+  [1]=>
+  int(7)
+  [2]=>
+  string(100) "ERROR:  duplicate key value violates unique constraint "t_pkey"
+DETAIL:  Key (a)=(1) already exists."
+}

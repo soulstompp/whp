@@ -1,0 +1,76 @@
+-- forward only
+object(PDOStatement)#2 (1) {
+  ["queryString"]=>
+  string(8) "select 1"
+}
+-- scroll
+array(2) {
+  [0]=>
+  bool(false)
+  [1]=>
+  array(3) {
+    [0]=>
+    string(5) "00000"
+    [1]=>
+    NULL
+    [2]=>
+    NULL
+  }
+}
+-- a cursor PDO has not
+bool(false)
+-- a cursor of a string
+object(PDOStatement)#2 (1) {
+  ["queryString"]=>
+  string(8) "select 1"
+}
+-- scroll, silent
+array(2) {
+  [0]=>
+  bool(false)
+  [1]=>
+  array(3) {
+    [0]=>
+    string(5) "00000"
+    [1]=>
+    NULL
+    [2]=>
+    NULL
+  }
+}
+-- a statement class
+object(St)#2 (2) {
+  ["queryString"]=>
+  string(8) "select 1"
+  ["tag"]=>
+  string(1) "p"
+}
+-- the connection keeps its own
+array(2) {
+  [0]=>
+  array(1) {
+    [0]=>
+    string(12) "PDOStatement"
+  }
+  [1]=>
+  object(PDOStatement)#2 (1) {
+    ["queryString"]=>
+    string(8) "select 1"
+  }
+}
+-- an error mode, passed over
+PDOException: SQLSTATE[HY000]: General error: 1 no such column: nope
+-- case, fetch mode and stringify, passed over
+array(2) {
+  ["Ab"]=>
+  int(1)
+  [0]=>
+  int(1)
+}
+-- nulls and the rest, passed over
+array(1) {
+  ["a"]=>
+  NULL
+}
+-- an explain mode
+int(0)

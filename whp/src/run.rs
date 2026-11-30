@@ -266,8 +266,8 @@ impl<'s, S: Store + ?Sized> Request<'s, S> {
     }
 
     /// Hands the request the answer of the plugin's future it waited on ([`Wait::Later`]):
-    /// when it resumes, the call gives that value, or throws that throwable.
-    pub fn answered(&mut self, answer: Result<crate::plugin::Data, crate::plugin::Throw>) {
+    /// when it resumes, the call gives that value, throws that throwable, or is refused.
+    pub fn answered(&mut self, answer: Result<crate::plugin::Data, crate::plugin::Stop>) {
         self.machine.answer = Some(answer);
     }
 
@@ -408,6 +408,11 @@ struct Frame {
     /// Whether the call that began the frame was made from code in strict mode, whose mode a
     /// parameter's default is converted in.
     strict_call: bool,
+    /// Where the frame is a call a walk over an object of a plugin's class that iterates makes
+    /// of its `InternalIterator`, or of the object's `getIterator()`, which PHP makes without a
+    /// call a trace shows: whether the walk is a built-in's (`iterator_to_array()` and the
+    /// rest) rather than a `foreach`.
+    unseen: Option<bool>,
 }
 
 /// How long the machine's lists of what its instructions have under way were when a frame
@@ -482,6 +487,9 @@ enum Callee {
     /// The call the page whp wrote for a plugin's class makes in each of its methods, to the
     /// class's Rust method of the same name.
     PluginMethod,
+    /// A method another extension adds to a plugin's class, called on the object under the
+    /// call's arguments: its addition, and its place among the addition's methods.
+    Added(u32, u32),
     /// One of PHP's that takes its first argument by reference, by its lowercased name.
     ByRef(builtins::ByRef, &'static [u8]),
     /// One of PHP's that may name a class by a string.
@@ -700,7 +708,39 @@ struct Machine<'s, S: Store + ?Sized> {
     plugins: Option<&'static crate::plugin::Host>,
     /// The plugin's call the request waits on, and the answer its host handed it.
     later: Option<plugins::Waiting>,
-    answer: Option<Result<crate::plugin::Data, crate::plugin::Throw>>,
+    answer: Option<Result<crate::plugin::Data, crate::plugin::Stop>>,
+    /// The objects of classes not a plugin's that a plugin's answer made, whose constructors
+    /// run once it is pushed; the lists of those under way, each the next last; and the
+    /// properties each constructor running gives its object after it.
+    making: Vec<plugins::Making>,
+    constructing: Vec<Vec<plugins::Making>>,
+    made_late: Vec<plugins::Making>,
+    /// The parameters of the plugin's method running, for what it writes back.
+    reaching: Option<&'static [crate::plugin::Param]>,
+    /// The objects passed to the plugin's call whose answer is being made, which it may give
+    /// back.
+    answer_objects: Vec<ObjRef>,
+    /// The object of the plugin's method whose answer is being made, and its class, which keeps
+    /// what the answer makes for it to keep.
+    answer_this: Option<(ObjRef, u32)>,
+    /// The object whose plugin method runs, which what it keeps belongs to.
+    reaching_this: Option<ObjRef>,
+    /// The objects a plugin's call made for its answer, held until the answer is made.
+    handed: Vec<ObjRef>,
+    /// The objects a plugin's call read of what its object keeps, which it may give back.
+    reachable: Vec<ObjRef>,
+    /// Whether the `getIterator()` about to run is a walk's over an object of a plugin's class
+    /// that iterates, and the `InternalIterator` it made for the walk, which is the walk's own
+    /// object, as PHP makes one for a walk over its own classes.
+    walk_internal: bool,
+    walk_iterator: Option<ObjRef>,
+    /// Whether the plugin's call running is a walk's `getIterator()`.
+    walking: bool,
+    /// Whether the walk about to begin is a built-in's rather than a `foreach`; and the
+    /// `InternalIterator`s made for walks, each with whether its walk is a built-in's, whose
+    /// calls a trace does not show.
+    walk_collect: bool,
+    internal_walks: Vec<(ObjRef, bool)>,
     /// Whether the holder counts are audited as the request runs, and the instructions it ran.
     #[cfg(feature = "count")]
     audits: bool,
@@ -1053,6 +1093,20 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             plugins: None,
             later: None,
             answer: None,
+            making: Vec::new(),
+            constructing: Vec::new(),
+            made_late: Vec::new(),
+            reaching: None,
+            answer_objects: Vec::new(),
+            answer_this: None,
+            reaching_this: None,
+            handed: Vec::new(),
+            reachable: Vec::new(),
+            walk_internal: false,
+            walk_iterator: None,
+            walking: false,
+            walk_collect: false,
+            internal_walks: Vec::new(),
             #[cfg(feature = "count")]
             audits: false,
             #[cfg(feature = "count")]
@@ -1292,6 +1346,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             included: None,
             marks: Marks::default(),
             strict_call: false,
+            unseen: None,
         });
         self.page_statics.push(Vec::new());
         self.end_at = Some((entry, 0));
@@ -1680,6 +1735,11 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         for run in &self.page_statics {
             roots.extend(run.iter().map(|&(_, c)| (Slot::Ref(c), "a page's static")));
         }
+        roots.extend(
+            self.making_held()
+                .into_iter()
+                .map(|v| (Slot::Val(v), "an object of a plugin's answer whose constructor is to run")),
+        );
         for (o, owed) in &self.dying {
             roots.push((Slot::Val(Value::Object(*o)), "a running destructor's queue"));
             roots.extend(
@@ -3060,6 +3120,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                         included: Some(kind),
                         marks: self.marks(),
                         strict_call: false,
+                        unseen: None,
                     });
                     self.page_statics.push(Vec::new());
                     // The superglobals it names that the request has not made are made first.
@@ -3165,9 +3226,10 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 if let Some(v) = named {
                     self.blocks.release_temp(v);
                 }
-                self.make(class?, line)?;
+                let made = self.make(class?, line)?;
                 // An object PHP's server, through OPcache, never makes.
-                if let Some(&(_, d)) = f.code.dropped.iter().find(|&&(at, _)| at as usize == f.pc)
+                if made
+                    && let Some(&(_, d)) = f.code.dropped.iter().find(|&&(at, _)| at as usize == f.pc)
                     && self.cached(f.page)
                     && let Some(&Value::Object(o)) = self.stack.last()
                 {
@@ -3185,6 +3247,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                 };
                 let found = self
                     .method(named, n.map(name), spelled, line)
+                    .or_else(|e| self.added_method(spelled, line).unwrap_or(Err(e)))
                     .or_else(|e| self.missing_method(spelled).ok_or(e));
                 self.blocks.release_temp(named);
                 let callee = found?;
@@ -3411,8 +3474,8 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
     }
 
     /// `new`: an object of `class` pushed, and its constructor found for the arguments that come
-    /// next.
-    fn make(&mut self, class: &'static Class, line: u32) -> Result<(), Refusal> {
+    /// next; false where its constructor is one the running code may not reach, which throws.
+    fn make(&mut self, class: &'static Class, line: u32) -> Result<bool, Refusal> {
         let made: Option<&[u8]> = match class.kin.kind {
             ClassKind::Class if class.kin.is_abstract => Some(b"abstract class"),
             ClassKind::Class => None,
@@ -3427,15 +3490,27 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             m.extend_from_slice(&class.name);
             return Err(Refusal::throws(ERROR, m, line));
         }
-        // A constructor the running code may not reach PHP throws for before the object is made.
-        let callee = self.constructor(class, line)?;
+        // A constructor the running code may not reach PHP throws for once the object is made:
+        // the object goes after its throwable is made.
         let o = self.instantiate(class, line)?;
+        let callee = match self.constructor(class, line) {
+            Ok(c) => c,
+            Err(r) if r.thrown.is_some() => {
+                let thrown = self.throw_named(r, None, line);
+                self.blocks.release_temp(Value::Object(o));
+                return thrown.map(|()| false);
+            }
+            Err(r) => {
+                self.blocks.release_temp(Value::Object(o));
+                return Err(r);
+            }
+        };
         if crate::throwables::is_throwable(class) {
             self.made_throwable(o, None, line)?;
         }
         self.stack.push(Value::Object(o));
         self.pending.push(Pending::of(callee, b""));
-        Ok(())
+        Ok(true)
     }
 
     /// The page that declared `class`, a class the request declared.
@@ -5093,6 +5168,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
             included: None,
             marks: self.marks(),
             strict_call: strict,
+            unseen: None,
         });
         // Each argument is converted to its parameter's type, in the mode of the call, in order;
         // PHP throws inside the call, at the first parameter not taking its argument, then at the
@@ -5322,6 +5398,12 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
                     self.blocks.release_cell(c);
                 }
                 self.plugin_method_call(at, line)
+            }
+            Callee::Added(addition, method) => {
+                for (_, c) in cells {
+                    self.blocks.release_cell(c);
+                }
+                self.added_call((addition, method), at, keep, line)
             }
             Callee::Collect => {
                 if argc != 0 {
@@ -5789,7 +5871,7 @@ impl<'s, S: Store + ?Sized> Machine<'s, S> {
         self.frames.pop();
         // The calls the machine was making for the frame's instructions go with it.
         while self.drives.last().is_some_and(|d| d.base > self.frames.len()) {
-            self.drives.pop();
+            self.give_up_drive();
         }
         match f.kind {
             FrameKind::Main => {}

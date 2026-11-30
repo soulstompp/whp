@@ -1,0 +1,85 @@
+bool(true)
+string(3) "two"
+int(1)
+array(2) {
+  [0]=>
+  int(20)
+  [1]=>
+  int(10)
+}
+before
+array(1) {
+  ["v"]=>
+  int(1)
+}
+bool(true)
+kept
+array(1) {
+  ["v"]=>
+  &int(1)
+}
+int(5)
+array(1) {
+  ["v"]=>
+  &string(7) "written"
+}
+string(16) "through the copy"
+array(1) {
+  ["v"]=>
+  &string(16) "through the copy"
+}
+another kept
+array(1) {
+  ["v"]=>
+  &string(16) "through the copy"
+}
+int(7)
+let go
+NULL
+bool(false)
+int(7)
+array(1) {
+  [0]=>
+  &int(1)
+}
+the object gone
+array(1) {
+  [0]=>
+  int(1)
+}
+string(5) "local"
+string(5) "still"
+one holder of the object left
+array(1) {
+  [0]=>
+  &int(1)
+}
+array(1) {
+  [0]=>
+  int(1)
+}
+kept twice
+string(1) "p"
+array(1) {
+  ["k"]=>
+  &string(1) "p"
+}
+array(1) {
+  ["k"]=>
+  &string(1) "p"
+}
+array(1) {
+  ["k"]=>
+  string(1) "p"
+}
+int(3)
+bool(false)
+int(4)
+object(stdClass)#1 (1) {
+  ["n"]=>
+  int(2)
+}
+bool(true)
+bool(true)
+int(2)
+end

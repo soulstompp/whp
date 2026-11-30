@@ -1,0 +1,33 @@
+int(0)
+int(1)
+int(6)
+float(3.5)
+int(9)
+int(3)
+string(10) "string ab."
+string(7) "int 7.."
+string(13) "string abcdef"
+string(12) "string a...."
+string(7) "int 2.."
+string(7) "int 1.."
+int(3)
+string(8) "string n"
+TypeError: WhpTest\Holder::label(): Argument #1 ($x) must be of type string|int, array given
+ArgumentCountError: WhpTest\Holder::label() expects at least 1 argument, 0 given
+array(2) {
+  [0]=>
+  string(15) "WhpTest\Counter"
+  [1]=>
+  int(7)
+}
+Counter at 9 goes
+array(2) {
+  [0]=>
+  string(4) "Mine"
+  [1]=>
+  int(9)
+}
+TypeError: WhpTest\Holder::take(): Argument #1 ($c) must be of type WhpTest\Counter, stdClass given
+TypeError: WhpTest\Holder::take(): Argument #1 ($c) must be of type WhpTest\Counter, null given
+int(7)
+Counter at 7 goes

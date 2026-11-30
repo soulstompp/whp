@@ -312,8 +312,8 @@ fn a_plugin_class_names_only_what_whp_has() {
     assert!(why.contains("implements JsonSerializable"), "{why}");
 }
 
-/// A page's class extends a plugin's only on a page compiled for the host, and declares none of
-/// the plugin's methods again.
+/// A page's class extends a plugin's only on a page compiled for the host, and declares a
+/// plugin's method again only with a signature that fits the plugin's.
 #[test]
 fn a_page_class_extends_a_plugin_class_on_its_host_s_page() {
     let page = "<?php\nclass Mine extends WhpTest\\Counter {}\n$m = new Mine(1);\necho $m->add();\n";
@@ -322,9 +322,143 @@ fn a_page_class_extends_a_plugin_class_on_its_host_s_page() {
     assert!(r.what.contains("not compiled for its host"), "{r}");
     let host = Host::new().with(whp_test_plugin::Test);
     let over = "<?php\nclass Mine extends WhpTest\\Counter {\n    public function add($by = 1) {}\n}\n";
-    let r = host.compile_page(b"/page.php", over.as_bytes()).unwrap_err();
-    assert!(r.what.contains("over a plugin's method"), "{r}");
+    assert!(host.compile_page(b"/page.php", over.as_bytes()).is_ok());
+    let narrow =
+        "<?php\nclass Mine extends WhpTest\\Counter {\n    public function add(string $by = '') {}\n}\n";
+    let r = host.compile_page(b"/page.php", narrow.as_bytes()).unwrap_err();
+    assert!(r.what.contains("a class PHP rejects"), "{r}");
     assert_eq!(r.line, 3);
+}
+
+/// The test host: both of the test plugin's extensions.
+fn both() -> Host {
+    Host::new()
+        .with(whp_test_plugin::Test)
+        .with(whp_test_plugin::More)
+}
+
+/// `source` compiled for `host` and run as one request by `whp::run`.
+fn run_on(host: Host, source: &str) -> Result<Vec<u8>, Refusal> {
+    let host: &'static Host = Box::leak(Box::new(host));
+    let page = host.compile_page(b"/page.php", source.as_bytes())?;
+    let page: &'static Page = Box::leak(Box::new(page));
+    let store = Source(page);
+    let mut out = Vec::new();
+    let mut request = whp::Request::new(&store, page);
+    request.plugins(host);
+    request.finish(&mut out)?;
+    Ok(out)
+}
+
+/// A method a page's class declares again over a plugin's is checked against the plugin's
+/// signature as PHP checks one over PDO's: a parameter that takes less, or a real return type
+/// left out or widened, PHP rejects; a tentative one left out or widened it notices, unless under
+/// `#[\ReturnTypeWillChange]`; a static one made an object's it rejects.
+#[test]
+fn a_method_declared_again_fits_the_plugin_s_signature() {
+    let class = |body: &str| {
+        format!("<?php\nclass Mine extends WhpTest\\Shelf {{\n    {body}\n}}\necho 'ran';\n")
+    };
+    let rejected = [
+        "public function put(int $item): int { return 1; }",
+        "public function put(string $item) { return 1; }",
+        "public function put(string $item): int|string { return 1; }",
+        "public function put(): int { return 1; }",
+        "public function put(string $item, $more): int { return 1; }",
+        "public static function open(string $kind) { return null; }",
+        "#[\\ReturnTypeWillChange] public static function open(string $kind) { return null; }",
+        "public function open(string $kind): static { return $this; }",
+        "private function put(string $item): int { return 1; }",
+    ];
+    for body in rejected {
+        let r = both().compile_page(b"/page.php", class(body).as_bytes()).unwrap_err();
+        assert!(r.what.contains("a class PHP rejects"), "{body}: {r}");
+        assert_eq!(r.line, 3, "{body}");
+    }
+    for body in [
+        "public function items() { return []; }",
+        "public function items(): string { return ''; }",
+    ] {
+        let r = both().compile_page(b"/page.php", class(body).as_bytes()).unwrap_err();
+        assert!(r.what.contains("a deprecation PHP prints"), "{body}: {r}");
+    }
+    for body in [
+        "#[\\ReturnTypeWillChange] public function items() { return ['x']; }",
+        "public function items(): array { return []; }",
+        "public function put($item): int { return 1; }",
+        "public static function open(string $kind): static { return parent::open($kind); }",
+    ] {
+        let out = run_on(both(), &class(body)).unwrap_or_else(|r| panic!("{body}: {r}"));
+        assert_eq!(out, b"ran", "{body}");
+    }
+}
+
+/// Reading a deprecated constant, a class's (its own or one another extension adds) or not, or
+/// calling a deprecated method another extension adds or a deprecated function, PHP notices:
+/// refused by name, the notice naming the class that declares it; `defined()` still finds it.
+#[test]
+fn what_is_deprecated_is_refused_by_name() {
+    let cases = [
+        (
+            "echo WhpTest\\Shelf::OLD;",
+            "Constant WhpTest\\Shelf::OLD is deprecated since 0.1, use WhpTest\\Shelf::WIDE instead",
+        ),
+        (
+            "echo WhpTest\\TallShelf::OLD_LIMIT;",
+            "Constant WhpTest\\Shelf::OLD_LIMIT is deprecated since 0.1, use WhpTest\\Shelf::TALL_LIMIT instead",
+        ),
+        (
+            "echo constant('WhpTest\\Shelf::OLD');",
+            "Constant WhpTest\\Shelf::OLD is deprecated",
+        ),
+        (
+            "echo WhpTest\\OLD_ANSWER;",
+            "Constant WhpTest\\OLD_ANSWER is deprecated since 0.1, use WhpTest\\ANSWER instead",
+        ),
+        (
+            "echo constant('WhpTest\\OLD_ANSWER');",
+            "Constant WhpTest\\OLD_ANSWER is deprecated since 0.1",
+        ),
+        (
+            "$s = WhpTest\\Shelf::open('tall');\necho $s->oldPut('x');",
+            "Method WhpTest\\Shelf::oldPut() is deprecated since 0.1, use WhpTest\\Shelf::put() instead",
+        ),
+        (
+            "echo WhpTest\\old_live();",
+            "Function WhpTest\\old_live() is deprecated, use WhpTest\\live() instead",
+        ),
+    ];
+    for (code, notice) in cases {
+        let page = format!("<?php\necho 'a';\n{code}\n");
+        let r = run_on(both(), &page).unwrap_err();
+        assert!(r.what.contains("a deprecation, which whp does not print"), "{code}: {r}");
+        assert!(r.what.contains(notice), "{code}: {r}");
+    }
+    let page = "<?php\nvar_dump(defined('WhpTest\\Shelf::OLD'), defined('WhpTest\\OLD_ANSWER'), WhpTest\\Shelf::WIDE);\n";
+    let out = run_on(both(), page).unwrap();
+    assert_eq!(String::from_utf8_lossy(&out), "bool(true)\nbool(true)\nint(2)\n");
+}
+
+whp::extension! {
+    /// An extension adding to a class no extension compiled in before it has.
+    struct Adding;
+    name: "adding",
+    version: "1.0.0",
+    requires: [],
+    settings: [],
+    constants: [],
+    functions: [],
+    classes: [],
+    adds: [whp::plugin::Addition::to::<whp_test_plugin::Shelf>(&[], &[])],
+}
+
+/// An extension adds only to a class compiled in before it.
+#[test]
+fn an_addition_needs_its_class() {
+    let r = std::panic::catch_unwind(|| Host::new().with(Adding)).unwrap_err();
+    let why = r.downcast_ref::<String>().unwrap();
+    assert!(why.contains("adds to the class WhpTest\\Shelf, which no extension"), "{why}");
+    assert!(std::panic::catch_unwind(|| both().with(Adding)).is_ok());
 }
 
 /// Built with whp's `count`: every holder of every page is counted exactly after each of its
@@ -336,7 +470,7 @@ fn every_holder_count_is_exact_on_every_page() {
         .enable_time()
         .build()
         .unwrap();
-    let host: &'static Host = Box::leak(Box::new(Host::new().with(whp_test_plugin::Test)));
+    let host: &'static Host = Box::leak(Box::new(both()));
     let mut names: Vec<String> = std::fs::read_dir(pages())
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -391,7 +525,8 @@ fn learn(page: &str) -> (String, String, Option<i32>) {
 #[test]
 fn a_plugin_s_extension_is_loaded_after_the_base() {
     let (out, err, status) = learn("extensions.php");
-    let want = "Core,date,lexbor,pcre,uri,json,hash,SPL,Zend OPcache,standard,random,Reflection,whp_test\n\
+    let want = "Core,date,lexbor,pcre,uri,json,hash,SPL,Zend OPcache,standard,random,Reflection,whp_test,\
+                whp_test_more\n\
                 Zend OPcache\n\
                 bool(true)\nbool(true)\nstring(5) \"0.1.0\"\n\
                 WhpTest\\greet,WhpTest\\shout,WhpTest\\kinds,WhpTest\\tally,WhpTest\\fail,WhpTest\\nap,\
@@ -409,7 +544,79 @@ fn run_m_lists_the_plugin() {
         .output()
         .unwrap();
     let want = "[PHP Modules]\nCore\ndate\nhash\njson\nlexbor\npcre\nrandom\nReflection\nSPL\n\
-                standard\nuri\nwhp_test\nZend OPcache\n\n[Zend Modules]\nZend OPcache\n\n";
+                standard\nuri\nwhp_test\nwhp_test_more\nZend OPcache\n\n[Zend Modules]\nZend OPcache\n\n";
     assert_eq!(String::from_utf8_lossy(&out.stdout), want);
     assert_eq!(out.status.code(), Some(0));
+}
+
+/// A plugin's class keeping a variable by reference, and the name of one it let go.
+struct Stale {
+    now: Option<whp::plugin::Kept>,
+    old: Option<whp::plugin::Kept>,
+}
+
+impl Stale {
+    /// `watch(&$v)`: `$v` kept, in place of the variable kept before, whose name it holds on to.
+    fn watch(&mut self, _: &Args, call: &mut Call<'_>) -> Result<Answer, Stop> {
+        if let Some(k) = self.now.take() {
+            call.let_go(k)?;
+            self.old = Some(k);
+        }
+        self.now = Some(call.keep_ref(0)?);
+        Ok(Data::Null.into())
+    }
+
+    /// `old()`: what the name of the variable let go reaches.
+    fn old(&mut self, _: &Args, call: &mut Call<'_>) -> Result<Answer, Stop> {
+        let k = self.old.expect("a variable let go");
+        call.kept(k).map(Answer::Data)
+    }
+
+    /// `drop_old()`: the variable let go, let go again.
+    fn drop_old(&mut self, _: &Args, call: &mut Call<'_>) -> Result<Answer, Stop> {
+        let k = self.old.expect("a variable let go");
+        call.let_go(k).map(|()| Data::Null.into())
+    }
+}
+
+impl Class for Stale {
+    const NAME: &'static str = "Kept\\Stale";
+    const METHODS: &'static [Method<Self>] = &[
+        Method::new("watch", &[Param::mixed("v").by_ref()], Stale::watch),
+        Method::new("old", &[], Stale::old),
+        Method::new("drop_old", &[], Stale::drop_old),
+    ];
+
+    fn construct(_: &Args, _: &mut Call<'_>) -> Result<Self, Stop> {
+        Ok(Stale { now: None, old: None })
+    }
+}
+
+whp::extension! {
+    /// An extension whose class holds the name of a variable it let go.
+    struct Keeping;
+    name: "keeping",
+    version: "1.0.0",
+    requires: [],
+    settings: [],
+    constants: [],
+    functions: [],
+    classes: [Stale],
+}
+
+/// The name of a reference a plugin's object has let go never reaches what it keeps in the same
+/// place next: reading it, or letting it go again, is refused by name, at its call's line.
+#[test]
+fn a_reference_let_go_is_never_reached_again() {
+    let page = |call: &str| {
+        format!("<?php\n$h = new Kept\\Stale();\n$a = 1;\n$b = 2;\n$h->watch($a);\n$h->watch($b);\necho 'kept';\n$h->{call}();\n")
+    };
+    for call in ["old", "drop_old"] {
+        let r = run_on(Host::new().with(Keeping), &page(call)).unwrap_err();
+        assert!(r.what.contains("a reference a plugin's object has let go"), "{call}: {r}");
+        assert!(r.what.contains(&format!("Kept\\Stale::{call}()")), "{call}: {r}");
+        assert_eq!(r.line, 8, "{call}: {r}");
+    }
+    let fine = "<?php\n$h = new Kept\\Stale();\n$a = 1;\n$h->watch($a);\n$b = 2;\n$h->watch($b);\necho 'ok';\n";
+    assert_eq!(run_on(Host::new().with(Keeping), fine).unwrap(), b"ok");
 }

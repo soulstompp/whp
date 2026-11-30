@@ -1,0 +1,6 @@
+1,2,3,4
+Error: Call to private Shut::__construct() from global scope #3 4,2,1,5
+5,1,2,4
+Error: Call to protected Guarded::__construct() from global scope #2 3,4,1,5
+2,5,1,4
+4 1,5,2,3

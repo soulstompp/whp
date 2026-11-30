@@ -1,0 +1,276 @@
+-- fetchAll
+array(2) {
+  [0]=>
+  object(Row)#3 (3) {
+    ["id"]=>
+    int(1)
+    ["s"]=>
+    string(3) "one"
+    ["made"]=>
+    string(20) "ctor(none,none) id=1"
+  }
+  [1]=>
+  object(Row)#4 (3) {
+    ["id"]=>
+    int(2)
+    ["s"]=>
+    string(3) "two"
+    ["made"]=>
+    string(20) "ctor(none,none) id=2"
+  }
+}
+-- a class given is passed over
+array(1) {
+  [0]=>
+  object(Row)#3 (3) {
+    ["id"]=>
+    int(1)
+    ["s"]=>
+    NULL
+    ["made"]=>
+    string(20) "ctor(none,none) id=1"
+  }
+}
+-- constructor arguments
+array(1) {
+  [0]=>
+  object(Row)#4 (3) {
+    ["id"]=>
+    int(1)
+    ["s"]=>
+    NULL
+    ["made"]=>
+    string(14) "ctor(a,b) id=1"
+  }
+}
+-- a class given that is none
+TypeError: PDOStatement::fetchAll(): Argument #2 must be a valid class
+-- properties late
+array(1) {
+  [0]=>
+  object(Row)#2 (3) {
+    ["id"]=>
+    int(1)
+    ["s"]=>
+    NULL
+    ["made"]=>
+    string(23) "ctor(none,none) id=NULL"
+  }
+}
+-- a class each row
+array(2) {
+  [0]=>
+  object(Row)#4 (3) {
+    ["id"]=>
+    int(1)
+    ["s"]=>
+    string(3) "one"
+    ["made"]=>
+    string(20) "ctor(none,none) id=1"
+  }
+  [1]=>
+  object(Other)#5 (3) {
+    ["id"]=>
+    int(2)
+    ["s"]=>
+    string(3) "two"
+    ["x"]=>
+    NULL
+  }
+}
+-- a class none has
+array(1) {
+  [0]=>
+  object(stdClass)#4 (1) {
+    ["id"]=>
+    int(1)
+  }
+}
+-- null
+array(1) {
+  [0]=>
+  object(stdClass)#5 (1) {
+    ["id"]=>
+    int(1)
+  }
+}
+-- an int
+array(1) {
+  [0]=>
+  object(stdClass)#4 (1) {
+    ["id"]=>
+    int(1)
+  }
+}
+-- a blob
+array(1) {
+  [0]=>
+  object(Row)#5 (3) {
+    ["id"]=>
+    int(1)
+    ["s"]=>
+    NULL
+    ["made"]=>
+    string(20) "ctor(none,none) id=1"
+  }
+}
+-- its case
+array(1) {
+  [0]=>
+  object(Row)#4 (3) {
+    ["id"]=>
+    int(1)
+    ["s"]=>
+    NULL
+    ["made"]=>
+    string(20) "ctor(none,none) id=1"
+  }
+}
+-- a leading backslash
+array(1) {
+  [0]=>
+  object(Row)#5 (3) {
+    ["id"]=>
+    int(1)
+    ["s"]=>
+    NULL
+    ["made"]=>
+    string(20) "ctor(none,none) id=1"
+  }
+}
+-- one column
+array(1) {
+  [0]=>
+  object(Row)#4 (3) {
+    ["id"]=>
+    NULL
+    ["s"]=>
+    NULL
+    ["made"]=>
+    string(23) "ctor(none,none) id=NULL"
+  }
+}
+-- an abstract class
+Error: Cannot instantiate abstract class Abs
+-- an interface
+Error: Cannot instantiate interface Ifc
+-- fetch
+object(Row)#3 (3) {
+  ["id"]=>
+  int(1)
+  ["s"]=>
+  NULL
+  ["made"]=>
+  string(20) "ctor(none,none) id=1"
+}
+-- setFetchMode
+bool(true)
+-- fetch in it
+object(Row)#5 (3) {
+  ["id"]=>
+  int(1)
+  ["s"]=>
+  NULL
+  ["made"]=>
+  string(20) "ctor(none,none) id=1"
+}
+-- fetchAll in it
+array(1) {
+  [0]=>
+  object(Row)#5 (3) {
+    ["id"]=>
+    int(2)
+    ["s"]=>
+    NULL
+    ["made"]=>
+    string(20) "ctor(none,none) id=2"
+  }
+}
+-- setFetchMode with a class
+ArgumentCountError: PDOStatement::setFetchMode() expects exactly 1 arguments for the fetch mode provided, 2 given
+-- walk
+0 => Row 1 ctor(none,none) id=1
+1 => Row 2 ctor(none,none) id=2
+-- query
+object(stdClass)#4 (1) {
+  ["a"]=>
+  int(1)
+}
+-- GROUP
+array(2) {
+  ["one"]=>
+  array(1) {
+    [0]=>
+    object(Row)#5 (3) {
+      ["id"]=>
+      int(1)
+      ["s"]=>
+      NULL
+      ["made"]=>
+      string(20) "ctor(none,none) id=1"
+    }
+  }
+  ["two"]=>
+  array(1) {
+    [0]=>
+    object(Row)#6 (3) {
+      ["id"]=>
+      int(2)
+      ["s"]=>
+      NULL
+      ["made"]=>
+      string(20) "ctor(none,none) id=2"
+    }
+  }
+}
+-- UNIQUE
+array(2) {
+  ["one"]=>
+  object(Row)#5 (3) {
+    ["id"]=>
+    int(1)
+    ["s"]=>
+    NULL
+    ["made"]=>
+    string(20) "ctor(none,none) id=1"
+  }
+  ["two"]=>
+  object(Row)#4 (3) {
+    ["id"]=>
+    int(2)
+    ["s"]=>
+    NULL
+    ["made"]=>
+    string(20) "ctor(none,none) id=2"
+  }
+}
+-- default
+array(2) {
+  [0]=>
+  object(Row)#5 (3) {
+    ["id"]=>
+    int(1)
+    ["s"]=>
+    NULL
+    ["made"]=>
+    string(20) "ctor(none,none) id=1"
+  }
+  [1]=>
+  object(Row)#6 (3) {
+    ["id"]=>
+    int(2)
+    ["s"]=>
+    NULL
+    ["made"]=>
+    string(20) "ctor(none,none) id=2"
+  }
+}
+-- default, one row
+object(Other)#5 (3) {
+  ["id"]=>
+  int(1)
+  ["s"]=>
+  NULL
+  ["x"]=>
+  NULL
+}

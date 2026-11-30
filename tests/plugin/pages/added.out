@@ -1,0 +1,16 @@
+2 9 9 9 9
+bool(true)
+bool(true)
+bool(true)
+bool(false)
+2 2 2
+bool(false)
+bool(false)
+1 2
+0
+counted 0 counted 3
+2
+Error: Call to undefined method WhpTest\Shelf::countItems()
+Error: Call to undefined method WhpTest\Shelf::nope()
+ArgumentCountError: WhpTest\Shelf::countItems() expects exactly 0 arguments, 1 given
+end

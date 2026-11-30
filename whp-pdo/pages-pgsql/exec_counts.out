@@ -1,0 +1,28 @@
+SQLSTATE[55000]: Object not in prerequisite state: 7 ERROR:  lastval is not yet defined in this session
+int(0)
+int(3)
+string(1) "3"
+SQLSTATE[42809]: Wrong object type: 7 ERROR:  cannot open relation "t"
+DETAIL:  This operation is not supported for tables.
+string(1) "3"
+int(3)
+int(0)
+int(0)
+int(1)
+int(2)
+int(2)
+int(0)
+int(0)
+string(1) "3"
+int(1)
+string(1) "4"
+ValueError: PDO::exec(): Argument #1 ($statement) must not be empty
+string(5) "00000"
+array(3) {
+  [0]=>
+  string(5) "00000"
+  [1]=>
+  NULL
+  [2]=>
+  NULL
+}

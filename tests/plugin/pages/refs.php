@@ -1,0 +1,92 @@
+<?php
+// A plugin's method writing back to the variables it takes by reference, within the call; and
+// an object of a plugin's class keeping a variable by reference past the call: read and written
+// at later calls, shown a reference while it is kept, let go when another is kept in its place,
+// when it is let go of and when the object goes, a variable of a call that has returned, one
+// kept by two objects, and one the page unsets.
+use WhpTest\Holder;
+$h = new Holder();
+$a = 1;
+$b = 'two';
+var_dump($h->swap($a, $b), $a, $b);
+$list = [10, 20];
+$h->swap($list[0], $list[1]);
+var_dump($list);
+$x = ['v' => 1];
+echo "before\n";
+var_dump($x);
+var_dump($h->watch($x['v']));
+echo "kept\n";
+var_dump($x);
+$x['v'] = 5;
+var_dump($h->read());
+$h->write('written');
+var_dump($x);
+$copy = $x;
+$copy['v'] = 'through the copy';
+var_dump($h->read(), $x);
+$y = 7;
+$h->watch($y);
+echo "another kept\n";
+var_dump($x, $h->read());
+$h->forget();
+echo "let go\n";
+var_dump($h->read(), $h->write(1), $y);
+$z = [1];
+$h->watch($z[0]);
+var_dump($z);
+unset($h);
+echo "the object gone\n";
+var_dump($z);
+function kept() {
+    $local = 'local';
+    $h = new Holder();
+    $h->watch($local);
+    return $h;
+}
+$h = kept();
+var_dump($h->read());
+$h->write('still');
+var_dump($h->read());
+$h2 = new Holder();
+$w = [1];
+$h2->watch($w[0]);
+$h3 = $h2;
+unset($h2);
+echo "one holder of the object left\n";
+var_dump($w);
+$h3 = null;
+var_dump($w);
+$v = ['k' => 0];
+$p = new Holder();
+$q = new Holder();
+$p->watch($v['k']);
+$q->watch($v['k']);
+$p->write('p');
+echo "kept twice\n";
+var_dump($q->read(), $v);
+$p = null;
+var_dump($v);
+$q = null;
+var_dump($v);
+$u = 3;
+$h = new Holder();
+$h->watch($u);
+unset($u);
+var_dump($h->read());
+$h->write(4);
+var_dump(isset($u), $h->read());
+$o = new stdClass();
+$o->n = 1;
+$h->watch($o);
+$r = $h->read();
+$r->n = 2;
+$r = null;
+var_dump($o, $h->read() === $o);
+$h->write(true);
+var_dump($o);
+$keep = [new Holder(), new Holder()];
+$keep[0]->watch($keep);
+var_dump(count($keep));
+$keep = null;
+echo "end\n";

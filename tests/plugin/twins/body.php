@@ -167,6 +167,238 @@ class Oops extends \RuntimeException {
     public ?array $detail = null;
 }
 
+// whp_test_more's constants and its method countItems are written here, on the class they are
+// added to; the method answers through __call, as an added method is not the class's own.
+class Shelf {
+    const WIDE = 2;
+    const OLD = 1;
+    const TALL_LIMIT = 9;
+    const OLD_LIMIT = 4;
+    public static int $made = 0;
+    public static ?string $label = null;
+    public static $note;
+
+    public function __construct(...$a) {
+        Twin\call('shelf_new', 0, 0, $a);
+        Twin\Store::$shelves[spl_object_id($this)] = [];
+    }
+    public function put(string $item): int {
+        $id = $this->shelved();
+        Twin\Store::$shelves[$id][] = $item;
+        return count(Twin\Store::$shelves[$id]);
+    }
+    public function items(): array {
+        return Twin\Store::$shelves[$this->shelved()];
+    }
+    public function kind() {
+        $this->shelved();
+        return 'shelf';
+    }
+    public static function open(string $kind): static {
+        $called = static::class;
+        $tall = $kind === 'tall';
+        if (is_a($called, TallShelf::class, true)) {
+            if (!$tall) {
+                throw Twin\placed(new \RuntimeException("$called::open() opens only tall shelves"));
+            }
+            return Twin\bare($called);
+        }
+        if ($tall && $called === Shelf::class) {
+            return Twin\bare(TallShelf::class);
+        }
+        if ($tall) {
+            throw Twin\placed(new \RuntimeException("$called::open() cannot open a tall shelf, either call WhpTest\\TallShelf::open() or WhpTest\\Shelf::open() instead"));
+        }
+        return Twin\bare($called);
+    }
+    public function __call($name, $a) {
+        if (strtolower($name) === 'countitems') {
+            Twin\call('shelf_count', 0, 0, $a);
+            return count(Twin\Store::$shelves[$this->shelved()]);
+        }
+        throw Twin\placed(new \Error('Call to undefined method ' . get_class($this) . '::' . $name . '()'));
+    }
+    protected function shelved() {
+        $id = spl_object_id($this);
+        if (!array_key_exists($id, Twin\Store::$shelves)) {
+            throw Twin\placed(new \Error(get_class($this) . ' object is uninitialized'));
+        }
+        return $id;
+    }
+    public function __clone() {
+        throw new \Error('Trying to clone an uncloneable object of class ' . get_class($this));
+    }
+    public function __destruct() {
+        unset(Twin\Store::$shelves[spl_object_id($this)]);
+    }
+}
+
+class TallShelf extends Shelf {
+    public function height(): int {
+        return count(Twin\Store::$shelves[$this->shelved()]) + 1;
+    }
+}
+
+// Holder keeps the variable it watches by reference in Twin\Store::$kept, by its id.
+class Holder {
+    const PAD = 3;
+    public static int $made = 0;
+
+    public function __construct(...$a) {
+        Twin\call('holder_new', 0, 0, $a);
+    }
+    public function swap(&$a = null, &$b = null) {
+        $t = $a;
+        $a = $b;
+        $b = $t;
+        return true;
+    }
+    public function sum(int|float ...$n) {
+        $s = 0;
+        foreach ($n as $x) {
+            $s += $x;
+        }
+        return $s;
+    }
+    public function label(...$a) {
+        [$x, $width] = Twin\call('holder_label', 1, 2, $a);
+        return (is_int($x) ? 'int ' : 'string ') . str_pad((string) $x, $width, '.');
+    }
+    public function take(...$a) {
+        $c = Twin\call('holder_take', 1, 1, $a);
+        return [get_class($c), $c->value()];
+    }
+    public function watch(&$var = null) {
+        Twin\Store::$kept[spl_object_id($this)] = &$var;
+        return true;
+    }
+    public function read() {
+        $id = spl_object_id($this);
+        return array_key_exists($id, Twin\Store::$kept) ? Twin\Store::$kept[$id] : null;
+    }
+    public function write($value) {
+        $id = spl_object_id($this);
+        if (!array_key_exists($id, Twin\Store::$kept)) {
+            return false;
+        }
+        Twin\Store::$kept[$id] = $value;
+        return true;
+    }
+    public function forget() {
+        unset(Twin\Store::$kept[spl_object_id($this)]);
+    }
+    public static function tally(int $by = 1) {
+        static::$made += $by;
+        return static::$made;
+    }
+    public static function make(string $class, array $args = [], array $props = [], bool $late = false) {
+        $o = $class === 'stdClass' ? new \stdClass() : unserialize('O:' . strlen($class) . ':"' . $class . '":0:{}');
+        $ctor = method_exists($o, '__construct');
+        if ($late && $ctor) {
+            $o->__construct(...$args);
+        }
+        foreach ($props as $k => $v) {
+            if ($o instanceof \stdClass) {
+                $o->$k = $v;
+            } else {
+                (new \ReflectionProperty($class, $k))->setValue($o, $v);
+            }
+        }
+        if (!$late && $ctor) {
+            $o->__construct(...$args);
+        }
+        return $o;
+    }
+    public function __clone() {
+        throw new \Error('Trying to clone an uncloneable object of class ' . get_class($this));
+    }
+    public function __destruct() {
+        unset(Twin\Store::$kept[spl_object_id($this)]);
+    }
+}
+
+class Slow {
+    public function __construct(...$a) {
+        $ms = Twin\call('slow_new', 1, 1, $a);
+        if ($ms < 0) {
+            throw Twin\placed(new \ValueError('WhpTest\Slow::__construct(): Argument #1 ($ms) must be greater than or equal to 0'));
+        }
+        usleep($ms * 1000);
+        Twin\Store::$slow[spl_object_id($this)] = $ms;
+    }
+    public function waited() {
+        return Twin\Store::$slow[spl_object_id($this)];
+    }
+    public function __clone() {
+        throw new \Error('Trying to clone an uncloneable object of class ' . get_class($this));
+    }
+    public function __destruct() {
+        unset(Twin\Store::$slow[spl_object_id($this)]);
+    }
+}
+
+// Ticks' iterator stands on its first value once it is made, and cannot be rewound once it has
+// moved, as PHP's InternalIterator.
+class Ticks implements \IteratorAggregate {
+    public function __construct(...$a) {
+        Twin\Store::$ticks[spl_object_id($this)] = [Twin\call('ticks_new', 1, 1, $a), 0];
+    }
+    public function tick() {
+        $id = spl_object_id($this);
+        [$n, $at] = Twin\Store::$ticks[$id];
+        if ($at >= $n) {
+            return null;
+        }
+        Twin\Store::$ticks[$id][1]++;
+        return $at * 10;
+    }
+    public function getIterator(): \Iterator {
+        return new TicksIterator($this);
+    }
+    public function left() {
+        [$n, $at] = Twin\Store::$ticks[spl_object_id($this)];
+        return $n - $at;
+    }
+    public function __clone() {
+        throw new \Error('Trying to clone an uncloneable object of class ' . get_class($this));
+    }
+    public function __destruct() {
+        unset(Twin\Store::$ticks[spl_object_id($this)]);
+    }
+}
+
+final class TicksIterator implements \Iterator {
+    private $key = 0;
+    private $moved = false;
+    private $current;
+    private $valid;
+    public function __construct(private Ticks $over) {
+        $this->current = $over->tick();
+        $this->valid = $this->current !== null;
+    }
+    public function current(): mixed { return $this->valid ? $this->current : null; }
+    public function key(): mixed { return $this->valid ? $this->key : null; }
+    public function next(): void {
+        $this->moved = true;
+        if (!$this->valid) {
+            return;
+        }
+        $this->current = null;
+        $this->current = $this->over->tick();
+        if ($this->current === null) {
+            $this->valid = false;
+        } else {
+            $this->key++;
+        }
+    }
+    public function valid(): bool { return $this->valid; }
+    public function rewind(): void {
+        if ($this->moved) {
+            throw new \Error('Iterator does not support rewinding');
+        }
+    }
+}
+
 namespace WhpTest\Inner;
 
 function greet(string $name, int $times = 1) {
@@ -215,13 +447,32 @@ function it_key() { return null; }
 function it_next() { return null; }
 function it_valid() { return null; }
 function it_rewind() { return null; }
+function shelf_new() { return null; }
+function shelf_count() { return null; }
+function holder_new() { return null; }
+function holder_label(string|int $x, int $width = 3) { return [$x, $width]; }
+function holder_take(\WhpTest\Counter $c) { return $c; }
+function slow_new(int $ms) { return $ms; }
+function ticks_new(int $n) { return $n; }
 
 namespace WhpTest\Twin;
 
-/// The bags' strings, and each iterator's strings and place, by the object's id.
+/// The bags' strings, each iterator's strings and place, and the shelves' strings, by the
+/// object's id.
 class Store {
     public static array $bags = [];
     public static array $iters = [];
+    public static array $shelves = [];
+    public static array $kept = [];
+    public static array $slow = [];
+    public static array $ticks = [];
+}
+
+/// A new object of class `$class`, a shelf, its constructor not run, as `Shelf::open` gives it.
+function bare(string $class) {
+    $o = unserialize('O:' . strlen($class) . ':"' . $class . '":0:{}');
+    Store::$shelves[spl_object_id($o)] = [];
+    return $o;
 }
 
 /// What a built-in's messages call each of the twins.
@@ -240,6 +491,13 @@ const SHOWN = [
     'it_next' => 'BagIterator::next',
     'it_valid' => 'BagIterator::valid',
     'it_rewind' => 'BagIterator::rewind',
+    'shelf_new' => 'Shelf::__construct',
+    'shelf_count' => 'Shelf::countItems',
+    'holder_new' => 'Holder::__construct',
+    'holder_take' => 'Holder::take',
+    'holder_label' => 'Holder::label',
+    'slow_new' => 'Slow::__construct',
+    'ticks_new' => 'Ticks::__construct',
 ];
 
 /// Each twin's parameters by name, in order, as the plugin declares them.
@@ -267,6 +525,13 @@ const PARAMS = [
     'it_next' => [],
     'it_valid' => [],
     'it_rewind' => [],
+    'shelf_new' => [],
+    'shelf_count' => [],
+    'holder_new' => [],
+    'holder_take' => ['c'],
+    'holder_label' => ['x', 'width'],
+    'slow_new' => ['ms'],
+    'ticks_new' => ['n'],
 ];
 
 /// A built-in's arguments laid out before it runs: each by its position or by its name, a name

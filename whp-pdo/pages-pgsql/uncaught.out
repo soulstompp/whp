@@ -1,0 +1,9 @@
+before
+
+Fatal error: Uncaught PDOException: SQLSTATE[42P01]: Undefined table: 7 ERROR:  relation "missing" does not exist
+LINE 1: select * from missing
+                      ^ in /w/uncaught.php:7
+Stack trace:
+#0 /w/uncaught.php(7): PDOStatement->execute()
+#1 {main}
+  thrown in /w/uncaught.php on line 7

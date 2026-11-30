@@ -11,9 +11,14 @@ use crate::family;
 use crate::throwables::{self, Intrinsic};
 use crate::types;
 
-/// A built-in call a throwable is made inside: the class of a static method PHP gives it, where
-/// it is one, the function's name, and its arguments.
-pub(super) type Inside<'a> = (Option<&'static [u8]>, &'static [u8], &'a [Value]);
+/// A built-in call a throwable is made inside: the class of a method PHP gives it, where it is
+/// one, with the way it was called (`::` for a static method, `->` for one of an object), the
+/// function's name, and its arguments.
+pub(super) type Inside<'a> = (
+    Option<(&'static [u8], &'static [u8])>,
+    &'static [u8],
+    &'a [Value],
+);
 
 /// What a trace of a call meets whose variadic parameter was given another value than its array.
 const VARIADIC_REPLACED: &str =
@@ -183,6 +188,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         line: u32,
     ) -> Result<(), Refusal> {
         let top = self.frames.len() - 1;
+        if self.frames.iter().any(|f| f.unseen == Some(true)) {
+            return Err(Refusal::at(
+                "a throwable made inside a built-in's walk over a plugin's class that iterates, whose trace whp does not give",
+                line,
+            ));
+        }
         let (page, at) = self.thrown_at(top, line);
         let d = self.blocks.depth();
         let trace = self.blocks.new_array(d);
@@ -194,11 +205,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             self.blocks.set(entry, key(b"line"), Value::Int(at as i64), line)?;
             self.blocks
                 .set(entry, key(b"function"), Value::Str(Str::Page(name)), line)?;
-            if let Some(class) = class {
+            if let Some((class, how)) = class {
                 self.blocks
                     .set(entry, key(b"class"), Value::Str(Str::Page(class)), line)?;
                 self.blocks
-                    .set(entry, key(b"type"), Value::Str(Str::Page(b"::")), line)?;
+                    .set(entry, key(b"type"), Value::Str(Str::Page(how)), line)?;
             }
             let args = self.blocks.new_array(d);
             for &v in given {
@@ -210,13 +221,15 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         }
         for i in (0..=top).rev() {
             let fr = self.frames[i];
-            if fr.kind == FrameKind::Main || fr.leaving || fr.unwound {
+            if fr.kind == FrameKind::Main || fr.leaving || fr.unwound || fr.unseen.is_some() {
                 continue;
             }
             let caller = (0..i)
                 .rev()
                 .map(|c| self.frames[c])
-                .find(|c| !c.leaving && !(c.unwound && c.kind != FrameKind::Main));
+                .find(|c| {
+                    !c.leaving && !(c.unwound && c.kind != FrameKind::Main) && c.unseen.is_none()
+                });
             let entry = self.blocks.new_array(d);
             if let Some(c) = caller {
                 let at = c.code.lines[c.pc.saturating_sub(1)];
@@ -582,7 +595,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     line,
                 ));
             }
-            self.drives.pop();
+            self.give_up_drive();
         }
         let at = f.pc.saturating_sub(1) as u32;
         let obj = self.throws.last().expect("a throw").obj;

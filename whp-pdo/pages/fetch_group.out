@@ -1,0 +1,1088 @@
+-- GROUP|ASSOC
+array(2) {
+  [10]=>
+  array(1) {
+    [0]=>
+    array(2) {
+      ["s"]=>
+      string(3) "one"
+      ["id"]=>
+      int(1)
+    }
+  }
+  [20]=>
+  array(2) {
+    [0]=>
+    array(2) {
+      ["s"]=>
+      string(3) "two"
+      ["id"]=>
+      int(2)
+    }
+    [1]=>
+    array(2) {
+      ["s"]=>
+      string(5) "three"
+      ["id"]=>
+      int(3)
+    }
+  }
+}
+-- GROUP|NUM
+array(2) {
+  [10]=>
+  array(1) {
+    [0]=>
+    array(2) {
+      [0]=>
+      string(3) "one"
+      [1]=>
+      int(1)
+    }
+  }
+  [20]=>
+  array(2) {
+    [0]=>
+    array(2) {
+      [0]=>
+      string(3) "two"
+      [1]=>
+      int(2)
+    }
+    [1]=>
+    array(2) {
+      [0]=>
+      string(5) "three"
+      [1]=>
+      int(3)
+    }
+  }
+}
+-- GROUP|BOTH
+array(2) {
+  [10]=>
+  array(1) {
+    [0]=>
+    array(4) {
+      ["s"]=>
+      string(3) "one"
+      [1]=>
+      string(3) "one"
+      ["id"]=>
+      int(1)
+      [2]=>
+      int(1)
+    }
+  }
+  [20]=>
+  array(2) {
+    [0]=>
+    array(4) {
+      ["s"]=>
+      string(3) "two"
+      [1]=>
+      string(3) "two"
+      ["id"]=>
+      int(2)
+      [2]=>
+      int(2)
+    }
+    [1]=>
+    array(4) {
+      ["s"]=>
+      string(5) "three"
+      [1]=>
+      string(5) "three"
+      ["id"]=>
+      int(3)
+      [2]=>
+      int(3)
+    }
+  }
+}
+-- GROUP|OBJ
+array(2) {
+  [10]=>
+  array(1) {
+    [0]=>
+    object(stdClass)#3 (2) {
+      ["s"]=>
+      string(3) "one"
+      ["id"]=>
+      int(1)
+    }
+  }
+  [20]=>
+  array(2) {
+    [0]=>
+    object(stdClass)#4 (2) {
+      ["s"]=>
+      string(3) "two"
+      ["id"]=>
+      int(2)
+    }
+    [1]=>
+    object(stdClass)#5 (2) {
+      ["s"]=>
+      string(5) "three"
+      ["id"]=>
+      int(3)
+    }
+  }
+}
+-- GROUP|COLUMN
+array(2) {
+  [10]=>
+  array(1) {
+    [0]=>
+    string(3) "one"
+  }
+  [20]=>
+  array(2) {
+    [0]=>
+    string(3) "two"
+    [1]=>
+    string(5) "three"
+  }
+}
+-- GROUP|NAMED
+array(2) {
+  [10]=>
+  array(1) {
+    [0]=>
+    array(2) {
+      ["s"]=>
+      string(3) "one"
+      ["id"]=>
+      int(1)
+    }
+  }
+  [20]=>
+  array(2) {
+    [0]=>
+    array(2) {
+      ["s"]=>
+      string(3) "two"
+      ["id"]=>
+      int(2)
+    }
+    [1]=>
+    array(2) {
+      ["s"]=>
+      string(5) "three"
+      ["id"]=>
+      int(3)
+    }
+  }
+}
+-- GROUP|DEFAULT
+array(2) {
+  [10]=>
+  array(1) {
+    [0]=>
+    array(4) {
+      ["s"]=>
+      string(3) "one"
+      [1]=>
+      string(3) "one"
+      ["id"]=>
+      int(1)
+      [2]=>
+      int(1)
+    }
+  }
+  [20]=>
+  array(2) {
+    [0]=>
+    array(4) {
+      ["s"]=>
+      string(3) "two"
+      [1]=>
+      string(3) "two"
+      ["id"]=>
+      int(2)
+      [2]=>
+      int(2)
+    }
+    [1]=>
+    array(4) {
+      ["s"]=>
+      string(5) "three"
+      [1]=>
+      string(5) "three"
+      ["id"]=>
+      int(3)
+      [2]=>
+      int(3)
+    }
+  }
+}
+-- GROUP|KEY_PAIR of three
+PDOException: SQLSTATE[HY000]: General error: PDO::FETCH_KEY_PAIR fetch mode requires the result set to contain exactly 2 columns.
+-- GROUP|KEY_PAIR of two
+array(2) {
+  [1]=>
+  string(1) "z"
+  [2]=>
+  string(1) "y"
+}
+-- GROUP|COLUMN 0
+array(2) {
+  [1]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    int(1)
+  }
+  [2]=>
+  array(1) {
+    [0]=>
+    int(2)
+  }
+}
+-- GROUP|COLUMN 1
+array(3) {
+  ["x"]=>
+  array(1) {
+    [0]=>
+    int(1)
+  }
+  ["y"]=>
+  array(1) {
+    [0]=>
+    int(2)
+  }
+  ["z"]=>
+  array(1) {
+    [0]=>
+    int(1)
+  }
+}
+-- GROUP|COLUMN 2
+array(3) {
+  [10]=>
+  array(1) {
+    [0]=>
+    int(1)
+  }
+  [20]=>
+  array(1) {
+    [0]=>
+    int(2)
+  }
+  [30]=>
+  array(1) {
+    [0]=>
+    int(1)
+  }
+}
+-- GROUP|COLUMN 3
+array(3) {
+  ["p"]=>
+  array(1) {
+    [0]=>
+    int(1)
+  }
+  ["q"]=>
+  array(1) {
+    [0]=>
+    int(2)
+  }
+  ["r"]=>
+  array(1) {
+    [0]=>
+    int(1)
+  }
+}
+-- GROUP|COLUMN 4
+ValueError: Invalid column index
+-- GROUP|COLUMN -1
+ValueError: PDOStatement::fetchAll(): Argument #2 must be greater than or equal to 0
+-- GROUP|COLUMN of one
+ValueError: Invalid column index
+-- GROUP|COLUMN 0 of one
+array(2) {
+  [1]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    int(1)
+  }
+  [2]=>
+  array(1) {
+    [0]=>
+    int(2)
+  }
+}
+-- GROUP|ASSOC of one
+array(2) {
+  [10]=>
+  array(1) {
+    [0]=>
+    array(0) {
+    }
+  }
+  [20]=>
+  array(2) {
+    [0]=>
+    array(0) {
+    }
+    [1]=>
+    array(0) {
+    }
+  }
+}
+-- GROUP fetch
+array(3) {
+  ["n"]=>
+  int(10)
+  ["s"]=>
+  string(3) "one"
+  ["id"]=>
+  int(1)
+}
+-- UNIQUE|ASSOC
+array(2) {
+  [10]=>
+  array(2) {
+    ["s"]=>
+    string(3) "one"
+    ["id"]=>
+    int(1)
+  }
+  [20]=>
+  array(2) {
+    ["s"]=>
+    string(5) "three"
+    ["id"]=>
+    int(3)
+  }
+}
+-- UNIQUE|NUM
+array(2) {
+  [10]=>
+  array(2) {
+    [0]=>
+    string(3) "one"
+    [1]=>
+    int(1)
+  }
+  [20]=>
+  array(2) {
+    [0]=>
+    string(5) "three"
+    [1]=>
+    int(3)
+  }
+}
+-- UNIQUE|BOTH
+array(2) {
+  [10]=>
+  array(4) {
+    ["s"]=>
+    string(3) "one"
+    [1]=>
+    string(3) "one"
+    ["id"]=>
+    int(1)
+    [2]=>
+    int(1)
+  }
+  [20]=>
+  array(4) {
+    ["s"]=>
+    string(5) "three"
+    [1]=>
+    string(5) "three"
+    ["id"]=>
+    int(3)
+    [2]=>
+    int(3)
+  }
+}
+-- UNIQUE|OBJ
+array(2) {
+  [10]=>
+  object(stdClass)#3 (2) {
+    ["s"]=>
+    string(3) "one"
+    ["id"]=>
+    int(1)
+  }
+  [20]=>
+  object(stdClass)#6 (2) {
+    ["s"]=>
+    string(5) "three"
+    ["id"]=>
+    int(3)
+  }
+}
+-- UNIQUE|COLUMN
+array(2) {
+  [10]=>
+  string(3) "one"
+  [20]=>
+  string(5) "three"
+}
+-- UNIQUE|NAMED
+array(2) {
+  [10]=>
+  array(2) {
+    ["s"]=>
+    string(3) "one"
+    ["id"]=>
+    int(1)
+  }
+  [20]=>
+  array(2) {
+    ["s"]=>
+    string(5) "three"
+    ["id"]=>
+    int(3)
+  }
+}
+-- UNIQUE|DEFAULT
+array(2) {
+  [10]=>
+  array(4) {
+    ["s"]=>
+    string(3) "one"
+    [1]=>
+    string(3) "one"
+    ["id"]=>
+    int(1)
+    [2]=>
+    int(1)
+  }
+  [20]=>
+  array(4) {
+    ["s"]=>
+    string(5) "three"
+    [1]=>
+    string(5) "three"
+    ["id"]=>
+    int(3)
+    [2]=>
+    int(3)
+  }
+}
+-- UNIQUE|KEY_PAIR of three
+PDOException: SQLSTATE[HY000]: General error: PDO::FETCH_KEY_PAIR fetch mode requires the result set to contain exactly 2 columns.
+-- UNIQUE|KEY_PAIR of two
+array(2) {
+  [1]=>
+  string(1) "z"
+  [2]=>
+  string(1) "y"
+}
+-- UNIQUE|COLUMN 0
+array(2) {
+  [1]=>
+  int(1)
+  [2]=>
+  int(2)
+}
+-- UNIQUE|COLUMN 1
+array(2) {
+  [1]=>
+  string(1) "z"
+  [2]=>
+  string(1) "y"
+}
+-- UNIQUE|COLUMN 2
+array(2) {
+  [1]=>
+  int(30)
+  [2]=>
+  int(20)
+}
+-- UNIQUE|COLUMN 3
+array(2) {
+  [1]=>
+  string(1) "r"
+  [2]=>
+  string(1) "q"
+}
+-- UNIQUE|COLUMN 4
+ValueError: Invalid column index
+-- UNIQUE|COLUMN -1
+ValueError: PDOStatement::fetchAll(): Argument #2 must be greater than or equal to 0
+-- UNIQUE|COLUMN of one
+ValueError: Invalid column index
+-- UNIQUE|COLUMN 0 of one
+array(2) {
+  [1]=>
+  int(1)
+  [2]=>
+  int(2)
+}
+-- UNIQUE|ASSOC of one
+array(2) {
+  [10]=>
+  array(0) {
+  }
+  [20]=>
+  array(0) {
+  }
+}
+-- UNIQUE fetch
+array(3) {
+  ["n"]=>
+  int(10)
+  ["s"]=>
+  string(3) "one"
+  ["id"]=>
+  int(1)
+}
+-- GROUP|UNIQUE|ASSOC
+array(2) {
+  [10]=>
+  array(2) {
+    ["s"]=>
+    string(3) "one"
+    ["id"]=>
+    int(1)
+  }
+  [20]=>
+  array(2) {
+    ["s"]=>
+    string(5) "three"
+    ["id"]=>
+    int(3)
+  }
+}
+-- GROUP|UNIQUE|NUM
+array(2) {
+  [10]=>
+  array(2) {
+    [0]=>
+    string(3) "one"
+    [1]=>
+    int(1)
+  }
+  [20]=>
+  array(2) {
+    [0]=>
+    string(5) "three"
+    [1]=>
+    int(3)
+  }
+}
+-- GROUP|UNIQUE|BOTH
+array(2) {
+  [10]=>
+  array(4) {
+    ["s"]=>
+    string(3) "one"
+    [1]=>
+    string(3) "one"
+    ["id"]=>
+    int(1)
+    [2]=>
+    int(1)
+  }
+  [20]=>
+  array(4) {
+    ["s"]=>
+    string(5) "three"
+    [1]=>
+    string(5) "three"
+    ["id"]=>
+    int(3)
+    [2]=>
+    int(3)
+  }
+}
+-- GROUP|UNIQUE|OBJ
+array(2) {
+  [10]=>
+  object(stdClass)#6 (2) {
+    ["s"]=>
+    string(3) "one"
+    ["id"]=>
+    int(1)
+  }
+  [20]=>
+  object(stdClass)#2 (2) {
+    ["s"]=>
+    string(5) "three"
+    ["id"]=>
+    int(3)
+  }
+}
+-- GROUP|UNIQUE|COLUMN
+array(2) {
+  [10]=>
+  string(3) "one"
+  [20]=>
+  string(5) "three"
+}
+-- GROUP|UNIQUE|NAMED
+array(2) {
+  [10]=>
+  array(2) {
+    ["s"]=>
+    string(3) "one"
+    ["id"]=>
+    int(1)
+  }
+  [20]=>
+  array(2) {
+    ["s"]=>
+    string(5) "three"
+    ["id"]=>
+    int(3)
+  }
+}
+-- GROUP|UNIQUE|DEFAULT
+array(2) {
+  [10]=>
+  array(4) {
+    ["s"]=>
+    string(3) "one"
+    [1]=>
+    string(3) "one"
+    ["id"]=>
+    int(1)
+    [2]=>
+    int(1)
+  }
+  [20]=>
+  array(4) {
+    ["s"]=>
+    string(5) "three"
+    [1]=>
+    string(5) "three"
+    ["id"]=>
+    int(3)
+    [2]=>
+    int(3)
+  }
+}
+-- GROUP|UNIQUE|KEY_PAIR of three
+PDOException: SQLSTATE[HY000]: General error: PDO::FETCH_KEY_PAIR fetch mode requires the result set to contain exactly 2 columns.
+-- GROUP|UNIQUE|KEY_PAIR of two
+array(2) {
+  [1]=>
+  string(1) "z"
+  [2]=>
+  string(1) "y"
+}
+-- GROUP|UNIQUE|COLUMN 0
+array(2) {
+  [1]=>
+  int(1)
+  [2]=>
+  int(2)
+}
+-- GROUP|UNIQUE|COLUMN 1
+array(2) {
+  [1]=>
+  string(1) "z"
+  [2]=>
+  string(1) "y"
+}
+-- GROUP|UNIQUE|COLUMN 2
+array(2) {
+  [1]=>
+  int(30)
+  [2]=>
+  int(20)
+}
+-- GROUP|UNIQUE|COLUMN 3
+array(2) {
+  [1]=>
+  string(1) "r"
+  [2]=>
+  string(1) "q"
+}
+-- GROUP|UNIQUE|COLUMN 4
+ValueError: Invalid column index
+-- GROUP|UNIQUE|COLUMN -1
+ValueError: PDOStatement::fetchAll(): Argument #2 must be greater than or equal to 0
+-- GROUP|UNIQUE|COLUMN of one
+ValueError: Invalid column index
+-- GROUP|UNIQUE|COLUMN 0 of one
+array(2) {
+  [1]=>
+  int(1)
+  [2]=>
+  int(2)
+}
+-- GROUP|UNIQUE|ASSOC of one
+array(2) {
+  [10]=>
+  array(0) {
+  }
+  [20]=>
+  array(0) {
+  }
+}
+-- GROUP|UNIQUE fetch
+array(3) {
+  ["n"]=>
+  int(10)
+  ["s"]=>
+  string(3) "one"
+  ["id"]=>
+  int(1)
+}
+-- keys
+array(6) {
+  [""]=>
+  array(1) {
+    [0]=>
+    int(1)
+  }
+  ["1.5"]=>
+  array(1) {
+    [0]=>
+    int(2)
+  }
+  ["07"]=>
+  array(1) {
+    [0]=>
+    int(3)
+  }
+  [7]=>
+  array(2) {
+    [0]=>
+    int(4)
+    [1]=>
+    int(7)
+  }
+  ["A"]=>
+  array(1) {
+    [0]=>
+    int(5)
+  }
+  [2]=>
+  array(1) {
+    [0]=>
+    int(6)
+  }
+}
+-- NAMED repeats
+array(2) {
+  [1]=>
+  array(2) {
+    [0]=>
+    array(1) {
+      ["k"]=>
+      array(2) {
+        [0]=>
+        string(1) "x"
+        [1]=>
+        int(10)
+      }
+    }
+    [1]=>
+    array(1) {
+      ["k"]=>
+      array(2) {
+        [0]=>
+        string(1) "z"
+        [1]=>
+        int(30)
+      }
+    }
+  }
+  [2]=>
+  array(1) {
+    [0]=>
+    array(1) {
+      ["k"]=>
+      array(2) {
+        [0]=>
+        string(1) "y"
+        [1]=>
+        int(20)
+      }
+    }
+  }
+}
+-- NAMED key repeated
+array(2) {
+  [1]=>
+  array(2) {
+    [0]=>
+    array(2) {
+      ["k"]=>
+      string(1) "x"
+      ["c"]=>
+      int(10)
+    }
+    [1]=>
+    array(2) {
+      ["k"]=>
+      string(1) "z"
+      ["c"]=>
+      int(30)
+    }
+  }
+  [2]=>
+  array(1) {
+    [0]=>
+    array(2) {
+      ["k"]=>
+      string(1) "y"
+      ["c"]=>
+      int(20)
+    }
+  }
+}
+-- BOTH key repeated
+array(2) {
+  [1]=>
+  array(2) {
+    [0]=>
+    array(2) {
+      ["k"]=>
+      string(1) "x"
+      [1]=>
+      string(1) "x"
+    }
+    [1]=>
+    array(2) {
+      ["k"]=>
+      string(1) "z"
+      [1]=>
+      string(1) "z"
+    }
+  }
+  [2]=>
+  array(1) {
+    [0]=>
+    array(2) {
+      ["k"]=>
+      string(1) "y"
+      [1]=>
+      string(1) "y"
+    }
+  }
+}
+-- GROUP|CLASS
+array(3) {
+  ["one"]=>
+  array(1) {
+    [0]=>
+    object(Row)#2 (3) {
+      ["id"]=>
+      int(1)
+      ["s"]=>
+      NULL
+      ["made"]=>
+      string(15) "ctor(none) id=1"
+    }
+  }
+  ["two"]=>
+  array(1) {
+    [0]=>
+    object(Row)#4 (3) {
+      ["id"]=>
+      int(2)
+      ["s"]=>
+      NULL
+      ["made"]=>
+      string(15) "ctor(none) id=2"
+    }
+  }
+  ["three"]=>
+  array(1) {
+    [0]=>
+    object(Row)#5 (3) {
+      ["id"]=>
+      int(3)
+      ["s"]=>
+      NULL
+      ["made"]=>
+      string(15) "ctor(none) id=3"
+    }
+  }
+}
+-- UNIQUE|CLASS
+array(2) {
+  [10]=>
+  object(Row)#4 (3) {
+    ["id"]=>
+    int(1)
+    ["s"]=>
+    NULL
+    ["made"]=>
+    string(12) "ctor(u) id=1"
+  }
+  [20]=>
+  object(Row)#3 (3) {
+    ["id"]=>
+    int(3)
+    ["s"]=>
+    NULL
+    ["made"]=>
+    string(12) "ctor(u) id=3"
+  }
+}
+-- UNIQUE|OBJ
+array(2) {
+  [10]=>
+  object(stdClass)#4 (2) {
+    ["id"]=>
+    int(1)
+    ["s"]=>
+    string(3) "one"
+  }
+  [20]=>
+  object(stdClass)#2 (2) {
+    ["id"]=>
+    int(3)
+    ["s"]=>
+    string(5) "three"
+  }
+}
+-- setFetchMode
+bool(true)
+-- fetch in it
+array(2) {
+  ["a"]=>
+  int(1)
+  ["b"]=>
+  string(1) "x"
+}
+-- fetchAll in it
+array(2) {
+  [2]=>
+  array(1) {
+    [0]=>
+    array(1) {
+      ["b"]=>
+      string(1) "y"
+    }
+  }
+  [1]=>
+  array(1) {
+    [0]=>
+    array(1) {
+      ["b"]=>
+      string(1) "z"
+    }
+  }
+}
+-- fetch in UNIQUE|COLUMN 1
+string(1) "x"
+-- fetchAll in it
+array(2) {
+  [2]=>
+  string(1) "y"
+  [1]=>
+  string(1) "z"
+}
+-- walk in GROUP|NUM
+0 => 1,x
+1 => 2,y
+2 => 1,z
+-- query
+array(2) {
+  [1]=>
+  array(2) {
+    [0]=>
+    array(1) {
+      [0]=>
+      string(1) "x"
+    }
+    [1]=>
+    array(1) {
+      [0]=>
+      string(1) "z"
+    }
+  }
+  [2]=>
+  array(1) {
+    [0]=>
+    array(1) {
+      [0]=>
+      string(1) "y"
+    }
+  }
+}
+-- query COLUMN 1
+array(3) {
+  ["x"]=>
+  array(1) {
+    [0]=>
+    int(1)
+  }
+  ["y"]=>
+  array(1) {
+    [0]=>
+    int(2)
+  }
+  ["z"]=>
+  array(1) {
+    [0]=>
+    int(1)
+  }
+}
+-- default
+array(2) {
+  [1]=>
+  array(2) {
+    [0]=>
+    array(1) {
+      [0]=>
+      string(1) "x"
+    }
+    [1]=>
+    array(1) {
+      [0]=>
+      string(1) "z"
+    }
+  }
+  [2]=>
+  array(1) {
+    [0]=>
+    array(1) {
+      [0]=>
+      string(1) "y"
+    }
+  }
+}
+-- default, one row
+array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  string(1) "x"
+}
+-- default GROUP|COLUMN
+array(2) {
+  [1]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    int(1)
+  }
+  [2]=>
+  array(1) {
+    [0]=>
+    int(2)
+  }
+}
+-- default UNIQUE alone
+ValueError: PDOStatement::fetchAll(): Argument #1 ($mode) must be a bitmask of PDO::FETCH_* constants
+-- default UNIQUE alone, one row
+ValueError: PDOStatement::fetch(): Argument #1 ($mode) must be a bitmask of PDO::FETCH_* constants
+-- after one fetch
+array(2) {
+  [2]=>
+  array(1) {
+    [0]=>
+    int(20)
+  }
+  [1]=>
+  array(1) {
+    [0]=>
+    int(30)
+  }
+}

@@ -417,6 +417,9 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                 line,
             ));
         }
+        if let Some(said) = &k.deprecated {
+            return Err(Refusal::at(crate::plugin::deprecation(said), line));
+        }
         let id = (std::ptr::from_ref(decl) as usize, i as u32);
         if let Some(&v) = self.consts.get(&id) {
             self.blocks.share(v);

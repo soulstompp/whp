@@ -1,0 +1,450 @@
+-- default fetch
+array(12) {
+  ["id"]=>
+  int(1)
+  [0]=>
+  int(1)
+  ["n"]=>
+  int(10)
+  [1]=>
+  int(10)
+  ["f"]=>
+  float(1.5)
+  [2]=>
+  float(1.5)
+  ["s"]=>
+  string(3) "one"
+  [3]=>
+  string(3) "one"
+  ["z"]=>
+  NULL
+  [4]=>
+  NULL
+  ["b"]=>
+  string(6) "\x00ff"
+  [5]=>
+  string(6) "\x00ff"
+}
+-- ASSOC
+array(6) {
+  ["id"]=>
+  int(1)
+  ["n"]=>
+  int(10)
+  ["f"]=>
+  float(1.5)
+  ["s"]=>
+  string(3) "one"
+  ["z"]=>
+  NULL
+  ["b"]=>
+  string(6) "\x00ff"
+}
+-- NUM
+array(6) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(10)
+  [2]=>
+  float(1.5)
+  [3]=>
+  string(3) "one"
+  [4]=>
+  NULL
+  [5]=>
+  string(6) "\x00ff"
+}
+-- BOTH
+array(12) {
+  ["id"]=>
+  int(1)
+  [0]=>
+  int(1)
+  ["n"]=>
+  int(10)
+  [1]=>
+  int(10)
+  ["f"]=>
+  float(1.5)
+  [2]=>
+  float(1.5)
+  ["s"]=>
+  string(3) "one"
+  [3]=>
+  string(3) "one"
+  ["z"]=>
+  NULL
+  [4]=>
+  NULL
+  ["b"]=>
+  string(6) "\x00ff"
+  [5]=>
+  string(6) "\x00ff"
+}
+-- OBJ
+object(stdClass)#3 (6) {
+  ["id"]=>
+  int(1)
+  ["n"]=>
+  int(10)
+  ["f"]=>
+  float(1.5)
+  ["s"]=>
+  string(3) "one"
+  ["z"]=>
+  NULL
+  ["b"]=>
+  string(6) "\x00ff"
+}
+-- COLUMN 2
+array(3) {
+  [0]=>
+  float(1.5)
+  [1]=>
+  float(0.1)
+  [2]=>
+  float(-2)
+}
+-- COLUMN
+array(3) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+  [2]=>
+  int(3)
+}
+-- fetchColumn 3
+string(3) "one"
+-- fetchAll NUM
+array(3) {
+  [0]=>
+  array(6) {
+    [0]=>
+    int(1)
+    [1]=>
+    int(10)
+    [2]=>
+    float(1.5)
+    [3]=>
+    string(3) "one"
+    [4]=>
+    NULL
+    [5]=>
+    string(6) "\x00ff"
+  }
+  [1]=>
+  array(6) {
+    [0]=>
+    int(2)
+    [1]=>
+    int(20)
+    [2]=>
+    float(0.1)
+    [3]=>
+    string(3) "two"
+    [4]=>
+    string(2) "zz"
+    [5]=>
+    string(0) ""
+  }
+  [2]=>
+  array(6) {
+    [0]=>
+    int(3)
+    [1]=>
+    int(20)
+    [2]=>
+    float(-2)
+    [3]=>
+    string(5) "three"
+    [4]=>
+    string(1) "3"
+    [5]=>
+    NULL
+  }
+}
+-- fetchAll OBJ
+array(3) {
+  [0]=>
+  object(stdClass)#2 (2) {
+    ["id"]=>
+    int(1)
+    ["s"]=>
+    string(3) "one"
+  }
+  [1]=>
+  object(stdClass)#4 (2) {
+    ["id"]=>
+    int(2)
+    ["s"]=>
+    string(3) "two"
+  }
+  [2]=>
+  object(stdClass)#5 (2) {
+    ["id"]=>
+    int(3)
+    ["s"]=>
+    string(5) "three"
+  }
+}
+-- CLASS
+array(2) {
+  [0]=>
+  object(Row)#4 (3) {
+    ["id"]=>
+    int(1)
+    ["s"]=>
+    string(3) "one"
+    ["made"]=>
+    string(12) "ctor(a) id=1"
+  }
+  [1]=>
+  object(Row)#2 (3) {
+    ["id"]=>
+    int(2)
+    ["s"]=>
+    string(3) "two"
+    ["made"]=>
+    string(12) "ctor(a) id=2"
+  }
+}
+-- CLASS|PROPS_LATE
+array(1) {
+  [0]=>
+  object(Row)#4 (3) {
+    ["id"]=>
+    int(1)
+    ["s"]=>
+    string(3) "one"
+    ["made"]=>
+    string(15) "ctor(b) id=NULL"
+  }
+}
+-- CLASS default args
+array(1) {
+  [0]=>
+  object(Row)#2 (3) {
+    ["id"]=>
+    int(1)
+    ["s"]=>
+    string(3) "one"
+    ["made"]=>
+    string(15) "ctor(none) id=1"
+  }
+}
+-- CLASS private
+array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  string(3) "one"
+}
+-- CLASS typed
+array(1) {
+  [0]=>
+  object(Typed)#5 (2) {
+    ["id"]=>
+    int(7)
+    ["s"]=>
+    string(1) "5"
+  }
+}
+-- ctor args no ctor
+ValueError: PDOStatement::fetchAll(): Argument #3 must be empty when class provided in argument #2 ($class) does not have a constructor
+-- no such class
+TypeError: PDOStatement::fetchAll(): Argument #2 must be a valid class
+-- abstract
+Error: Cannot instantiate abstract class Abs
+-- fetch CLASS no class
+PDOException: SQLSTATE[HY000]: General error: No fetch class specified
+array(2) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(0)
+}
+-- fetchAll CLASS no class
+array(1) {
+  [0]=>
+  object(stdClass)#3 (1) {
+    ["id"]=>
+    int(1)
+  }
+}
+-- ctor throws
+Exception: boom
+-- fetchObject
+object(Row)#3 (3) {
+  ["id"]=>
+  int(1)
+  ["s"]=>
+  string(3) "one"
+  ["made"]=>
+  string(13) "ctor(fo) id=1"
+}
+-- fetchObject plain
+object(stdClass)#2 (2) {
+  ["id"]=>
+  int(1)
+  ["s"]=>
+  string(3) "one"
+}
+-- fetchObject none
+bool(false)
+-- setFetchMode CLASS
+bool(true)
+-- fetch with it
+object(Row)#3 (3) {
+  ["id"]=>
+  int(1)
+  ["s"]=>
+  string(3) "one"
+  ["made"]=>
+  string(14) "ctor(set) id=1"
+}
+-- fetch NUM over it
+array(2) {
+  [0]=>
+  int(2)
+  [1]=>
+  string(3) "two"
+}
+-- setFetchMode COLUMN
+array(3) {
+  [0]=>
+  string(3) "one"
+  [1]=>
+  string(3) "two"
+  [2]=>
+  string(5) "three"
+}
+-- setFetchMode 1
+ArgumentCountError: PDOStatement::setFetchMode() expects at least 2 arguments for the fetch mode provided, 1 given
+-- setFetchMode 2
+ArgumentCountError: PDOStatement::setFetchMode() expects exactly 1 arguments for the fetch mode provided, 2 given
+-- setFetchMode 1
+ArgumentCountError: PDOStatement::setFetchMode() expects exactly 2 arguments for the fetch mode provided, 1 given
+-- ASSOC duplicates
+array(1) {
+  ["a"]=>
+  string(3) "one"
+}
+-- BOTH numeric names
+array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  string(3) "one"
+}
+-- after end
+array(4) {
+  [0]=>
+  array(2) {
+    ["id"]=>
+    int(1)
+    [0]=>
+    int(1)
+  }
+  [1]=>
+  bool(false)
+  [2]=>
+  array(0) {
+  }
+  [3]=>
+  bool(false)
+}
+-- empty fetchAll
+array(0) {
+}
+-- default ASSOC
+array(1) {
+  ["id"]=>
+  int(1)
+}
+-- STRINGIFY
+array(12) {
+  ["id"]=>
+  string(1) "1"
+  [0]=>
+  string(1) "1"
+  ["n"]=>
+  string(2) "10"
+  [1]=>
+  string(2) "10"
+  ["f"]=>
+  string(3) "1.5"
+  [2]=>
+  string(3) "1.5"
+  ["s"]=>
+  string(3) "one"
+  [3]=>
+  string(3) "one"
+  ["z"]=>
+  NULL
+  [4]=>
+  NULL
+  ["b"]=>
+  string(6) "\x00ff"
+  [5]=>
+  string(6) "\x00ff"
+}
+-- CASE_UPPER
+array(4) {
+  ["ID"]=>
+  int(1)
+  [0]=>
+  int(1)
+  ["MIXED"]=>
+  string(3) "one"
+  [1]=>
+  string(3) "one"
+}
+-- CASE_LOWER OBJ
+object(stdClass)#5 (1) {
+  ["abc"]=>
+  int(1)
+}
+-- NULL_TO_STRING
+array(4) {
+  ["a"]=>
+  string(0) ""
+  [0]=>
+  string(0) ""
+  ["b"]=>
+  string(0) ""
+  [1]=>
+  string(0) ""
+}
+-- NULL_EMPTY_STRING
+array(4) {
+  ["a"]=>
+  NULL
+  [0]=>
+  NULL
+  ["b"]=>
+  NULL
+  [1]=>
+  NULL
+}
+-- fetch 999
+ValueError: PDOStatement::fetch(): Argument #1 ($mode) cannot use PDO::FETCH_CLASSTYPE, PDO::FETCH_PROPS_LATE, or PDO::FETCH_SERIALIZE fetch flags with a fetch mode other than PDO::FETCH_CLASS
+-- fetchAll 999
+ValueError: PDOStatement::fetchAll(): Argument #1 ($mode) cannot use PDO::FETCH_CLASSTYPE, PDO::FETCH_PROPS_LATE, or PDO::FETCH_SERIALIZE fetch flags with a fetch mode other than PDO::FETCH_CLASS
+-- fetch -1
+ValueError: PDOStatement::fetch(): Argument #1 ($mode) must be a bitmask of PDO::FETCH_* constants
+-- fetchAll -1
+ValueError: PDOStatement::fetchAll(): Argument #1 ($mode) must be a bitmask of PDO::FETCH_* constants
+-- fetchAll LAZY
+ValueError: PDOStatement::fetchAll(): Argument #1 ($mode) PDO::FETCH_LAZY cannot be used with PDOStatement::fetchAll()
+-- fetchAll NUM extra
+ArgumentCountError: PDOStatement::fetchAll() expects exactly 1 argument for the fetch mode provided, 2 given
+-- fetchColumn 9
+ValueError: Invalid column index
+-- fetchColumn -1
+ValueError: Column index must be greater than or equal to 0
+-- COLUMN 9
+ValueError: Invalid column index
+-- columnCount
+int(6)

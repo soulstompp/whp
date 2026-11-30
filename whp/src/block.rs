@@ -805,6 +805,10 @@ pub struct Blocks {
     /// The Rust state of each object of a plugin's class, by the object's place: freed with the
     /// object.
     states: HashMap<u32, Box<dyn std::any::Any + Send>>,
+    /// The generation of each place an object of a plugin's class keeps a slot in, by the
+    /// object's place: up by one each time the place is let go, so an old name of it never
+    /// reaches what is kept there next. Freed with the object.
+    kept_generations: HashMap<u32, Vec<u32>>,
 }
 
 impl Blocks {
@@ -848,6 +852,7 @@ impl Blocks {
             strict: false,
             debug: Vec::new(),
             states: HashMap::new(),
+            kept_generations: HashMap::new(),
         }
     }
 
@@ -1336,7 +1341,7 @@ impl Blocks {
     pub fn clone_object(&mut self, o: ObjRef, home: usize) -> ObjRef {
         let obj = self.object(o);
         let (class, dynamic) = (obj.class, obj.dynamic);
-        let slots = obj.props.clone();
+        let slots = obj.props[..class.info.len()].to_vec();
         let mut props = Vec::with_capacity(slots.len());
         let mut refs = Vec::new();
         for (i, s) in slots.into_iter().enumerate() {
@@ -1385,6 +1390,118 @@ impl Blocks {
         self.object_mut(o).props[i as usize].take()
     }
 
+    /// Object `o`, of a plugin's class, keeps `s` past the call that gave it, taking the caller's
+    /// holder of what `s` holds: in a slot after its declared properties, which no printer, cast
+    /// or walk shows, settled into the object's home as a property is, and let go when the object
+    /// goes as its properties are. Its place among the kept slots, and that place's generation.
+    pub fn keep(&mut self, o: ObjRef, s: Slot) -> (u32, u32) {
+        let home = self.object(o).home as usize;
+        let s = match s {
+            Slot::Ref(c) => {
+                self.settle_cell(c, home);
+                Slot::Ref(c)
+            }
+            Slot::Val(v) => Slot::Val(self.settle(v, home)),
+        };
+        let declared = self.object(o).class.info.len();
+        let before = self.table_bytes();
+        let obj = self.object_mut(o);
+        let cap = obj.props.capacity();
+        let free = obj.props.get(declared..).and_then(|k| k.iter().position(Option::is_none));
+        let at = match free {
+            Some(i) => {
+                obj.props[declared + i] = Some(s);
+                i
+            }
+            None => {
+                obj.props.push(Some(s));
+                obj.props.len() - 1 - declared
+            }
+        };
+        let grown = obj.props.capacity() - cap;
+        self.prop_bytes += grown * size_of::<Option<Slot>>();
+        let after = self.table_bytes();
+        self.resized(0, before, after);
+        let generations = self.kept_generations.entry(o.index).or_default();
+        if generations.len() <= at {
+            generations.resize(at + 1, 0);
+        }
+        (at as u32, generations[at])
+    }
+
+    /// Whether place `n` of what object `o` keeps is still of generation `generation`: not let
+    /// go since it was kept.
+    pub fn kept_live(&self, o: ObjRef, n: u32, generation: u32) -> bool {
+        self.object(o);
+        self.kept_generations
+            .get(&o.index)
+            .and_then(|g| g.get(n as usize))
+            .is_some_and(|&g| g == generation)
+    }
+
+    /// Whether object `o` is still the one its place holds, and held.
+    pub fn is_live(&self, o: ObjRef) -> bool {
+        self.live_object(o).is_some()
+    }
+
+    /// Whether letting go of `s` lets go of the last holder of an object whose destructor has
+    /// not run, which falls due.
+    pub fn would_destruct(&self, s: Slot) -> bool {
+        let Slot::Val(Value::Object(o)) = s else {
+            return false;
+        };
+        let obj = self.object(o);
+        obj.holders == 1 && obj.class.dtor.is_some() && !obj.destructed
+    }
+
+    /// What object `o` keeps at place `n` of its kept slots.
+    pub fn kept(&self, o: ObjRef, n: u32) -> Option<Slot> {
+        let obj = self.object(o);
+        let at = obj.class.info.len() + n as usize;
+        obj.props.get(at).copied().flatten()
+    }
+
+    /// Takes what object `o` keeps at place `n` out, giving it back to release; the place's
+    /// generation goes up by one.
+    pub fn unkeep(&mut self, o: ObjRef, n: u32) -> Option<Slot> {
+        let declared = self.object(o).class.info.len();
+        if let Some(g) = self
+            .kept_generations
+            .get_mut(&o.index)
+            .and_then(|g| g.get_mut(n as usize))
+        {
+            *g = g.wrapping_add(1);
+        }
+        self.object_mut(o)
+            .props
+            .get_mut(declared + n as usize)
+            .and_then(Option::take)
+    }
+
+    /// Writes `v` to what object `o` keeps at place `n`: through its cell, where it keeps a
+    /// reference, as a write to the variable does; in its own place otherwise, settled into the
+    /// object's home. The value it held is released. It takes one holder of `v`.
+    pub fn write_kept(&mut self, o: ObjRef, n: u32, v: Value, line: u32) -> Result<(), Refusal> {
+        let declared = self.object(o).class.info.len();
+        if let Some(Slot::Ref(_)) = self.kept(o, n) {
+            return self.write(At::Declared(o, (declared + n as usize) as u32), v, line);
+        }
+        let home = self.object(o).home as usize;
+        let v = self.settle(v, home);
+        let at = declared + n as usize;
+        let old = match self.object_mut(o).props.get_mut(at) {
+            Some(s) => s.replace(Slot::Val(v)),
+            None => {
+                self.release_temp(v);
+                return Err(Refusal::at("a write to a slot a plugin's object does not keep", line));
+            }
+        };
+        if let Some(old) = old {
+            self.release_slot_held(old);
+        }
+        Ok(())
+    }
+
     /// Lists object `o` among those homed in block `d`. A full list is first tidied of the objects
     /// since freed or moved out.
     fn list_object(&mut self, d: usize, o: ObjRef) {
@@ -1427,6 +1544,9 @@ impl Blocks {
         self.forget_root(collect::Root::Object(o));
         if !self.states.is_empty() {
             self.states.remove(&o.index);
+        }
+        if !self.kept_generations.is_empty() {
+            self.kept_generations.remove(&o.index);
         }
         if !self.cleared.is_empty() {
             self.cleared.retain(|&(c, _)| c != o);
@@ -1545,12 +1665,14 @@ impl Blocks {
     /// How many properties an object holds.
     pub fn object_len(&self, o: ObjRef) -> usize {
         let obj = self.object(o);
-        obj.props.iter().flatten().count() + obj.dynamic.map_or(0, |d| self.len(d))
+        let declared = &obj.props[..obj.class.info.len()];
+        declared.iter().flatten().count() + obj.dynamic.map_or(0, |d| self.len(d))
     }
 
     /// Whether a property an object's class declares is unset on it.
     pub fn declared_unset(&self, o: ObjRef) -> bool {
-        self.object(o).props.iter().any(Option::is_none)
+        let obj = self.object(o);
+        obj.props[..obj.class.info.len()].iter().any(Option::is_none)
     }
 
     /// Whether the typed property at place `i` of object `o` was unset after it was written.
@@ -1595,7 +1717,7 @@ impl Blocks {
     pub fn prop_at(&self, o: ObjRef, pos: usize) -> (Option<(Key, Slot)>, usize) {
         let obj = self.object(o);
         let class: &'static Class = obj.class;
-        let declared = obj.props.len();
+        let declared = class.info.len();
         let made = obj.dynamic.map_or(0, |d| self.array(d).entries.len());
         let e = if pos < declared {
             obj.props[pos].map(|s| (Key::Str(Str::Page(&class.props[pos][..])), s))
@@ -1691,6 +1813,7 @@ impl Blocks {
         let mut props: Vec<(Key, Slot)> = obj
             .props
             .iter()
+            .take(class.info.len())
             .enumerate()
             .filter(|&(i, _)| reached(i))
             .filter_map(|(i, s)| s.map(|s| (Key::Str(Str::Page(&class.props[i][..])), s)))

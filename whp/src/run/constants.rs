@@ -41,6 +41,15 @@ fn literal(name: &[u8]) -> Option<Value> {
 }
 
 impl<S: Store + ?Sized> Machine<'_, S> {
+    /// What reading the constant of key `key` meets where a plugin declares it deprecated: PHP's
+    /// notice, refused by name.
+    fn plugin_deprecated(&self, key: &[u8], line: u32) -> Result<(), Refusal> {
+        match self.plugins.and_then(|h| h.deprecated_constant(key)) {
+            Some(said) => Err(Refusal::at(crate::plugin::deprecation(said), line)),
+            None => Ok(()),
+        }
+    }
+
     /// Whether the request is served, where PHP's server gives its own constants.
     fn served_constants(&self) -> bool {
         matches!(self.host, Host::Served(_))
@@ -76,6 +85,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         line: u32,
     ) -> Result<Value, Refusal> {
         if let Some(&v) = self.constants.get(key) {
+            self.plugin_deprecated(key, line)?;
             if global.is_some()
                 && let Some(page) = page
             {
@@ -194,6 +204,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             if defined {
                 return Ok(Value::Bool(true));
             }
+            self.plugin_deprecated(&key, line)?;
             self.blocks.share(v);
             return Ok(v);
         }

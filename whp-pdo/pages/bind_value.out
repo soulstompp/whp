@@ -1,0 +1,269 @@
+bool(true)
+NULL int: null NULL
+bool(true)
+NULL neg: null NULL
+bool(true)
+NULL float: null NULL
+bool(true)
+NULL whole float: null NULL
+bool(true)
+NULL true: null NULL
+bool(true)
+NULL false: null NULL
+bool(true)
+NULL null: null NULL
+bool(true)
+NULL text: null NULL
+bool(true)
+NULL digits: null NULL
+bool(true)
+NULL empty: null NULL
+bool(true)
+NULL leading digits: null NULL
+bool(true)
+NULL exponent: null NULL
+bool(true)
+NULL past an int: null NULL
+bool(true)
+INT int: integer 7
+bool(true)
+INT neg: integer -3
+bool(true)
+INT float: integer 1
+bool(true)
+INT whole float: integer 2
+bool(true)
+INT true: integer 1
+bool(true)
+INT false: integer 0
+bool(true)
+INT null: null NULL
+bool(true)
+INT text: integer 0
+bool(true)
+INT digits: integer 42
+bool(true)
+INT empty: integer 0
+bool(true)
+INT leading digits: integer 12
+bool(true)
+INT exponent: integer 1000
+bool(true)
+INT past an int: integer 9223372036854775807
+bool(true)
+STR int: text '7'
+bool(true)
+STR neg: text '-3'
+bool(true)
+STR float: text '1.5'
+bool(true)
+STR whole float: text '2'
+bool(true)
+STR true: text '1'
+bool(true)
+STR false: text ''
+bool(true)
+STR null: null NULL
+bool(true)
+STR text: text 'abc'
+bool(true)
+STR digits: text '42'
+bool(true)
+STR empty: text ''
+bool(true)
+STR leading digits: text '12abc'
+bool(true)
+STR exponent: text '1e3'
+bool(true)
+STR past an int: text '9223372036854775808'
+bool(true)
+LOB int: blob X'37'
+bool(true)
+LOB neg: blob X'2D33'
+bool(true)
+LOB float: blob X'312E35'
+bool(true)
+LOB whole float: blob X'32'
+bool(true)
+LOB true: blob X'31'
+bool(true)
+LOB false: blob X''
+bool(true)
+LOB null: null NULL
+bool(true)
+LOB text: blob X'616263'
+bool(true)
+LOB digits: blob X'3432'
+bool(true)
+LOB empty: blob X''
+bool(true)
+LOB leading digits: blob X'3132616263'
+bool(true)
+LOB exponent: blob X'316533'
+bool(true)
+LOB past an int: blob X'39323233333732303336383534373735383038'
+bool(true)
+BOOL int: integer 1
+bool(true)
+BOOL neg: integer 1
+bool(true)
+BOOL float: integer 1
+bool(true)
+BOOL whole float: integer 2
+bool(true)
+BOOL true: integer 1
+bool(true)
+BOOL false: integer 0
+bool(true)
+BOOL null: null NULL
+bool(true)
+BOOL text: integer 0
+bool(true)
+BOOL digits: integer 42
+bool(true)
+BOOL empty: integer 0
+bool(true)
+BOOL leading digits: integer 12
+bool(true)
+BOOL exponent: integer 1000
+bool(true)
+BOOL past an int: integer 9223372036854775807
+bool(true)
+99 int: text '7'
+bool(true)
+99 neg: text '-3'
+bool(true)
+99 float: text '1.5'
+bool(true)
+99 whole float: text '2'
+bool(true)
+99 true: text '1'
+bool(true)
+99 false: text ''
+bool(true)
+99 null: null NULL
+bool(true)
+99 text: text 'abc'
+bool(true)
+99 digits: text '42'
+bool(true)
+99 empty: text ''
+bool(true)
+99 leading digits: text '12abc'
+bool(true)
+99 exponent: text '1e3'
+bool(true)
+99 past an int: text '9223372036854775808'
+bool(true)
+INT|INPUT_OUTPUT int: integer 7
+bool(true)
+INT|INPUT_OUTPUT neg: integer -3
+bool(true)
+INT|INPUT_OUTPUT float: integer 1
+bool(true)
+INT|INPUT_OUTPUT whole float: integer 2
+bool(true)
+INT|INPUT_OUTPUT true: integer 1
+bool(true)
+INT|INPUT_OUTPUT false: integer 0
+bool(true)
+INT|INPUT_OUTPUT null: null NULL
+bool(true)
+INT|INPUT_OUTPUT text: integer 0
+bool(true)
+INT|INPUT_OUTPUT digits: integer 42
+bool(true)
+INT|INPUT_OUTPUT empty: integer 0
+bool(true)
+INT|INPUT_OUTPUT leading digits: integer 12
+bool(true)
+INT|INPUT_OUTPUT exponent: integer 1000
+bool(true)
+INT|INPUT_OUTPUT past an int: integer 9223372036854775807
+place 0: ValueError [0] PDOStatement::bindValue(): Argument #1 ($param) must be greater than or equal to 1
+place -1: ValueError [0] PDOStatement::bindValue(): Argument #1 ($param) must be greater than or equal to 1
+bool(true)
+a place past the last: PDOException ['HY000'] SQLSTATE[HY000]: General error: 25 column index out of range
+  HY000 | 25 | column index out of range
+array(3) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(25)
+  [2]=>
+  string(25) "column index out of range"
+}
+bool(true)
+a name on a place: PDOException ['HY000'] SQLSTATE[HY000]: General error: 25 column index out of range
+  HY000 | 25 | column index out of range
+bool(true)
+a name not in it: PDOException ['HY000'] SQLSTATE[HY000]: General error: 25 column index out of range
+  HY000 | 25 | column index out of range
+bool(true)
+array(1) {
+  [0]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    string(1) "x"
+  }
+}
+bool(true)
+array(1) {
+  [0]=>
+  array(2) {
+    [0]=>
+    int(2)
+    [1]=>
+    string(1) "y"
+  }
+}
+array(1) {
+  [0]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    string(1) "x"
+  }
+}
+array(1) {
+  [0]=>
+  array(2) {
+    [0]=>
+    int(2)
+    [1]=>
+    string(1) "y"
+  }
+}
+array(1) {
+  [0]=>
+  array(2) {
+    [0]=>
+    int(2)
+    [1]=>
+    string(1) "y"
+  }
+}
+bool(false)
+string(5) "00000"
+array(3) {
+  [0]=>
+  string(5) "00000"
+  [1]=>
+  NULL
+  [2]=>
+  NULL
+}
+array(3) {
+  [0]=>
+  string(1) "a"
+  [1]=>
+  int(0)
+  [2]=>
+  string(1) "C"
+}
+bool(true)
+a digit for a name: PDOException ['HY000'] SQLSTATE[HY000]: General error: 25 column index out of range
+  HY000 | 25 | column index out of range

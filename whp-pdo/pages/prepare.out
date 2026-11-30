@@ -1,0 +1,229 @@
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+PDOException: SQLSTATE[HY000]: General error: 25 column index out of range
+PDOException: SQLSTATE[HY000]: General error: 25 column index out of range
+PDOException: SQLSTATE[HY000]: General error: 25 column index out of range
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+array(13) {
+  [0]=>
+  array(3) {
+    [0]=>
+    int(1)
+    [1]=>
+    string(1) "a"
+    [2]=>
+    string(4) "text"
+  }
+  [1]=>
+  array(3) {
+    [0]=>
+    int(2)
+    [1]=>
+    string(1) "b"
+    [2]=>
+    string(4) "text"
+  }
+  [2]=>
+  array(3) {
+    [0]=>
+    int(3)
+    [1]=>
+    string(1) "c"
+    [2]=>
+    string(4) "text"
+  }
+  [3]=>
+  array(3) {
+    [0]=>
+    int(4)
+    [1]=>
+    string(2) "dd"
+    [2]=>
+    string(4) "text"
+  }
+  [4]=>
+  array(3) {
+    [0]=>
+    int(5)
+    [1]=>
+    string(2) "ef"
+    [2]=>
+    string(4) "text"
+  }
+  [5]=>
+  array(3) {
+    [0]=>
+    int(6)
+    [1]=>
+    NULL
+    [2]=>
+    string(4) "null"
+  }
+  [6]=>
+  array(3) {
+    [0]=>
+    int(7)
+    [1]=>
+    string(1) "7"
+    [2]=>
+    string(4) "text"
+  }
+  [7]=>
+  array(3) {
+    [0]=>
+    int(8)
+    [1]=>
+    string(4) "7.25"
+    [2]=>
+    string(4) "text"
+  }
+  [8]=>
+  array(3) {
+    [0]=>
+    int(9)
+    [1]=>
+    string(3) "0.3"
+    [2]=>
+    string(4) "text"
+  }
+  [9]=>
+  array(3) {
+    [0]=>
+    int(10)
+    [1]=>
+    NULL
+    [2]=>
+    string(4) "null"
+  }
+  [10]=>
+  array(3) {
+    [0]=>
+    int(11)
+    [1]=>
+    string(0) ""
+    [2]=>
+    string(4) "text"
+  }
+  [11]=>
+  array(3) {
+    [0]=>
+    int(12)
+    [1]=>
+    NULL
+    [2]=>
+    string(4) "null"
+  }
+  [12]=>
+  array(3) {
+    [0]=>
+    int(13)
+    [1]=>
+    NULL
+    [2]=>
+    string(4) "null"
+  }
+}
+bool(true)
+array(3) {
+  [0]=>
+  string(1) "?"
+  [1]=>
+  string(2) ":x"
+  [2]=>
+  string(1) "?"
+}
+bool(true)
+array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  int(2)
+}
+bool(true)
+array(2) {
+  [0]=>
+  string(1) "7"
+  [1]=>
+  string(1) "7"
+}
+PDOException: SQLSTATE[HY000]: General error: 25 column index out of range
+PDOException: SQLSTATE[HY000]: General error: 25 column index out of range
+bool(true)
+array(2) {
+  [0]=>
+  string(1) "a"
+  [1]=>
+  string(1) "b"
+}
+SQLSTATE[HY000]: General error: 1 unrecognized token: ":"
+SQLSTATE[HY000]: General error: 1 incomplete input
+PDO::prepare(): Argument #1 ($query) must not be empty
+object(PDOStatement)#5 (1) {
+  ["queryString"]=>
+  string(3) "  ;"
+}
+int(0)
+int(0)
+NULL
+array(3) {
+  [0]=>
+  string(0) ""
+  [1]=>
+  int(1)
+  [2]=>
+  string(16) "incomplete input"
+}
+bool(false)
+array(0) {
+}
+bool(true)
+int(2)
+int(0)
+string(5) "00000"
+array(3) {
+  [0]=>
+  string(5) "00000"
+  [1]=>
+  NULL
+  [2]=>
+  NULL
+}
+array(2) {
+  [0]=>
+  int(1)
+  [1]=>
+  string(1) "a"
+}
+bool(true)
+array(1) {
+  [0]=>
+  array(2) {
+    [0]=>
+    int(1)
+    [1]=>
+    string(1) "a"
+  }
+}
+bool(true)
+int(3)
+int(0)
+PDOStatement::execute(): Argument #1 ($params) must be of type ?array, string given
+bool(true)
+SQLSTATE[IM001]: Driver does not support this function: driver does not support multiple rowsets
+array(2) {
+  [0]=>
+  string(5) "IM001"
+  [1]=>
+  int(0)
+}
+string(32) "select id, v from t where id < ?"

@@ -1,0 +1,26 @@
+PDO kenny whp_pdo
+Pdo\Pgsql kenny whp_pdo
+Pdo\Pgsql kenny whp_pdo
+Pdo\Pgsql kenny whp_pdo
+PDO kenny whp_pdo
+PDO kenny whp_pdo
+PDO kenny whp_pdo
+PDO kenny whp_pdo
+PDO kenny whp_pdo
+bool(false)
+bool(true)
+bool(true)
+Db kenny whp_pdo
+Db kenny whp_pdo
+PDOException code=0: Pdo\Pgsql::__construct() cannot be used for connecting to the "sqlite" driver, either call Pdo\Sqlite::__construct() or PDO::__construct() instead
+PDOException code=0: Pdo\Sqlite::__construct() cannot be used for connecting to the "pgsql" driver, either call Pdo\Pgsql::__construct() or PDO::__construct() instead
+PDOException code=0: Pdo\Pgsql::connect() cannot be used for connecting to the "sqlite" driver, either call Pdo\Sqlite::connect() or PDO::connect() instead
+PDOException code=0: Pdo\Sqlite::connect() cannot be used for connecting to the "pgsql" driver, either call Pdo\Pgsql::connect() or PDO::connect() instead
+bool(true)
+string(6) "8.5.13"
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+done

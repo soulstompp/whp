@@ -1,0 +1,98 @@
+-- setFetchMode
+bool(true)
+-- the same object
+bool(true)
+-- written
+object(Row)#2 (3) {
+  ["id"]=>
+  int(1)
+  ["s"]=>
+  string(3) "one"
+  ["made"]=>
+  string(10) "ctor(into)"
+}
+-- again
+array(3) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(2)
+  [2]=>
+  string(3) "two"
+}
+-- past the last
+bool(false)
+-- a stdClass
+object(stdClass)#4 (3) {
+  ["keep"]=>
+  int(1)
+  ["id"]=>
+  int(1)
+  ["s"]=>
+  string(3) "one"
+}
+-- typed
+object(Typed)#3 (2) {
+  ["id"]=>
+  int(7)
+  ["s"]=>
+  string(1) "5"
+}
+-- held by the statement
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(1)
+}
+-- let go as another mode is set
+bool(true)
+-- fetch after
+array(1) {
+  ["id"]=>
+  int(2)
+}
+-- another mode for one fetch
+array(3) {
+  [0]=>
+  array(1) {
+    [0]=>
+    int(1)
+  }
+  [1]=>
+  bool(true)
+  [2]=>
+  int(2)
+}
+-- walk
+0 true 1 one
+1 true 2 two
+-- fetchAll in it
+ValueError: PDOStatement::fetchAll(): Argument #1 ($mode) PDO::FETCH_INTO cannot be used with PDOStatement::fetchAll()
+-- fetchAll given it
+ValueError: PDOStatement::fetchAll(): Argument #1 ($mode) PDO::FETCH_INTO cannot be used with PDOStatement::fetchAll()
+-- fetch with no object
+PDOException: SQLSTATE[HY000]: General error: No fetch-into object specified.
+array(2) {
+  [0]=>
+  string(5) "HY000"
+  [1]=>
+  int(0)
+}
+-- setFetchMode with no object
+ArgumentCountError: PDOStatement::setFetchMode() expects exactly 2 arguments for the fetch mode provided, 1 given
+-- a string
+TypeError: PDOStatement::setFetchMode(): Argument #2 must be of type object, string given
+-- an int
+TypeError: PDOStatement::setFetchMode(): Argument #2 must be of type object, int given
+-- null
+TypeError: PDOStatement::setFetchMode(): Argument #2 must be of type object, null given
+-- one argument more
+ArgumentCountError: PDOStatement::setFetchMode() expects exactly 2 arguments for the fetch mode provided, 3 given
+-- a mode PDO does not have
+ValueError: PDOStatement::setFetchMode(): Argument #1 ($mode) cannot use PDO::FETCH_CLASSTYPE, PDO::FETCH_PROPS_LATE, or PDO::FETCH_SERIALIZE fetch flags with a fetch mode other than PDO::FETCH_CLASS
+-- the mode before kept
+array(1) {
+  [0]=>
+  int(1)
+}

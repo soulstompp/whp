@@ -43,6 +43,11 @@ impl Drive {
     pub(super) fn uncaught(&self) -> bool {
         matches!(self.then, Then::Uncaught)
     }
+
+    /// Whether the call it waits on is the constructor of an object a plugin's answer made.
+    pub(super) fn made(&self) -> bool {
+        matches!(self.then, Then::Made)
+    }
 }
 
 /// Where a `foreach` over an `Iterator` puts what each step finds: its variables, by name, or
@@ -128,6 +133,9 @@ enum Then {
     TextElem { at: usize, key: Key },
     /// The `__toString` answer of the throwable under it, which no frame caught: PHP prints it.
     Uncaught,
+    /// The constructor of an object a plugin's answer made has returned: its late properties
+    /// are given their values, and the next one's constructor runs.
+    Made,
 }
 
 /// Where `iterator_to_array()` and `iterator_count()` stand: `getIterator`, `rewind` or `next`,
@@ -220,6 +228,11 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         self.after(Then::Debug, line);
     }
 
+    /// Leaves what follows the constructor of an object a plugin's answer made.
+    pub(super) fn after_made(&mut self, line: u32) {
+        self.after(Then::Made, line);
+    }
+
     /// Calls the method lowercased `key` names on the object under its `argc` arguments on the
     /// stack, as the machine calls a method of PHP's interfaces: the call's frame holds the
     /// object in its place, and its value is pushed where `keep`, else let go.
@@ -237,8 +250,17 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         let class = self.blocks.class_of(o);
         let m = class.method(key).expect("a method of an interface its class implements");
         let (page, func) = self.func_at(class, m.at);
+        // A walk's call of an `InternalIterator` a plugin's class made for it, or of the class's
+        // `getIterator()`, PHP makes as no call a trace shows.
+        let walking = self.walk_internal && key == b"getiterator";
+        let unseen = match (walking, self.internal_walks.iter().find(|w| w.0 == o)) {
+            (true, _) => Some(self.walk_collect),
+            (false, Some(&(_, collect))) => Some(collect),
+            _ => None,
+        };
         self.enter(page, func, at, Vec::new(), false, (Some(o), Some(class)), None, line)?;
         let frame = self.frame();
+        frame.unseen = unseen;
         frame.inner = if keep { Inner::Keep } else { Inner::Drop };
         frame.base -= 1;
         let base = self.stack.remove(at - 1);
@@ -415,12 +437,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         line: u32,
     ) -> Result<bool, Refusal> {
         if let Some(o) = self.own_object(v, b"iterator") {
-            let keeper = self.keeper();
+            let keeper = self.keeper_for(o);
             self.walks.push(Walk {
                 on: On::Iter(o),
                 pos: 0,
                 cell: None,
-                keeper: Some(keeper),
+                keeper,
                 aggregate,
             });
             self.dup(Value::Object(o));
@@ -435,6 +457,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
             self.stack.push(v);
             self.dup(v);
             self.after(Then::Aggregate, line);
+            self.walk_internal = self.plugin_iterates(v);
+            self.walk_collect = false;
             self.call_own(b"getiterator", 0, true, line)?;
             return Ok(true);
         }
@@ -449,6 +473,23 @@ impl<S: Store + ?Sized> Machine<'_, S> {
     fn keeper(&mut self) -> ObjRef {
         let d = self.blocks.depth();
         self.blocks.new_object(&STD_CLASS, Vec::new(), d)
+    }
+
+    /// The object PHP makes for a walk over iterator `it`: none where `it` is the
+    /// `InternalIterator` a plugin's class made for the walk, which is that object.
+    fn keeper_for(&mut self, it: ObjRef) -> Option<ObjRef> {
+        self.walk_internal = false;
+        match self.walk_iterator.take() == Some(it) {
+            true => {
+                // The walks' iterators that have gone are let go of as one is added.
+                let mut walks = std::mem::take(&mut self.internal_walks);
+                walks.retain(|&(o, _)| self.blocks.is_live(o));
+                walks.push((it, self.walk_collect));
+                self.internal_walks = walks;
+                None
+            }
+            false => Some(self.keeper()),
+        }
     }
 
     /// What `foreach` by reference over `v` meets where it is a `Traversable` object.
@@ -610,9 +651,12 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if self.own_object(it, b"iterator").is_some() {
             // The object PHP makes for the walk, under what is being made, goes after the
             // iterator and before the argument.
-            let keeper = self.keeper();
+            let Value::Object(o) = it else {
+                unreachable!("an iterator")
+            };
+            let keeper = self.keeper_for(o).map_or(Value::Null, Value::Object);
             let at = self.stack.len() - 1;
-            self.stack.insert(at, Value::Object(keeper));
+            self.stack.insert(at, keeper);
             self.stack.push(it);
             self.dup(it);
             self.after(Then::Collect(c, Stage::Moved), line);
@@ -621,6 +665,8 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         if self.own_object(it, b"iteratoraggregate").is_some() {
             self.stack.push(it);
             self.after(Then::Collect(c, Stage::Aggregated), line);
+            self.walk_internal = self.plugin_iterates(it);
+            self.walk_collect = true;
             return self.call_own(b"getiterator", 0, true, line);
         }
         self.blocks.release_temp(it);
@@ -755,6 +801,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
                     false => self.call_own(b"offsetset", 2, false, line)?,
                 }
             }
+            Then::Made => self.made_step(line)?,
             Then::Count => {
                 let r = self.pop();
                 let n = to_int(&self.blocks, r, line);

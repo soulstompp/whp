@@ -1,0 +1,40 @@
+<?php
+// debugDumpParams(): the statement as written and each parameter bound, by place or by name,
+// with its type as PDO keeps it, before and after the statement runs, and after execute([…]).
+$p = new PDO('sqlite::memory:');
+$p->exec('create table t (a integer, b text)');
+$s = $p->prepare('select * from t where a = ?');
+var_dump($s->debugDumpParams());
+$s->bindValue(1, 5, PDO::PARAM_INT);
+$s->debugDumpParams();
+$s->execute();
+$s->debugDumpParams();
+$s = $p->prepare('select * from t where a = :a and b = :bee');
+$x = 'hi';
+$s->bindParam(':bee', $x);
+$s->bindValue('a', 3, PDO::PARAM_BOOL);
+$s->debugDumpParams();
+$s->execute();
+$s->debugDumpParams();
+$s->execute([':a' => 1, 'bee' => 2]);
+$s->debugDumpParams();
+$s = $p->prepare("select '?' , ? , :n, ?3");
+$s->bindValue(1, null, PDO::PARAM_NULL);
+$s->bindValue(':n', 'z', PDO::PARAM_LOB);
+$s->bindValue(5, 1, 99);
+$s->bindValue(2, 1, PDO::PARAM_INT | PDO::PARAM_INPUT_OUTPUT);
+$s->debugDumpParams();
+$s = $p->prepare('select ?, ?, :c');
+$s->bindValue(2, 'b');
+$s->bindValue(1, 'a');
+$s->bindValue(':c', 'c');
+$s->bindValue(2, 'B', PDO::PARAM_INT);
+$s->bindValue('c', 'C');
+$s->debugDumpParams();
+$s = $p->query('select 1');
+$s->debugDumpParams();
+$s = $p->prepare("select 1;\nselect 2");
+$s->debugDumpParams();
+$s = $p->prepare('select ?');
+$s->execute(['v']);
+$s->debugDumpParams();

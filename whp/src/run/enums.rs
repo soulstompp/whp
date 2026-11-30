@@ -172,7 +172,7 @@ impl<S: Store + ?Sized> Machine<'_, S> {
         // What PHP throws in the call it throws inside it, the call the trace's first entry.
         let r = match r {
             Err(r) if r.thrown.is_some() => {
-                let inside = (Some(&class.name[..]), call.name(), &args[..]);
+                let inside = (Some((&class.name[..], b"::".as_slice())), call.name(), &args[..]);
                 let thrown = self.throw_named(r, Some(inside), line);
                 for a in args {
                     self.blocks.release_temp(a);

@@ -217,12 +217,12 @@ fn args() -> Option<Command> {
     }
 }
 
-fn runtime(workers: Option<usize>, io: bool) -> Result<tokio::runtime::Runtime, ExitCode> {
+/// The stack's runtime, with its timer and its IO driver: a page's waits on the network, a
+/// plugin's connection to a server among them, are the same under `run` as under `serve`.
+fn runtime(workers: Option<usize>) -> Result<tokio::runtime::Runtime, ExitCode> {
     let mut builder = tokio::runtime::Builder::new_multi_thread();
     builder.enable_time();
-    if io {
-        builder.enable_io();
-    }
+    builder.enable_io();
     if let Some(w) = workers {
         builder.worker_threads(w);
     }
@@ -260,7 +260,7 @@ fn run(args: Args, plugins: &'static Host) -> ExitCode {
         }
     };
     let store: &'static FileStore = Box::leak(Box::new(FileStore::new(cwd, plugins)));
-    let runtime = match runtime(args.workers, false) {
+    let runtime = match runtime(args.workers) {
         Ok(r) => r,
         Err(code) => return code,
     };
@@ -338,7 +338,7 @@ fn serve(args: ServeArgs, plugins: &'static Host) -> ExitCode {
         #[cfg(feature = "round")]
         log,
     };
-    let runtime = match runtime(args.workers, true) {
+    let runtime = match runtime(args.workers) {
         Ok(r) => r,
         Err(code) => return code,
     };

@@ -1,0 +1,118 @@
+#### the session's own TimeZone
+string(13) "Europe/Lisbon"
+== '2026-07-02 12:00:00+00'::timestamptz
+default:     string(22) "2026-07-02 13:00:00+01"
+stringify:   string(22) "2026-07-02 13:00:00+01"
+== '2026-11-29 13:45:06.123456+00'::timestamptz
+default:     string(29) "2026-11-29 13:45:06.123456+00"
+stringify:   string(29) "2026-11-29 13:45:06.123456+00"
+== '2026-07-02 12:00'::timestamp
+default:     string(19) "2026-07-02 12:00:00"
+stringify:   string(19) "2026-07-02 12:00:00"
+== '2026-07-02 12:00+02'::timestamptz::text
+default:     string(22) "2026-07-02 11:00:00+01"
+stringify:   string(22) "2026-07-02 11:00:00+01"
+== current_setting('DateStyle')
+default:     string(8) "ISO, MDY"
+stringify:   string(8) "ISO, MDY"
+#### TimeZone UTC
+== '2026-11-28'::date
+default:     string(10) "2026-11-28"
+stringify:   string(10) "2026-11-28"
+== '0001-01-01 BC'::date
+default:     string(13) "0001-01-01 BC"
+stringify:   string(13) "0001-01-01 BC"
+== 'infinity'::date
+default:     string(8) "infinity"
+stringify:   string(8) "infinity"
+== '13:45:06.123456'::time
+default:     string(15) "13:45:06.123456"
+stringify:   string(15) "13:45:06.123456"
+== '24:00'::time
+default:     string(8) "24:00:00"
+stringify:   string(8) "24:00:00"
+== '13:45:06+05:30'::timetz
+default:     string(14) "13:45:06+05:30"
+stringify:   string(14) "13:45:06+05:30"
+== '2026-11-28 13:45:06.5'::timestamp
+default:     string(21) "2026-11-28 13:45:06.5"
+stringify:   string(21) "2026-11-28 13:45:06.5"
+== '2026-07-01 00:00:00'::timestamp(0)
+default:     string(19) "2026-07-01 00:00:00"
+stringify:   string(19) "2026-07-01 00:00:00"
+== '2026-11-28 13:45:06.123456+00'::timestamptz
+default:     string(29) "2026-11-28 13:45:06.123456+00"
+stringify:   string(29) "2026-11-28 13:45:06.123456+00"
+== '2026-07-01 12:00:00+00'::timestamptz
+default:     string(22) "2026-07-01 12:00:00+00"
+stringify:   string(22) "2026-07-01 12:00:00+00"
+== '-infinity'::timestamptz
+default:     string(9) "-infinity"
+stringify:   string(9) "-infinity"
+== '1 year 2 mons 3 days 04:05:06.7'::interval
+default:     string(31) "1 year 2 mons 3 days 04:05:06.7"
+stringify:   string(31) "1 year 2 mons 3 days 04:05:06.7"
+== '-1 day'::interval
+default:     string(7) "-1 days"
+stringify:   string(7) "-1 days"
+== 'P1Y2M'::interval
+default:     string(13) "1 year 2 mons"
+stringify:   string(13) "1 year 2 mons"
+== '0'::interval
+default:     string(8) "00:00:00"
+stringify:   string(8) "00:00:00"
+#### TimeZone Etc/UTC
+== '2026-11-28'::date
+default:     string(10) "2026-11-28"
+stringify:   string(10) "2026-11-28"
+== '0001-01-01 BC'::date
+default:     string(13) "0001-01-01 BC"
+stringify:   string(13) "0001-01-01 BC"
+== 'infinity'::date
+default:     string(8) "infinity"
+stringify:   string(8) "infinity"
+== '13:45:06.123456'::time
+default:     string(15) "13:45:06.123456"
+stringify:   string(15) "13:45:06.123456"
+== '24:00'::time
+default:     string(8) "24:00:00"
+stringify:   string(8) "24:00:00"
+== '13:45:06+05:30'::timetz
+default:     string(14) "13:45:06+05:30"
+stringify:   string(14) "13:45:06+05:30"
+== '2026-11-28 13:45:06.5'::timestamp
+default:     string(21) "2026-11-28 13:45:06.5"
+stringify:   string(21) "2026-11-28 13:45:06.5"
+== '2026-07-01 00:00:00'::timestamp(0)
+default:     string(19) "2026-07-01 00:00:00"
+stringify:   string(19) "2026-07-01 00:00:00"
+== '2026-11-28 13:45:06.123456+00'::timestamptz
+default:     string(29) "2026-11-28 13:45:06.123456+00"
+stringify:   string(29) "2026-11-28 13:45:06.123456+00"
+== '2026-07-01 12:00:00+00'::timestamptz
+default:     string(22) "2026-07-01 12:00:00+00"
+stringify:   string(22) "2026-07-01 12:00:00+00"
+== '-infinity'::timestamptz
+default:     string(9) "-infinity"
+stringify:   string(9) "-infinity"
+== '1 year 2 mons 3 days 04:05:06.7'::interval
+default:     string(31) "1 year 2 mons 3 days 04:05:06.7"
+stringify:   string(31) "1 year 2 mons 3 days 04:05:06.7"
+== '-1 day'::interval
+default:     string(7) "-1 days"
+stringify:   string(7) "-1 days"
+== 'P1Y2M'::interval
+default:     string(13) "1 year 2 mons"
+stringify:   string(13) "1 year 2 mons"
+== '0'::interval
+default:     string(8) "00:00:00"
+stringify:   string(8) "00:00:00"
+#### SET TimeZone through the DSN's options
+string(22) "2026-07-01 13:45:06+00"
+#### RESET TimeZone, back to the session's own
+array(2) {
+  [0]=>
+  string(13) "Europe/Lisbon"
+  [1]=>
+  string(22) "2026-07-03 13:00:00+01"
+}

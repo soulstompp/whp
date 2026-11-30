@@ -1,0 +1,499 @@
+-- set '2'
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(2)
+}
+-- set ' 3'
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(3)
+}
+-- set '3 '
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(3)
+}
+-- set '+3'
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(3)
+}
+-- set true
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(1)
+}
+-- set array (
+  0 => 3,
+)
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(1)
+}
+-- set 65536
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(0)
+}
+-- set 70000
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(4464)
+}
+-- set -2
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(65534)
+}
+-- set 1099511627776
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(0)
+}
+-- set 9223372036854775807
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(65535)
+}
+-- set 99
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(99)
+}
+-- set 1024
+array(2) {
+  [0]=>
+  bool(true)
+  [1]=>
+  int(1024)
+}
+-- set '2.5'
+TypeError: Attribute value must be of type int for selected attribute, string given
+-- set 2.5
+TypeError: Attribute value must be of type int for selected attribute, float given
+-- set 7.0
+TypeError: Attribute value must be of type int for selected attribute, float given
+-- set NULL
+TypeError: Attribute value must be of type int for selected attribute, null given
+-- set ''
+TypeError: Attribute value must be of type int for selected attribute, string given
+-- set 'x'
+TypeError: Attribute value must be of type int for selected attribute, string given
+-- set '0x2'
+TypeError: Attribute value must be of type int for selected attribute, string given
+-- set false
+ValueError: PDO::setAttribute(): Argument #2 ($value) Fetch mode must be a bitmask of PDO::FETCH_* constants
+-- set array (
+)
+ValueError: PDO::setAttribute(): Argument #2 ($value) Fetch mode must be a bitmask of PDO::FETCH_* constants
+-- set 0
+ValueError: PDO::setAttribute(): Argument #2 ($value) Fetch mode must be a bitmask of PDO::FETCH_* constants
+-- kept
+int(1024)
+== 2 as 2
+-- fetch
+array(2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchAll
+array(1) {
+  [0]=>
+  array(2) {
+    ["a"]=>
+    string(8) "stdClass"
+    ["b"]=>
+    string(1) "y"
+  }
+}
+-- prepared
+array(2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchObject
+object(stdClass)#5 (2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchColumn
+string(1) "y"
+== 3 as 3
+-- fetch
+array(2) {
+  [0]=>
+  string(8) "stdClass"
+  [1]=>
+  string(1) "y"
+}
+-- fetchAll
+array(1) {
+  [0]=>
+  array(2) {
+    [0]=>
+    string(8) "stdClass"
+    [1]=>
+    string(1) "y"
+  }
+}
+-- prepared
+array(2) {
+  [0]=>
+  string(8) "stdClass"
+  [1]=>
+  string(1) "y"
+}
+-- fetchObject
+object(stdClass)#4 (2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchColumn
+string(1) "y"
+== 5 as 5
+-- fetch
+object(stdClass)#2 (2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchAll
+array(1) {
+  [0]=>
+  object(stdClass)#4 (2) {
+    ["a"]=>
+    string(8) "stdClass"
+    ["b"]=>
+    string(1) "y"
+  }
+}
+-- prepared
+object(stdClass)#5 (2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchObject
+object(stdClass)#2 (2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchColumn
+string(1) "y"
+== 6 as 6
+-- fetch
+bool(true)
+-- fetchAll
+array(1) {
+  [0]=>
+  bool(true)
+}
+-- prepared
+bool(true)
+-- fetchObject
+object(stdClass)#5 (2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchColumn
+string(1) "y"
+== 7 as 7
+-- fetch
+string(8) "stdClass"
+-- fetchAll
+array(1) {
+  [0]=>
+  string(8) "stdClass"
+}
+-- prepared
+string(8) "stdClass"
+-- fetchObject
+object(stdClass)#4 (2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchColumn
+string(1) "y"
+== 11 as 11
+-- fetch
+array(2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchAll
+array(1) {
+  [0]=>
+  array(2) {
+    ["a"]=>
+    string(8) "stdClass"
+    ["b"]=>
+    string(1) "y"
+  }
+}
+-- prepared
+array(2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchObject
+object(stdClass)#2 (2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchColumn
+string(1) "y"
+== 8 as 8
+-- fetch
+PDOException: SQLSTATE[HY000]: General error: No fetch class specified
+-- fetchAll
+PDOException: SQLSTATE[HY000]: General error: No fetch class specified
+-- prepared
+PDOException: SQLSTATE[HY000]: General error: No fetch class specified
+-- fetchObject
+object(stdClass)#3 (2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchColumn
+string(1) "y"
+== 9 as 9
+-- fetch
+PDOException: SQLSTATE[HY000]: General error: No fetch-into object specified.
+-- fetchAll
+ValueError: PDOStatement::fetchAll(): Argument #1 ($mode) PDO::FETCH_INTO cannot be used with PDOStatement::fetchAll()
+-- prepared
+PDOException: SQLSTATE[HY000]: General error: No fetch-into object specified.
+-- fetchObject
+object(stdClass)#4 (2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchColumn
+string(1) "y"
+== 136 as 136
+-- fetch
+object(stdClass)#3 (1) {
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchAll
+array(1) {
+  [0]=>
+  object(stdClass)#4 (1) {
+    ["b"]=>
+    string(1) "y"
+  }
+}
+-- prepared
+object(stdClass)#2 (1) {
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchObject
+object(stdClass)#3 (2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchColumn
+string(1) "y"
+== 39 as 39
+-- fetch
+string(8) "stdClass"
+-- fetchAll
+array(1) {
+  ["stdClass"]=>
+  array(1) {
+    [0]=>
+    string(8) "stdClass"
+  }
+}
+-- prepared
+string(8) "stdClass"
+-- fetchObject
+object(stdClass)#2 (2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchColumn
+string(1) "y"
+== 99 as 99
+-- fetch
+array(2) {
+  [0]=>
+  string(8) "stdClass"
+  [1]=>
+  string(1) "y"
+}
+-- fetchAll
+array(1) {
+  ["stdClass"]=>
+  array(1) {
+    [0]=>
+    string(1) "y"
+  }
+}
+-- prepared
+array(2) {
+  [0]=>
+  string(8) "stdClass"
+  [1]=>
+  string(1) "y"
+}
+-- fetchObject
+object(stdClass)#4 (2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchColumn
+string(1) "y"
+== 512 as 512
+-- fetch
+ValueError: PDOStatement::fetch(): Argument #1 ($mode) cannot use PDO::FETCH_CLASSTYPE, PDO::FETCH_PROPS_LATE, or PDO::FETCH_SERIALIZE fetch flags with a fetch mode other than PDO::FETCH_CLASS
+-- fetchAll
+ValueError: PDOStatement::fetchAll(): Argument #1 ($mode) cannot use PDO::FETCH_CLASSTYPE, PDO::FETCH_PROPS_LATE, or PDO::FETCH_SERIALIZE fetch flags with a fetch mode other than PDO::FETCH_CLASS
+-- prepared
+ValueError: PDOStatement::fetch(): Argument #1 ($mode) cannot use PDO::FETCH_CLASSTYPE, PDO::FETCH_PROPS_LATE, or PDO::FETCH_SERIALIZE fetch flags with a fetch mode other than PDO::FETCH_CLASS
+-- fetchObject
+object(stdClass)#5 (2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchColumn
+string(1) "y"
+== 256 as 256
+-- fetch
+ValueError: PDOStatement::fetch(): Argument #1 ($mode) cannot use PDO::FETCH_CLASSTYPE, PDO::FETCH_PROPS_LATE, or PDO::FETCH_SERIALIZE fetch flags with a fetch mode other than PDO::FETCH_CLASS
+-- fetchAll
+ValueError: PDOStatement::fetchAll(): Argument #1 ($mode) cannot use PDO::FETCH_CLASSTYPE, PDO::FETCH_PROPS_LATE, or PDO::FETCH_SERIALIZE fetch flags with a fetch mode other than PDO::FETCH_CLASS
+-- prepared
+ValueError: PDOStatement::fetch(): Argument #1 ($mode) cannot use PDO::FETCH_CLASSTYPE, PDO::FETCH_PROPS_LATE, or PDO::FETCH_SERIALIZE fetch flags with a fetch mode other than PDO::FETCH_CLASS
+-- fetchObject
+object(stdClass)#2 (2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchColumn
+string(1) "y"
+== -1 as 65535
+-- fetch
+ValueError: PDOStatement::fetch(): Argument #1 ($mode) cannot use PDO::FETCH_CLASSTYPE, PDO::FETCH_PROPS_LATE, or PDO::FETCH_SERIALIZE fetch flags with a fetch mode other than PDO::FETCH_CLASS
+-- fetchAll
+ValueError: PDOStatement::fetchAll(): Argument #1 ($mode) cannot use PDO::FETCH_CLASSTYPE, PDO::FETCH_PROPS_LATE, or PDO::FETCH_SERIALIZE fetch flags with a fetch mode other than PDO::FETCH_CLASS
+-- prepared
+ValueError: PDOStatement::fetch(): Argument #1 ($mode) cannot use PDO::FETCH_CLASSTYPE, PDO::FETCH_PROPS_LATE, or PDO::FETCH_SERIALIZE fetch flags with a fetch mode other than PDO::FETCH_CLASS
+-- fetchObject
+object(stdClass)#3 (2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchColumn
+string(1) "y"
+== 1024 as 1024
+-- fetch
+ValueError: PDOStatement::fetch(): Argument #1 ($mode) must be a bitmask of PDO::FETCH_* constants
+-- fetchAll
+ValueError: PDOStatement::fetchAll(): Argument #1 ($mode) must be a bitmask of PDO::FETCH_* constants
+-- prepared
+ValueError: PDOStatement::fetch(): Argument #1 ($mode) must be a bitmask of PDO::FETCH_* constants
+-- fetchObject
+object(stdClass)#4 (2) {
+  ["a"]=>
+  string(8) "stdClass"
+  ["b"]=>
+  string(1) "y"
+}
+-- fetchColumn
+string(1) "y"
+-- as the statement was made
+array(2) {
+  ["a"]=>
+  int(1)
+  [0]=>
+  int(1)
+}
+-- as the query was made
+array(1) {
+  [0]=>
+  int(1)
+}
+-- setFetchMode(FETCH_DEFAULT) as it was set
+array(1) {
+  ["a"]=>
+  int(1)
+}
+-- an option
+array(2) {
+  [0]=>
+  int(5)
+  [1]=>
+  object(stdClass)#6 (1) {
+    ["one"]=>
+    int(1)
+  }
+}
+-- an option of 0
+ValueError: PDO::__construct(): Argument #4 ($options) Fetch mode must be a bitmask of PDO::FETCH_* constants
+-- an option of a string
+TypeError: Attribute value must be of type int for selected attribute, string given

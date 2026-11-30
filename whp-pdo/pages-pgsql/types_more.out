@@ -1,0 +1,156 @@
+== '{"a": 1, "b": [1, 2.50]}'::json
+default:     string(24) "{"a": 1, "b": [1, 2.50]}"
+stringify:   string(24) "{"a": 1, "b": [1, 2.50]}"
+== '{"b": 2, "a": 1, "c": 2.50}'::jsonb
+default:     string(27) "{"a": 1, "b": 2, "c": 2.50}"
+stringify:   string(27) "{"a": 1, "b": 2, "c": 2.50}"
+== 'null'::jsonb
+default:     string(4) "null"
+stringify:   string(4) "null"
+== '"x"'::json
+default:     string(3) ""x""
+stringify:   string(3) ""x""
+== '{1,2,3}'::int[]
+default:     string(7) "{1,2,3}"
+stringify:   string(7) "{1,2,3}"
+== '{a,"b c","d,e","\"",NULL}'::text[]
+default:     string(25) "{a,"b c","d,e","\"",NULL}"
+stringify:   string(25) "{a,"b c","d,e","\"",NULL}"
+== '{{1,2},{3,4}}'::int[]
+default:     string(13) "{{1,2},{3,4}}"
+stringify:   string(13) "{{1,2},{3,4}}"
+== array[1, null, 3]
+default:     string(10) "{1,NULL,3}"
+stringify:   string(10) "{1,NULL,3}"
+== '{}'::int[]
+default:     string(2) "{}"
+stringify:   string(2) "{}"
+== '{1.5,2.5}'::float8[]
+default:     string(9) "{1.5,2.5}"
+stringify:   string(9) "{1.5,2.5}"
+== '{t,f}'::bool[]
+default:     string(5) "{t,f}"
+stringify:   string(5) "{t,f}"
+== '[2:3]={7,8}'::int[]
+default:     string(11) "[2:3]={7,8}"
+stringify:   string(11) "[2:3]={7,8}"
+== 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'::uuid
+default:     string(36) "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
+stringify:   string(36) "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
+== '192.168.0.1'::inet
+default:     string(11) "192.168.0.1"
+stringify:   string(11) "192.168.0.1"
+== '192.168.0.1/24'::inet
+default:     string(14) "192.168.0.1/24"
+stringify:   string(14) "192.168.0.1/24"
+== '::1'::inet
+default:     string(3) "::1"
+stringify:   string(3) "::1"
+== '10.0.0.0/8'::cidr
+default:     string(10) "10.0.0.0/8"
+stringify:   string(10) "10.0.0.0/8"
+== '1.50'::money
+default:     string(5) "$1.50"
+stringify:   string(5) "$1.50"
+== '-1234567.891'::money
+default:     string(14) "-$1,234,567.89"
+stringify:   string(14) "-$1,234,567.89"
+== 12345::oid
+default:     int(12345)
+stringify:   string(5) "12345"
+== 4294967295::oid
+default:     int(4294967295)
+stringify:   string(10) "4294967295"
+== 'ok'::ptypes.mood
+default:     string(2) "ok"
+stringify:   string(2) "ok"
+== 5::ptypes.posint
+default:     int(5)
+stringify:   string(1) "5"
+== 'hi'::ptypes.word
+default:     string(2) "hi"
+stringify:   string(2) "hi"
+== '(1,2)'::point
+default:     string(5) "(1,2)"
+stringify:   string(5) "(1,2)"
+== B'101'
+default:     string(3) "101"
+stringify:   string(3) "101"
+== array['ok', 'sad']::ptypes.mood[]
+default:     string(8) "{ok,sad}"
+stringify:   string(8) "{ok,sad}"
+== '{1.5,NaN}'::numeric[]
+default:     string(9) "{1.5,NaN}"
+stringify:   string(9) "{1.5,NaN}"
+== array['1 day'::interval]
+default:     string(9) "{"1 day"}"
+stringify:   string(9) "{"1 day"}"
+== array['2026-11-28 12:00+00'::timestamptz]
+default:     string(26) "{"2026-11-28 12:00:00+00"}"
+stringify:   string(26) "{"2026-11-28 12:00:00+00"}"
+== '{"a b",c}'::varchar[]
+default:     string(9) "{"a b",c}"
+stringify:   string(9) "{"a b",c}"
+== null
+default:     NULL
+stringify:   NULL
+== null::int
+default:     NULL
+stringify:   NULL
+== null::bigint
+default:     NULL
+stringify:   NULL
+== null::numeric
+default:     NULL
+stringify:   NULL
+== null::float8
+default:     NULL
+stringify:   NULL
+== null::boolean
+default:     NULL
+stringify:   NULL
+== null::text
+default:     NULL
+stringify:   NULL
+== null::bytea
+default:     NULL
+stringify:   NULL
+== null::json
+default:     NULL
+stringify:   NULL
+== null::jsonb
+default:     NULL
+stringify:   NULL
+== null::int[]
+default:     NULL
+stringify:   NULL
+== null::date
+default:     NULL
+stringify:   NULL
+== null::timestamptz
+default:     NULL
+stringify:   NULL
+== null::interval
+default:     NULL
+stringify:   NULL
+== null::uuid
+default:     NULL
+stringify:   NULL
+== null::inet
+default:     NULL
+stringify:   NULL
+== null::money
+default:     NULL
+stringify:   NULL
+== null::oid
+default:     NULL
+stringify:   NULL
+== null::ptypes.mood
+default:     NULL
+stringify:   NULL
+== null::ptypes.posint
+default:     NULL
+stringify:   NULL
+== null::ptypes.pair
+default:     NULL
+stringify:   NULL
